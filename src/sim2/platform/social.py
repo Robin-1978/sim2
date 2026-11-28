@@ -695,7 +695,7 @@ class SocialRuntimeMixin:
             },
         }
 
-    def submit_dialogue(self, speaker_id: str, listener_id: str, topic: str, message: str) -> dict[str, Any]:
+    def submit_dialogue(self, speaker_id: str, listener_id: str, topic: str, message: str, *, offline: bool = False) -> dict[str, Any]:
         """Record a direct, permission-checked text exchange."""
 
         intent_id = str(uuid4())
@@ -736,8 +736,10 @@ class SocialRuntimeMixin:
             self.store.repositories.memory.put_memory(speaker, "dialogue", {"topic": topic, "message": message, "target_id": listener, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.35, "claim_status": "observed", "source_type": "own_statement"})
             self.store.repositories.memory.put_memory(listener, "testimony", {"topic": topic, "message": message, "speaker_id": speaker, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.45, "pending_decision": True, "claim_status": "reported", "source_type": "testimony", **testimony})
             reply_id = None
-            if origin == "player" and controller_mode(listener_agent) == "bt":
-                reply = authored_reply(self.store, self.conditions, listener_agent, topic)
+            conversations = (self.store.repositories.metadata.rules().get("resident_conversations") or {}) if offline else {}
+            authored = controller_mode(listener_agent) == "bt" or (offline and conversations.get("llm_offline_topics"))
+            if origin == "player" and authored:
+                reply = authored_reply(self.store, self.conditions, listener_agent, topic, speaker_id=speaker)
                 if reply:
                     reply_id = self.store.repositories.social.put_dialogue_exchange(
                         listener, speaker, topic, minute,
@@ -748,7 +750,12 @@ class SocialRuntimeMixin:
             self.apply_configured_relationship_effect(speaker_agent, listener_agent, "dialogue.completed", minute)
             self.store.repositories.entities.update_agent(speaker, speaker_agent)
             self.store.repositories.entities.update_agent(listener, listener_agent)
-            event_id = self._context.services["events"].append("dialogue.completed", speaker, minute, {"dialogue_id": exchange_id, "target_id": listener, "topic": topic, "summary": "A direct exchange was recorded as unverified testimony.", "activation": "recipient_next_decision_or_reflection", "duration_minutes": 0, "priority": "normal", **testimony})
+            event_data = {"dialogue_id": exchange_id, "target_id": listener, "topic": topic,
+                          "summary": "A direct exchange was recorded as unverified testimony.",
+                          "activation": "recipient_next_decision_or_reflection", "duration_minutes": 0, "priority": "normal", **testimony}
+            if offline:
+                event_data["reply_mode"] = "offline"
+            event_id = self._context.services["events"].append("dialogue.completed", speaker, minute, event_data)
             result = {"status": "accepted", "intent_id": intent_id, "dialogue_id": exchange_id, "event_id": event_id, "topic": topic}
             if reply_id is not None:
                 result["reply"] = {"status": "completed", "dialogue_id": reply_id}

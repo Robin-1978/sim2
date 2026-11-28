@@ -40,6 +40,87 @@ def server_url(tmp_path: Path, database: Path | None = None):
             thread.join()
 
 
+def test_gate_town_phone_has_three_starting_businesses_and_a_meal_receipt(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-phone", tmp_path)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url, wait_until="domcontentloaded")
+            pw.expect(page.locator("#entry-title")).to_have_text("门下小镇", timeout=20000)
+            page.locator("#entry-name").fill("林晚")
+            page.locator("#entry-submit").click()
+            choices = page.locator("#opportunity-choices")
+            food = choices.get_by_role("button", name="开半日炊坊并供上首班饭")
+            pw.expect(food).to_be_enabled(timeout=20000)
+            pw.expect(page.locator("#settings-provider")).to_have_value("offline")
+            pw.expect(page.locator("#summary-stats")).to_contain_text("600 分")
+            assert page.locator("#scene-art").bounding_box()["y"] < choices.bounding_box()["y"]
+            pw.expect(page.locator("#scene-art")).to_have_attribute("data-light", "dawn")
+            page.locator("#scene-encounter").get_by_role("button", name="陆弦", exact=False).click()
+            pw.expect(page.locator("#character-controller")).to_have_text("居民 · 按行为规则行动")
+            page.get_by_role("button", name="陆弦，镇上有什么事？").click()
+            pw.expect(page.locator("#dialogue-list")).to_contain_text("我摊边夹了三张便条")
+            page.locator("#character-close").click()
+            pw.expect(choices.get_by_role("button", name="跑一趟石湾矿单")).to_be_enabled()
+            pw.expect(choices.get_by_role("button", name="接两张旅床的首夜预订")).to_be_enabled()
+            pw.expect(choices).to_contain_text("荀莲的灶边便条")
+            pw.expect(page.locator("#scene-reaction")).to_be_hidden()
+            page.locator("#city-districts summary").click()
+            pw.expect(page.locator("#city-district-list")).to_contain_text("水庭公仓")
+            food.click()
+            pw.expect(page.locator("#scene-title")).to_have_text("河滩炊坊", timeout=25000)
+            pw.expect(page.locator("#scene-reaction")).to_contain_text("饭钱也结进了你的钱袋", timeout=25000)
+            pw.expect(page.get_by_text("找相关的人开一场议事", exact=True).first).to_be_visible(timeout=25000)
+            assert not errors
+        finally:
+            page.close()
+
+
+def test_gate_town_phone_explains_trade_and_construction_before_spending(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-guide-phone", tmp_path)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url, wait_until="domcontentloaded")
+            page.locator("#entry-name").fill("林晚")
+            page.locator("#entry-submit").click()
+            guide = page.locator("#action-guide")
+            pw.expect(guide).to_be_visible(timeout=20000)
+            pw.expect(page.get_by_role("link", name="看买卖与工程")).to_be_visible()
+            pw.expect(page.locator("#settings-provider option:checked")).to_contain_text("仅规则推进")
+            pw.expect(page.locator("#provider-detail")).to_contain_text("居民仍会按规则生活和工作")
+            pw.expect(guide.get_by_text("货差 +100 分（未计路费）")).to_be_visible()
+            guide.get_by_role("button", name="修建小镇").click()
+            pw.expect(guide.get_by_text("芦田药圃 → 南巷诊所 · 修路前 17 分钟 → 修好后 8 分钟")).to_be_visible()
+            pw.expect(guide.get_by_text("陆路 28 分钟 · 货门 9 分钟（25 分 / 单程）", exact=False)).to_be_visible()
+            pw.expect(guide.get_by_text("修具还差 2", exact=False)).to_be_visible()
+
+            guide.get_by_role("button", name="赚钱", exact=True).click()
+            sale = guide.locator("[id='guide-behavior:supply_clinic_cloth']")
+            pw.expect(sale).to_contain_text("进货 60 分 · 卖出 78 分 · 货差 +18 分")
+            pw.expect(sale).to_contain_text("布卷还差 2")
+            sale.get_by_role("button", name="到石湾买布卷").click()
+            purchase = guide.locator("[id='guide-behavior:buy_cloth']")
+            pw.expect(purchase).to_contain_text("交付 30 分 · 得到 1 布卷")
+            pw.expect(purchase).to_contain_text("两卷能卖给缺布的南巷诊所")
+            purchase.get_by_role("button", name="买一卷布").click()
+            pw.expect(page.locator("#summary-stats")).to_contain_text("570 分", timeout=30000)
+            pw.expect(page.locator("#result-detail")).to_contain_text("一卷布进了背包", timeout=30000)
+            purchase.get_by_role("button", name="买一卷布").click()
+            pw.expect(page.locator("#summary-stats")).to_contain_text("540 分", timeout=30000)
+            purchase.get_by_role("button", name="把石湾的布卖给南巷诊所").click()
+            sale.get_by_role("button", name="带布去诊所交货").click()
+            pw.expect(page.locator("#summary-stats")).to_contain_text("618 分", timeout=30000)
+            pw.expect(page.locator("#result-detail")).to_contain_text("两卷布已放进诊所药房", timeout=30000)
+            assert not errors
+        finally:
+            page.close()
+
+
 def test_first_freight_enables_each_next_choice_after_the_previous_update(tmp_path, browser):
     database = create_instance(WORLDS / "gate_cities", "web-first-freight", tmp_path)
     with server_url(tmp_path, database) as url:

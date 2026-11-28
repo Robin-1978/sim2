@@ -304,8 +304,14 @@ class StoryRuntimeMixin:
         # reading, gathering, or movement: those claims need a matching event
         # in the same chain.
         claim_guard = submission.story_root.get("narrative_claim_guard", {}) or {}
+        guarded_sources = claim_guard.get("source_event_types") or []
         action_claims = tuple(str(item).casefold() for item in (claim_guard.get("terms") or []))
-        if any(term in narrative.casefold() for term in action_claims) and self._claim_followup(submission, source_event, claim_guard) is None:
+        guarded_text = narrative
+        if guarded_sources:
+            if source_event.get("event_type") not in guarded_sources:
+                return None
+            guarded_text += f" {proposal.get('title', '')} {proposal.get('agent_label', '')}"
+        if any(term in guarded_text.casefold() for term in action_claims) and self._claim_followup(submission, source_event, claim_guard) is None:
             return self._reject(
                 submission, "story_unverified_action_claim",
                 "This emergent beat claims a later delivery, meeting, reading, or movement that is not present in a validated follow-up event. State only the source fact or wait until the action occurs.",

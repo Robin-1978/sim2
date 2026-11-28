@@ -12,6 +12,7 @@ _LOCATION_TAG = re.compile(r"^location[. ]tag[. ]([\w -]+)$", re.IGNORECASE)
 _LOCATION_ID = re.compile(r"""^actor(?:\.state\.| state )(?:location_id|location id) == ['"]([^'"]+)['"]$""", re.IGNORECASE)
 _RESERVE = re.compile(r"^required (?:carried item|resource) (.+) is unavailable$", re.IGNORECASE)
 _INVENTORY_MINIMUM = re.compile(r"^actor\.inventory\.([\w]+) >= (\d+(?:\.\d+)?)$")
+_INVENTORY_QUOTE = re.compile(r"^actor\.inventory\.([\w]+) >= world\.([\w]+)$")
 _WORLD_LIMIT = re.compile(r"^world\.([\w]+) (<=|>=|==|<|>) (-?\d+(?:\.\d+)?)$")
 _LIMIT_LABELS = {
     "<=": "不高于 {limit:g} 时可执行",
@@ -35,6 +36,12 @@ def explain_requirement(
     unwrapped = _CHECK_PREFIX.sub("", _ACTION_PREFIX.sub("", reason.strip().removeprefix("Configured condition: "))).rstrip(".")
     if hint := hints.get(unwrapped):
         return hint
+    if inventory is not None and (match := _INVENTORY_QUOTE.fullmatch(unwrapped)):
+        item, price_key = match.groups()
+        price = (world_properties or {}).get(price_key)
+        if item_labels.get(item) and isinstance(price, (int, float)):
+            have = float(inventory.get(item) or 0)
+            return f"当前报价需要 {price:g} {item_labels[item]}（现有 {have:g}）"
     if inventory is not None and (match := _INVENTORY_MINIMUM.fullmatch(unwrapped)):
         item, amount = match.groups()
         name = item_labels.get(item)

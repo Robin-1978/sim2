@@ -10,6 +10,7 @@ from ..agents.engine import AgentEngine, AgentTurn
 from ..behavior.controllers import controller_mode
 from ..evolution.config import role_enabled
 from ..intents.models import BehaviorIntent
+from ..llm.request_budget import model_request_available
 from ..platform.runtime import Platform
 from ..world.growth import growth_count, growth_outcome_event
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
@@ -258,6 +259,7 @@ class SimulationRunner:
             event for event in reversed(self.platform.store.repositories.events.recent_events(limit=100))
             if int(event.get("event_id", 0)) not in self._interaction_events_seen
             and event.get("event_type") in {"dialogue.completed", "trade.offer_created", "trade.countered"}
+            and event.get("reply_mode") != "offline"
         ]
         if not pending:
             return True
@@ -281,10 +283,10 @@ class SimulationRunner:
         if not model_pending:
             return True
         if provider is None or self._provider_cooling_down(provider):
-            return False
+            return self.continue_during_cooldown
         for event in model_pending:
             if self._provider_cooling_down(provider):
-                return False
+                return self.continue_during_cooldown
             event_id = int(event.get("event_id", 0))
             if event_id in self._interaction_events_seen:
                 continue
@@ -360,7 +362,7 @@ class SimulationRunner:
                 self._interaction_events_seen.discard(event_id)
                 self.platform.store.repositories.events.release_interaction(event_id)
                 self._persist_scheduler_state()
-                return False
+                return self.continue_during_cooldown
             if turn.result.get("status") == "accepted" and (
                 turn.result.get("interaction_committed")
                 or turn.result.get("trade_committed")
@@ -378,10 +380,11 @@ class SimulationRunner:
         if not self._provider_cooling_down(provider) and any(
             int(event.get("event_id", 0)) not in self._interaction_events_seen
             and event.get("event_type") in {"dialogue.completed", "trade.offer_created", "trade.countered"}
+            and event.get("reply_mode") != "offline"
             for event in self.platform.store.repositories.events.recent_events(limit=100)
         ):
             return self._run_instant_interactions(report)
-        return not self._provider_cooling_down(provider)
+        return self.continue_during_cooldown or not self._provider_cooling_down(provider)
 
     @staticmethod
     def _message_similarity(left: str, right: str) -> float:
@@ -505,11 +508,10 @@ class SimulationRunner:
             return True
         if minute < int(self._decision_not_before.get(agent_id, 0) or 0):
             return True
-        if routine := agent.get("routine_bt_id"):
-            self._submit_bt_choice(agent_id, f"behavior:{routine}", {}, report, minute,
-                                   "Run the configured resident routine.", configured_routine=True)
-            return True
-        view = self.platform.decision_view(agent_id)
+        routine = agent.get("routine_bt_id")
+        has_assignment = any(item.get("status", "assigned") == "assigned"
+                             for item in (agent.get("behavior_assignments") or []) if isinstance(item, dict))
+        view = self.platform.decision_view(agent_id) if not routine or has_assignment else {}
         options = [item for item in (view.get("executable_behaviors") or []) if item.get("ref")]
         # A generic catalog behavior is executable only when its required
         # visible choice exists.  Background controllers cannot invent a
@@ -523,16 +525,26 @@ class SimulationRunner:
                     return False
             return True
         options = [item for item in options if has_required_choices(item)]
-        if not options:
-            self._decision_not_before[agent_id] = minute + self._empty_catalog_delay(minute)
-            return True
-        priority = [str(item) for item in (agent.get("bt_priority") or [])]
         ranked = {str(item.get("ref", "")).removeprefix("behavior:"): item for item in options}
         urgency = {
             str(item.get("id")): float(item.get("urgency", 0) or 0)
             for item in (view.get("drives") or [])
             if isinstance(item, dict) and item.get("id")
         }
+        policy = (self.platform.store.repositories.metadata.rules().get("decision_policy") or {}) if view else {}
+        assignment_limits = policy.get("assignment_urgency_limits", {"hydration": 0.6, "satiety": 0.6, "safety": 0.6})
+        assigned = None
+        if all(urgency.get(need_id, 0) < limit for need_id, limit in assignment_limits.items()):
+            assigned = next((ranked[str(item["behavior_id"])] for item in (view.get("behavior_assignments") or [])
+                             if str(item.get("behavior_id")) in ranked), None)
+        if routine and assigned is None:
+            self._submit_bt_choice(agent_id, f"behavior:{routine}", {}, report, minute,
+                                   "Run the configured resident routine.", configured_routine=True)
+            return True
+        if not options:
+            self._decision_not_before[agent_id] = minute + self._empty_catalog_delay(minute)
+            return True
+        priority = [str(item) for item in (agent.get("bt_priority") or [])]
         scored = []
         for index, item in enumerate(options):
             tags = [str(tag) for tag in (item.get("drive_tags") or [])]
@@ -543,10 +555,9 @@ class SimulationRunner:
         # A critical need is a hard tie breaker for background actors: their
         # selection remains declarative, but they will eat/drink before doing
         # another optional trip when a survival action is executable.
-        selected = max(scored, key=lambda value: value[:3])[3]
-        policy = (self.platform.store.repositories.metadata.get("rules", {}) or {}).get("decision_policy") or {}
+        selected = assigned or max(scored, key=lambda value: value[:3])[3]
         minimum_drive_score = policy.get("minimum_drive_score", 0.02)
-        if not any(score > minimum_drive_score for score, *_ in scored):
+        if assigned is None and not any(score > minimum_drive_score for score, *_ in scored):
             configured = next((ranked[item] for item in priority if item in ranked), None)
             if configured is not None:
                 selected = configured
@@ -561,12 +572,6 @@ class SimulationRunner:
                 ]
                 if stationary:
                     selected = stationary[0]
-        assignment_limits = policy.get("assignment_urgency_limits", {"hydration": 0.6, "satiety": 0.6, "safety": 0.6})
-        if all(urgency.get(need_id, 0) < limit for need_id, limit in assignment_limits.items()):
-            for assignment in view.get("behavior_assignments", []):
-                if assigned := ranked.get(str(assignment.get("behavior_id"))):
-                    selected = assigned
-                    break
         parameters = dict(selected.get("parameter_values") or {})
         for key, choices in (selected.get("parameter_options") or {}).items():
             if key in parameters or not isinstance(choices, list) or not choices:
@@ -735,13 +740,15 @@ class SimulationRunner:
                 players = self.platform.store.repositories.entities.list_agents()
                 if sum(agent.get("role") == "player" for agent in players) != 1:
                     continue
+            if task.get("trigger_id"):
+                task_type = f"trigger:{task.get('trigger_id')}"
+            if not model_request_available(self.platform.store, role, task_type):
+                continue
             claimed = self.platform.claim_evolution_task(task["task_id"])
             if claimed is None:
                 continue
             if role == "god":
                 god_runs += 1
-            if task.get("trigger_id"):
-                task_type = f"trigger:{task.get('trigger_id')}"
             # WorldStore returns evolution data flattened into the task view.
             # Some API callers may wrap it under ``data``; accept both without
             # dropping the causal source event at the Agent boundary.

@@ -68,14 +68,49 @@ export function renderScene() {
     const view = state.view;
     const location = view.location || {};
     const player = view.player || {};
+    const streetScene = view.street_scene || {};
+    const hasStreetScene = Boolean(streetScene.phase);
     const art = $("scene-art");
-    const theme = sceneTheme(location);
+    $("center-stage").classList.toggle("street-scene-layout", hasStreetScene);
+    art.dataset.light = hasStreetScene ? streetScene.phase : "";
+    const theme = streetScene.theme || sceneTheme(location);
     art.dataset.scene = theme;
     renderSceneWorldCover(theme, location.id);
     if (state.soundOn && state.audio) applyAmbientProfile();
     $("scene-title").textContent = location.name || player.location || "未知地点";
-    $("scene-description").textContent = location.description || "这里没有更多描述。";
-    $("scene-eyebrow").textContent = player.location_safe ? "安全地点" : "你在这里";
+    $("scene-description").textContent = streetScene.description || location.description || "这里没有更多描述。";
+    $("scene-eyebrow").textContent = hasStreetScene ? $("hud-time").textContent : (player.location_safe ? "安全地点" : "你在这里");
+    const reaction = $("scene-reaction");
+    reaction.textContent = streetScene.reaction?.text || "";
+    reaction.classList.toggle("hidden", !reaction.textContent);
+    const encounter = $("scene-encounter");
+    encounter.replaceChildren();
+    if (hasStreetScene) {
+      const people = view.nearby_participants || [];
+      const resident = people.find(person => person.id === streetScene.host && person.can_talk)
+        || people.find(person => person.can_talk)
+        || people[0];
+      if (resident) {
+        const button = el("button", "scene-person");
+        button.type = "button";
+        button.append(paintAvatar(el("span", "person-avatar"), resident));
+        const text = el("span", "scene-person-copy");
+        text.append(el("strong", "", resident.name), el("small", "", resident.can_talk ? (resident.role || "可以交谈") : (resident.active_behavior_label || "正在忙")));
+        button.append(text);
+        button.addEventListener("click", () => openCharacter(resident));
+        encounter.append(button);
+      }
+    }
+    encounter.classList.toggle("hidden", !encounter.childElementCount);
+    const moments = $("scene-moments");
+    moments.replaceChildren();
+    for (const moment of streetScene.local_moments || []) {
+      const line = el("p", "");
+      if (moment.actor) line.append(el("strong", "", moment.actor));
+      line.append(el("span", "", moment.text));
+      moments.append(line);
+    }
+    moments.classList.toggle("hidden", !moments.childElementCount);
     const tags = $("scene-tags");
     tags.replaceChildren();
     const tagNames = { public: "公共", social: "社交", market: "集市", resource: "资源", craft: "工坊", safe: "安全", research: "研究", exploration: "探索", defense: "防线", infrastructure: "基础设施", home: "住屋", sky: "天空", camp: "营地", woods: "林地", flats: "盐滩", lighthouse: "灯塔", ruins: "遗迹", copper: "矿谷", cliff: "崖地", whalefall: "墓场", faction: "阵营", endgame: "终局" };
@@ -149,6 +184,15 @@ export function renderScene() {
         signals.append(line);
       }
       if (!watch.signals.length) signals.append(el("li", "scene-empty", "各处照常开工。"));
+      const districts = $("city-district-list");
+      districts.replaceChildren();
+      $("city-districts").classList.toggle("hidden", !watch.districts?.length);
+      for (const district of watch.districts || []) {
+        const row = el("li");
+        row.append(el("strong", "", `${district.place} · ${district.count} 人`));
+        if (district.activity) row.append(el("span", "", district.activity));
+        districts.append(row);
+      }
       const milestones = $("city-milestone-list");
       milestones.replaceChildren();
       $("city-milestones").classList.toggle("hidden", !watch.milestones.length);

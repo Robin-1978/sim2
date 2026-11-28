@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from ..llm.config import LLMConfig
 from ..llm.gateway import LLMRouter
+from ..llm.request_budget import model_request_usage
 from ..simulation.runner import SimulationRunner
 from .service import ControlService
 
@@ -61,6 +62,8 @@ class RuntimeSupervisor:
             return bool(self._thread and self._thread.is_alive())
 
     def _providers_for(self, provider_name: str | None) -> dict[str, Any]:
+        if provider_name == "offline":
+            return {}
         if self.provider_factory is not None:
             return self.provider_factory(provider_name)
         try:
@@ -108,6 +111,11 @@ class RuntimeSupervisor:
     def status(self) -> dict[str, Any]:
         world_status = self.service.status()
         usage = self._usage()
+        store = self.service.platform.store
+        with store.read_transaction():
+            evolution = store.repositories.metadata.get("evolution", {}) or {}
+            limits = evolution.get("evolution", evolution).get("limits") or {}
+            daily_requests = model_request_usage(store)
         with self._lock:
             thread_alive = bool(self._thread and self._thread.is_alive())
             state = self._state
@@ -134,6 +142,8 @@ class RuntimeSupervisor:
                 "stop_reason": self._stop_reason,
                 "available_providers": self.available_providers(),
                 "llm_configured": self.llm_configured(),
+                "manual_model_opt_in": bool(limits.get("manual_provider_opt_in")),
+                "daily_model_requests": daily_requests,
                 "history": list(self._history),
             }
 
@@ -418,12 +428,19 @@ class RuntimeSupervisor:
             if self.running:
                 return {"status": "rejected", "failed_check": "already_running", "message": "Stop the automatic runner before advancing manually.", **self.status()}
             selected = str(provider_name).strip() if provider_name else self._provider_name
+            use_models = not manual_without_model or bool(selected and options.get("manual_provider_opt_in"))
             try:
-                providers = {} if manual_without_model else self._providers_for(selected)
+                providers = self._providers_for(selected) if use_models else {}
             except Exception as exc:
+                if manual_without_model and options.get("manual_provider_opt_in"):
+                    providers = {}
+                else:
+                    self._last_error = str(exc)
+                    return {"status": "rejected", "failed_check": "provider", "message": str(exc), **self.status()}
                 self._last_error = str(exc)
-                return {"status": "rejected", "failed_check": "provider", "message": str(exc), **self.status()}
-            if selected and not manual_without_model:
+            if selected == "offline":
+                self._provider_name = None
+            elif selected and providers:
                 self._provider_name = selected
         report = SimulationRunner(platform, providers, resolve_interactions=bool(providers.get("agent_decision"))).run(
             max(1, min(int(minutes), 480)), require_running=False, until_actor_idle=until_actor_idle,

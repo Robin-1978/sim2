@@ -12,9 +12,11 @@ from ..platform.runtime import Platform
 from ..world.navigation import generic_player_travel_enabled, route_distance
 from ..world.player_template import PlayerTemplateError, parse_player_template
 from ..world.ui_text import UiText
+from .action_guide import build_action_guide
 from .authoring import AuthoringService
+from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
-from .scene_life import city_watch, scene_people
+from .scene_life import city_watch, scene_people, street_scene
 from .timeline import build_timeline, chronicle_event_types
 
 
@@ -582,6 +584,9 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
 
     rules = platform.store.repositories.metadata.get("rules", {}) or {}
     ui_settings = dict(setting.get("ui") or {})
+    street_config = ui_settings.pop("street_scene", {})
+    street_view = street_scene(platform, player_id, current_id, decision.get("world_time") or {}, street_config)
+    guide_config = ui_settings.pop("action_guide", {})
     if ui_settings.get("city_watch") and current_id:
         nearby = platform.store.repositories.entities.entities_at_location(current_id)
     resident_count, participants = scene_people(platform, agent, nearby, nodes, rules, ui_settings)
@@ -710,13 +715,18 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     holdings = ui_settings.get("holdings") or {}
     holding_choices = list(holdings.get("treasury_actions") or [])
     for plot in holdings.get("plots") or []:
-        holding_choices.extend([plot.get("build") or {}, *(plot.get("actions") or [])])
+        holding_choices.extend([plot.get("build") or {}, *(plot.get("alternatives") or []), *(plot.get("actions") or [])])
     holding_refs = {f"behavior:{choice['id']}" for choice in holding_choices if choice.get("id")}
+    action_guide = build_action_guide(
+        platform, guide_config, agent, world_properties, item_labels, rules.get("currency") or {}, nodes,
+        actions, unavailable_actions,
+    )
+    guide_refs = {row["ref"] for row in action_guide.get("entries", [])}
     goal_refs = {
         ref for goal in goals for key in ("ready_behavior_refs", "support_behavior_refs")
         for ref in goal.get(key, [])
     }
-    visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in holding_refs | goal_refs]
+    visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in holding_refs | goal_refs | guide_refs]
     visible_unavailable = unavailable_actions[:24] + [
         row for row in unavailable_actions[24:] if row["ref"] in holding_refs
     ]
@@ -750,7 +760,12 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "world_property_labels": world_property_labels,
         "facilities": _facility_cards(platform, location_names, world_properties, world_property_labels),
         "ui": ui_settings,
-        "city_watch": city_watch(platform, agent, world_properties, ui_settings),
+        "street_scene": street_view,
+        "action_guide": action_guide,
+        "holding_reports": holding_reports(
+            platform, holdings, agent, world_properties, decision.get("world_time") or {}, nodes,
+        ),
+        "city_watch": city_watch(platform, agent, world_properties, ui_settings, nodes),
         "resident_count": resident_count,
         "alert_thresholds": alert_thresholds,
         "routes": routes,
@@ -1158,9 +1173,11 @@ class ControlService:
             )
             return {"status": "ok", "exchanges": exchanges}
 
-    def dialogue(self, speaker_id: str, listener_id: str, topic: str, message: str) -> dict[str, Any]:
-        result = self.platform.submit_dialogue(speaker_id, listener_id, topic, message)
+    def dialogue(self, speaker_id: str, listener_id: str, topic: str, message: str, *, offline: bool = False) -> dict[str, Any]:
+        result = self.platform.submit_dialogue(speaker_id, listener_id, topic, message, offline=offline)
         if result.get("status") == "accepted" and "reply" not in result:
+            if offline:
+                return {**result, "reply": {"status": "recorded"}}
             with self.platform.store.read_transaction():
                 repositories = self.platform.store.repositories
                 exchange = repositories.social.get_dialogue_exchange(result["dialogue_id"])

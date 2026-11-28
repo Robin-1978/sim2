@@ -208,17 +208,31 @@ class EventsRepository:
         ).fetchall()
         return [{"event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
 
-    def recent_events_by_types(self, event_types: list[str] | tuple[str, ...], *, limit: int = 20) -> list[dict[str, Any]]:
+    def recent_events_by_types(
+        self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
+        location_id: str | None = None, action_ids: list[str] | tuple[str, ...] = (),
+    ) -> list[dict[str, Any]]:
         """Return the newest events of the given types, newest first."""
 
         wanted = [str(item) for item in (event_types or []) if str(item)]
         if not wanted:
             return []
-        placeholders = ",".join("?" for _ in wanted)
+        clauses = [f"event_type IN ({','.join('?' for _ in wanted)})"]
+        parameters: list[Any] = list(wanted)
+        if actor_id is not None:
+            clauses.append("actor_id=?")
+            parameters.append(actor_id)
+        if location_id is not None:
+            clauses.append("json_extract(data_json,'$.location_id')=?")
+            parameters.append(location_id)
+        if action_ids:
+            clauses.append(f"json_extract(data_json,'$.action_id') IN ({','.join('?' for _ in action_ids)})")
+            parameters.extend(action_ids)
+        where = " AND ".join(clauses)
         rows = self.store.connection.execute(
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
-            f"WHERE event_type IN ({placeholders}) ORDER BY event_id DESC LIMIT ?",
-            (*wanted, max(1, min(int(limit), 200))),
+            f"WHERE {where} ORDER BY event_id DESC LIMIT ?",
+            (*parameters, max(1, min(int(limit), 200))),
         ).fetchall()
         return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
 

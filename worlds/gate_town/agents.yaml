@@ -1,0 +1,941 @@
+agents:
+- id: town_steward
+  name: 江遥
+  role: 水庭议事员
+  controller: llm
+  ultimate_goal: 守住口粮与采购预算，兑现已承诺的公共服务。
+  initial_bt_ids:
+  - refill_relief_fund
+  - buy_relief
+  - call_meeting
+  - charter_commons
+  - charter_trade
+  - charter_housing
+  - filter_water
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_town_steward
+  routine_bt_id: routine_town_steward
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: steward, stamina: 88, integrity: 100,
+    skill: 3}
+  inventory: {coin: 300, water: 1, meal: 1}
+  faction_ids:
+  - water_council
+  controller_fallback: bt
+- id: workshop_master
+  name: 唐真
+  role: 旧站工匠
+  controller: llm
+  ultimate_goal: 做耐用工具并培养能单独交工的学徒。
+  initial_bt_ids:
+  - forge_shift
+  - carry_shop_ore
+  - carry_shop_fuel
+  - repair_gate
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - carry_shop_fuel_resume
+  - carry_shop_fuel_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_workshop_master
+  routine_bt_id: routine_workshop_master
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: workshop, stamina: 88, integrity: 100,
+    skill: 3}
+  inventory: {coin: 300, water: 1, meal: 1}
+  faction_ids:
+  - north_guild
+  controller_fallback: bt
+- id: freight_broker
+  name: 白砾
+  role: 北棚经纪
+  controller: llm
+  ultimate_goal: 让小货主也有路走，守住自己签下的班次。
+  initial_bt_ids:
+  - haul_wholesale_resume
+  - haul_wholesale
+  - haul_report_delay
+  - carry_ore
+  - carry_shop_ore
+  - repair_gate
+  - carry_kitchen_fuel
+  - carry_grain
+  - haul_wholesale_resume
+  - haul_wholesale_return
+  - carry_ore_resume
+  - carry_ore_return
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel_return
+  - carry_grain_resume
+  - carry_grain_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_freight_broker
+  routine_bt_id: routine_freight_broker
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: broker, stamina: 88, integrity: 100,
+    skill: 3}
+  inventory: {coin: 300, water: 1, meal: 1}
+  faction_ids:
+  - north_guild
+  controller_fallback: bt
+- id: innkeeper
+  name: 梁照
+  role: 南巷东家
+  controller: llm
+  ultimate_goal: 留住夜班居民，让账上的钱能一直付出下一个班。
+  initial_bt_ids:
+  - carry_clinic_water
+  - carry_herbs
+  - cook_shift
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - carry_herbs_resume
+  - carry_herbs_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_innkeeper
+  routine_bt_id: routine_innkeeper
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: innkeeper, stamina: 88, integrity: 100,
+    skill: 3}
+  inventory: {coin: 300, water: 1, meal: 1}
+  faction_ids:
+  - south_mutual
+  controller_fallback: bt
+- id: farmer_heting
+  name: 何汀
+  role: 谷地耕户
+  controller: bt
+  ultimate_goal: 留住种谷和按季能够浇的水。
+  initial_bt_ids:
+  - donate_coop_relief
+  - sow_grain
+  - harvest_grain
+  - carry_grain
+  - harvest_herbs
+  - carry_grain_resume
+  - carry_grain_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_farmer_heting
+  routine_bt_id: routine_farmer_heting
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: farmer, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 145, water: 1, meal: 1, meal_ticket: 1}
+  faction_ids:
+  - field_coop
+- id: grower_xujie
+  name: 许芥
+  role: 药圃管种
+  controller: bt
+  ultimate_goal: 按过去的互助给秦医送草药。
+  initial_bt_ids:
+  - sow_herb
+  - harvest_herbs
+  - carry_herbs
+  - harvest_grain
+  - carry_herbs_resume
+  - carry_herbs_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_grower_xujie
+  routine_bt_id: routine_grower_xujie
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: grower, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - field_coop
+- id: water_yequ
+  name: 叶渠
+  role: 滤台工
+  controller: bt
+  ultimate_goal: 把水庭的净水与最低库存照看好。
+  initial_bt_ids:
+  - filter_water
+  - carry_court_fuel
+  - carry_kitchen_water
+  - carry_court_fuel_resume
+  - carry_court_fuel_return
+  - carry_kitchen_water_resume
+  - carry_kitchen_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_water_yequ
+  routine_bt_id: routine_water_yequ
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: waterer, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 145, water: 1, meal: 1, meal_ticket: 1}
+  faction_ids:
+  - field_coop
+- id: pump_sutao
+  name: 苏陶
+  role: 净水泵工
+  controller: bt
+  ultimate_goal: 把泵维护好，再攒钱向旧站学手艺。
+  initial_bt_ids:
+  - filter_water
+  - carry_court_fuel
+  - carry_clinic_water
+  - carry_court_fuel_resume
+  - carry_court_fuel_return
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_pump_sutao
+  routine_bt_id: routine_pump_sutao
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: pump, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 145, water: 1, meal: 1, meal_ticket: 1}
+  faction_ids:
+  - field_coop
+- id: wood_wuzhi
+  name: 伍枝
+  role: 松坳采薪工
+  controller: bt
+  ultimate_goal: 雨季前留一段可用林道，不把木都砍光。
+  initial_bt_ids:
+  - chop_fuel
+  - carry_court_fuel
+  - carry_kitchen_fuel
+  - carry_shop_fuel
+  - carry_court_fuel_resume
+  - carry_court_fuel_return
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel_return
+  - carry_shop_fuel_resume
+  - carry_shop_fuel_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_wood_wuzhi
+  routine_bt_id: routine_wood_wuzhi
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: wood, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 145, water: 1, meal: 1, meal_ticket: 1}
+  faction_ids:
+  - field_coop
+- id: carrier_ruansheng
+  name: 阮生
+  role: 北棚车夫
+  controller: bt
+  ultimate_goal: 把承诺的货交清，还能留点力气回家。
+  initial_bt_ids:
+  - haul_wholesale_resume
+  - haul_wholesale
+  - haul_report_delay
+  - carry_ore
+  - carry_grain
+  - carry_kitchen_fuel
+  - haul_wholesale_resume
+  - haul_wholesale_return
+  - carry_ore_resume
+  - carry_ore_return
+  - carry_grain_resume
+  - carry_grain_return
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_carrier_ruansheng
+  routine_bt_id: routine_carrier_ruansheng
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: carrier, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 145, water: 1, meal: 1, meal_ticket: 1}
+  faction_ids:
+  - north_guild
+- id: miner_guyan
+  name: 顾岩
+  role: 松坳矿工
+  controller: bt
+  ultimate_goal: 顾禾要有能按时领到的工钱。
+  initial_bt_ids:
+  - mine_shift
+  - carry_ore
+  - carry_shop_ore
+  - carry_ore_resume
+  - carry_ore_return
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_miner_guyan
+  routine_bt_id: routine_miner_guyan
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: miner, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 145, water: 1, meal: 1, meal_ticket: 1}
+  faction_ids:
+  - north_guild
+- id: miner_guhe
+  name: 顾禾
+  role: 矿袋搬运工
+  controller: bt
+  ultimate_goal: 攒下能跟阮生去外埠搬货的路费。
+  initial_bt_ids:
+  - carry_ore
+  - mine_shift
+  - carry_shop_ore
+  - carry_ore_resume
+  - carry_ore_return
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_miner_guhe
+  routine_bt_id: routine_miner_guhe
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - north_guild
+- id: loader_shiqi
+  name: 施齐
+  role: 货场装卸工
+  controller: bt
+  ultimate_goal: 在与姚齐竞争时确保计件工资有据可查。
+  initial_bt_ids:
+  - carry_ore
+  - carry_shop_ore
+  - carry_kitchen_fuel
+  - carry_ore_resume
+  - carry_ore_return
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_loader_shiqi
+  routine_bt_id: routine_loader_shiqi
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - north_guild
+- id: yard_yaoqi
+  name: 姚齐
+  role: 北棚验货员
+  controller: bt
+  ultimate_goal: 找一份工时稳定的活。
+  initial_bt_ids:
+  - carry_shop_ore
+  - carry_ore
+  - forge_shift
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - carry_ore_resume
+  - carry_ore_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_yard_yaoqi
+  routine_bt_id: routine_yard_yaoqi
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - north_guild
+- id: cook_xunlian
+  name: 荀莲
+  role: 炊坊主厨
+  controller: bt
+  ultimate_goal: 给夜班做得起热饭，愿接有现金保障的委托。
+  initial_bt_ids:
+  - cook_game_meat
+  - accept_promotion
+  - close_commission
+  - deliver_commission
+  - carry_commission_food
+  - cook_commission
+  - manage_food
+  - cook_upgraded_shift
+  - cook_shift
+  - carry_grain
+  - carry_grain_resume
+  - carry_grain_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_cook_xunlian
+  routine_bt_id: routine_cook_xunlian
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: cook, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - field_coop
+- id: server_mizhao
+  name: 米照
+  role: 食案配膳
+  controller: bt
+  ultimate_goal: 学够火候后摆自己的摊。
+  initial_bt_ids:
+  - cook_commission
+  - carry_grain
+  - carry_kitchen_water
+  - cook_shift
+  - carry_grain_resume
+  - carry_grain_return
+  - carry_kitchen_water_resume
+  - carry_kitchen_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_server_mizhao
+  routine_bt_id: routine_server_mizhao
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: server, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - field_coop
+- id: host_hefeng
+  name: 何风
+  role: 南巷清扫工
+  controller: bt
+  ultimate_goal: 合理轮班才有钱租一张长住床。
+  initial_bt_ids:
+  - restock_inn
+  - carry_clinic_water
+  - carry_kitchen_water
+  - carry_court_fuel
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - carry_kitchen_water_resume
+  - carry_kitchen_water_return
+  - carry_court_fuel_resume
+  - carry_court_fuel_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_host_hefeng
+  routine_bt_id: routine_host_hefeng
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - south_mutual
+- id: clerk_xuwen
+  name: 许闻
+  role: 旅床登记员
+  controller: bt
+  ultimate_goal: 帮同乡过第一夜，和许芥互相照顾。
+  initial_bt_ids:
+  - carry_herbs
+  - carry_clinic_water
+  - carry_kitchen_water
+  - carry_herbs_resume
+  - carry_herbs_return
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - carry_kitchen_water_resume
+  - carry_kitchen_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_clerk_xuwen
+  routine_bt_id: routine_clerk_xuwen
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - south_mutual
+- id: orderly_fenghe
+  name: 冯禾
+  role: 诊所照护员
+  controller: bt
+  ultimate_goal: 给病患找一条更短的路。
+  initial_bt_ids:
+  - carry_herbs
+  - carry_clinic_water
+  - brew_shift
+  - carry_herbs_resume
+  - carry_herbs_return
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_orderly_fenghe
+  routine_bt_id: routine_orderly_fenghe
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - south_mutual
+- id: medic_qinyi
+  name: 秦医
+  role: 南巷医生
+  controller: bt
+  ultimate_goal: 用真正入库的药维持诊所，也想培养帮手。
+  initial_bt_ids:
+  - brew_shift
+  - carry_herbs
+  - carry_clinic_water
+  - carry_herbs_resume
+  - carry_herbs_return
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_medic_qinyi
+  routine_bt_id: routine_medic_qinyi
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - south_mutual
+- id: grocer_luxian
+  name: 陆弦
+  role: 早市摊主
+  controller: bt
+  ultimate_goal: 让小铺也能在商会里说得上话。
+  initial_bt_ids:
+  - carry_grain
+  - carry_kitchen_fuel
+  - carry_kitchen_water
+  - carry_grain_resume
+  - carry_grain_return
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel_return
+  - carry_kitchen_water_resume
+  - carry_kitchen_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_grocer_luxian
+  routine_bt_id: routine_grocer_luxian
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: grocer, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - field_coop
+- id: carpenter_songqiao
+  name: 宋桥
+  role: 修棚木匠
+  controller: bt
+  ultimate_goal: 自己不被欠工钱，也能有人代班。
+  initial_bt_ids:
+  - forge_shift
+  - carry_shop_fuel
+  - carry_shop_ore
+  - carry_shop_fuel_resume
+  - carry_shop_fuel_return
+  - carry_shop_ore_resume
+  - carry_shop_ore_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_carpenter_songqiao
+  routine_bt_id: routine_carpenter_songqiao
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: carpenter, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - north_guild
+- id: accountant_zhengluo
+  name: 郑洛
+  role: 公账核算员
+  controller: bt
+  ultimate_goal: 让应交货、实际验收和应付账单对得上。
+  initial_bt_ids:
+  - carry_kitchen_water
+  - carry_grain
+  - carry_clinic_water
+  - carry_kitchen_water_resume
+  - carry_kitchen_water_return
+  - carry_grain_resume
+  - carry_grain_return
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_accountant_zhengluo
+  routine_bt_id: routine_accountant_zhengluo
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: accountant, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - water_council
+- id: watch_shenmang
+  name: 沈芒
+  role: 值夜巡守
+  controller: bt
+  ultimate_goal: 保护货架与晚归的人，愿作争议的证人。
+  initial_bt_ids:
+  - carry_ore
+  - carry_court_fuel
+  - carry_clinic_water
+  - carry_ore_resume
+  - carry_ore_return
+  - carry_court_fuel_resume
+  - carry_court_fuel_return
+  - carry_clinic_water_resume
+  - carry_clinic_water_return
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_watch_shenmang
+  routine_bt_id: routine_watch_shenmang
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: watch, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 180, water: 1, meal: 1}
+  faction_ids:
+  - water_council
+- id: bank_broker_qiaosui
+  name: 乔穗
+  role: 芦岸行商
+  controller: bt
+  ultimate_goal: 用谷和柴换回芦岸需要的修具与药。
+  initial_bt_ids:
+  - redeem_reed_bed
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_bank_broker_qiaosui
+  routine_bt_id: routine_bank_broker_qiaosui
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: reed_bank, home_location: reed_bank, status: idle, profession: reed_broker, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 0, water: 1, meal: 1}
+  faction_ids: []
+- id: bay_broker_wenlu
+  name: 闻鹭
+  role: 石湾货栈掌柜
+  controller: bt
+  ultimate_goal: 愿为准时交货的货主续签。
+  initial_bt_ids:
+  - redeem_bay_bed
+  - drink
+  - eat
+  - stay_at_player_inn
+  - ration_water
+  - ration_meal
+  - seek_water
+  - claim_prepaid_meal
+  - refund_meal
+  - seek_meal
+  - medicine
+  - seek_medicine
+  - sleep
+  - rest
+  - routine_bay_broker_wenlu
+  routine_bt_id: routine_bay_broker_wenlu
+  traits: {pragmatic: 0.55, cooperative: 0.5}
+  needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
+  initial_state: {location_id: stone_bay, home_location: stone_bay, status: idle, profession: bay_broker, stamina: 88, integrity: 100,
+    skill: 1}
+  inventory: {coin: 0, water: 1, meal: 1}
+  faction_ids: []

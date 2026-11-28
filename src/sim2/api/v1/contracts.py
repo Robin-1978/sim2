@@ -198,6 +198,8 @@ class PlayerViewV1(ProjectionModel):
     nearby_participants: list[dict[str, Any]] = Field(default_factory=list)
     resident_count: int = 0
     city_watch: dict[str, Any] = Field(default_factory=dict)
+    action_guide: dict[str, Any] = Field(default_factory=dict)
+    holding_reports: dict[str, Any] = Field(default_factory=dict)
     recent_dialogue: list[dict[str, Any]] = Field(default_factory=list)
 
 

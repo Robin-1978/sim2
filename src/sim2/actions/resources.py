@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, TYPE_CHECKING
 
 from ..world.execution_recipes import execution_recipe
@@ -59,6 +60,13 @@ class ResourceLedger:
                 continue
             elif key == "item_quantity_parameter":
                 continue
+            elif isinstance(value, str) and value.startswith("world."):
+                property_id = value.removeprefix("world.")
+                world = self.store.repositories.metadata.get("world_properties", {}) or {}
+                price = world.get(property_id)
+                if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0 or int(price) != price:
+                    return False, f"invalid price for {property_id}", []
+                required.append((str(key), float(price), "auto"))
             elif isinstance(value, (int, float)):
                 required.append((str(key), float(value), "auto"))
         inventory = dict(agent.get("inventory") or {})

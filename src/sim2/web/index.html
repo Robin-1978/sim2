@@ -45,6 +45,7 @@
         <div id="holdings-treasury"></div>
       </header>
       <div id="holdings-task" class="panel holdings-task hidden" role="status"></div>
+      <nav id="holdings-tabs" class="holdings-tabs hidden" aria-label="选择产业"></nav>
       <div id="holdings-grid" class="holdings-grid"></div>
     </section>
     <aside id="character-screen" class="left-rail" aria-label="角色">
@@ -117,6 +118,10 @@
         <div class="street-city">
           <div class="street-heading"><h2>城中近况</h2></div>
           <ul id="city-signals" class="city-signals"></ul>
+          <details id="city-districts" class="hidden">
+            <summary>各处谁在忙</summary>
+            <ul id="city-district-list" class="city-signals"></ul>
+          </details>
           <details id="city-milestones">
             <summary>最近发生的事</summary>
             <ol id="city-milestone-list"></ol>
@@ -140,6 +145,9 @@
             <span id="scene-eyebrow" class="eyebrow">你在这里</span>
             <h2 id="scene-title">—</h2>
             <p id="scene-description">—</p>
+            <p id="scene-reaction" class="scene-reaction hidden"></p>
+            <div id="scene-encounter" class="scene-encounter hidden"></div>
+            <a id="scene-guide" class="scene-guide hidden" href="#action-guide">看买卖与工程</a>
             <div id="scene-tags" class="badge-row"></div>
           </div>
           <button id="open-map" class="scene-map-button" type="button" title="查看世界地图">
@@ -160,6 +168,7 @@
           <p id="opportunity-blocker" class="opportunity-blocker hidden"></p>
         </section>
         <div class="scene-footer">
+          <section id="scene-moments" class="scene-moments hidden" aria-label="刚才这里发生的事"></section>
           <div class="scene-section">
             <span class="scene-label">附近的人</span>
             <div id="scene-people" class="people-row"></div>
@@ -210,6 +219,12 @@
       </section>
 
       <section class="panel actions-panel">
+        <section id="action-guide" class="action-guide hidden" aria-labelledby="action-guide-title" tabindex="-1">
+          <h2 id="action-guide-title">你想做什么？</h2>
+          <div id="action-guide-groups" class="segmented" aria-label="按目的查看"></div>
+          <div id="action-guide-list"></div>
+          <button id="action-guide-more" class="text-button hidden" type="button"></button>
+        </section>
         <div class="panel-title actions-heading">
           <h2>选择行动</h2>
           <div id="action-filters" class="segmented" role="tablist" aria-label="行动筛选"></div>
@@ -426,8 +441,8 @@
       <div class="drawer-section">
         <div class="panel-title"><h3>同步推进</h3><span id="runtime-pill" class="pill">手动世界</span></div>
         <button id="settings-refresh" class="button ghost" type="button">刷新世界状态</button>
-        <p class="hint">手动行动会以同一个世界 tick 推进 NPC 决策。这里可以选择推进所用模型。</p>
-        <label>同步推进模型<select id="settings-provider" class="compact-select"></select></label>
+        <label>世界如何推进<select id="settings-provider" class="compact-select" aria-describedby="provider-detail"></select></label>
+        <p id="provider-detail" class="hint"></p>
         <div class="form-row">
           <button id="runtime-start" class="button primary" type="button">开始自动运行</button>
           <button id="runtime-pause" class="button ghost" type="button">暂停</button>
@@ -439,6 +454,7 @@
           <button id="runtime-step" class="button ghost" type="button">单步推进</button>
         </div>
         <p id="runtime-detail" class="hint">—</p>
+        <p id="daily-model-requests" class="hint hidden"></p>
       </div>
       <div class="drawer-section">
         <h3>世界编辑器</h3>
@@ -486,6 +502,7 @@
             <span id="character-status" class="eyebrow">人物</span>
             <h2 id="character-name">—</h2>
             <p id="character-location" class="hint">—</p>
+            <p id="character-controller" class="hint hidden"></p>
             <p id="character-intent" class="character-intent hidden"></p>
           </div>
         </div>

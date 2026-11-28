@@ -13,6 +13,7 @@ import httpx
 from .config import DEFAULT_MAX_AGENT_ITERATIONS, DEFAULT_MAX_COMPLETION_TOKENS, DEFAULT_MAX_READ_TOOL_CALLS, LLMConfig, ProviderConfig
 from .adapters import ModelProtocolError, resolve_adapter
 from .budget import ContextBudgetExceeded, request_metrics
+from .request_budget import charge_gateway_attempt
 
 
 class LLMProvider(Protocol):
@@ -81,6 +82,7 @@ class OpenAICompatibleProvider:
             raise RuntimeError(f"LLM provider cooldown active; retry after {remaining:.1f}s")
         attempts = max(0, int(self.config.max_retries))
         for attempt in range(attempts + 1):
+            charge_gateway_attempt()
             try:
                 response = httpx.post(
                     url,

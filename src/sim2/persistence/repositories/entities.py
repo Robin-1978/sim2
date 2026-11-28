@@ -17,29 +17,46 @@ class EntitiesRepository:
     def sync_world_property_from_resource(self, entity_id: str, amount: Any) -> dict[str, Any] | None:
         """Keep a shared resource and configured world-property projections equal."""
 
-        if not isinstance(amount, (int, float)) or isinstance(amount, bool):
-            return None
+        _, changes = self.sync_world_properties_from_resources({entity_id: amount})
+        if changes:
+            return changes[0] if len(changes) == 1 else {"projections": changes}
+        return None
+
+    def sync_world_properties_from_resources(self, amounts: dict[str, Any]) -> tuple[dict, list[dict]]:
+        """Reconcile a resource snapshot in one read and one metadata write."""
+
         properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         mappings = rules.get("resource_property_projections", {}) if isinstance(rules, dict) else {}
-        keys = [str(entity_id)]
-        if isinstance(mappings, dict):
-            configured = mappings.get(str(entity_id))
+        changes = []
+        for entity_id, amount in amounts.items():
+            if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+                continue
+            keys = [str(entity_id)]
+            configured = mappings.get(str(entity_id)) if isinstance(mappings, dict) else None
             if isinstance(configured, str):
                 keys.append(configured)
             elif isinstance(configured, list):
                 keys.extend(str(item) for item in configured if str(item))
-        changes = []
-        for key in dict.fromkeys(keys):
-            if key not in properties or properties.get(key) == amount:
-                continue
-            before = properties.get(key)
-            properties[key] = amount
-            changes.append({"world_property": key, "before": before, "after": amount})
-        if not changes:
-            return None
-        self.store.repositories.metadata.set("world_properties", properties)
-        return changes[0] if len(changes) == 1 else {"projections": changes}
+            for key in dict.fromkeys(keys):
+                if key in properties and properties[key] != amount:
+                    changes.append({"world_property": key, "before": properties[key], "after": amount})
+                    properties[key] = amount
+        if changes:
+            self.store.repositories.metadata.set("world_properties", properties)
+        return properties, changes
+
+    def resource_amounts(self) -> dict[str, int | float]:
+        rows = self.store.connection.execute(
+            "SELECT id,data_json FROM entity WHERE entity_type='resource' ORDER BY id",
+        )
+        result = {}
+        for row in rows:
+            data = json.loads(row["data_json"])
+            amount = data.get("amount", (data.get("initial_state") or {}).get("quantity"))
+            if isinstance(amount, (int, float)):
+                result[row["id"]] = amount
+        return result
 
     def put_entity(self, entity_id: str, entity_type: str, name: str, data: dict[str, Any]) -> None:
         self.store.connection.execute(
@@ -81,6 +98,15 @@ class EntitiesRepository:
             (from_id, max(1, min(int(limit), 50))),
         ).fetchall()
         return [{"person": row["to_id"], "relation": row["relation_type"], **json.loads(row["data_json"])} for row in rows]
+
+    def relationship_strength(self, source_id: str, target_id: str, relation: str) -> float:
+        row = self.store.connection.execute(
+            "SELECT data_json FROM relationship WHERE from_id=? AND to_id=? AND relation_type=?",
+            (source_id, target_id, relation),
+        ).fetchone()
+        data = json.loads(row["data_json"]) if row else {}
+        value = data.get("relation_strength", data.get("value", 0))
+        return float(value) if isinstance(value, (int, float)) else 0
 
     def get_related_relationships(self, entity_id: str, *, limit: int = 8) -> list[dict[str, Any]]:
         rows = self.store.connection.execute(

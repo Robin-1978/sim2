@@ -143,6 +143,17 @@ class WorldChangeValidationMixin:
         valid, message = self.rule_compiler.validate(dict(proposal["rule"]))
         if not valid:
             return self._reject(submission, message, "rule_schema")
+        rules = self.store.repositories.metadata.get("rules", {}) or {}
+        permitted = rules.get("generated_rule_effects") or []
+        if submission.origin_role == "god" and permitted:
+            effect_type = self.rule_compiler.compile(proposal["rule"])["effect"]["type"]
+            if effect_type not in permitted:
+                return self._reject(
+                    submission,
+                    "This world requires God rules with an executable effect: " + ", ".join(permitted)
+                    + ". Use a linked executable action and behavior for budget or inventory commitments.",
+                    "rule_effect_unenforced",
+                )
         conditions_valid, conditions_message = self.rule_compiler.validate_declared_conditions(
             dict(proposal["rule"]), list(proposal.get("conditions") or [])
         )
@@ -282,6 +293,14 @@ class WorldChangeValidationMixin:
             return None
         proposal = submission.proposal
         property_name = str(proposal["property"])
+        rules = self.store.repositories.metadata.get("rules", {}) or {}
+        currency = rules.get("currency") or {}
+        if property_name in (currency.get("accounts") or []):
+            return self._reject(
+                submission,
+                "A recorded cash account can only change through a funded action or settlement.",
+                "cash_account_settlement_required",
+            )
         current_properties = self.store.repositories.metadata.get("world_properties", {}) or {}
         value, type_error = _coerce_property_value(current_properties.get(property_name), proposal.get("value"), property_name)
         if type_error is not None:

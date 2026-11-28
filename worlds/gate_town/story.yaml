@@ -1,0 +1,68 @@
+emergent_source_event_types:
+- town.wild_goods_sold
+- town.game_cooked
+- town.inn_restocked
+- town.inn_policy
+- town.food_delivered
+- town.ore_delivered
+- town.stay_settled
+- town.delegation
+- town.freight_delay
+- town.freight_returned
+- town.management_settled
+- town.construction
+- town.cross_town_trade
+- town.charter_signed
+- town.shortage
+- town.relief_fulfilled
+- town.apprenticed
+- town.resident_promoted
+- town.housing_reserved
+- town.stay_expired
+- town.season_closed
+- place.discovered
+- entity.created
+- world.location.created
+- definition.registered
+- story.beat.completed
+context_events:
+- town.wild_goods_sold
+- town.game_cooked
+- town.inn_restocked
+- town.inn_policy
+- town.food_delivered
+- town.ore_delivered
+- town.stay_settled
+- town.delegation
+- town.freight_delay
+- town.freight_returned
+- town.management_settled
+- town.construction
+- town.cross_town_trade
+- town.charter_signed
+- town.shortage
+- town.relief_fulfilled
+- town.apprenticed
+- town.resident_promoted
+- town.housing_reserved
+- town.stay_expired
+- town.season_closed
+context_properties:
+  season_number: 当前季数
+  first_food: 首班饭是否已实付
+  first_freight: 首车矿是否已实付
+  first_stay: 旅客是否已实际入住并结清
+  public_cash: 公共可用现金（分）
+  public_food: 公仓饭食
+  water_stock: 公仓净水
+  inn_beds: 旅床可用量
+  town_charter: 议约（1 公粮，2 货运，3 住房）
+  gate_status: 门况
+  manager_shifts: 已结清的代管班次
+  inn_paid_stays: 平日已经付费入住的位次
+  kitchen_game: 炊坊目前已收的猎肉
+  wild_herbs: 芦田边的野生药草
+narrative_claim_guard:
+  source_event_types: [entity.created, world.location.created]
+  terms: [已就位, 已完工, 已入住, 已开工, 已拨款, 已到仓, 已到账, 已经结清, 已可领用]
+beats: []

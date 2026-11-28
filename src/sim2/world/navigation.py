@@ -177,7 +177,13 @@ def movement_speed(store: Any, agent: dict[str, Any] | None = None, parameters: 
 def route_minutes(store: Any, origin_id: str | None, destination_id: str | None, *, agent: dict[str, Any] | None = None, parameters: dict[str, Any] | None = None) -> int:
     """Convert weighted route distance to actor-specific simulated minutes."""
 
-    distance = route_distance(store, origin_id, destination_id)
+    return travel_minutes_for_distance(store, route_distance(store, origin_id, destination_id), agent=agent, parameters=parameters)
+
+
+def travel_minutes_for_distance(store: Any, distance: float, *, agent: dict[str, Any] | None = None,
+                                parameters: dict[str, Any] | None = None) -> int:
+    """Convert a proposed or existing route distance using the travel rules."""
+
     if distance <= 0:
         return 0
     rules = store.repositories.metadata.get("rules", {}) or {}

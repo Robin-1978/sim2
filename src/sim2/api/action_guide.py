@@ -1,0 +1,102 @@
+"""Player-facing purposes and quotes for world-authored action guides."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..world.navigation import route_minutes, travel_minutes_for_distance
+
+
+def _bundle(action: dict[str, Any], world: dict[str, Any], items: dict[str, str]) -> dict[str, float]:
+    bundle = {}
+    for item, amount in (action.get("costs", {}).get("reserve") or {}).items():
+        if isinstance(amount, str) and amount.startswith("world."):
+            amount = world.get(amount.removeprefix("world."))
+        if item in items and isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0:
+            bundle[item] = amount
+    return bundle
+
+
+def _receives(action: dict[str, Any]) -> dict[str, float]:
+    bundle: dict[str, float] = {}
+    for effect in action.get("effects") or []:
+        item, amount = effect.get("item"), effect.get("quantity")
+        if effect.get("type") == "inventory_add" and item and isinstance(amount, (int, float)):
+            bundle[item] = bundle.get(item, 0) + amount
+    return bundle
+
+
+def build_action_guide(
+    platform: Any, config: dict[str, Any], player: dict[str, Any], world: dict[str, Any],
+    items: dict[str, str], currency: dict[str, Any], visible_places: dict[str, Any],
+    actions: list[dict[str, Any]], unavailable: list[dict[str, Any]],
+) -> dict[str, Any]:
+    if not config:
+        return {}
+    store = platform.store
+    definitions = {row["id"]: row for row in store.repositories.entities.get_definitions("action_def")}
+    ready = {row["ref"]: row for row in actions}
+    reasons = {row["ref"]: row["reasons"] for row in unavailable}
+    money = currency.get("item")
+    unit = currency.get("label")
+
+    def bundle_text(bundle: dict[str, float]) -> str:
+        return "、".join(f"{n:g} {unit if item == money and unit else items.get(item, item)}"
+                        for item, n in bundle.items())
+
+    entries = []
+    for spec in config.get("entries", []):
+        if any(place not in visible_places for place in spec["places"]):
+            continue
+        ref = f"behavior:{spec['behavior']}"
+        steps = [definitions.get(action_id, {}) for action_id in spec["actions"]]
+        done = bool(spec.get("done_when")) and platform.conditions.evaluate(spec["done_when"], agent=player, world=world)
+        row = {
+            "ref": ref, "group": spec["group"], "label": spec["label"], "button": spec["button"],
+            "purpose": spec["purpose"], "receipt": spec.get("receipt", ""),
+            "places": [visible_places[place]["name"] for place in spec["places"]],
+            "terms": [], "related": [f"behavior:{key}" for key in spec.get("related", [])],
+            "reasons": reasons.get(ref, [])[:3], "done": done,
+            "time": ready.get(ref, {}).get("time", ""),
+        }
+        given = [_bundle(step, world, items) for step in steps]
+        taken = [_receives(step) for step in steps]
+        for index, (cost, payment) in enumerate(zip(given, taken)):
+            row["terms"].append({
+                "place": row["places"][index] if len(steps) > 1 else "",
+                "give": bundle_text(cost), "get": bundle_text(payment),
+            })
+        if spec.get("purchase") and len(steps) == 1:
+            purchase = definitions.get(spec["purchase"], {})
+            purchase_price = _bundle(purchase, world, items).get(money)
+            purchase_yield = _receives(purchase)
+            for item, sale_amount in given[0].items():
+                units = purchase_yield.get(item)
+                if units and sale_amount % units == 0 and purchase_price and money in taken[0]:
+                    cost = purchase_price * (sale_amount / units)
+                    row["resale"] = {"cost": cost, "revenue": taken[0][money],
+                                     "margin": taken[0][money] - cost, "unit": unit}
+                    break
+        if len(steps) == 2 and money in given[0] and money in taken[1]:
+            row["resale"] = {"cost": given[0][money], "revenue": taken[1][money],
+                             "margin": taken[1][money] - given[0][money], "unit": unit}
+        edit = next((effect for effect in steps[-1].get("effects", [])
+                     if effect.get("type") == "route_edit" and effect.get("distance")), None)
+        crossing = definitions.get(spec.get("crossing"), {})
+        if edit or crossing:
+            origin = edit["from"] if edit else spec["places"][0]
+            destination = edit["to"] if edit else next(
+                (effect.get("location_id") for effect in crossing.get("effects", [])
+                 if effect.get("type") == "location_set"), None,
+            )
+            if origin in visible_places and destination in visible_places:
+                old = route_minutes(store, origin, destination, agent=player)
+                new = (min(old, travel_minutes_for_distance(store, edit["distance"], agent=player))
+                       if edit else crossing["duration"]["minutes"])
+                row["route"] = {"from": visible_places[origin]["name"], "to": visible_places[destination]["name"],
+                                "before": old, "after": new, "fee": bundle_text(_bundle(crossing, world, items))}
+                if crossing:
+                    row["route"].update({"usual_label": spec.get("usual_label", "普通路线"),
+                                         "crossing_label": spec.get("crossing_label", "捷径")})
+        entries.append(row)
+    return {"groups": config.get("groups", {}), "entries": entries}

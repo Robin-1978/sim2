@@ -1141,9 +1141,10 @@ def upgrade_instance(
         next_setting.update(instance_setting)
         fingerprint = config_hash(config_dir, artwork)
         next_evolution = normalize_evolution_config(load_yaml(config_dir, "evolution.yaml", {"roles": {}}) or {"roles": {}})
+        configured_attributes = load_yaml(config_dir, "attributes.yaml", {}).get("attributes", [])
         attribute_labels = {
             item["id"]: item["label"]
-            for item in load_yaml(config_dir, "attributes.yaml", {}).get("attributes", [])
+            for item in configured_attributes
             if item.get("label")
         }
         counts: dict[str, int] = {}
@@ -1154,10 +1155,11 @@ def upgrade_instance(
                 store.repositories.artwork.replace(artwork_blobs)
             store.repositories.metadata.set("rules", next_rules)
             attributes = store.repositories.metadata.get("attributes", []) or []
+            existing_attribute_ids = {attr.get("id") for attr in attributes}
             store.repositories.metadata.set("attributes", [
                 {**attr, "label": attribute_labels[attr["id"]]} if attr.get("id") in attribute_labels else attr
                 for attr in attributes
-            ])
+            ] + [attr for attr in configured_attributes if attr.get("id") not in existing_attribute_ids])
             store.repositories.metadata.set("story", load_yaml(config_dir, "story.yaml", {}))
             for role, prompt in _package_prompts(config_dir).items():
                 store.repositories.memory.put_prompt(role, prompt)

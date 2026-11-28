@@ -67,7 +67,7 @@ export function renderPeopleActivity() {
         ? `${activity.status === "completed" ? "完成" : activity.status === "started" ? "开始" : "中断"} · ${activity.behavior || "行动"}`
         : (activity.label || "世界变化");
       copy.append(el("strong", "", `${actor} ${label}`));
-      const detail = person?.profile || translateNarrative(String(activity.reason || activity.summary || "").trim());
+      const detail = translateNarrative(String(activity.reason || activity.summary || "").trim());
       if (detail) copy.append(el("p", "", detail));
       row.append(copy);
       root.append(row);
@@ -128,6 +128,10 @@ export function updateCharacterSheet(person) {
       ? `${place} · 还剩 ${Math.ceil(remaining)} 分钟`
       : place;
     $("character-status").textContent = personActivityLine(person);
+    const controller = $("character-controller");
+    const label = { llm: "关键人物 · 可用模型决策", bt: "居民 · 按行为规则行动" };
+    controller.textContent = state.view?.street_scene?.phase ? label[person?.controller] || "" : "";
+    controller.classList.toggle("hidden", !controller.textContent);
     const relationshipCard = $("character-relationship");
     const relationship = (state.view?.relationships || []).find((item) => item.person === person?.id);
     relationshipCard?.classList.toggle("hidden", !relationship);

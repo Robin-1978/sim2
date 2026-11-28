@@ -19,8 +19,9 @@ export function renderTask() {
     const total = Math.max(1, Number(task.total_minutes || state.taskTotal || baseRemaining || 1));
     $("task-name").textContent = task.bt || "行动中";
     const provider = selectedProvider();
+    const providerLabel = provider === "offline" ? "仅规则推进" : provider;
     const manualHint = state.runtime?.running ? "" : " · 手动模式：点“推进到完成”走完剩余时间";
-    const advancingHint = state.advancing ? ` · 同步推进世界${provider ? `（${provider}）` : ""}` : manualHint;
+    const advancingHint = state.advancing ? ` · 同步推进世界${providerLabel ? `（${providerLabel}）` : ""}` : manualHint;
     const estimate = live && remaining === 0 ? "正在结算余下步骤" : `预计还需 ${remaining} 分钟`;
     $("task-detail").textContent = `${task.action || "推进中"} · ${estimate}${advancingHint}`;
     const ratio = Number(task.progress);
@@ -72,7 +73,133 @@ export function actionCategory(action) {
   }
 
 
+function guideEntry(ref) {
+    return (state.view?.action_guide?.entries || []).find((entry) => entry.ref === ref);
+}
+
+
+function guideTerms(entry) {
+    return entry.terms.map(({ place, give, get }) => {
+      const exchange = [give && `交付 ${give}`, get && `得到 ${get}`].filter(Boolean).join(" · ");
+      return [place, exchange].filter(Boolean).join(" · ");
+    }).filter(Boolean);
+}
+
+
+function guideLink(ref) {
+    const entry = guideEntry(ref);
+    if (!entry) return null;
+    const button = el("button", "text-button guide-link", entry.label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      state.guideGroup = entry.group;
+      state.guideExpanded = true;
+      renderActionGuide();
+      const row = $(`guide-${ref}`);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "center" });
+    });
+    return button;
+}
+
+
+function renderActionGuide() {
+    const root = $("action-guide");
+    const guide = state.view?.action_guide || {};
+    const entries = guide.entries || [];
+    const groups = [...new Set(entries.map(entry => entry.group))].map(key => [key, guide.groups[key]]);
+    root.classList.toggle("hidden", !groups.length);
+    $("scene-guide").classList.toggle("hidden", !groups.length);
+    if (!groups.length) return;
+    if (!groups.some(([key]) => key === state.guideGroup)) {
+      state.guideGroup = groups[0][0];
+      state.guideExpanded = false;
+    }
+    const groupRoot = $("action-guide-groups");
+    groupRoot.replaceChildren();
+    for (const [key, label] of groups) {
+      const selected = key === state.guideGroup;
+      const button = el("button", `segment${selected ? " active" : ""}`, label);
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(selected));
+      button.addEventListener("click", () => {
+        state.guideGroup = key;
+        state.guideExpanded = false;
+        renderActionGuide();
+        $("action-guide-groups").querySelector(".active")?.focus();
+      });
+      groupRoot.append(button);
+    }
+    const visible = entries.filter(entry => entry.group === state.guideGroup);
+    const actions = new Map((state.view?.actions || []).map(action => [action.ref, action]));
+    const task = state.view?.active_task;
+    const list = $("action-guide-list");
+    list.replaceChildren();
+    for (const entry of state.guideExpanded ? visible : visible.slice(0, 3)) {
+      const row = el("article", "action-guide-row");
+      row.id = `guide-${entry.ref}`;
+      row.tabIndex = -1;
+      const heading = el("div", "action-guide-heading");
+      heading.append(el("strong", "", entry.label));
+      if (entry.done) heading.append(el("span", "badge accent", "已完成"));
+      row.append(heading);
+      if (entry.terms.length === 1) row.append(el("small", "guide-place", entry.places[0]));
+      row.append(el("p", "guide-purpose", entry.purpose));
+      const route = entry.route;
+      if (route) {
+        const trip = route.fee
+          ? `${route.usual_label} ${route.before} 分钟 · ${route.crossing_label} ${route.after} 分钟（${route.fee} / 单程）`
+          : entry.done
+            ? `已通车 · 单程 ${route.before} 分钟`
+            : `修路前 ${route.before} 分钟 → 修好后 ${route.after} 分钟`;
+        row.append(el("p", "guide-terms", `${route.from} → ${route.to} · ${trip}`));
+      }
+      if (!entry.done) {
+        for (const term of guideTerms(entry)) row.append(el("p", "guide-terms", term));
+        if (entry.resale) {
+          const { cost, revenue, margin, unit } = entry.resale;
+          const price = entry.terms.length > 1 ? "" : `进货 ${cost} ${unit} · 卖出 ${revenue} ${unit} · `;
+          const gross = margin < 0 ? `货差亏 ${Math.abs(margin)}` : `货差 ${margin > 0 ? "+" : ""}${margin}`;
+          row.append(el("p", "guide-terms guide-margin", `${price}${gross} ${unit}（未计路费）`));
+        }
+      }
+      const action = actions.get(entry.ref);
+      if (action && !entry.done) {
+        const footer = el("div", "action-guide-heading");
+        const button = el("button", "button ghost", entry.button);
+        button.type = "button";
+        button.disabled = state.busy || Boolean(task?.bt || task?.action);
+        button.addEventListener("click", () => beginAction(action, button));
+        footer.append(button);
+        if (entry.time) footer.append(el("small", "guide-place", translateTime(entry.time)));
+        row.append(footer);
+      } else if (!entry.done) {
+        const reasons = entry.reasons.map(humanizeReason).filter(Boolean);
+        row.append(el("p", "guide-unavailable",
+          reasons.join(" · ") || (task?.bt || task?.action ? "先完成手上的行动" : "当前无法办理")));
+      }
+      const links = entry.related.map(guideLink).filter(Boolean);
+      if (links.length) {
+        const related = el("div", "guide-related");
+        related.append(...links);
+        row.append(related);
+      }
+      list.append(row);
+    }
+    const more = $("action-guide-more");
+    more.classList.toggle("hidden", visible.length <= 3);
+    more.setAttribute("aria-expanded", String(state.guideExpanded));
+    more.textContent = state.guideExpanded ? "收起" : `本类还有 ${visible.length - 3} 项`;
+    more.onclick = () => {
+      state.guideExpanded = !state.guideExpanded;
+      renderActionGuide();
+    };
+}
+
+
 export function actionButtonLabel(category, action) {
+    const guide = guideEntry(action.ref);
+    if (guide) return guide.button;
     if (category === "移动") return "前往";
     if (category === "采集") return "开始采集";
     if (category === "制作") return "开始制作";
@@ -164,7 +291,10 @@ function renderOpportunity(opportunity) {
     const metrics = $("opportunity-metrics");
     renderMetrics(metrics, presentation.metrics);
     metrics.classList.toggle("hidden", !metrics.childElementCount);
-    $("opportunity-brief").textContent = goal.summary;
+    const offers = state.view.street_scene?.offers || {};
+    const brief = $("opportunity-brief");
+    brief.textContent = goal.summary;
+    brief.classList.toggle("hidden", choices.length > 0 && choices.every(action => offers[action.ref]?.message));
     if (!choices.length && presentation.blocker) {
       blocker.textContent = presentation.blocker;
       blocker.classList.remove("hidden");
@@ -180,12 +310,22 @@ function renderOpportunity(opportunity) {
       const button = el("button", "opportunity-choice");
       button.type = "button";
       button.disabled = state.busy;
+      const title = action.choice || action.name || "行动";
+      const offer = offers[action.ref];
+      if (offer) {
+        button.classList.add("street-offer");
+        button.setAttribute("aria-label", title);
+        button.append(el("span", "street-offer-author", offer.author));
+      }
       const head = el("span", "opportunity-choice-head");
-      head.append(el("strong", "", action.choice || action.name || "行动"));
+      head.append(el("strong", "", title));
       head.append(el("span", "opportunity-arrow", "→"));
       head.lastChild.setAttribute("aria-hidden", "true");
       button.append(head);
-      button.append(el("span", "opportunity-choice-detail", action.summary || action.purpose || ""));
+      if (offer?.message) button.append(el("span", "street-offer-message", offer.message));
+      const guide = guideEntry(action.ref);
+      button.append(el("span", "opportunity-choice-detail",
+        guide ? guideTerms(guide).join(" / ") : action.summary || action.purpose || ""));
       button.append(el("small", "", translateTime(action.time || "时间未知")));
       button.addEventListener("click", () => beginAction(action, button));
       list.append(button);
@@ -198,6 +338,7 @@ export function renderActions() {
     const actions = Array.isArray(view?.actions) ? view.actions : [];
     const opportunity = activeOpportunity();
     renderOpportunity(opportunity);
+    renderActionGuide();
     const filterRoot = $("action-filters");
     const present = new Set(actions.map(actionCategory));
     const filters = ["全部", ...CATEGORY_ORDER.filter((item) => present.has(item))];
@@ -337,7 +478,8 @@ export function recommendedActionCard(action) {
     const copy = el("div", "recommended-copy");
     copy.append(el("span", "eyebrow", `推荐下一步 · ${category}`));
     copy.append(el("strong", "", action.choice || action.name || "行动"));
-    copy.append(el("p", "", action.summary || action.purpose || "按照世界规则执行这个行动。"));
+    const guide = guideEntry(action.ref);
+    copy.append(el("p", "", guide?.purpose || action.summary || action.purpose || "按照世界规则执行这个行动。"));
     const meta = el("div", "badge-row");
     const goal = (state.view?.goals || []).find((item) => (item.ready_behavior_refs || []).includes(action.ref));
     if (goal) meta.append(el("span", "badge accent", `推进：${goal.label || goal.id}`));
@@ -366,7 +508,8 @@ export function actionRow(action) {
     head.append(el("strong", "", action.choice || action.name || "行动"));
     head.append(el("span", "badge", category));
     main.append(head);
-    main.append(el("p", "", action.summary || action.purpose || "按照世界规则执行这个行动。"));
+    const guide = guideEntry(action.ref);
+    main.append(el("p", "", guide?.purpose || action.summary || action.purpose || "按照世界规则执行这个行动。"));
     const meta = el("div", "action-row-meta");
     for (const chip of actionChips(action, 3)) meta.append(el("span", "action-chip", chip));
     if (meta.children.length) main.append(meta);
@@ -393,7 +536,7 @@ export function renderResultBeat() {
       return;
     }
     const result = String(outcome.result || "");
-    const failed = String(outcome.event_type || "").includes("failed");
+    const failed = ["behavior.failed", "behavior.interrupted"].includes(outcome.event_type);
     panel.classList.remove("hidden");
     panel.classList.toggle("failed", failed);
     panel.querySelector(".result-beat-mark").textContent = failed ? "!" : "✓";
@@ -405,9 +548,10 @@ export function renderResultBeat() {
       || outcome.behavior_id
       || "行动完成";
     const failureDetail = failed && result ? resultLabel(result) || humanizeReason(result) : "";
+    const guide = guideEntry(`behavior:${outcome.behavior_id}`);
     $("result-detail").textContent = failed
       ? `行动未完成${failureDetail ? ` · ${failureDetail}` : ""}`
-      : (resultLabel(result) || humanizeKey(result || "completed"));
+      : (guide?.receipt || resultLabel(result) || humanizeKey(result || "completed"));
 
     const deltas = $("result-deltas");
     deltas.replaceChildren();
@@ -435,6 +579,12 @@ export function renderResultBeat() {
       chips.push(`${attributeLabel(key)} ${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)}`);
     }
     for (const chip of chips.slice(0, 4)) deltas.append(el("span", "badge", chip));
+    if (!failed && guide) {
+      for (const ref of guide.related.slice(0, 2)) {
+        const link = guideLink(ref);
+        if (link) deltas.append(link);
+      }
+    }
   }
 
 

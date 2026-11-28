@@ -84,6 +84,10 @@ def action_condition_context(
         "known_route_destinations": reachable_locations(store, location_id),
         "recent_event_types": recent_event_types,
     }
+    counterparty_id = parameters.get("counterparty_id")
+    if isinstance(counterparty_id, str) and actor_id:
+        counterparty_id = canonical_id(counterparty_id) or counterparty_id
+        context["counterparty_trust"] = entities.relationship_strength(counterparty_id, actor_id, "trust")
     resource_ref = next((parameters[key] for key in ("resource_id", "target_resource", "resource", "resource_tag") if parameters.get(key)), None)
     if resource_ref:
         resource_id = str(canonical_id(str(resource_ref)) or resource_ref)

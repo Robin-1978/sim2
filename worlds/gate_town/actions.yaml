@@ -1,0 +1,4240 @@
+actions:
+- id: prepare_waystation
+  version: 1
+  verb: build
+  description: 在新地点搭一处可歇脚的棚
+  parameters: {location_id: string}
+  preconditions:
+  - actor.alive
+  - location.safe
+  - context.destination_id == actor.state.location_id
+  - context.current_location.definition_source == 'god_proposal'
+  - context.current_location.initial_state.rest_shelter != true
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  duration: {minutes: 30}
+  costs:
+    reserve: {repair_kit: 1, cloth: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: entity_state_set, entity_id: context.location_id, state: rest_shelter, value: true}
+  - type: public_event
+    event: town.construction
+    summary: 新路边的歇脚棚已验收，可以用来恢复体力。
+    data: {project: prepare_waystation, location_id: context.location_id}
+  success: {condition: actor.alive, result: prepare_waystation}
+  failure:
+    condition: actor.incapacitated or context.current_location.initial_state.rest_shelter == true
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: rest_at_waystation
+  version: 1
+  verb: rest
+  description: 在落成的歇脚棚歇息
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - context.current_location.initial_state.rest_shelter == true
+  - actor.state.stamina < 80
+  duration: {minutes: 12}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: 35}
+  success: {condition: actor.alive, result: rest_at_waystation}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: refill_relief_fund
+  version: 1
+  verb: allocate
+  description: 镇账向救济专款实拨 140 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.public_cash >= 940
+  - world.relief_cash < 140
+  - world.public_food <= 4
+  duration: {minutes: 6}
+  costs: {reserve: {public_cash: 140}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: relief_cash, delta: 140}
+  - {type: public_event, event: town.relief_replenished, summary: 公粮见底，镇账实拨一百四十分补入救济专款，买方现在能正常采购。, data: {paid: 140, location_id: water_court}}
+  success: {condition: actor.alive, result: refill_relief_fund}
+  failure: {condition: actor.incapacitated or world.relief_cash >= 140 or world.public_food > 4, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: donate_coop_relief
+  version: 1
+  verb: allocate
+  description: 合作社从结余拨 140 分给救急口粮
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.state.profession == 'farmer'
+  - world.public_cash < 940
+  - world.coop_cash >= 2340
+  - world.relief_cash < 140
+  - world.public_food <= 4
+  duration: {minutes: 6}
+  costs: {reserve: {coop_cash: 140}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: relief_cash, delta: 140}
+  - {type: public_event, event: town.relief_replenished, summary: 镇账须保留维保资金，合作社从结余实捐一百四十分给公粮。, data: {paid: 140, location_id: water_court}}
+  success: {condition: actor.alive, result: donate_coop_relief}
+  failure: {condition: actor.incapacitated or world.relief_cash >= 140 or world.public_food > 4, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: travel_to
+  version: 1
+  verb: move
+  description: 沿小镇的路前往目的地
+  parameters: {location_id: string}
+  preconditions:
+  - actor.alive
+  - route.known
+  - actor.mobile
+  - destination.reachable
+  duration: {mode: route_distance}
+  costs:
+    reserve: {}
+    per_minute: {stamina: 0.1}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: location_set, location_id: context.location_id}
+  success: {condition: actor.alive, result: travel_to}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+  requires_destination: true
+  completion: {if_already_at_destination: true}
+- id: drink
+  version: 1
+  verb: consume
+  description: 喝一份随身净水
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.inventory.water >= 1
+  - actor.need.hydration < 75
+  duration: {minutes: 2}
+  costs:
+    reserve: {water: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: need_delta, need: hydration, delta: 50}
+  success: {condition: actor.alive, result: drink}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: eat
+  version: 1
+  verb: consume
+  description: 吃一份热饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.inventory.meal >= 1
+  - actor.need.satiety < 70
+  duration: {minutes: 3}
+  costs:
+    reserve: {meal: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: need_delta, need: satiety, delta: 75}
+  success: {condition: actor.alive, result: eat}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: rest
+  version: 1
+  verb: rest
+  description: 在安全处歇半小时
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - location.safe
+  - actor.state.stamina < 80
+  duration: {minutes: 30}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: 28}
+  success: {condition: actor.alive, result: rest}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sleep
+  version: 1
+  verb: rest
+  description: 回登记的住处过夜
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - context.day_phase == 'night'
+  - actor.state.location_id == actor.state.home_location
+  duration: {minutes: 240}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: 56}
+  - {type: attribute_delta, attribute: integrity, delta: 6}
+  success: {condition: actor.alive, result: sleep}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: medicine
+  version: 1
+  verb: heal
+  description: 用基础疗剂恢复健康
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.inventory.medicine >= 1
+  - actor.state.integrity < 90
+  duration: {minutes: 4}
+  costs:
+    reserve: {medicine: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: attribute_delta, attribute: integrity, delta: 18}
+  success: {condition: actor.alive, result: medicine}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: first_night
+  version: 1
+  verb: rest
+  description: 用临时床票住一夜
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - context.day_phase == 'night'
+  - actor.inventory.bed_ticket >= 1
+  duration: {minutes: 240}
+  costs:
+    reserve: {bed_ticket: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: 72}
+  - {type: attribute_delta, attribute: integrity, delta: 8}
+  success: {condition: actor.alive, result: first_night}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_water
+  version: 1
+  verb: trade
+  description: 到水庭买一份净水 · 按当前报价
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.inventory.coin >= world.water_price
+  - world.water_stock >= 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: world.water_price, water_stock: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: water, quantity: 1}
+  - {type: resource_transfer, resource_id: coop_cash, source_item: coin, quantity: reserved}
+  - {type: public_event, event: town.retail_water, summary: 柜面完成一次零售。, data: {units: 1, market: water_price}}
+  success: {condition: actor.alive, result: buy_water}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_meal
+  version: 1
+  verb: trade
+  description: 到河滩买一份饭 · 按当前报价
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.coin >= world.meal_price
+  - world.kitchen_meals >= 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: world.meal_price, kitchen_meals: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: meal, quantity: 1}
+  - {type: resource_transfer, resource_id: kitchen_cash, source_item: coin, quantity: reserved}
+  - {type: public_event, event: town.retail_meal, summary: 柜面完成一次零售。, data: {units: 1, market: meal_price}}
+  success: {condition: actor.alive, result: buy_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_medicine
+  version: 1
+  verb: trade
+  description: 到诊所买一份基础疗剂 · 65 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_clinic'
+  - actor.inventory.coin >= 65
+  - world.clinic_medicine >= 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 65, clinic_medicine: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: medicine, quantity: 1}
+  - {type: resource_transfer, resource_id: clinic_cash, source_item: coin, quantity: 65}
+  success: {condition: actor.alive, result: buy_medicine}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_tool
+  version: 1
+  verb: trade
+  description: 向唐真的修具台买一件修具 · 145 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.inventory.coin >= 145
+  - world.workshop_tools >= 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 145, workshop_tools: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: repair_kit, quantity: 1}
+  - {type: resource_transfer, resource_id: workshop_cash, source_item: coin, quantity: 145}
+  success: {condition: actor.alive, result: buy_tool}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_cloth
+  version: 1
+  verb: trade
+  description: 在石湾买布卷 · 30 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - actor.inventory.coin >= 30
+  - world.bay_cloth >= 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 30, bay_cloth: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: cloth, quantity: 1}
+  - {type: resource_transfer, resource_id: bay_cash, source_item: coin, quantity: 30}
+  success: {condition: actor.alive, result: buy_cloth}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_reed_grain
+  version: 1
+  verb: trade
+  description: 从芦岸购两袋谷 · 70 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_bank'
+  - actor.inventory.coin >= 70
+  - world.reed_grain >= 2
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 70, reed_grain: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: grain, quantity: 2}
+  - {type: resource_transfer, resource_id: reed_cash, source_item: coin, quantity: 70}
+  success: {condition: actor.alive, result: buy_reed_grain}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_reed_fuel
+  version: 1
+  verb: trade
+  description: 从芦岸购两束柴 · 40 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_bank'
+  - actor.inventory.coin >= 40
+  - world.reed_fuel >= 2
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 40, reed_fuel: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: fuel, quantity: 2}
+  - {type: resource_transfer, resource_id: reed_cash, source_item: coin, quantity: 40}
+  success: {condition: actor.alive, result: buy_reed_fuel}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sow_grain
+  version: 1
+  verb: work
+  description: 播种并灌溉芦田留种谷
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - world.grain_sown + world.grain_slots < 2
+  - world.grain_stock >= 1
+  - world.irrigation >= 2
+  - actor.state.stamina >= 35
+  duration: {minutes: 12}
+  costs:
+    reserve: {grain_stock: 1, irrigation: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: grain_sown, delta: 1}
+  - {type: attribute_delta, attribute: stamina, delta: -5}
+  success: {condition: actor.alive, result: sow_grain}
+  failure: {condition: actor.incapacitated or (world.grain_sown + world.grain_slots >= 2), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sow_herb
+  version: 1
+  verb: work
+  description: 播种并灌溉药畦留种草药
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - world.herb_sown + world.herb_slots < 1
+  - world.herb_stock >= 1
+  - world.irrigation >= 1
+  - actor.state.stamina >= 35
+  duration: {minutes: 12}
+  costs:
+    reserve: {herb_stock: 1, irrigation: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: herb_sown, delta: 1}
+  - {type: attribute_delta, attribute: stamina, delta: -5}
+  success: {condition: actor.alive, result: sow_herb}
+  failure: {condition: actor.incapacitated or (world.herb_sown + world.herb_slots >= 1), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: fit_gathering_tools
+  version: 1
+  verb: craft
+  description: 用一件修具整理出采集工具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.tool_charge == 0
+  duration: {minutes: 12}
+  costs:
+    reserve: {repair_kit: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: tool_charge, quantity: 4}
+  success: {condition: actor.alive, result: fit_gathering_tools}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: ration_water
+  version: 1
+  verb: allocate
+  description: 领取紧急净水
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.need.hydration < 32
+  - actor.inventory.water == 0
+  - actor.inventory.coin < world.water_price
+  - world.water_stock >= 1
+  duration: {minutes: 3}
+  costs:
+    reserve: {water_stock: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: water, quantity: 1}
+  success: {condition: actor.alive, result: ration_water}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: ration_meal
+  version: 1
+  verb: allocate
+  description: 领取公仓应急饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.need.satiety < 28
+  - actor.inventory.meal == 0
+  - actor.inventory.coin < world.meal_price
+  - world.public_food >= 1
+  duration: {minutes: 3}
+  costs:
+    reserve: {public_food: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: meal, quantity: 1}
+  success: {condition: actor.alive, result: ration_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: filter_water
+  version: 1
+  verb: work
+  description: 为水庭滤出二十四份净水
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.water_stock <= 54
+  - world.coop_cash >= 100
+  - world.raw_water >= 24
+  - world.court_fuel >= 1
+  - world.water_stock <= 72
+  duration: {minutes: 35}
+  costs:
+    reserve: {coop_cash: 100, raw_water: 24, court_fuel: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: water_stock, delta: 24}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: filter_water}
+  failure: {condition: actor.incapacitated or (world.water_stock > 72), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: harvest_grain
+  version: 1
+  verb: work
+  description: 给芦田收一块熟谷
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.coop_cash >= 100
+  - world.grain_slots >= 1
+  - world.grain_stock <= 30
+  duration: {minutes: 45}
+  costs:
+    reserve: {coop_cash: 100, grain_slots: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - &id001 {type: world_resource_delta, resource_id: grain_stock, delta: 6}
+  - &id002 {type: inventory_add, item: coin, quantity: 100}
+  - &id003 {type: attribute_delta, attribute: stamina, delta: -14}
+  - &id004 {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: harvest_grain}
+  failure: {condition: actor.incapacitated or (world.grain_stock > 30), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: harvest_grain_with_tool
+  version: 1
+  verb: work
+  description: 给芦田收一块熟谷 · 使用工具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.coop_cash >= 100
+  - world.grain_slots >= 1
+  - world.grain_stock <= 30
+  - actor.inventory.tool_charge >= 1
+  duration: {minutes: 29}
+  costs:
+    reserve: {coop_cash: 100, grain_slots: 1, tool_charge: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - *id001
+  - *id002
+  - *id003
+  - *id004
+  success: {condition: actor.alive, result: harvest_grain_with_tool}
+  failure: {condition: actor.incapacitated or (world.grain_stock > 30), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: harvest_herbs
+  version: 1
+  verb: work
+  description: 采一批成熟草药
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.coop_cash >= 100
+  - world.herb_slots >= 1
+  - world.herb_stock <= 14
+  duration: {minutes: 40}
+  costs:
+    reserve: {coop_cash: 100, herb_slots: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - &id005 {type: world_resource_delta, resource_id: herb_stock, delta: 6}
+  - &id006 {type: inventory_add, item: coin, quantity: 100}
+  - &id007 {type: attribute_delta, attribute: stamina, delta: -14}
+  - &id008 {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: harvest_herbs}
+  failure: {condition: actor.incapacitated or (world.herb_stock > 14), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: harvest_herbs_with_tool
+  version: 1
+  verb: work
+  description: 采一批成熟草药 · 使用工具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.coop_cash >= 100
+  - world.herb_slots >= 1
+  - world.herb_stock <= 14
+  - actor.inventory.tool_charge >= 1
+  duration: {minutes: 26}
+  costs:
+    reserve: {coop_cash: 100, herb_slots: 1, tool_charge: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - *id005
+  - *id006
+  - *id007
+  - *id008
+  success: {condition: actor.alive, result: harvest_herbs_with_tool}
+  failure: {condition: actor.incapacitated or (world.herb_stock > 14), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: chop_fuel
+  version: 1
+  verb: work
+  description: 采薪并扎好六束柴
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.coop_cash >= 100
+  - world.forest_stock >= 6
+  - world.fuel_stock <= 18
+  duration: {minutes: 40}
+  costs:
+    reserve: {coop_cash: 100, forest_stock: 6}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - &id009 {type: world_resource_delta, resource_id: fuel_stock, delta: 6}
+  - &id010 {type: inventory_add, item: coin, quantity: 100}
+  - &id011 {type: attribute_delta, attribute: stamina, delta: -14}
+  - &id012 {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: chop_fuel}
+  failure: {condition: actor.incapacitated or (world.fuel_stock > 18), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: chop_fuel_with_tool
+  version: 1
+  verb: work
+  description: 采薪并扎好六束柴 · 使用工具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.coop_cash >= 100
+  - world.forest_stock >= 6
+  - world.fuel_stock <= 18
+  - actor.inventory.tool_charge >= 1
+  duration: {minutes: 26}
+  costs:
+    reserve: {coop_cash: 100, forest_stock: 6, tool_charge: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - *id009
+  - *id010
+  - *id011
+  - *id012
+  success: {condition: actor.alive, result: chop_fuel_with_tool}
+  failure: {condition: actor.incapacitated or (world.fuel_stock > 18), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: mine_shift
+  version: 1
+  verb: work
+  description: 开凿四袋浅矿
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.freight_cash >= 100
+  - world.ore_seam >= 4
+  - world.grove_ore <= 20
+  duration: {minutes: 50}
+  costs:
+    reserve: {freight_cash: 100, ore_seam: 4}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - &id013 {type: world_resource_delta, resource_id: grove_ore, delta: 4}
+  - &id014 {type: inventory_add, item: coin, quantity: 100}
+  - &id015 {type: attribute_delta, attribute: stamina, delta: -14}
+  - &id016 {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: mine_shift}
+  failure: {condition: actor.incapacitated or (world.grove_ore > 20), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: mine_shift_with_tool
+  version: 1
+  verb: work
+  description: 开凿四袋浅矿 · 使用工具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.freight_cash >= 100
+  - world.ore_seam >= 4
+  - world.grove_ore <= 20
+  - actor.inventory.tool_charge >= 1
+  duration: {minutes: 32}
+  costs:
+    reserve: {freight_cash: 100, ore_seam: 4, tool_charge: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - *id013
+  - *id014
+  - *id015
+  - *id016
+  success: {condition: actor.alive, result: mine_shift_with_tool}
+  failure: {condition: actor.incapacitated or (world.grove_ore > 20), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_shift
+  version: 1
+  verb: work
+  description: 替炊坊做八份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.kitchen_meals <= 14
+  - world.kitchen_cash >= 100
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - world.kitchen_meals <= 16
+  duration: {minutes: 30}
+  costs:
+    reserve: {kitchen_cash: 100, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_meals, delta: 8}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: cook_shift}
+  failure: {condition: actor.incapacitated or (world.kitchen_meals > 16), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_upgraded_shift
+  version: 1
+  verb: work
+  description: 在改过的灶上做十份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.kiln_upgrade == 1
+  - world.kitchen_meals <= 14
+  - world.kitchen_cash >= 100
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - world.kitchen_meals <= 14
+  duration: {minutes: 30}
+  costs:
+    reserve: {kitchen_cash: 100, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_meals, delta: 10}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: cook_upgraded_shift}
+  failure: {condition: actor.incapacitated or (world.kitchen_meals > 14), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: forge_shift
+  version: 1
+  verb: work
+  description: 在旧站打两件修具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.workshop_tools <= 4
+  - world.workshop_cash >= 100
+  - world.workshop_ore >= 2
+  - world.workshop_fuel >= 1
+  - world.workshop_tools <= 6
+  duration: {minutes: 50}
+  costs:
+    reserve: {workshop_cash: 100, workshop_ore: 2, workshop_fuel: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: workshop_tools, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: forge_shift}
+  failure: {condition: actor.incapacitated or (world.workshop_tools > 6), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: brew_shift
+  version: 1
+  verb: work
+  description: 给诊所做四份基础疗剂
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_clinic'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.clinic_medicine <= 5
+  - world.clinic_cash >= 100
+  - world.clinic_herbs >= 2
+  - world.clinic_water >= 1
+  - world.clinic_cloth >= 1
+  - world.clinic_medicine <= 8
+  duration: {minutes: 35}
+  costs:
+    reserve: {clinic_cash: 100, clinic_herbs: 2, clinic_water: 1, clinic_cloth: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: clinic_medicine, delta: 4}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: brew_shift}
+  failure: {condition: actor.incapacitated or (world.clinic_medicine > 8), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_grain_load
+  version: 1
+  verb: trade
+  description: 给炊坊载两袋谷 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - world.grain_stock >= 2
+  - actor.inventory.parcel_kitchen_grain == 0
+  - world.kitchen_cash >= 90
+  - world.kitchen_grain <= 5
+  duration: {minutes: 4}
+  costs:
+    reserve: {grain_stock: 2, kitchen_cash: 90}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_kitchen_grain, quantity: 2}
+  - {type: world_resource_delta, resource_id: carry_grain_escrow, delta: 90}
+  success: {condition: actor.alive, result: carry_grain_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_grain_receive
+  version: 1
+  verb: trade
+  description: 给炊坊载两袋谷 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.parcel_kitchen_grain >= 2
+  - world.kitchen_grain <= 16
+  - world.carry_grain_escrow >= 90
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_kitchen_grain: 2, carry_grain_escrow: 90}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_grain, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 70}
+  success: {condition: actor.alive, result: carry_grain_receive}
+  failure: {condition: actor.incapacitated or (world.kitchen_grain > 16), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_grain_return
+  version: 1
+  verb: trade
+  description: 撤回在途炊坊用谷并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.inventory.parcel_kitchen_grain >= 2
+  - world.carry_grain_escrow >= 90
+  - world.grain_stock <= 34
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_kitchen_grain: 2, carry_grain_escrow: 90}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: grain_stock, delta: 2}
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 90}
+  success: {condition: actor.alive, result: carry_grain_return}
+  failure: {condition: actor.incapacitated or (world.grain_stock > 34), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_kitchen_fuel_load
+  version: 1
+  verb: trade
+  description: 给炊坊送三束柴 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - world.fuel_stock >= 3
+  - actor.inventory.parcel_kitchen_fuel == 0
+  - world.kitchen_cash >= 80
+  - world.kitchen_fuel <= 3
+  duration: {minutes: 4}
+  costs:
+    reserve: {fuel_stock: 3, kitchen_cash: 80}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_kitchen_fuel, quantity: 3}
+  - {type: world_resource_delta, resource_id: carry_kitchen_fuel_escrow, delta: 80}
+  success: {condition: actor.alive, result: carry_kitchen_fuel_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_kitchen_fuel_receive
+  version: 1
+  verb: trade
+  description: 给炊坊送三束柴 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.parcel_kitchen_fuel >= 3
+  - world.kitchen_fuel <= 11
+  - world.carry_kitchen_fuel_escrow >= 80
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_kitchen_fuel: 3, carry_kitchen_fuel_escrow: 80}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_fuel, delta: 3}
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 60}
+  success: {condition: actor.alive, result: carry_kitchen_fuel_receive}
+  failure: {condition: actor.incapacitated or (world.kitchen_fuel > 11), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_kitchen_fuel_return
+  version: 1
+  verb: trade
+  description: 撤回在途炊坊柴束并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.inventory.parcel_kitchen_fuel >= 3
+  - world.carry_kitchen_fuel_escrow >= 80
+  - world.fuel_stock <= 21
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_kitchen_fuel: 3, carry_kitchen_fuel_escrow: 80}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: fuel_stock, delta: 3}
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 80}
+  success: {condition: actor.alive, result: carry_kitchen_fuel_return}
+  failure: {condition: actor.incapacitated or (world.fuel_stock > 21), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_court_fuel_load
+  version: 1
+  verb: trade
+  description: 给滤台送三束柴 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - world.fuel_stock >= 3
+  - actor.inventory.parcel_court_fuel == 0
+  - world.coop_cash >= 20
+  - world.court_fuel <= 3
+  duration: {minutes: 4}
+  costs:
+    reserve: {fuel_stock: 3, coop_cash: 20}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_court_fuel, quantity: 3}
+  - {type: world_resource_delta, resource_id: carry_court_fuel_escrow, delta: 20}
+  success: {condition: actor.alive, result: carry_court_fuel_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_court_fuel_receive
+  version: 1
+  verb: trade
+  description: 给滤台送三束柴 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.inventory.parcel_court_fuel >= 3
+  - world.court_fuel <= 15
+  - world.carry_court_fuel_escrow >= 20
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_court_fuel: 3, carry_court_fuel_escrow: 20}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: court_fuel, delta: 3}
+  - {type: inventory_add, item: coin, quantity: 20}
+  success: {condition: actor.alive, result: carry_court_fuel_receive}
+  failure: {condition: actor.incapacitated or (world.court_fuel > 15), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_court_fuel_return
+  version: 1
+  verb: trade
+  description: 撤回在途水庭燃料并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.inventory.parcel_court_fuel >= 3
+  - world.carry_court_fuel_escrow >= 20
+  - world.fuel_stock <= 21
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_court_fuel: 3, carry_court_fuel_escrow: 20}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: fuel_stock, delta: 3}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 20}
+  success: {condition: actor.alive, result: carry_court_fuel_return}
+  failure: {condition: actor.incapacitated or (world.fuel_stock > 21), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_shop_fuel_load
+  version: 1
+  verb: trade
+  description: 给旧站送两束柴 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - world.fuel_stock >= 2
+  - actor.inventory.parcel_workshop_fuel == 0
+  - world.workshop_cash >= 60
+  - world.workshop_fuel <= 2
+  duration: {minutes: 4}
+  costs:
+    reserve: {fuel_stock: 2, workshop_cash: 60}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_workshop_fuel, quantity: 2}
+  - {type: world_resource_delta, resource_id: carry_shop_fuel_escrow, delta: 60}
+  success: {condition: actor.alive, result: carry_shop_fuel_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_shop_fuel_receive
+  version: 1
+  verb: trade
+  description: 给旧站送两束柴 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.inventory.parcel_workshop_fuel >= 2
+  - world.workshop_fuel <= 10
+  - world.carry_shop_fuel_escrow >= 60
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_workshop_fuel: 2, carry_shop_fuel_escrow: 60}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: workshop_fuel, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 40}
+  success: {condition: actor.alive, result: carry_shop_fuel_receive}
+  failure: {condition: actor.incapacitated or (world.workshop_fuel > 10), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_shop_fuel_return
+  version: 1
+  verb: trade
+  description: 撤回在途修具台柴束并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.inventory.parcel_workshop_fuel >= 2
+  - world.carry_shop_fuel_escrow >= 60
+  - world.fuel_stock <= 22
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_workshop_fuel: 2, carry_shop_fuel_escrow: 60}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: fuel_stock, delta: 2}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 60}
+  success: {condition: actor.alive, result: carry_shop_fuel_return}
+  failure: {condition: actor.incapacitated or (world.fuel_stock > 22), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_kitchen_water_load
+  version: 1
+  verb: trade
+  description: 把四份水送到炊坊 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - world.water_stock >= 4
+  - actor.inventory.parcel_kitchen_water == 0
+  - world.kitchen_cash >= 60
+  - world.water_stock >= 20
+  - world.kitchen_water <= 5
+  duration: {minutes: 4}
+  costs:
+    reserve: {water_stock: 4, kitchen_cash: 60}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_kitchen_water, quantity: 4}
+  - {type: world_resource_delta, resource_id: carry_kitchen_water_escrow, delta: 60}
+  success: {condition: actor.alive, result: carry_kitchen_water_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_kitchen_water_receive
+  version: 1
+  verb: trade
+  description: 把四份水送到炊坊 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.parcel_kitchen_water >= 4
+  - world.kitchen_water <= 14
+  - world.carry_kitchen_water_escrow >= 60
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_kitchen_water: 4, carry_kitchen_water_escrow: 60}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_water, delta: 4}
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 40}
+  success: {condition: actor.alive, result: carry_kitchen_water_receive}
+  failure: {condition: actor.incapacitated or (world.kitchen_water > 14), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_kitchen_water_return
+  version: 1
+  verb: trade
+  description: 撤回在途炊坊净水并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.inventory.parcel_kitchen_water >= 4
+  - world.carry_kitchen_water_escrow >= 60
+  - world.water_stock <= 92
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_kitchen_water: 4, carry_kitchen_water_escrow: 60}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: water_stock, delta: 4}
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 60}
+  success: {condition: actor.alive, result: carry_kitchen_water_return}
+  failure: {condition: actor.incapacitated or (world.water_stock > 92), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_clinic_water_load
+  version: 1
+  verb: trade
+  description: 把净水送到诊所 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - world.water_stock >= 2
+  - actor.inventory.parcel_clinic_water == 0
+  - world.clinic_cash >= 30
+  - world.water_stock >= 18
+  - world.clinic_water <= 3
+  duration: {minutes: 4}
+  costs:
+    reserve: {water_stock: 2, clinic_cash: 30}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_clinic_water, quantity: 2}
+  - {type: world_resource_delta, resource_id: carry_clinic_water_escrow, delta: 30}
+  success: {condition: actor.alive, result: carry_clinic_water_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_clinic_water_receive
+  version: 1
+  verb: trade
+  description: 把净水送到诊所 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_clinic'
+  - actor.inventory.parcel_clinic_water >= 2
+  - world.clinic_water <= 10
+  - world.carry_clinic_water_escrow >= 30
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_clinic_water: 2, carry_clinic_water_escrow: 30}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: clinic_water, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 10}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 20}
+  success: {condition: actor.alive, result: carry_clinic_water_receive}
+  failure: {condition: actor.incapacitated or (world.clinic_water > 10), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_clinic_water_return
+  version: 1
+  verb: trade
+  description: 撤回在途诊所净水并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.inventory.parcel_clinic_water >= 2
+  - world.carry_clinic_water_escrow >= 30
+  - world.water_stock <= 94
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_clinic_water: 2, carry_clinic_water_escrow: 30}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: water_stock, delta: 2}
+  - {type: world_resource_delta, resource_id: clinic_cash, delta: 30}
+  success: {condition: actor.alive, result: carry_clinic_water_return}
+  failure: {condition: actor.incapacitated or (world.water_stock > 94), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_herbs_load
+  version: 1
+  verb: trade
+  description: 把两份草药送到诊所 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - world.herb_stock >= 2
+  - actor.inventory.parcel_clinic_herbs == 0
+  - world.clinic_cash >= 65
+  - world.clinic_herbs <= 3
+  duration: {minutes: 4}
+  costs:
+    reserve: {herb_stock: 2, clinic_cash: 65}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_clinic_herbs, quantity: 2}
+  - {type: world_resource_delta, resource_id: carry_herbs_escrow, delta: 65}
+  success: {condition: actor.alive, result: carry_herbs_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_herbs_receive
+  version: 1
+  verb: trade
+  description: 把两份草药送到诊所 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_clinic'
+  - actor.inventory.parcel_clinic_herbs >= 2
+  - world.clinic_herbs <= 14
+  - world.carry_herbs_escrow >= 65
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_clinic_herbs: 2, carry_herbs_escrow: 65}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: clinic_herbs, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 15}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 50}
+  success: {condition: actor.alive, result: carry_herbs_receive}
+  failure: {condition: actor.incapacitated or (world.clinic_herbs > 14), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_herbs_return
+  version: 1
+  verb: trade
+  description: 撤回在途诊所草药并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.inventory.parcel_clinic_herbs >= 2
+  - world.carry_herbs_escrow >= 65
+  - world.herb_stock <= 18
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_clinic_herbs: 2, carry_herbs_escrow: 65}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: herb_stock, delta: 2}
+  - {type: world_resource_delta, resource_id: clinic_cash, delta: 65}
+  success: {condition: actor.alive, result: carry_herbs_return}
+  failure: {condition: actor.incapacitated or (world.herb_stock > 18), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_ore_load
+  version: 1
+  verb: trade
+  description: 把四袋矿捎到北棚 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - world.grove_ore >= 4
+  - actor.inventory.parcel_shed_ore == 0
+  - world.freight_cash >= 20
+  - world.shed_ore <= 22
+  duration: {minutes: 4}
+  costs:
+    reserve: {grove_ore: 4, freight_cash: 20}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_shed_ore, quantity: 4}
+  - {type: world_resource_delta, resource_id: carry_ore_escrow, delta: 20}
+  success: {condition: actor.alive, result: carry_ore_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_ore_receive
+  version: 1
+  verb: trade
+  description: 把四袋矿捎到北棚 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.inventory.parcel_shed_ore >= 4
+  - world.shed_ore <= 36
+  - world.carry_ore_escrow >= 20
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_shed_ore: 4, carry_ore_escrow: 20}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: shed_ore, delta: 4}
+  - {type: inventory_add, item: coin, quantity: 20}
+  success: {condition: actor.alive, result: carry_ore_receive}
+  failure: {condition: actor.incapacitated or (world.shed_ore > 36), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_ore_return
+  version: 1
+  verb: trade
+  description: 撤回在途北棚矿料并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'pine_grove'
+  - actor.inventory.parcel_shed_ore >= 4
+  - world.carry_ore_escrow >= 20
+  - world.grove_ore <= 20
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_shed_ore: 4, carry_ore_escrow: 20}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: grove_ore, delta: 4}
+  - {type: world_resource_delta, resource_id: freight_cash, delta: 20}
+  success: {condition: actor.alive, result: carry_ore_return}
+  failure: {condition: actor.incapacitated or (world.grove_ore > 20), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_shop_ore_load
+  version: 1
+  verb: trade
+  description: 给修具台送两袋矿 · 预留一笔运单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - world.shed_ore >= 2
+  - actor.inventory.parcel_workshop_ore == 0
+  - world.workshop_cash >= 100
+  - world.workshop_ore <= 4
+  duration: {minutes: 4}
+  costs:
+    reserve: {shed_ore: 2, workshop_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: parcel_workshop_ore, quantity: 2}
+  - {type: world_resource_delta, resource_id: carry_shop_ore_escrow, delta: 100}
+  success: {condition: actor.alive, result: carry_shop_ore_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_shop_ore_receive
+  version: 1
+  verb: trade
+  description: 给修具台送两袋矿 · 入仓结清
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.inventory.parcel_workshop_ore >= 2
+  - world.workshop_ore <= 18
+  - world.carry_shop_ore_escrow >= 100
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_workshop_ore: 2, carry_shop_ore_escrow: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: workshop_ore, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: world_resource_delta, resource_id: freight_cash, delta: 80}
+  success: {condition: actor.alive, result: carry_shop_ore_receive}
+  failure: {condition: actor.incapacitated or (world.workshop_ore > 18), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_shop_ore_return
+  version: 1
+  verb: trade
+  description: 撤回在途修具台矿袋并退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.inventory.parcel_workshop_ore >= 2
+  - world.carry_shop_ore_escrow >= 100
+  - world.shed_ore <= 38
+  duration: {minutes: 3}
+  costs:
+    reserve: {parcel_workshop_ore: 2, carry_shop_ore_escrow: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: shed_ore, delta: 2}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+  success: {condition: actor.alive, result: carry_shop_ore_return}
+  failure: {condition: actor.incapacitated or (world.shed_ore > 38), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: lease_stove
+  version: 1
+  verb: build
+  description: 租下河滩的一口灶 · 80 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.farm_open == 0
+  - world.stove_slot >= 1
+  - actor.inventory.coin >= 80
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 80, stove_slot: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 80}
+  - {type: world_property_set, property: farm_open, value: 1}
+  - {type: public_event, event: town.holding_opened, summary: 河滩的第二口灶换了东家，炉位租约已生效。, data: {holding: farm, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: lease_stove}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_own
+  version: 1
+  verb: craft
+  description: 给自己的店做 8 份温饭 · 材料 110 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - actor.inventory.coin >= 110
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - actor.inventory.meal < 8
+  - world.kiln_upgrade == 0
+  duration: {minutes: 30}
+  costs:
+    reserve: {coin: 110, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
+  - {type: inventory_add, item: meal, quantity: 8}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  success: {condition: actor.alive, result: cook_own}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_own_upgraded
+  version: 1
+  verb: craft
+  description: 给自己的店做 10 份温饭 · 材料 110 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - actor.inventory.coin >= 110
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - actor.inventory.meal < 8
+  - world.kiln_upgrade == 1
+  duration: {minutes: 30}
+  costs:
+    reserve: {coin: 110, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
+  - {type: inventory_add, item: meal, quantity: 10}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  success: {condition: actor.alive, result: cook_own_upgraded}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: serve_first
+  version: 1
+  verb: trade
+  description: 给六位预购邻居交饭 · 收 210 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.first_food == 0
+  - world.opening_meal_funds >= 210
+  - actor.inventory.meal >= 6
+  duration: {minutes: 4}
+  costs:
+    reserve: {opening_meal_funds: 210, meal: 6}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: opening_meals, delta: 6}
+  - {type: inventory_add, item: coin, quantity: 210}
+  - {type: world_property_set, property: first_food, value: 1}
+  - {type: world_property_delta, property: food_season, delta: 1}
+  - {type: world_property_delta, property: farm_gross, delta: 210}
+  - {type: public_event, event: town.food_delivered, summary: 六位邻居的预购饭已装好，炊坊实际收到二百一十分。, data: {units: 6, paid: 210, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: serve_first}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_and_serve_first
+  version: 1
+  verb: craft
+  description: 租半日炉位、开炉并交付已付饭款的六份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.farm_open == 0
+  - world.stove_slot >= 1
+  - world.first_food == 0
+  - world.opening_meal_funds >= 210
+  - actor.inventory.coin >= 190
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - actor.inventory.meal < 8
+  duration: {minutes: 38}
+  costs:
+    reserve: {stove_slot: 1, opening_meal_funds: 210, coin: 190, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 80}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
+  - {type: inventory_add, item: coin, quantity: 210}
+  - {type: inventory_add, item: meal, quantity: 2}
+  - {type: world_resource_delta, resource_id: opening_meals, delta: 6}
+  - {type: world_property_set, property: farm_open, value: 1}
+  - {type: world_property_set, property: first_food, value: 1}
+  - {type: world_property_delta, property: farm_gross, delta: 210}
+  - {type: world_property_delta, property: food_season, delta: 1}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: public_event, event: town.holding_opened, summary: 河滩租出一口空灶，炉工完成了第一批预订。, data: {holding: farm, location_id: river_kitchen}}
+  - {type: public_event, event: town.food_delivered, summary: 六位邻居的预购饭已装好，炊坊实际收到二百一十分。, data: {units: 6, paid: 210, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: cook_and_serve_first}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: claim_prepaid_meal
+  version: 1
+  verb: allocate
+  description: 领已经预付的首炉饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.meal_ticket >= 1
+  - world.opening_meals >= 1
+  duration: {minutes: 3}
+  costs:
+    reserve: {meal_ticket: 1, opening_meals: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: meal, quantity: 1}
+  success: {condition: actor.alive, result: claim_prepaid_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: refund_meal
+  version: 1
+  verb: trade
+  description: 退回未开炉的饭款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.meal_ticket >= 1
+  - world.opening_expired == 1
+  - world.opening_meal_funds >= 35
+  duration: {minutes: 2}
+  costs:
+    reserve: {meal_ticket: 1, opening_meal_funds: 35}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 35}
+  success: {condition: actor.alive, result: refund_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: load_own_ore
+  version: 1
+  verb: trade
+  description: 买四份矿并装货 · 160 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - actor.inventory.coin >= 160
+  - world.shed_ore >= 4
+  - actor.inventory.ore <= 4
+  duration: {minutes: 4}
+  costs:
+    reserve: {coin: 160, shed_ore: 4}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: ore, quantity: 4}
+  - {type: world_resource_delta, resource_id: freight_cash, delta: 160}
+  - {type: world_property_set, property: freight_open, value: 1}
+  success: {condition: actor.alive, result: load_own_ore}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: unload_first_ore
+  version: 1
+  verb: trade
+  description: 石湾验收四份矿 · 收 260 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - actor.role == 'player'
+  - actor.inventory.ore >= 4
+  - world.first_freight == 0
+  - world.opening_ore_funds >= 260
+  - world.bay_ore <= 20
+  duration: {minutes: 4}
+  costs:
+    reserve: {ore: 4, opening_ore_funds: 260}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: bay_ore, delta: 4}
+  - {type: inventory_add, item: coin, quantity: 260}
+  - {type: world_property_set, property: first_freight, value: 1}
+  - {type: world_property_set, property: freight_open, value: 1}
+  - {type: world_property_delta, property: freight_gross, delta: 260}
+  - {type: world_property_delta, property: freight_season, delta: 1}
+  - {type: public_event, event: town.ore_delivered, summary: 石湾验收四份矿料，二百六十分已到货主钱袋。, data: {units: 4, paid: 260, location_id: stone_bay}}
+  - {type: relationship_delta, target_id: freight_broker, relation: trust, delta: 0.3333333333333333, direction: incoming, description: 白砾核对过你送抵石湾的矿和结清的货款。}
+  success: {condition: actor.alive, result: unload_first_ore}
+  failure: {condition: actor.incapacitated or (world.bay_ore > 20 or world.first_freight == 1), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sell_regular_ore
+  version: 1
+  verb: trade
+  description: 卖四份矿给石湾 · 收 260 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - actor.role == 'player'
+  - actor.inventory.ore >= 4
+  - world.bay_cash >= 260
+  - world.bay_ore <= 20
+  - world.first_freight == 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {ore: 4, bay_cash: 260}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: bay_ore, delta: 4}
+  - {type: inventory_add, item: coin, quantity: 260}
+  - {type: world_property_delta, property: freight_gross, delta: 260}
+  - {type: world_property_delta, property: freight_season, delta: 1}
+  - {type: public_event, event: town.ore_delivered, summary: 石湾又验收一车矿料，货款已结清。, data: {units: 4, paid: 260, location_id: stone_bay}}
+  - {type: relationship_delta, target_id: freight_broker, relation: trust, delta: 0.3333333333333333, direction: incoming, description: 白砾核对过你送抵石湾的矿和结清的货款。}
+  success: {condition: actor.alive, result: sell_regular_ore}
+  failure: {condition: actor.incapacitated or (world.bay_ore > 20), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: open_inn
+  version: 1
+  verb: build
+  description: 租旅床并备两份饭水 · 180 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.inn_open == 0
+  - actor.inventory.coin >= 180
+  - world.inn_beds >= 2
+  - world.inn_food >= 2
+  - world.inn_water >= 2
+  - world.reed_guest_funds >= 95
+  - world.bay_guest_funds >= 95
+  duration: {minutes: 8}
+  costs:
+    reserve: {coin: 180, inn_beds: 2, inn_food: 2, inn_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: inn_cash, delta: 90}
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 70}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 20}
+  - {type: world_resource_delta, resource_id: inn_guest_food, delta: 2}
+  - {type: world_resource_delta, resource_id: inn_guest_water, delta: 2}
+  - {type: world_property_set, property: inn_open, value: 1}
+  - {type: public_event, event: town.holding_opened, summary: 南巷的新经营者已给两位预付的外埠客人备好床与饭水。, data: {holding: inn, location_id: south_inn}}
+  success: {condition: actor.alive, result: open_inn}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: redeem_reed_bed
+  version: 1
+  verb: rest
+  description: 走进南巷驿舍，核销订床
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.state.profession == 'reed_broker'
+  - (context.day_phase == 'night' or context.day_phase == 'dusk')
+  - world.inn_open == 1
+  - world.reed_guest == 0
+  - world.inn_guest_food >= 1
+  - world.inn_guest_water >= 1
+  - world.reed_guest_funds >= 95
+  duration: {minutes: 10}
+  costs:
+    reserve: {reed_guest_funds: 95, inn_guest_food: 1, inn_guest_water: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 95}
+  - {type: world_property_set, property: reed_guest, value: 1}
+  - {type: world_property_delta, property: guest_deposits, delta: 1}
+  - {type: world_property_delta, property: inn_gross, delta: 95}
+  - {type: need_delta, need: satiety, delta: 75}
+  - {type: need_delta, need: hydration, delta: 50}
+  - {type: attribute_delta, attribute: stamina, delta: 35}
+  - {type: public_event, event: town.guest_arrived, summary: 一位预付的外埠客人实际入住并结算九十五分。, data: {guest: reed, paid: 95, location_id: south_inn}}
+  success: {condition: actor.alive, result: redeem_reed_bed}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: redeem_bay_bed
+  version: 1
+  verb: rest
+  description: 走进南巷驿舍，核销订床
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.state.profession == 'bay_broker'
+  - (context.day_phase == 'night' or context.day_phase == 'dusk')
+  - world.inn_open == 1
+  - world.bay_guest == 0
+  - world.inn_guest_food >= 1
+  - world.inn_guest_water >= 1
+  - world.bay_guest_funds >= 95
+  duration: {minutes: 10}
+  costs:
+    reserve: {bay_guest_funds: 95, inn_guest_food: 1, inn_guest_water: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 95}
+  - {type: world_property_set, property: bay_guest, value: 1}
+  - {type: world_property_delta, property: guest_deposits, delta: 1}
+  - {type: world_property_delta, property: inn_gross, delta: 95}
+  - {type: need_delta, need: satiety, delta: 75}
+  - {type: need_delta, need: hydration, delta: 50}
+  - {type: attribute_delta, attribute: stamina, delta: 35}
+  - {type: public_event, event: town.guest_arrived, summary: 一位预付的外埠客人实际入住并结算九十五分。, data: {guest: bay, paid: 95, location_id: south_inn}}
+  success: {condition: actor.alive, result: redeem_bay_bed}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: close_first_stay
+  version: 1
+  verb: trade
+  description: 结算两个实际入住的旅床 · 收 190 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.guest_deposits == 2
+  - world.first_stay == 0
+  - world.holding_inn_cash >= 190
+  duration: {minutes: 3}
+  costs:
+    reserve: {holding_inn_cash: 190}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 190}
+  - {type: world_property_set, property: first_stay, value: 1}
+  - {type: world_property_delta, property: stay_season, delta: 1}
+  - {type: world_resource_delta, resource_id: inn_beds, delta: 2}
+  - {type: public_event, event: town.stay_settled, summary: 两位外埠客人已经入店，首夜的一百九十分已结清。, data: {units: 2, paid: 190, location_id: south_inn}}
+  success: {condition: actor.alive, result: close_first_stay}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: close_late_stay_0
+  version: 1
+  verb: trade
+  description: 解除已到期的旅床预留
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - world.opening_expired == 1
+  - world.first_stay == 0
+  - world.guest_deposits == 0
+  duration: {minutes: 3}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: first_stay, value: 2}
+  - {type: world_resource_delta, resource_id: inn_beds, delta: 2}
+  - {type: public_event, event: town.stay_expired, summary: 首夜预订已到期。只结清实际入住的房款，并释放两张床。, data: {units: 0, paid: 0, location_id: south_inn}}
+  success: {condition: actor.alive, result: close_late_stay_0}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: close_late_stay_1
+  version: 1
+  verb: trade
+  description: 解除已到期的旅床预留
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - world.opening_expired == 1
+  - world.first_stay == 0
+  - world.guest_deposits == 1
+  duration: {minutes: 3}
+  costs:
+    reserve: {holding_inn_cash: 95}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 95}
+  - {type: world_property_set, property: first_stay, value: 2}
+  - {type: world_resource_delta, resource_id: inn_beds, delta: 2}
+  - {type: public_event, event: town.stay_expired, summary: 首夜预订已到期。只结清实际入住的房款，并释放两张床。, data: {units: 1, paid: 95, location_id: south_inn}}
+  success: {condition: actor.alive, result: close_late_stay_1}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sell_own_meals
+  version: 1
+  verb: trade
+  description: 水庭现收四份饭 · 收 140 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - actor.inventory.meal >= 4
+  - world.public_cash >= 140
+  - world.public_food <= 12
+  duration: {minutes: 5}
+  costs:
+    reserve: {meal: 4, public_cash: 140}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 140}
+  - {type: world_resource_delta, resource_id: public_food, delta: 4}
+  - {type: world_property_delta, property: farm_gross, delta: 140}
+  - {type: world_property_delta, property: food_season, delta: 1}
+  - {type: public_event, event: town.food_delivered, summary: 水庭为在库公粮结了四份饭的货款。, data: {units: 4, paid: 140, location_id: water_court}}
+  success: {condition: actor.alive, result: sell_own_meals}
+  failure: {condition: actor.incapacitated or (world.public_food > 12), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: fund_farm
+  version: 1
+  verb: trade
+  description: 向产业账存入 470 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - location.safe
+  - actor.inventory.coin >= 470
+  duration: {minutes: 2}
+  costs:
+    reserve: {coin: 470}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 470}
+  success: {condition: actor.alive, result: fund_farm}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: draw_farm
+  version: 1
+  verb: trade
+  description: 从产业账取出 100 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - location.safe
+  - world.holding_farm_cash >= 100
+  duration: {minutes: 2}
+  costs:
+    reserve: {holding_farm_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 100}
+  success: {condition: actor.alive, result: draw_farm}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: fund_inn
+  version: 1
+  verb: trade
+  description: 向产业账存入 100 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - location.safe
+  - actor.inventory.coin >= 100
+  duration: {minutes: 2}
+  costs:
+    reserve: {coin: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 100}
+  success: {condition: actor.alive, result: fund_inn}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: draw_inn
+  version: 1
+  verb: trade
+  description: 从产业账取出 100 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - location.safe
+  - world.first_stay >= 1
+  - world.holding_inn_cash >= 100
+  duration: {minutes: 2}
+  costs:
+    reserve: {holding_inn_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 100}
+  success: {condition: actor.alive, result: draw_inn}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: fund_freight
+  version: 1
+  verb: trade
+  description: 向产业账存入 445 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.freight_open == 1
+  - location.safe
+  - actor.inventory.coin >= 445
+  duration: {minutes: 2}
+  costs:
+    reserve: {coin: 445}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 445}
+  success: {condition: actor.alive, result: fund_freight}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: draw_freight
+  version: 1
+  verb: trade
+  description: 从产业账取出 100 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.freight_open == 1
+  - location.safe
+  - world.holding_freight_cash >= 100
+  duration: {minutes: 2}
+  costs:
+    reserve: {holding_freight_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 100}
+  success: {condition: actor.alive, result: draw_freight}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: hire_manager
+  version: 1
+  verb: negotiate
+  description: 委托荀莲代管炊坊
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_managed == 0
+  - world.holding_farm_cash >= 470
+  duration: {minutes: 4}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: farm_managed, value: 1}
+  - {type: public_event, event: town.delegation, summary: 炊坊的委托范围已公布，当班负责人可以按账上余额决定是否接单。, data: {target_id: cook_xunlian, active: true,
+      location_id: river_kitchen}}
+  success: {condition: actor.alive, result: hire_manager}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: pause_manager
+  version: 1
+  verb: negotiate
+  description: 暂停炊坊接新单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_managed == 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: farm_managed, value: 0}
+  - {type: public_event, event: town.delegation, summary: 炊坊的委托范围已公布，当班负责人可以按账上余额决定是否接单。, data: {target_id: cook_xunlian, active: false,
+      location_id: river_kitchen}}
+  success: {condition: actor.alive, result: pause_manager}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: manage_food
+  version: 1
+  verb: negotiate
+  description: 接受水庭委托，锁两炉的料、班工和货款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.profession == 'cook'
+  - world.farm_managed == 1
+  - world.holding_farm_cash >= 470
+  - world.public_cash >= 660
+  - world.public_food <= 8
+  - world.kitchen_grain >= 4
+  - world.kitchen_fuel >= 2
+  - world.kitchen_water >= 4
+  - world.farm_buyer_escrow == 0
+  - world.commission_food == 0
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - actor.state.stamina >= 45
+  - context.day_phase != 'night'
+  duration: {minutes: 7}
+  costs:
+    reserve: {holding_farm_cash: 470, public_cash: 560, kitchen_grain: 4, kitchen_fuel: 2, kitchen_water: 4}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 220}
+  - {type: world_resource_delta, resource_id: work_escrow, delta: 200}
+  - {type: world_resource_delta, resource_id: farm_manager_escrow, delta: 50}
+  - {type: world_resource_delta, resource_id: farm_buyer_escrow, delta: 560}
+  - {type: world_resource_delta, resource_id: commission_grain, delta: 4}
+  - {type: world_resource_delta, resource_id: commission_fuel, delta: 2}
+  - {type: world_resource_delta, resource_id: commission_water, delta: 4}
+  - {type: world_resource_delta, resource_id: commission_batches, delta: 2}
+  - {type: public_event, event: town.commission_signed, summary: 水庭实际锁下两炉饭的钱，工钱与材料已经预留。, data: {units: 16, paid: 560, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: manage_food}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_commission
+  version: 1
+  verb: work
+  description: 按已锁款的工班做八份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - (actor.state.profession == 'cook' or actor.state.profession == 'server')
+  - world.work_escrow >= 100
+  - world.commission_batches >= 1
+  - world.commission_grain >= 2
+  - world.commission_fuel >= 1
+  - world.commission_water >= 2
+  - world.commission_food <= 8
+  duration: {minutes: 30}
+  costs:
+    reserve: {work_escrow: 100, commission_batches: 1, commission_grain: 2, commission_fuel: 1, commission_water: 2}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: commission_food, delta: 8}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: attribute_delta, attribute: stamina, delta: -14}
+  - {type: attribute_delta, attribute: skill, delta: 1}
+  success: {condition: actor.alive, result: cook_commission}
+  failure: {condition: actor.incapacitated or (world.commission_food > 8), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: carry_commission_food
+  version: 1
+  verb: trade
+  description: 装八份委托饭送水庭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.profession == 'cook'
+  - world.commission_food >= 8
+  - world.public_food <= 16
+  - world.farm_buyer_escrow >= 280
+  - actor.inventory.commission_parcel == 0
+  duration: {minutes: 4}
+  costs:
+    reserve: {commission_food: 8}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: commission_parcel, quantity: 8}
+  success: {condition: actor.alive, result: carry_commission_food}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: deliver_commission
+  version: 1
+  verb: trade
+  description: 水庭验收八份并支付一炉的款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.state.profession == 'cook'
+  - actor.inventory.commission_parcel >= 8
+  - world.public_food <= 16
+  - world.farm_buyer_escrow >= 280
+  duration: {minutes: 6}
+  costs:
+    reserve: {commission_parcel: 8, farm_buyer_escrow: 280}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: public_food, delta: 8}
+  - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 280}
+  - {type: world_property_delta, property: farm_gross, delta: 280}
+  - {type: public_event, event: town.commission_lot_delivered, summary: 水庭验收八份实物饭，为已经交来的部分结款二百八十分。, data: {units: 8, paid: 280,
+      location_id: water_court}}
+  success: {condition: actor.alive, result: deliver_commission}
+  failure: {condition: actor.incapacitated or (world.public_food > 16), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: close_commission
+  version: 1
+  verb: trade
+  description: 核对两炉都已验收并领取管事费
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.profession == 'cook'
+  - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow >= 50
+  - world.commission_batches == 0
+  - world.commission_food == 0
+  duration: {minutes: 4}
+  costs:
+    reserve: {farm_manager_escrow: 50}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 50}
+  - {type: world_property_delta, property: manager_cost, delta: 50}
+  - {type: world_property_delta, property: manager_shifts, delta: 1}
+  - {type: world_property_delta, property: food_season, delta: 1}
+  - {type: public_event, event: town.management_settled, summary: 两炉均已交付。两位班次工资各已结一百，管事领五十，产业账净入九十。, data: {units: 16, paid: 560,
+      wage: 50, profit: 90, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: close_commission}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: upgrade_kiln
+  version: 1
+  verb: build
+  description: 把炊坊改成一炉十份
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.kiln_upgrade == 0
+  - world.farm_open == 1
+  - actor.inventory.repair_kit >= 2
+  - actor.inventory.fuel >= 2
+  - actor.inventory.coin >= 100
+  duration: {minutes: 75}
+  costs:
+    reserve: {repair_kit: 2, fuel: 2, coin: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: kiln_upgrade, value: 1}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+  - {type: public_event, event: town.construction, summary: 把炊坊改成一炉十份已经验收。, data: {project: upgrade_kiln, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: upgrade_kiln}
+  failure: {condition: actor.incapacitated or (world.kiln_upgrade != 0), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: build_canal
+  version: 1
+  verb: build
+  description: 扩建通向药圃的引水渠
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.role == 'player'
+  - world.canal_upgrade == 0
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.coin >= 100
+  duration: {minutes: 45}
+  costs:
+    reserve: {repair_kit: 1, coin: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: canal_upgrade, value: 1}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+  - {type: public_event, event: town.construction, summary: 扩建通向药圃的引水渠已经验收。, data: {project: build_canal, location_id: water_court}}
+  success: {condition: actor.alive, result: build_canal}
+  failure: {condition: actor.incapacitated or (world.canal_upgrade != 0), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: build_inn
+  version: 1
+  verb: build
+  description: 把储物房改成两张长租床
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.inn_upgrade == 0
+  - world.inn_open == 1
+  - actor.inventory.repair_kit >= 2
+  - actor.inventory.cloth >= 4
+  - actor.inventory.coin >= 100
+  duration: {minutes: 50}
+  costs:
+    reserve: {repair_kit: 2, cloth: 4, coin: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: inn_upgrade, value: 1}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+  - {type: world_resource_delta, resource_id: migration_beds, delta: 2}
+  - {type: public_event, event: town.construction, summary: 把储物房改成两张长租床已经验收。, data: {project: build_inn, location_id: south_inn}}
+  success: {condition: actor.alive, result: build_inn}
+  failure: {condition: actor.incapacitated or (world.inn_upgrade != 0), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: build_clinic_path
+  version: 1
+  verb: build
+  description: 把芦田到诊所修成八分钟便道
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.role == 'player'
+  - world.clinic_path == 0
+  - actor.inventory.repair_kit >= 2
+  - actor.inventory.coin >= 200
+  duration: {minutes: 90}
+  costs:
+    reserve: {repair_kit: 2, coin: 200}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: clinic_path, value: 1}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 200}
+  - {type: route_edit, from: reed_fields, to: south_clinic, distance: 8}
+  - {type: public_event, event: town.construction, summary: 把芦田到诊所修成八分钟便道已经验收。, data: {project: build_clinic_path, location_id: reed_fields}}
+  success: {condition: actor.alive, result: build_clinic_path}
+  failure: {condition: actor.incapacitated or (world.clinic_path != 0), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: restore_gate
+  version: 1
+  verb: build
+  description: 修复北棚通往石湾的货门
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - world.gate_status == 0
+  - actor.inventory.repair_kit >= 3
+  - actor.inventory.coin >= 200
+  duration: {minutes: 90}
+  costs:
+    reserve: {repair_kit: 3, coin: 200}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: gate_status, value: 1}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 200}
+  - {type: world_property_set, property: gate_status, value: 9}
+  - {type: world_property_set, property: gate_crossings, value: 0}
+  - {type: public_event, event: town.construction, summary: 修复北棚通往石湾的货门已经验收。, data: {project: restore_gate, location_id: north_shed}}
+  success: {condition: actor.alive, result: restore_gate}
+  failure: {condition: actor.incapacitated or (world.gate_status != 0), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: repair_gate
+  version: 1
+  verb: repair
+  description: 拿一件修具维护门线
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - world.gate_status > 0
+  - world.gate_status <= 9
+  - actor.inventory.repair_kit >= 1
+  - world.toll_cash >= 100
+  duration: {minutes: 45}
+  costs:
+    reserve: {repair_kit: 1, toll_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: world_property_delta, property: gate_status, delta: 3}
+  - {type: public_event, event: town.gate_maintained, summary: 北棚用一件修具补了三格门况，工钱由维修专项发放。, data: {location_id: north_shed}}
+  success: {condition: actor.alive, result: repair_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: call_meeting
+  version: 1
+  verb: negotiate
+  description: 在门前广场召集居民议事
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 0
+  - (world.first_food == 1 or world.first_freight == 1 or world.first_stay == 1 or world.hall_notice == 1)
+  duration: {minutes: 8}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: charter_stage, value: 1}
+  - {type: public_event, event: town.agenda_opened, summary: 水庭、商会和南巷收到议事邀请，三个方案都显示了费用和受影响的人。, data: {location_id: gate_square}}
+  success: {condition: actor.alive, result: call_meeting}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: charter_commons
+  version: 1
+  verb: negotiate
+  description: 公仓保留口粮，镇账支持配给
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 1
+  - world.public_cash >= 120
+  duration: {minutes: 8}
+  costs:
+    reserve: {public_cash: 120}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: relief_cash, delta: 120}
+  - {type: world_property_set, property: town_charter, value: 1}
+  - {type: world_property_set, property: charter_stage, value: 2}
+  - {type: world_property_delta, property: public_contracts, delta: 1}
+  - {type: public_event, event: town.charter_signed, summary: 公仓保留口粮，镇账支持配给。生效款项已经从镇账拨到执行账户。, data: {policy: 1, paid: 120, location_id: gate_square}}
+  success: {condition: actor.alive, result: charter_commons}
+  failure: {condition: actor.incapacitated or (world.charter_stage != 1), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: charter_trade
+  version: 1
+  verb: negotiate
+  description: 开放货运，先给维修专项出资
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 1
+  - world.public_cash >= 100
+  duration: {minutes: 8}
+  costs:
+    reserve: {public_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: toll_cash, delta: 100}
+  - {type: world_property_set, property: town_charter, value: 2}
+  - {type: world_property_set, property: charter_stage, value: 2}
+  - {type: world_property_delta, property: public_contracts, delta: 1}
+  - {type: public_event, event: town.charter_signed, summary: 开放货运，先给维修专项出资。生效款项已经从镇账拨到执行账户。, data: {policy: 2, paid: 100, location_id: gate_square}}
+  success: {condition: actor.alive, result: charter_trade}
+  failure: {condition: actor.incapacitated or (world.charter_stage != 1), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: charter_housing
+  version: 1
+  verb: negotiate
+  description: 给夜班和新住户补两张长租床
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 1
+  - world.public_cash >= 160
+  duration: {minutes: 8}
+  costs:
+    reserve: {public_cash: 160}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: mutual_cash, delta: 160}
+  - {type: world_property_set, property: town_charter, value: 3}
+  - {type: world_property_set, property: charter_stage, value: 2}
+  - {type: world_property_delta, property: public_contracts, delta: 1}
+  - {type: world_resource_delta, resource_id: migration_beds, delta: 2}
+  - {type: public_event, event: town.charter_signed, summary: 给夜班和新住户补两张长租床。生效款项已经从镇账拨到执行账户。, data: {policy: 3, paid: 160, location_id: gate_square}}
+  success: {condition: actor.alive, result: charter_housing}
+  failure: {condition: actor.incapacitated or (world.charter_stage != 1), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_relief
+  version: 1
+  verb: trade
+  description: 水庭采购四份应急饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.state.profession == 'steward'
+  - world.relief_cash >= 140
+  - world.kitchen_meals >= 4
+  - world.public_food <= 12
+  duration: {minutes: 8}
+  costs:
+    reserve: {relief_cash: 140, kitchen_meals: 4}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 140}
+  - {type: world_resource_delta, resource_id: public_food, delta: 4}
+  - {type: world_property_delta, property: aid_batches, delta: 1}
+  - {type: public_event, event: town.relief_fulfilled, summary: 水庭从救济专款实付一百四十分，四份饭登记为可领取口粮。, data: {units: 4, paid: 140, location_id: water_court}}
+  success: {condition: actor.alive, result: buy_relief}
+  failure: {condition: actor.incapacitated or (world.public_food > 12), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: share_food
+  version: 1
+  verb: trade
+  description: 送一份随身饭进公仓
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.role == 'player'
+  - actor.inventory.meal >= 1
+  - world.public_food <= 22
+  duration: {minutes: 3}
+  costs:
+    reserve: {meal: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: public_food, delta: 1}
+  - {type: need_delta, need: belonging, delta: 8}
+  - {type: public_event, event: town.community_aid, summary: 有人把自己的饭交进公仓，居民可以按实际余量领取。, data: {location_id: water_court}}
+  success: {condition: actor.alive, result: share_food}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: apprentice
+  version: 1
+  verb: learn
+  description: 向唐真申请一班学徒 · 100 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.role == 'player'
+  - world.apprenticeship == 0
+  - actor.inventory.coin >= 100
+  - actor.state.skill >= 2
+  duration: {minutes: 35}
+  costs:
+    reserve: {coin: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+  - {type: world_property_set, property: apprenticeship, value: 1}
+  - {type: attribute_delta, attribute: skill, delta: 6}
+  - {type: relationship_delta, target_id: workshop_master, relation: apprentice, delta: 1}
+  - {type: public_event, event: town.apprenticed, summary: 唐真已教完一班手艺，新学徒获准继续使用预留工位。, data: {location_id: old_workshop}}
+  success: {condition: actor.alive, result: apprentice}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: forge_own
+  version: 1
+  verb: craft
+  description: 在学徒工位打两件自用修具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - actor.role == 'player'
+  - world.apprenticeship == 1
+  - actor.inventory.ore >= 2
+  - actor.inventory.fuel >= 1
+  duration: {minutes: 50}
+  costs:
+    reserve: {ore: 2, fuel: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: repair_kit, quantity: 2}
+  - {type: attribute_delta, attribute: skill, delta: 2}
+  success: {condition: actor.alive, result: forge_own}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sponsor_resident
+  version: 1
+  verb: negotiate
+  description: 替在外送货的顾禾办固定床位
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.migration_beds >= 1
+  - actor.inventory.coin >= 120
+  - world.resident_moved == 0
+  duration: {minutes: 7}
+  costs:
+    reserve: {coin: 120, migration_beds: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: inn_cash, delta: 120}
+  - {type: world_property_set, property: resident_moved, value: 1}
+  - {type: relationship_delta, target_id: miner_guhe, relation: sponsorship, delta: 1}
+  - {type: public_event, event: town.housing_reserved, summary: 顾禾在小镇获得已缴费的长租床，能自己决定是否转岗。, data: {resident: miner_guhe, location_id: south_inn}}
+  success: {condition: actor.alive, result: sponsor_resident}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: export_repair
+  version: 1
+  verb: trade
+  description: 给芦岸交一件修具，收 170 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_bank'
+  - actor.role == 'player'
+  - actor.inventory.repair_kit >= 1
+  - world.reed_cash >= 170
+  - world.town_charter == 2
+  - world.reed_tools <= 3
+  duration: {minutes: 5}
+  costs:
+    reserve: {repair_kit: 1, reed_cash: 170}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 170}
+  - {type: world_resource_delta, resource_id: reed_tools, delta: 1}
+  - {type: public_event, event: town.cross_town_trade, summary: 给芦岸交一件修具，收 170 分。已验收入仓并从买家的实际账上结款。, data: {units: 1, paid: 170,
+      item: repair_kit, location_id: reed_bank}}
+  success: {condition: actor.alive, result: export_repair}
+  failure: {condition: actor.incapacitated or (not (world.town_charter == 2) or not (world.reed_tools <= 3)), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: import_emergency_grain
+  version: 1
+  verb: trade
+  description: 芦田验收两袋外埠谷，收 100 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'reed_fields'
+  - actor.role == 'player'
+  - actor.inventory.grain >= 2
+  - world.relief_cash >= 100
+  - world.town_charter == 1
+  - world.grain_stock <= 7
+  duration: {minutes: 5}
+  costs:
+    reserve: {grain: 2, relief_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: world_resource_delta, resource_id: grain_stock, delta: 2}
+  - {type: public_event, event: town.cross_town_trade, summary: 芦田验收两袋外埠谷，收 100 分。已验收入仓并从买家的实际账上结款。, data: {units: 2, paid: 100,
+      item: grain, location_id: reed_fields}}
+  success: {condition: actor.alive, result: import_emergency_grain}
+  failure: {condition: actor.incapacitated or (not (world.town_charter == 1) or not (world.grain_stock <= 7)), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: supply_clinic_cloth
+  version: 1
+  verb: trade
+  description: 诊所收两卷石湾布，付 78 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_clinic'
+  - actor.role == 'player'
+  - actor.inventory.cloth >= 2
+  - world.clinic_cash >= 78
+  - world.clinic_cloth <= 4
+  duration: {minutes: 5}
+  costs:
+    reserve: {cloth: 2, clinic_cash: 78}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 78}
+  - {type: world_resource_delta, resource_id: clinic_cloth, delta: 2}
+  - {type: public_event, event: town.cross_town_trade, summary: 诊所收两卷石湾布，付 78 分。已验收入仓并从买家的实际账上结款。, data: {units: 2, paid: 78, item: cloth,
+      location_id: south_clinic}}
+  success: {condition: actor.alive, result: supply_clinic_cloth}
+  failure: {condition: actor.incapacitated or (not (world.clinic_cloth <= 4)), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: promote_cook
+  version: 1
+  verb: negotiate
+  description: 让荀莲接下独立管事资格
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.manager_shifts >= 3
+  - world.charter_stage == 2
+  - world.cook_promotion == 0
+  duration: {minutes: 5}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: cook_promotion, value: 1}
+  - {type: public_event, event: town.promotion_offered, summary: 炊坊给荀莲一份可自愿接受的管事席位。, data: {target_id: cook_xunlian, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: promote_cook}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: accept_promotion
+  version: 1
+  verb: negotiate
+  description: 同意接下正式管事席位
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.profession == 'cook'
+  - world.cook_promotion == 1
+  duration: {minutes: 5}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: resident_controller_set, controller: llm}
+  - {type: world_property_set, property: cook_promotion, value: 2}
+  - {type: public_event, event: town.resident_promoted, summary: 荀莲接受了正式管事席位，保留了原来的工作关系和床位。, data: {resident: cook_xunlian, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: accept_promotion}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: use_gate
+  version: 1
+  verb: move
+  description: 走已开放的货门 · 25 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - world.gate_status >= 1
+  - world.lane_closed == 0
+  - actor.inventory.coin >= 25
+  duration: {minutes: 9}
+  costs:
+    reserve: {coin: 25}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: location_set, location_id: stone_bay}
+  - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+  - {type: world_property_delta, property: gate_crossings, delta: 1}
+  - {type: public_event, event: town.gate_crossed, summary: 货门实际通过一班，门费已入维修专项。, data: {location_id: stone_bay}}
+  success: {condition: actor.alive, result: use_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: return_gate
+  version: 1
+  verb: move
+  description: 走已开放的货门 · 25 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - world.gate_status >= 1
+  - world.lane_closed == 0
+  - actor.inventory.coin >= 25
+  duration: {minutes: 9}
+  costs:
+    reserve: {coin: 25}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: location_set, location_id: north_shed}
+  - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+  - {type: world_property_delta, property: gate_crossings, delta: 1}
+  - {type: public_event, event: town.gate_crossed, summary: 货门实际通过一班，门费已入维修专项。, data: {location_id: north_shed}}
+  success: {condition: actor.alive, result: return_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: suspend_gate
+  version: 1
+  verb: negotiate
+  description: 通知石湾，暂停本镇货门
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 2
+  - world.gate_status >= 1
+  - world.lane_closed == 0
+  duration: {minutes: 8}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: lane_closed, value: 1}
+  - {type: public_event, event: town.gate_policy, summary: 通知石湾，暂停本镇货门。陆路继续开放，在途订单可走旧驮道。, data: {closed: true, location_id: north_shed}}
+  success: {condition: actor.alive, result: suspend_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: reopen_gate
+  version: 1
+  verb: negotiate
+  description: 验过门况，恢复石湾通行
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 2
+  - world.gate_status >= 1
+  - world.lane_closed == 1
+  duration: {minutes: 8}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: lane_closed, value: 0}
+  - {type: public_event, event: town.gate_policy, summary: 验过门况，恢复石湾通行。陆路继续开放，在途订单可走旧驮道。, data: {closed: false, location_id: north_shed}}
+  success: {condition: actor.alive, result: reopen_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: stock_inn
+  version: 1
+  verb: trade
+  description: 给自家的待客柜台补一饭一水
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - actor.inventory.meal >= 1
+  - actor.inventory.water >= 1
+  - world.inn_guest_food <= 11
+  - world.inn_guest_water <= 11
+  duration: {minutes: 3}
+  costs:
+    reserve: {meal: 1, water: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: inn_guest_food, delta: 1}
+  - {type: world_resource_delta, resource_id: inn_guest_water, delta: 1}
+  success: {condition: actor.alive, result: stock_inn}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: gather_wild_herbs
+  version: 1
+  verb: gather
+  description: 在芦田边采两份野生药草
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'reed_fields'
+  - actor.state.stamina >= 30
+  - world.wild_herbs >= 2
+  duration: {minutes: 18}
+  costs: {reserve: {wild_herbs: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: -6}
+  - {type: inventory_add, item: herb, quantity: 2}
+  success: {condition: actor.alive, result: gather_wild_herbs}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: hunt_reed_beast
+  version: 1
+  verb: hunt
+  description: 在芦田追猎一阶芦团兽
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'reed_fields'
+  - actor.state.stamina >= 35
+  - actor.state.integrity >= 40
+  - world.reed_beasts >= 1
+  duration: {minutes: 22}
+  costs: {reserve: {reed_beasts: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: -12}
+  - {type: attribute_delta, attribute: integrity, delta: -4}
+  - {type: attribute_delta, attribute: hunting, delta: 1}
+  - {type: inventory_add, item: game_meat, quantity: 1}
+  - {type: public_event, event: town.hunt_completed, summary: 芦田少了一只芦团兽，猎人得到一份猎肉。, data: {game: reed_beast, units: 1, location_id: reed_fields}}
+  success: {condition: actor.alive, result: hunt_reed_beast}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: hunt_ridge_beast
+  version: 1
+  verb: hunt
+  description: 在松坳追猎二阶灰脊兽
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'pine_grove'
+  - actor.state.hunting >= 2
+  - actor.state.stamina >= 65
+  - actor.state.integrity >= 70
+  - world.ridge_beasts >= 1
+  duration: {minutes: 42}
+  costs: {reserve: {ridge_beasts: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: -26}
+  - {type: attribute_delta, attribute: integrity, delta: -18}
+  - {type: attribute_delta, attribute: hunting, delta: 2}
+  - {type: inventory_add, item: game_meat, quantity: 3}
+  - {type: public_event, event: town.hunt_completed, summary: 松坳少了一只灰脊兽，猎人得到三份猎肉。, data: {game: ridge_beast, units: 3, location_id: pine_grove}}
+  success: {condition: actor.alive, result: hunt_ridge_beast}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sell_game_meat
+  version: 1
+  verb: trade
+  description: 炊坊收一份猎肉，付 55 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'river_kitchen'
+  - actor.inventory.game_meat >= 1
+  - world.kitchen_cash >= 55
+  - world.kitchen_game < 5
+  duration: {minutes: 4}
+  costs: {reserve: {game_meat: 1, kitchen_cash: 55}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 55}
+  - {type: world_resource_delta, resource_id: kitchen_game, delta: 1}
+  - {type: public_event, event: town.wild_goods_sold, summary: 炊坊从自己的账上付了五十五分，把猎肉收进灶房。, data: {goods: game_meat, paid: 55, units: 1, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: sell_game_meat}
+  failure: {condition: actor.incapacitated or world.kitchen_game >= 5, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sell_wild_herbs
+  version: 1
+  verb: trade
+  description: 诊所收两份草药，付 50 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'south_clinic'
+  - actor.inventory.herb >= 2
+  - world.clinic_cash >= 50
+  - world.clinic_herbs <= 6
+  duration: {minutes: 4}
+  costs: {reserve: {herb: 2, clinic_cash: 50}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 50}
+  - {type: world_resource_delta, resource_id: clinic_herbs, delta: 2}
+  - {type: public_event, event: town.wild_goods_sold, summary: 诊所把两份草药收进药柜，从账上付了五十分。, data: {goods: herb, paid: 50, units: 2, location_id: south_clinic}}
+  success: {condition: actor.alive, result: sell_wild_herbs}
+  failure: {condition: actor.incapacitated or world.clinic_herbs > 6, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: brew_field_medicine
+  version: 1
+  verb: craft
+  description: 用随身的草药和净水配一份疗剂
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - location.safe
+  - actor.inventory.herb >= 2
+  - actor.inventory.water >= 1
+  duration: {minutes: 15}
+  costs: {reserve: {herb: 2, water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: medicine, quantity: 1}
+  success: {condition: actor.alive, result: brew_field_medicine}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cook_game_meat
+  version: 1
+  verb: work
+  description: 把收购的猎肉做成三份柜台饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.profession == 'cook'
+  - actor.state.location_id == 'river_kitchen'
+  - world.kitchen_game >= 1
+  - world.kitchen_meals <= 19
+  - world.kitchen_cash >= 20
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 1
+  - actor.state.stamina >= 45
+  - context.day_phase != 'night'
+  duration: {minutes: 24}
+  costs: {reserve: {kitchen_game: 1, kitchen_cash: 20, kitchen_fuel: 1, kitchen_water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_meals, delta: 3}
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: attribute_delta, attribute: stamina, delta: -8}
+  - {type: public_event, event: town.game_cooked, summary: 炊坊把收进来的猎肉做成了三份饭，饭已经摆上柜台。, data: {units: 3, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: cook_game_meat}
+  failure: {condition: actor.incapacitated or world.kitchen_meals > 21, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: lease_inn
+  version: 1
+  verb: build
+  description: 在南巷租两张旅床 · 90 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'south_inn'
+  - world.inn_open == 0
+  - world.opening_expired == 1
+  - world.inn_beds >= 2
+  - actor.inventory.coin >= 90
+  duration: {minutes: 8}
+  costs: {reserve: {coin: 90}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: inn_cash, delta: 90}
+  - {type: world_property_set, property: inn_open, value: 1}
+  - {type: world_property_set, property: first_stay, value: 2}
+  - {type: public_event, event: town.holding_opened, summary: 两张旅床已经租下。备好饮水或饭水后，傍晚可以接待自行找床的住客。, data: {holding: inn, location_id: south_inn}}
+  success: {condition: actor.alive, result: lease_inn}
+  failure: {condition: actor.incapacitated or world.inn_open == 1, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: set_inn_offer
+  version: 1
+  verb: negotiate
+  description: 更换驿舍柜台的营业方案
+  parameters: {offer: {type: integer, enum: [0, 1]}}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'south_inn'
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  duration: {minutes: 2}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_property_set, property: inn_offer, value: context.offer}
+  - {type: public_event, event: town.inn_policy, summary: 驿舍换了门口的价牌，已入店的住客照原价结账。, data: {offer: context.offer, location_id: south_inn}}
+  success: {condition: actor.alive, result: inn_offer_changed}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: set_inn_host
+  version: 1
+  verb: negotiate
+  description: 调整何风的补货委托
+  parameters: {managed: {type: integer, enum: [0, 1]}}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'south_inn'
+  - world.inn_open == 1
+  duration: {minutes: 2}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_property_set, property: inn_managed, value: context.managed}
+  - {type: public_event, event: town.inn_policy, summary: 何风已按柜台的新委托安排补货。, data: {managed: context.managed, location_id: south_inn}}
+  success: {condition: actor.alive, result: inn_host_changed}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: stock_inn_water
+  version: 1
+  verb: trade
+  description: 把一份随身净水留给旅客
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'south_inn'
+  - world.inn_open == 1
+  - actor.inventory.water >= 1
+  - world.inn_guest_water <= 11
+  duration: {minutes: 3}
+  costs: {reserve: {water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: inn_guest_water, delta: 1}
+  success: {condition: actor.alive, result: stock_inn_water}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_restock_water
+  version: 1
+  verb: trade
+  description: 何风从水庭为旅店购一份净水
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.profession == 'host'
+  - actor.state.location_id == 'water_court'
+  - world.inn_open == 1
+  - world.inn_managed == 1
+  - world.inn_guest_water == 0
+  - world.holding_inn_cash >= 15
+  - world.water_stock >= 17
+  duration: {minutes: 8}
+  costs: {reserve: {holding_inn_cash: 15, water_stock: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 10}
+  - {type: world_resource_delta, resource_id: inn_guest_water, delta: 1}
+  - {type: inventory_add, item: coin, quantity: 5}
+  - {type: world_property_delta, property: inn_operating_cost, delta: 15}
+  - {type: public_event, event: town.inn_restocked, summary: 何风向水庭订一份水，商家送到驿舍。店账付十五分，含五分工钱。, data: {cost: 15, wage: 5, location_id: south_inn}}
+  success: {condition: actor.alive, result: inn_restock_water}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_restock_meal
+  version: 1
+  verb: trade
+  description: 何风从炊坊为旅店购一份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.profession == 'host'
+  - actor.state.location_id == 'river_kitchen'
+  - world.inn_open == 1
+  - world.inn_managed == 1
+  - world.inn_offer == 0
+  - world.inn_guest_food == 0
+  - world.holding_inn_cash >= 40
+  - world.kitchen_meals >= 5
+  duration: {minutes: 8}
+  costs: {reserve: {holding_inn_cash: 40, kitchen_meals: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 35}
+  - {type: world_resource_delta, resource_id: inn_guest_food, delta: 1}
+  - {type: inventory_add, item: coin, quantity: 5}
+  - {type: world_property_delta, property: inn_operating_cost, delta: 40}
+  - {type: public_event, event: town.inn_restocked, summary: 何风向炊坊订一份饭，商家送到驿舍。店账付四十分，含五分工钱。, data: {cost: 40, wage: 5, location_id: south_inn}}
+  success: {condition: actor.alive, result: inn_restock_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: stay_inn_budget
+  version: 1
+  verb: rest
+  description: 付五十五分住歇脚床，带一份水
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role != 'player'
+  - actor.state.location_id == 'south_inn'
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  - world.inn_offer == 1
+  - world.inn_beds >= 1
+  - world.inn_guest_water >= 1
+  - actor.inventory.coin >= 55
+  - actor.state.stamina < 72
+  - (context.day_phase == 'dusk' or context.day_phase == 'night')
+  duration: {minutes: 60}
+  costs: {reserve: {coin: 55, inn_beds: 1, inn_guest_water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 55}
+  - {type: world_resource_delta, resource_id: inn_beds, delta: 1}
+  - {type: world_property_delta, property: inn_gross, delta: 55}
+  - {type: world_property_delta, property: inn_paid_stays, delta: 1}
+  - {type: world_property_delta, property: stay_season, delta: 1}
+  - {type: need_delta, need: hydration, delta: 35}
+  - {type: attribute_delta, attribute: stamina, delta: 28}
+  - {type: public_event, event: town.guest_arrived, summary: 一位住客用了一张歇脚床和一份水，退房时付了五十五分。, data: {paid: 55, location_id: south_inn}}
+  success: {condition: actor.alive, result: stay_inn_budget}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: stay_at_player_inn
+  version: 1
+  verb: rest
+  description: 付九十五分住店并补给
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role != 'player'
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  - world.inn_offer == 0
+  - world.inn_beds >= 1
+  - actor.inventory.coin >= 95
+  - world.inn_guest_food >= 1
+  - world.inn_guest_water >= 1
+  - (context.day_phase == 'dusk' or context.day_phase == 'night')
+  - (actor.need.satiety < 48 or actor.state.stamina < 55)
+  duration: {minutes: 90}
+  costs:
+    reserve: {coin: 95, inn_beds: 1, inn_guest_food: 1, inn_guest_water: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 95}
+  - {type: world_resource_delta, resource_id: inn_beds, delta: 1}
+  - {type: world_property_delta, property: inn_gross, delta: 95}
+  - {type: world_property_delta, property: inn_paid_stays, delta: 1}
+  - {type: world_property_delta, property: stay_season, delta: 1}
+  - {type: need_delta, need: satiety, delta: 75}
+  - {type: need_delta, need: hydration, delta: 50}
+  - {type: attribute_delta, attribute: stamina, delta: 40}
+  - {type: public_event, event: town.guest_arrived, summary: 住客自付九十五分，使用了企业饭水和一张床。, data: {paid: 95, location_id: south_inn}}
+  success: {condition: actor.alive, result: stay_at_player_inn}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: hire_hauler
+  version: 1
+  verb: negotiate
+  description: 委托北棚班组接整车矿单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - world.freight_open == 1
+  - world.haul_managed == 0
+  - world.holding_freight_cash >= 445
+  duration: {minutes: 4}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: haul_managed, value: 1}
+  - {type: public_event, event: town.delegation, summary: 委托北棚班组接整车矿单。已装车的约定照常核销。, data: {target_id: freight_broker, active: true,
+      location_id: north_shed}}
+  success: {condition: actor.alive, result: hire_hauler}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: pause_hauler
+  version: 1
+  verb: negotiate
+  description: 暂停北棚接新单
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - world.freight_open == 1
+  - world.haul_managed == 1
+  duration: {minutes: 4}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: haul_managed, value: 0}
+  - {type: public_event, event: town.delegation, summary: 暂停北棚接新单。已装车的约定照常核销。, data: {target_id: freight_broker, active: false,
+      location_id: north_shed}}
+  success: {condition: actor.alive, result: pause_hauler}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: haul_load
+  version: 1
+  verb: trade
+  description: 锁好整车矿料、工钱和买方款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - (actor.state.profession == 'carrier' or actor.state.profession == 'broker')
+  - world.haul_managed == 1
+  - world.holding_freight_cash >= 445
+  - world.bay_cash >= 520
+  - world.bay_ore <= 16
+  - world.shed_ore >= 8
+  - world.freight_slots >= 1
+  - actor.inventory.wholesale_ore == 0
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  duration: {minutes: 8}
+  costs:
+    reserve: {holding_freight_cash: 445, freight_slots: 1, shed_ore: 8, bay_cash: 520}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: haul_cost_escrow, delta: 345}
+  - {type: world_resource_delta, resource_id: haul_pay_escrow, delta: 100}
+  - {type: world_resource_delta, resource_id: haul_buyer_escrow, delta: 520}
+  - {type: inventory_add, item: wholesale_ore, quantity: 8}
+  - {type: public_event, event: town.freight_departed, summary: 八份矿已装车，双方资金锁定，车位在结算后释放。, data: {location_id: north_shed}}
+  success: {condition: actor.alive, result: haul_load}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: haul_receive
+  version: 1
+  verb: trade
+  description: 验收整车矿料并给车夫结薪
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - actor.inventory.wholesale_ore >= 8
+  - world.haul_buyer_escrow >= 520
+  - world.haul_pay_escrow >= 100
+  - world.haul_cost_escrow >= 345
+  - world.bay_ore <= 16
+  - world.wages_dispute != 2
+  duration: {minutes: 10}
+  costs:
+    reserve: {wholesale_ore: 8, haul_buyer_escrow: 520, haul_pay_escrow: 100, haul_cost_escrow: 345}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: bay_ore, delta: 8}
+  - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 520}
+  - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: world_resource_delta, resource_id: freight_cash, delta: 320}
+  - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+  - {type: world_property_delta, property: freight_gross, delta: 520}
+  - {type: world_property_delta, property: freight_season, delta: 1}
+  - {type: world_property_set, property: wages_dispute, value: 0}
+  - {type: public_event, event: town.ore_delivered, summary: 石湾验收整车矿，给车夫发薪一百，货运账净入七十五分。, data: {units: 8, paid: 520, wage: 100,
+      profit: 75, location_id: stone_bay}}
+  success: {condition: actor.alive, result: haul_receive}
+  failure: {condition: actor.incapacitated or (world.bay_ore > 16), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: haul_return
+  version: 1
+  verb: trade
+  description: 退回矿料并解除整车托管
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.inventory.wholesale_ore >= 8
+  - world.haul_buyer_escrow >= 520
+  - world.haul_pay_escrow >= 100
+  - world.haul_cost_escrow >= 345
+  - world.shed_ore <= 32
+  - world.wages_dispute == 0
+  - world.haul_managed == 0
+  duration: {minutes: 5}
+  costs:
+    reserve: {wholesale_ore: 8, haul_buyer_escrow: 520, haul_pay_escrow: 100, haul_cost_escrow: 345}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: shed_ore, delta: 8}
+  - {type: world_resource_delta, resource_id: bay_cash, delta: 520}
+  - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 445}
+  - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
+  - {type: public_event, event: town.freight_returned, summary: 矿退回北棚，买方收回货款，业主收回全部未动用的托管金。, data: {units: 8, refunded: 520, location_id: north_shed}}
+  success: {condition: actor.alive, result: haul_return}
+  failure: {condition: actor.incapacitated or (world.shed_ore > 32), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: haul_report_delay
+  version: 1
+  verb: report
+  description: 让石湾登记拒收的在途整车矿
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - actor.inventory.wholesale_ore >= 8
+  - world.bay_ore > 16
+  - world.wages_dispute == 0
+  duration: {minutes: 4}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_property_set, property: wages_dispute, value: 1}
+  - {type: public_event, event: town.freight_delay, summary: 石湾仓位不足，拒收了车夫带来的整车矿。北棚可以等下一班或从托管支付回程工钱。, data: {location_id: stone_bay}}
+  success: {condition: actor.alive, result: haul_report_delay}
+  failure: {condition: actor.incapacitated or world.bay_ore <= 16, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: approve_haul_refund
+  version: 1
+  verb: negotiate
+  description: 准予退货并从已锁工钱支付车夫 30 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.wages_dispute == 1
+  - world.haul_pay_escrow >= 100
+  duration: {minutes: 5}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_property_set, property: wages_dispute, value: 2}
+  - {type: public_event, event: town.freight_resolution, summary: 北棚同意退还买方托管。车夫交回实物后凭拒收回执领取回程工钱。, data: {location_id: north_shed}}
+  success: {condition: actor.alive, result: approve_haul_refund}
+  failure: {condition: actor.incapacitated or world.wages_dispute != 1 or world.haul_pay_escrow < 100, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: haul_return_compensated
+  version: 1
+  verb: trade
+  description: 矿车平安回仓，核销实际工钱与退款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.inventory.wholesale_ore >= 8
+  - world.wages_dispute == 2
+  - world.haul_buyer_escrow >= 520
+  - world.haul_pay_escrow >= 100
+  - world.haul_cost_escrow >= 345
+  - world.shed_ore <= 32
+  duration: {minutes: 5}
+  costs: {reserve: {wholesale_ore: 8, haul_buyer_escrow: 520, haul_pay_escrow: 100, haul_cost_escrow: 345}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: shed_ore, delta: 8}
+  - {type: world_resource_delta, resource_id: bay_cash, delta: 520}
+  - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 415}
+  - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
+  - {type: inventory_add, item: coin, quantity: 30}
+  - {type: world_property_set, property: wages_dispute, value: 0}
+  - {type: public_event, event: town.freight_returned, summary: 八份矿已退回北棚，买方收回货款，车夫实领三十分。, data: {units: 8, refunded: 520, wage: 30, location_id: north_shed}}
+  success: {condition: actor.alive, result: haul_return_compensated}
+  failure: {condition: actor.incapacitated or world.shed_ore > 32, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: open_credit
+  version: 1
+  verb: negotiate
+  description: 有两次交割见证即可担保四份矿
+  parameters: {counterparty_id: string}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - context.counterparty_trust >= 0.66
+  - world.credit_receipt >= 1
+  - world.shed_ore >= 4
+  - world.bay_cash >= 260
+  - actor.inventory.credit_ore == 0
+  - location.safe
+  duration: {minutes: 5}
+  costs:
+    reserve: {credit_receipt: 1, shed_ore: 4, bay_cash: 260}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: credit_ore, quantity: 4}
+  - {type: world_resource_delta, resource_id: credit_buyer_escrow, delta: 260}
+  - {type: public_event, event: town.credit_opened, summary: 白砾凭过去的交割给四份矿担保，石湾预付在托管账。, data: {units: 4, location_id: north_shed}}
+  success: {condition: actor.alive, result: open_credit}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: close_credit
+  version: 1
+  verb: trade
+  description: 石湾验收担保矿并结本钱
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'stone_bay'
+  - actor.role == 'player'
+  - actor.inventory.credit_ore >= 4
+  - world.credit_buyer_escrow >= 260
+  - world.bay_ore <= 20
+  duration: {minutes: 6}
+  costs:
+    reserve: {credit_ore: 4, credit_buyer_escrow: 260}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: freight_cash, delta: 160}
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: world_resource_delta, resource_id: credit_receipt, delta: 1}
+  - {type: world_resource_delta, resource_id: bay_ore, delta: 4}
+  - {type: world_property_delta, property: freight_gross, delta: 260}
+  - {type: relationship_delta, target_id: freight_broker, relation: trust, delta: 0.3333333333333333, direction: incoming, description: 白砾核对过你送抵石湾的矿和结清的货款。}
+  - {type: public_event, event: town.ore_delivered, summary: 担保的一车矿已经验收，商会收回本金，货主领到一百分。, data: {units: 4, paid: 260, location_id: stone_bay}}
+  success: {condition: actor.alive, result: close_credit}
+  failure: {condition: actor.incapacitated or (world.bay_ore > 20), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: return_credit
+  version: 1
+  verb: trade
+  description: 按原担保退矿并退买家资金
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - actor.inventory.credit_ore >= 4
+  - world.credit_buyer_escrow >= 260
+  - world.shed_ore <= 36
+  duration: {minutes: 6}
+  costs:
+    reserve: {credit_ore: 4, credit_buyer_escrow: 260}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: shed_ore, delta: 4}
+  - {type: world_resource_delta, resource_id: bay_cash, delta: 260}
+  - {type: world_resource_delta, resource_id: credit_receipt, delta: 1}
+  - {type: public_event, event: town.credit_returned, summary: 未交割的矿回到北棚，买家的押款已退，担保位重新开放。, data: {location_id: north_shed}}
+  success: {condition: actor.alive, result: return_credit}
+  failure: {condition: actor.incapacitated or (world.shed_ore > 36), result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cancel_commission
+  version: 1
+  verb: trade
+  description: 撤回尚未开工的委托并退回材料
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.commission_batches == 2
+  - world.work_escrow >= 200
+  - world.farm_manager_escrow >= 50
+  - world.farm_buyer_escrow >= 560
+  - world.coop_cash >= 220
+  - world.commission_food == 0
+  - world.kitchen_grain <= 14
+  - world.kitchen_fuel <= 12
+  - world.kitchen_water <= 14
+  duration: {minutes: 4}
+  costs:
+    reserve: {commission_batches: 2, commission_grain: 4, commission_fuel: 2, commission_water: 4, work_escrow: 200, farm_manager_escrow: 50,
+      farm_buyer_escrow: 560, coop_cash: 220}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 470}
+  - {type: world_resource_delta, resource_id: public_cash, delta: 560}
+  - {type: world_resource_delta, resource_id: kitchen_grain, delta: 4}
+  - {type: world_resource_delta, resource_id: kitchen_fuel, delta: 2}
+  - {type: world_resource_delta, resource_id: kitchen_water, delta: 4}
+  - {type: world_property_set, property: farm_managed, value: 0}
+  - {type: public_event, event: town.commission_cancelled, summary: 两炉还未开工，预付、已留的班费和可退材料全部退回。, data: {location_id: river_kitchen}}
+  success: {condition: actor.alive, result: cancel_commission}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow

@@ -60,6 +60,12 @@ export function renderCharacter() {
         el("dd", "", `${Math.round(value * 10) / 10}${attr.unit || ""}`));
       summaryStats.append(stat);
     }
+    const wallet = view.street_scene?.wallet;
+    if (wallet?.item) {
+      const stat = el("div", "scene-wallet");
+      stat.append(el("dt", "", wallet.label), el("dd", "", `${view.inventory?.[wallet.item] ?? 0}${wallet.suffix || ""}`));
+      summaryStats.append(stat);
+    }
     const needRoot = $("need-bars");
     const vitalRoot = $("vital-bars");
     needRoot.replaceChildren();

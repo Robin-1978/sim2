@@ -1,5 +1,5 @@
-import { advanceTask, beginAction, showGameScreen } from "./actions.js";
-import { $, el, formatWorldProperty, state, translateTime } from "./core.js";
+import { advanceTask, beginAction, showGameScreen, waitFor } from "./actions.js";
+import { $, el, formatMinute, formatWorldProperty, state, translateTime } from "./core.js";
 
 
 function valueFor(spec, view) {
@@ -19,7 +19,7 @@ function metrics(container, definitions, view) {
 }
 
 
-function actionList(specs, view, active) {
+function actionList(specs, view, active, useSpec = false) {
     const list = el("div", "holding-actions");
     const props = view.world_properties || {};
     for (const spec of specs || []) {
@@ -32,9 +32,10 @@ function actionList(specs, view, active) {
         const button = el("button", "holding-choice");
         button.type = "button";
         button.disabled = Boolean(!action || state.busy || active);
-        button.append(el("strong", "", action?.choice || spec.label));
-        if (action?.summary) button.append(el("span", "holding-choice-copy", action.summary));
-        else if (hint && !active) button.append(el("span", "holding-choice-copy", hint));
+        button.append(el("strong", "", (useSpec && spec.label) || action?.choice || spec.label));
+        const summary = spec.summary || action?.summary;
+        if (summary) button.append(el("span", "holding-choice-copy", summary));
+        if (!action && hint && !active) button.append(el("span", "holding-choice-copy holding-blocked", hint));
         if (action?.time) button.append(el("small", "", translateTime(action.time)));
         if (action) button.addEventListener("click", () => beginAction(action, button).finally(renderHoldings));
         list.append(button);
@@ -63,11 +64,77 @@ function updateTask(view) {
 }
 
 
+function selectHolding(config, view, active) {
+    const tabs = $("holdings-tabs");
+    const plots = config.plots || [];
+    tabs.replaceChildren();
+    tabs.classList.toggle("hidden", !config.focused);
+    if (!config.focused) return plots;
+    const properties = view.world_properties || {};
+    const selected = plots.find(plot => plot.id === state.holdingSelection)
+        || plots.find(plot => properties[plot.opened] && plot.location === view.location?.id)
+        || plots.find(plot => properties[plot.opened])
+        || plots[0];
+    if (!selected) return [];
+    state.holdingSelection = selected.id;
+    for (const plot of plots) {
+        const button = el("button", "holding-tab");
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(plot === selected));
+        button.append(el("strong", "", plot.name), el("small", "", properties[plot.opened] ? "已开业" : "待开办"));
+        button.addEventListener("click", () => {
+            state.holdingSelection = plot.id;
+            renderHoldings();
+            tabs.querySelector("[aria-pressed='true']")?.focus();
+        });
+        tabs.append(button);
+    }
+    const waitMinutes = config.wait_minutes;
+    if (waitMinutes) {
+        const next = el("button", "button ghost holding-wait", `继续经营 · 等 ${waitMinutes} 分钟`);
+        next.type = "button";
+        next.disabled = active || state.busy || state.advancing || state.runtime?.running;
+        next.addEventListener("click", () => waitFor(waitMinutes, next).finally(renderHoldings));
+        tabs.append(next);
+    }
+    return [selected];
+}
+
+
+function renderHoldingDesk(card, plot, view, active, unit) {
+    const report = view.holding_reports?.[plot.id] || {};
+    for (const text of report.notes || []) card.append(el("p", "holding-note", text));
+    const desk = el("div", "holding-desk");
+    const controls = el("div", "holding-controls");
+    for (const group of plot.desk.groups || []) {
+        const list = actionList((plot.actions || []).filter(spec => (spec.group || "main") === group.id), view, active, true);
+        if (!list.childElementCount) continue;
+        const block = el("section", "holding-control");
+        block.append(el("h3", "", group.label), list);
+        controls.append(block);
+    }
+    const ledger = el("section", "holding-register");
+    ledger.append(el("h3", "", "最近结算"));
+    if (!report.receipts?.length) ledger.append(el("p", "hint", "成交后会在这里记账。"));
+    for (const receipt of report.receipts || []) {
+        const row = el("div", "holding-entry");
+        row.append(el("span", "", `${receipt.actor ? receipt.actor + " · " : ""}${receipt.label}`));
+        const amount = el("strong", receipt.amount > 0 ? "credit" : "debit",
+            `${receipt.amount > 0 ? "+" : "−"}${Math.abs(receipt.amount)} ${unit}`);
+        row.append(amount, el("small", "", formatMinute(receipt.minute)));
+        ledger.append(row);
+    }
+    desk.append(controls, ledger);
+    card.append(desk);
+}
+
+
 export function renderHoldings() {
     const view = state.view;
     const config = view?.ui?.holdings;
     $("holdings-nav").classList.toggle("hidden", !config);
     $("open-holdings").classList.toggle("hidden", !config);
+    $("holdings-nav").textContent = config?.nav_label || "产业";
     if (!config) {
         if ($("game").dataset.screen === "holdings") showGameScreen("scene");
         return;
@@ -78,16 +145,17 @@ export function renderHoldings() {
     metrics($("holdings-totals"), config.metrics, view);
     const active = updateTask(view);
     const treasury = $("holdings-treasury");
-    const plots = config.plots || [];
+    const plots = selectHolding(config, view, active);
     const accountOpen = treasury.querySelector("details")?.open;
     treasury.replaceChildren();
-    if (plots.some((plot) => view.world_properties?.[plot.opened])) {
+    if (!config.focused && plots.some((plot) => view.world_properties?.[plot.opened])) {
         const account = el("details", "holding-account");
         account.open = Boolean(accountOpen);
         account.append(el("summary", "", "存取经营金"), actionList(config.treasury_actions, view, active));
         treasury.append(account);
     }
     const grid = $("holdings-grid");
+    grid.classList.toggle("holdings-focused", Boolean(config.focused));
     grid.replaceChildren();
     const map = new Map((view.map?.nodes || []).map((node) => [node.id, node.name]));
     for (const plot of plots) {
@@ -98,7 +166,8 @@ export function renderHoldings() {
         const header = el("header", "holding-plot-head");
         header.append(el("span", "holding-place", map.get(plot.location) || ""));
         header.append(el("h2", "", plot.name));
-        header.append(el("span", "holding-status", managed ? plot.management.label : isOpen ? "经营中" : `开办需 ${plot.cost} 枚`));
+        const quote = config.focused && view.world_properties?.[plot.late_when] ? plot.late_cost : plot.cost;
+        header.append(el("span", "holding-status", managed ? plot.management.label : isOpen ? "经营中" : `开办需 ${quote} ${config.currency_unit || "枚"}`));
         card.append(header, el("p", "holding-description", plot.description));
         if (managed) card.append(el("p", "holding-upgrade", plot.management.detail));
         if (plot.upgrade && view.world_properties?.[plot.upgrade]) {
@@ -109,7 +178,8 @@ export function renderHoldings() {
             metrics(stats, plot.metrics, view);
             card.append(stats);
         }
-        card.append(actionList(isOpen ? plot.actions : [plot.build], view, active));
+        if (isOpen && plot.desk) renderHoldingDesk(card, plot, view, active, config.currency_unit || "枚");
+        else card.append(actionList(isOpen ? plot.actions : [plot.build, ...(plot.alternatives || [])], view, active, config.focused));
         grid.append(card);
     }
 }

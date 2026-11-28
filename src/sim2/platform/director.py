@@ -17,6 +17,7 @@ from typing import Any
 
 from ..actions.pacing import generated_action_pacing
 from ..evolution.config import role_enabled
+from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
 
 from ..world.growth import build_growth_ledger, growth_count, growth_outcome_event
 from ..world.growth_evidence import match_growth_evidence
@@ -271,6 +272,8 @@ class DirectorRuntimeMixin:
             + (self._context_reason(config) or "none")
             + '. Return JSON {"target_cell": "<one of the listed cells>", "reason": "<short reason>"}.'
         )
+        if config.get("instruction"):
+            instruction += " " + config["instruction"]
         source_ids = set()
         if config.get("context_events"):
             events = self._dependency("store").repositories.events.recent_events_by_types(config["context_events"], limit=8)
@@ -330,7 +333,10 @@ class DirectorRuntimeMixin:
 
         audit = AgentAudit(self._context.host)
         try:
-            response = provider.complete_json(system="Director structural planning", context=instruction) or {}
+            with model_request(store, "director", "director_plan"):
+                response = provider.complete_json(system="Director structural planning", context=instruction) or {}
+        except ModelRequestBudgetExhausted:
+            return None
         except Exception as exc:
             audit.record("director", "director", "director_plan", 1, instruction, {"error": str(exc)}, "llm_error")
             raise

@@ -595,6 +595,7 @@ class ActivityRuntimeMixin:
         reservations: list[dict[str, Any]] | None = None,
     ) -> list[str]:
         errors: list[str] = []
+        transferred_items: set[str] = set()
         location_ok, location_reason = self._resource_effect_location(
             agent, action, parameters, agent.get("initial_state") or {}
         )
@@ -630,7 +631,10 @@ class ActivityRuntimeMixin:
                         errors.append(f"relationship_delta target is invalid or conflicts with action target: {explicit}")
                         continue
                     related = {"id": related_id}
-                self.apply_relationship_effect(agent, related, resolved_effect, minute)
+                if resolved_effect.get("direction") == "incoming" and related.get("id"):
+                    self.apply_relationship_effect(related, agent, resolved_effect, minute)
+                else:
+                    self.apply_relationship_effect(agent, related, resolved_effect, minute)
             elif effect_type == "public_event":
                 event_type = str(effect["event"])
 
@@ -833,53 +837,45 @@ class ActivityRuntimeMixin:
                 resource_id = str(self.targets.canonical_id(str(resource_ref or "")) or resource_ref or "")
                 quantity_parameter = resolved_effect.get("quantity_parameter")
                 quantity_value = parameters.get(str(quantity_parameter)) if quantity_parameter else resolved_effect.get("quantity", resolved_effect.get("amount", 0))
-                quantity = float(quantity_value or 0)
-                if quantity <= 0:
-                    errors.append("resource_transfer quantity must be positive")
-                else:
-                    carried_reservations = [
-                        item for item in (reservations or [])
-                        if str(item.get("scope") or "") == "agent" and float(item.get("amount", 0) or 0) > 0
-                    ]
-                    source_hint = resolved_effect.get("source_item")
-                    source_parameter = resolved_effect.get("source_item_parameter")
-                    if source_parameter:
-                        source_hint = parameters.get(str(source_parameter))
-                    if isinstance(source_hint, str) and source_hint.startswith("context."):
-                        source_hint = parameters.get(source_hint.removeprefix("context."), source_hint)
-                    source_keys = {str(item.get("key")) for item in carried_reservations}
-                    if source_hint:
-                        source_keys &= {str(source_hint)}
-                    if len(source_keys) != 1:
-                        errors.append("resource_transfer must identify exactly one reserved carried item")
-                    else:
-                        reserved_quantity = sum(
-                            float(item.get("amount", 0) or 0)
-                            for item in carried_reservations
-                            if str(item.get("key")) in source_keys
-                        )
-                        if abs(quantity - reserved_quantity) > 1e-9:
-                            errors.append(
-                                "resource_transfer quantity must equal the reserved carried item amount"
-                            )
-                    try:
-                        resource = self.store.repositories.entities.get_entity(resource_id)
-                    except KeyError:
-                        resource = None
-                    if errors:
-                        continue
-                    if not resource or str(resource.get("entity_type") or "") not in {"resource", "material"}:
-                        errors.append("resource_transfer target must be an existing resource or material")
-                    else:
-                        caps = ((self.store.repositories.metadata.get("rules", {}) or {}).get("resource_caps", {}) or {})
-                        cap = caps.get(resource_id) or caps.get(str(resource.get("name") or "")) or {}
-                        resource_state = resource.get("initial_state") if isinstance(resource.get("initial_state"), dict) else {}
-                        current = float(resource_state.get("quantity", resource_state.get("amount", 0)) or 0)
-                        maximum = cap.get("max") if isinstance(cap, dict) else None
-                        if isinstance(maximum, (int, float)) and current + quantity > float(maximum):
-                            errors.append("the shared resource is at capacity")
-                        else:
-                            self.resources.change_for_behavior(agent, resource_id, quantity)
+                source_hint = resolved_effect.get("source_item")
+                source_parameter = resolved_effect.get("source_item_parameter")
+                if source_parameter:
+                    source_hint = parameters.get(str(source_parameter))
+                carried_reservations = [
+                    item for item in (reservations or [])
+                    if item.get("scope") == "agent" and float(item.get("amount", 0) or 0) > 0
+                    and (not source_hint or item.get("key") == source_hint)
+                ]
+                keys = {str(item.get("key")) for item in carried_reservations}
+                if len(keys) != 1:
+                    errors.append("resource_transfer must identify exactly one reserved carried item")
+                    continue
+                source_key = keys.pop()
+                if source_key in transferred_items:
+                    errors.append("a carried reservation can only fund one resource_transfer")
+                    continue
+                reserved_quantity = sum(float(item["amount"]) for item in carried_reservations)
+                quantity = reserved_quantity if quantity_value == "reserved" else float(quantity_value or 0)
+                if abs(quantity - reserved_quantity) > 1e-9:
+                    errors.append("resource_transfer quantity must equal the reserved carried item amount")
+                    continue
+                try:
+                    resource = self.store.repositories.entities.get_entity(resource_id)
+                except KeyError:
+                    resource = None
+                if not resource or str(resource.get("entity_type") or "") not in {"resource", "material"}:
+                    errors.append("resource_transfer target must be an existing resource or material")
+                    continue
+                caps = ((self.store.repositories.metadata.get("rules", {}) or {}).get("resource_caps", {}) or {})
+                cap = caps.get(resource_id) or caps.get(str(resource.get("name") or "")) or {}
+                resource_state = resource.get("initial_state") if isinstance(resource.get("initial_state"), dict) else {}
+                current = float(resource_state.get("quantity", resource_state.get("amount", 0)) or 0)
+                maximum = cap.get("max") if isinstance(cap, dict) else None
+                if isinstance(maximum, (int, float)) and current + quantity > float(maximum):
+                    errors.append("the shared resource is at capacity")
+                    continue
+                self.resources.change_for_behavior(agent, resource_id, quantity)
+                transferred_items.add(source_key)
             elif effect_type == "entity_state_set":
                 if error := self._set_entity_state(resolved_effect, agent["id"], action.get("id"), minute):
                     errors.append(error)
@@ -1538,7 +1534,9 @@ class ActivityRuntimeMixin:
             "decision": dict(bt_data.get("decision") or {}),
         }
         rule_followups: list[dict[str, Any]] = []
-        if status == "completed":
+        matching_rules = [rule for rule in self.rule_compiler.all_rules()
+                          if self.rule_compiler.behavior_matches(rule, behavior_definition)] if status == "completed" else []
+        if matching_rules:
             location_id = (agent.get("initial_state") or {}).get("location_id")
             context = {
                 "location_id": location_id,
@@ -1548,10 +1546,7 @@ class ActivityRuntimeMixin:
                 "recent_event_types": self._context.services["evolution"].recent_event_types(),
             }
             world = self._context.services["evolution"].world_trigger_context()
-            for raw_rule in self.rule_compiler.all_rules():
-                behavior = behavior_definition
-                if not self.rule_compiler.behavior_matches(raw_rule, behavior):
-                    continue
+            for raw_rule in matching_rules:
                 if not self.rule_compiler.matches(raw_rule, agent=agent, target={}, context=context, world=world):
                     continue
                 compiled = self.rule_compiler.compile(raw_rule)

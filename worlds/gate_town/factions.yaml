@@ -1,0 +1,16 @@
+factions:
+- {id: water_council, name: 水庭议事席, leader_id: town_steward, purpose: 公仓的钱、救济和采购必须有来处。}
+- {id: field_coop, name: 井田合作社, leader_id: farmer_heting, purpose: 轮用水渠、谷仓、药畦和林地收益。}
+- {id: north_guild, name: 北棚商会, leader_id: freight_broker, purpose: 让货队按时接货，谁用门谁承担费用。}
+- {id: south_mutual, name: 南巷互助会, leader_id: innkeeper, purpose: 互助照护，替诚实工作的邻居找床。}
+relationships:
+- {from: town_steward, to: water_yequ, type: trust, relation_strength: 0.6666666666666666, description: 多次核清实际到仓的水量。}
+- {from: workshop_master, to: freight_broker, type: rivalry, relation_strength: 0.3333333333333333, description: 此前有一笔车轴修理费一直各执一词。}
+- {from: freight_broker, to: carrier_ruansheng, type: trust, relation_strength: 0.6666666666666666, description: 曾替对方把误点货送到。}
+- {from: innkeeper, to: medic_qinyi, type: trust, relation_strength: 0.6666666666666666, description: 按医生建议给病患留靠窗的床。}
+- {from: grower_xujie, to: clerk_xuwen, type: kinship, relation_strength: 1.0, description: 表亲，愿意互相看望。}
+- {from: miner_guyan, to: miner_guhe, type: kinship, relation_strength: 1.0, description: 兄弟，常在同一个工班。}
+- {from: cook_xunlian, to: server_mizhao, type: apprentice, relation_strength: 0.6666666666666666, description: 教过一轮控火与装盒。}
+- {from: loader_shiqi, to: yard_yaoqi, type: rivalry, relation_strength: 0.3333333333333333, description: 两人都在争取固定工位。}
+- {from: farmer_heting, to: grower_xujie, type: partnership, relation_strength: 0.6666666666666666, description: 共用留种仓。}
+- {from: pump_sutao, to: workshop_master, type: promise, relation_strength: 0.3333333333333333, description: 曾约过攒足钱再来学修泵。}

@@ -8,6 +8,7 @@ share the identifiers declared by earlier sections through the instance.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -58,6 +59,8 @@ class _TemplateChecks:
         self.derive_identifiers()
         self.check_required_collections()
         self.check_world_properties()
+        self.check_market_quotes()
+        self.check_model_request_budget()
         self.check_progression()
         self.check_attributes()
         self.check_locations()
@@ -247,6 +250,10 @@ class _TemplateChecks:
             for location_id in scene_art:
                 if location_id not in self.location_ids:
                     errors.append(f"world.ui.scene_art references unknown location {location_id}")
+        if isinstance(ui, dict) and "street_scene" in ui:
+            self.check_street_scene(ui["street_scene"])
+        if isinstance(ui, dict) and "action_guide" in ui:
+            self.check_action_guide(ui["action_guide"])
         for location in self.collections["locations"]:
             if not isinstance(location.get("routes"), list):
                 errors.append(f"location {location.get('id')} must declare routes as a list")
@@ -262,6 +269,83 @@ class _TemplateChecks:
                         errors.append(f"location {location.get('id')} route_distances references non-route {route}")
                     if isinstance(distance, bool) or not isinstance(distance, (int, float)) or float(distance) <= 0:
                         errors.append(f"location {location.get('id')} route distance for {route} must be positive")
+
+    def check_action_guide(self, value: Any) -> None:
+        groups = value.get("groups") if isinstance(value, dict) else None
+        entries = value.get("entries") if isinstance(value, dict) else None
+        if not isinstance(groups, dict) or not isinstance(entries, list) or not all(
+            isinstance(label, str) and label.strip() for label in groups.values()
+        ):
+            self.errors.append("world.ui.action_guide needs a groups label map and entries list")
+            return
+        entry_ids = set()
+        actions_by_id = {row["id"]: row for row in self.collections["actions"] if "id" in row}
+        for entry in entries:
+            if not isinstance(entry, dict) or not all(
+                isinstance(entry.get(field), str) and entry[field].strip()
+                for field in ("behavior", "group", "label", "button", "purpose")
+            ):
+                self.errors.append("action_guide entries need a behavior, group, label, button and purpose")
+                continue
+            behavior_id = entry["behavior"]
+            if behavior_id in entry_ids or behavior_id not in self.behavior_ids or entry["group"] not in groups:
+                self.errors.append(f"action_guide {behavior_id} needs a unique known behavior and a known group")
+            entry_ids.add(behavior_id)
+            actions, places = entry.get("actions"), entry.get("places")
+            if (not isinstance(actions, list) or not 1 <= len(actions) <= 2
+                    or any(not isinstance(key, str) or key not in self.action_ids for key in actions)
+                    or not isinstance(places, list) or len(places) != len(actions)
+                    or any(not isinstance(key, str) or key not in self.location_ids for key in places)):
+                self.errors.append(f"action_guide {behavior_id} needs one or two known actions and matching places")
+            for field in ("purchase", "crossing"):
+                key = entry.get(field)
+                if key is not None and (not isinstance(key, str) or key not in self.action_ids):
+                    self.errors.append(f"action_guide {behavior_id}.{field} needs a known action")
+            if isinstance(entry.get("crossing"), str) and entry["crossing"] in actions_by_id:
+                crossing = actions_by_id[entry["crossing"]]
+                destination = next((effect.get("location_id") for effect in crossing.get("effects", [])
+                                    if effect.get("type") == "location_set"), None)
+                if destination not in self.location_ids or not isinstance(crossing.get("duration", {}).get("minutes"), int):
+                    self.errors.append(f"action_guide {behavior_id}.crossing needs a destination and fixed duration")
+            if "done_when" in entry:
+                condition = entry["done_when"]
+                if not isinstance(condition, str) or condition_syntax_error(condition):
+                    self.errors.append(f"action_guide {behavior_id}.done_when needs a condition")
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            related = entry.get("related", [])
+            if not isinstance(related, list) or any(not isinstance(key, str) or key not in entry_ids for key in related):
+                self.errors.append(f"action_guide {entry.get('behavior')} links to an unknown guide entry")
+
+    def check_street_scene(self, value: Any) -> None:
+        if not isinstance(value, dict) or not isinstance(value.get("places"), dict):
+            self.errors.append("world.ui.street_scene must declare a places object")
+            return
+        for location_id, place in value["places"].items():
+            if location_id not in self.location_ids or not isinstance(place, dict):
+                self.errors.append(f"street_scene.places requires a known location: {location_id}")
+                continue
+            host = place.get("host")
+            if host and (not isinstance(host, str) or host not in self.agent_ids):
+                self.errors.append(f"street_scene.places.{location_id} references an unknown resident")
+            if not isinstance(place.get("at", {}), dict) or not isinstance(place.get("receipts", []), list):
+                self.errors.append(f"street_scene.places.{location_id} needs a phase map and a list of receipts")
+                continue
+            for receipt in place.get("receipts", []):
+                if (not isinstance(receipt, dict) or not all(isinstance(receipt.get(field), str) and receipt[field]
+                                                            for field in ("type", "text"))
+                        or not isinstance(receipt.get("actions", []), list)
+                        or any(not isinstance(action, str) or action not in self.action_ids for action in receipt.get("actions", []))):
+                    self.errors.append(f"street_scene.places.{location_id} needs receipt types, text and known actions")
+        offers = value.get("offers", {})
+        if not isinstance(offers, dict):
+            self.errors.append("street_scene.offers must map behavior references to notes")
+            return
+        for ref, offer in offers.items():
+            if (not isinstance(ref, str) or not ref.startswith("behavior:") or ref.removeprefix("behavior:") not in self.behavior_ids
+                    or not isinstance(offer, dict) or not all(isinstance(offer.get(key), str) and offer[key] for key in ("author", "message"))):
+                self.errors.append(f"street_scene offer {ref} needs a known behavior, an author and a message")
 
     def check_resources_and_objects(self) -> None:
         errors = self.errors
@@ -677,6 +761,16 @@ class _TemplateChecks:
             count = policy.get(field)
             if count is not None and (type(count) is not int or count < 1):
                 errors.append(f"decision_policy.{field} must be a positive integer")
+        generated_effects = rules.get("generated_rule_effects")
+        if generated_effects is not None and (not isinstance(generated_effects, list)
+                or any(not isinstance(effect, str) or not effect for effect in generated_effects)):
+            errors.append("rules.generated_rule_effects must be a list of effect type names")
+        generated_economy = rules.get("generated_economy")
+        if generated_economy is not None:
+            names = generated_economy.get("protected_properties", []) if isinstance(generated_economy, dict) else None
+            if (not isinstance(generated_economy, dict) or type(generated_economy.get("protect_settlement")) is not bool
+                    or not isinstance(names, list) or any(not isinstance(name, str) or name not in self.world_properties for name in names)):
+                errors.append("rules.generated_economy needs a boolean protect_settlement and declared protected_properties")
         arrivals = rules.get("resident_arrivals")
         if arrivals is not None:
             if not isinstance(arrivals, dict) or not arrivals:
@@ -730,6 +824,56 @@ class _TemplateChecks:
                 errors.append(f"{owner} needs at least one supported typed effect")
                 continue
             self.check_effect_list(effects, owner)
+
+    def check_market_quotes(self) -> None:
+        markets = self.rules.get("market_quotes", {})
+        if not isinstance(markets, dict):
+            self.errors.append("rules.market_quotes must be an object")
+            return
+        for key, market in markets.items():
+            if not isinstance(market, dict):
+                self.errors.append(f"market quote {key} must be an object")
+                continue
+            stock = market.get("stock")
+            if key not in self.world_properties or not isinstance(stock, str) or stock not in self.world_properties:
+                self.errors.append(f"market quote {key} requires declared price and stock properties")
+            for field, minimum, default in (
+                ("base", 1, None), ("opening_demand", 1, None),
+                ("every_minutes", 1, 720), ("reserve", 0, 0), ("history_days", 1, 3),
+            ):
+                value = market.get(field, default)
+                if type(value) is not int or value < minimum:
+                    self.errors.append(f"market quote {key}.{field} must be an integer of at least {minimum}")
+            for field, default, low, high in (
+                ("minimum_ratio", 0.6, 0, 1), ("maximum_ratio", 1.5, 1, math.inf),
+                ("responsiveness", 0.5, 0, math.inf), ("max_change_ratio", 0.1, 0, 1),
+            ):
+                value = market.get(field, default)
+                if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
+                    self.errors.append(f"market quote {key}.{field} must be a number between {low} and {high}")
+            if not isinstance(market.get("sales_event"), str) or not market["sales_event"]:
+                self.errors.append(f"market quote {key} needs a sales_event")
+            inbound = market.get("nearby_inbound", [])
+            if not isinstance(inbound, list) or any(
+                not isinstance(item, str) or item not in self.world_properties for item in inbound
+            ):
+                self.errors.append(f"market quote {key} references unknown inbound stock")
+
+    def check_model_request_budget(self) -> None:
+        budget = self.rules.get("model_request_budget")
+        if budget is None:
+            return
+        limits = budget.get("limits") if isinstance(budget, dict) else None
+        allowed = {"resident", "story", "director", "god", "interaction", "world_builder"}
+        if (not isinstance(limits, dict) or not limits or set(limits) - allowed
+                or any(type(count) is not int or count < 0 for count in limits.values())):
+            self.errors.append("rules.model_request_budget.limits must map supported roles to non-negative integers")
+            return
+        emergency = budget.get("emergency", 0)
+        tasks = budget.get("emergency_tasks", [])
+        if (type(emergency) is not int or emergency < 0 or not isinstance(tasks, list)
+                or any(not isinstance(task, str) or not task for task in tasks)):
+            self.errors.append("rules.model_request_budget needs a non-negative emergency limit and task names")
 
     # -------------------------------------------------- relationships, history
 

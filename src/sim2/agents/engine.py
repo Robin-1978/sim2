@@ -8,6 +8,7 @@ from ..agent_view.validator import validate_agent_view
 from ..intents.models import BehaviorIntent
 from ..evolution.config import role_enabled
 from ..llm.budget import ContextBudgetExceeded
+from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
 from ..platform.runtime import Platform
 from ..prompting.renderer import render_context_with_metrics
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
@@ -291,6 +292,9 @@ class AgentEngine:
         )
         initial_context = copy.deepcopy(context)
         system_policy = role_policy(self.platform, role)
+        contract = compiled.trigger_contract or {}
+        configured_reads = contract.get("max_read_tool_calls")
+        read_budget = min(self.max_read_tool_calls, configured_reads) if type(configured_reads) is int else self.max_read_tool_calls
         messages = [
             {"role": "system", "content": system_policy},
             {"role": "user", "content": ""},
@@ -316,7 +320,7 @@ class AgentEngine:
             # without a cap, remote models can spend all ReAct turns reading
             # the same event from different projections and leave the
             # evolution task unresolved.
-            read_budget=self.max_read_tool_calls,
+            read_budget=read_budget,
         )
         self._restore_structural_progress(session)
         return session
@@ -397,16 +401,18 @@ class AgentEngine:
         try:
             if metrics.get("omitted_required") or metrics["request_total_tokens_est"] > metrics["context_window_tokens"]:
                 raise ContextBudgetExceeded("The context budget cannot fit the required evidence and completion reserve.")
-            reply = self.protocol.complete_prepared(request)
+            with model_request(self.platform.store, session.role, session.task_type):
+                reply = self.protocol.complete_prepared(request)
             response = reply.payload
             self._last_usage = reply.usage
             if "messages" in request and not metrics["cache_snapshot_reused"]:
                 session.cache_seed_prompt = prompt
                 session.cache_seed_tools = request.get("tools")
-        except ContextBudgetExceeded as exc:
-            result = {"status": "rejected", "failed_check": "context_budget", "retryable": True, "message": str(exc)}
+        except (ContextBudgetExceeded, ModelRequestBudgetExhausted) as exc:
+            check = "context_budget" if isinstance(exc, ContextBudgetExceeded) else "model_request_budget"
+            result = {"status": "rejected", "failed_check": check, "retryable": True, "message": str(exc)}
             session.transcript.append({"step": "guard", "result": result})
-            self.audit.record(session.actor_id, session.role, session.task_type, iteration, prompt, result, "context_budget", context_metrics=metrics)
+            self.audit.record(session.actor_id, session.role, session.task_type, iteration, prompt, result, check, context_metrics=metrics)
             return session.finish(result, iterations=iteration - 1)
         except Exception as exc:
             return self._llm_error_turn(session, iteration, prompt, exc)

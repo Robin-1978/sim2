@@ -18,6 +18,7 @@ from ..world.lifecycle import (
     UNCONSCIOUS,
     recovery_rule,
 )
+from ..world.market import market_quote
 from ..world.navigation import (
     configured_location_tags,
     nearest_location_with_tag,
@@ -177,6 +178,39 @@ class WorldTickService(PlatformService):
             # growing map after every agent/effect made a 1,000-agent tick
             # encode and decode the same JSON thousands of times.
             self.store.repositories.metadata.set("minute_effect_event_state", minute_event_state)
+        self._reprice_markets(rules.get("market_quotes") or {}, minute)
+
+    def _reprice_markets(self, markets: dict[str, Any], minute: int) -> None:
+        for key, market in markets.items():
+            interval = market.get("every_minutes", 720)
+            if minute % interval:
+                continue
+            world = self.store.repositories.metadata.get("world_properties", {}) or {}
+            base = market["base"]
+            previous = int(world.get(key) or base)
+            available = max(0, float(world.get(market["stock"]) or 0))
+            pending = [max(0, float(world.get(name) or 0)) for name in market.get("nearby_inbound", [])]
+            calendar = self.store.repositories.metadata.setting().get("calendar") or {}
+            day_minutes = max(1, int(calendar.get("minutes_per_day", 1440)))
+            days = min(market.get("history_days", 3), max(1, minute // day_minutes))
+            observed = self.store.connection.execute(
+                "SELECT SUM(json_extract(data_json, '$.units')) FROM event_log WHERE event_type=? AND world_minute>?",
+                (market["sales_event"], minute - days * day_minutes),
+            ).fetchone()[0]
+            expected = (float(observed) / days) if observed is not None else market["opening_demand"]
+            target = expected + market.get("reserve", 0)
+            price = market_quote(
+                base, previous, available + sum(pending), target,
+                responsiveness=market.get("responsiveness", 0.5), minimum_ratio=market.get("minimum_ratio", 0.6),
+                maximum_ratio=market.get("maximum_ratio", 1.5), max_change_ratio=market.get("max_change_ratio", 0.1),
+            )
+            if price == previous:
+                continue
+            self.set_world_property(key, price)
+            self._context.services["events"].append("market.quote_changed", None, minute, {
+                "property": key, "before": previous, "after": price,
+                "available": available, "inbound": sum(pending), "expected_demand": expected,
+            })
 
     def _apply_world_effect(self, definition: dict[str, Any], minute: int, context: dict[str, Any]) -> dict[str, Any] | None:
         """Apply one declarative world-scope effect and return its audit delta."""

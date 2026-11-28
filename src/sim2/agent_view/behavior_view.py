@@ -477,6 +477,14 @@ class BehaviorViewMixin:
             if required is not None:
                 action_for_view = copy.deepcopy(action)
                 action_for_view.setdefault("progress", {})["required"] = required
+        reserve = (action.get("costs") or {}).get("reserve") or {}
+        quoted = {
+            item["key"]: item["amount"] for item in reservations
+            if isinstance(reserve.get(item["key"]), str) and reserve[item["key"]].startswith("world.")
+        }
+        if quoted:
+            costs_for_view = {**action_for_view["costs"], "reserve": {**reserve, **quoted}}
+            action_for_view = {**action_for_view, "costs": costs_for_view}
         view = action_view(action_for_view, recipe, parameters)
         tool = best_time_tool(action, parameters, estimator.inventory)
         if tool:

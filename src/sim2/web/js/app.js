@@ -1,4 +1,4 @@
-import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, refreshAll, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
+import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, providerPreferenceKey, refreshAll, renderRuntimeStatus, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
 import { unlockFromOwnerLink } from "./api.js";
 import { armSoundOnGesture, renderSoundButton, toggleSound } from "./audio.js";
 import { shareChapter } from "./celebration.js";
@@ -85,9 +85,9 @@ export function wireUi() {
     for (const scrim of document.querySelectorAll("[data-close-drawer]")) scrim.addEventListener("click", closeSettings);
     $("settings-provider").addEventListener("change", () => {
       const value = String($("settings-provider").value || "");
-      try { localStorage.setItem("sim2.game.provider", value || "default"); } catch (error) { /* ignore */ }
-      if (state.playerId) toast(`同步推进将使用模型：${value || "默认"}`, "ok");
-      renderTask();
+      try { localStorage.setItem(providerPreferenceKey(), value || "default"); } catch (error) { /* ignore */ }
+      if (state.playerId) toast(value === "offline" ? "已切换到仅规则推进" : `同步推进将使用模型：${value || "默认"}`, "ok");
+      renderRuntimeStatus();
     });
 
     $("entry-submit").addEventListener("click", (event) => submitEntry(event.currentTarget));

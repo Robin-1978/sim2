@@ -113,7 +113,7 @@ def _stagnation(value: Any) -> dict[str, Any]:
 def _director(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("director must be an object")
-    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on"})
+    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "instruction"})
     if unknown:
         raise ValueError("unknown director field(s): " + ", ".join(unknown))
     cadence = duration_minutes(value.get("cadence", "1d"))
@@ -126,6 +126,9 @@ def _director(value: Any) -> dict[str, Any]:
     narrative_direction = value.get("narrative_direction", False)
     if type(narrative_direction) is not bool or (narrative_direction and policy != "llm"):
         raise ValueError("director.narrative_direction must be a boolean and requires policy: llm when enabled")
+    instruction = value.get("instruction", "")
+    if not isinstance(instruction, str) or len(instruction) > 1200:
+        raise ValueError("director.instruction must be a string of at most 1200 characters")
     max_cell_units = value.get("max_cell_units", 0)
     if isinstance(max_cell_units, bool) or not isinstance(max_cell_units, int) or max_cell_units < 0:
         raise ValueError("director.max_cell_units must be a non-negative integer")
@@ -190,6 +193,7 @@ def _director(value: Any) -> dict[str, Any]:
         "window_minutes": window,
         "targets": list(dict.fromkeys(targets)),
         "policy": policy,
+        **({"instruction": instruction.strip()} if instruction.strip() else {}),
         **({"narrative_direction": True} if narrative_direction else {}),
         **({"replan_on": list(dict.fromkeys(item.strip() for item in replan_on))} if replan_on else {}),
         "max_cell_units": int(max_cell_units),
@@ -237,7 +241,7 @@ def _limits(value: Any) -> dict[str, Any]:
         if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 64:
             raise ValueError("limits.max_ready_god_tasks must be an integer from 1 to 64")
         compiled["max_ready_god_tasks"] = count
-    for flag in ("continue_during_cooldown", "manual_without_model"):
+    for flag in ("continue_during_cooldown", "manual_without_model", "manual_provider_opt_in"):
         if flag in value and not isinstance(value[flag], bool):
             raise ValueError(f"limits.{flag} must be a boolean")
     if "generated_action_pacing" in value:
@@ -359,7 +363,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
         allowed = {
             "tools", "purpose", "result", "assign_to", "required_definition_type",
             "require_story_outcome", "require_resident_assignee", "evidence_sources", "continuation", "growth_kind",
-            "required_content", "stages", "max_proposals", "max_tool_calls", "behavior_constraints",
+            "required_content", "stages", "max_proposals", "max_tool_calls", "max_read_tool_calls", "behavior_constraints",
         }
         for task_type, contract in contracts.items():
             if not isinstance(contract, dict):
@@ -389,6 +393,10 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                 limit = contract.get("max_tool_calls")
                 if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
                     raise ValueError(f"contract {task_type}.max_tool_calls must be a positive integer")
+            if contract.get("max_read_tool_calls") is not None:
+                limit = contract.get("max_read_tool_calls")
+                if type(limit) is not int or limit < 0:
+                    raise ValueError(f"contract {task_type}.max_read_tool_calls must be a non-negative integer")
 
     cadence = root.get("cadence") if isinstance(root.get("cadence"), dict) else {}
     cadence_known = {"reflection", "innovation", "god", "god_structural"}

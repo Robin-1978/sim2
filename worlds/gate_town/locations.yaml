@@ -1,0 +1,505 @@
+locations:
+- id: gate_square
+  name: 门前广场
+  description: 早市挨着旧门架，井田、车队与南巷在这里互通消息。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - market
+  - council
+  routes:
+  - water_court
+  - north_shed
+  - south_inn
+  route_distances: {water_court: 4, north_shed: 5, south_inn: 3}
+  map_position: {x: 43, y: 38}
+- id: water_court
+  name: 水庭公仓
+  description: 井台旁堆着滤水桶和封好的公粮。公账与班次都挂在柱上。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - water
+  - council
+  - stock
+  routes:
+  - gate_square
+  - river_kitchen
+  - reed_bank
+  route_distances: {gate_square: 4, river_kitchen: 3, reed_bank: 26}
+  map_position: {x: 26, y: 35}
+- id: river_kitchen
+  name: 河滩炊坊
+  description: 两口灶对着河。等开火的人把粮袋靠在柜边。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - craft
+  - market
+  routes:
+  - water_court
+  - reed_fields
+  route_distances: {water_court: 3, reed_fields: 5}
+  map_position: {x: 20, y: 56}
+- id: reed_fields
+  name: 芦田药圃
+  description: 两块谷田贴着小药畦。水渠管着下一茬收成。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - farm
+  routes:
+  - river_kitchen
+  route_distances: {river_kitchen: 5}
+  map_position: {x: 9, y: 73}
+- id: south_inn
+  name: 南巷驿舍
+  description: 人声穿过院子。长租房住着邻居，临街的房间留给旅客。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - housing
+  - market
+  routes:
+  - gate_square
+  - south_clinic
+  route_distances: {gate_square: 3, south_clinic: 2}
+  map_position: {x: 48, y: 65}
+- id: south_clinic
+  name: 南巷诊所
+  description: 窗边晒着草药，门口板凳让伤者能歇一下。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - clinic
+  - craft
+  routes:
+  - south_inn
+  route_distances: {south_inn: 2}
+  map_position: {x: 59, y: 81}
+- id: north_shed
+  name: 北棚货场
+  description: 车辙、磅秤和班车簿集中在棚下。不开门也能沿陆路走。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - market
+  - freight
+  routes:
+  - gate_square
+  - old_workshop
+  - stone_bay
+  route_distances: {gate_square: 5, old_workshop: 4, stone_bay: 28}
+  map_position: {x: 58, y: 31}
+- id: old_workshop
+  name: 旧站修具台
+  description: 铁响和敲木声轮流传出。旁边给学徒腾了一个位置。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - craft
+  routes:
+  - north_shed
+  - pine_grove
+  route_distances: {north_shed: 4, pine_grove: 8}
+  map_position: {x: 68, y: 51}
+- id: pine_grove
+  name: 松坳作业场
+  description: 采薪道与浅矿面共用一处歇脚棚。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - forest
+  - mine
+  routes:
+  - old_workshop
+  route_distances: {old_workshop: 8}
+  map_position: {x: 82, y: 63}
+- id: reed_bank
+  name: 芦岸埠
+  description: 芦苇掩着渡口，粮包与柴束在船到时一齐过秤。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - market
+  - ferry
+  routes:
+  - water_court
+  route_distances: {water_court: 26}
+  map_position: {x: 8, y: 16}
+- id: stone_bay
+  name: 石湾站
+  description: 石湾的货栈收矿，旁边布铺的招牌朝着旧驮路。
+  public: true
+  safe: true
+  tags:
+  - safe
+  - market
+  - freight
+  routes:
+  - north_shed
+  route_distances: {north_shed: 28}
+  map_position: {x: 88, y: 16}
+resources:
+- id: reed_beasts
+  name: 芦团兽种群
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 5}
+- id: ridge_beasts
+  name: 灰脊兽种群
+  location_id: pine_grove
+  initial_state: {location_id: pine_grove, quantity: 2}
+- id: wild_herbs
+  name: 野生药草
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 6}
+- id: kitchen_game
+  name: 炊坊收进的猎肉
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: public_cash
+  name: 水庭公账
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 3000}
+- id: relief_cash
+  name: 救济专款
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 1200}
+- id: coop_cash
+  name: 井田合作社账
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 2400}
+- id: kitchen_cash
+  name: 炊坊现款
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 1200}
+- id: workshop_cash
+  name: 修具台现款
+  location_id: old_workshop
+  initial_state: {location_id: old_workshop, quantity: 1400}
+- id: inn_cash
+  name: 驿舍现款
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 1000}
+- id: freight_cash
+  name: 商会现款
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 1200}
+- id: clinic_cash
+  name: 诊所现款
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 800}
+- id: reed_cash
+  name: 芦岸行商可用款
+  location_id: reed_bank
+  initial_state: {location_id: reed_bank, quantity: 1105}
+- id: bay_cash
+  name: 石湾货栈可用款
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 845}
+- id: opening_meal_funds
+  name: 六位邻居的饭款
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 210}
+- id: opening_ore_funds
+  name: 石湾首单托管
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 260}
+- id: reed_guest_funds
+  name: 乔穗旅床预付
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 95}
+- id: bay_guest_funds
+  name: 闻鹭旅床预付
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 95}
+- id: holding_farm_cash
+  name: 自家炊坊经营金
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: holding_inn_cash
+  name: 自家旅床经营金
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 0}
+- id: holding_freight_cash
+  name: 自家货运行金
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
+- id: toll_cash
+  name: 货门维修专项
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
+- id: mutual_cash
+  name: 南巷互助会账
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 0}
+- id: work_escrow
+  name: 托管的班组工钱
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: water_stock
+  name: 公仓净水
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 48}
+- id: raw_water
+  name: 今日可滤原水
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 72}
+- id: public_food
+  name: 公仓口粮
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 8}
+- id: court_fuel
+  name: 水庭燃料
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 6}
+- id: irrigation
+  name: 药圃灌溉水
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 12}
+- id: grain_stock
+  name: 芦田谷仓
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 14}
+- id: herb_stock
+  name: 晒好的草药
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 4}
+- id: grain_slots
+  name: 当日熟谷工位
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 2}
+- id: herb_slots
+  name: 当日药畦工位
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 1}
+- id: forest_stock
+  name: 松坳可采木柴
+  location_id: pine_grove
+  initial_state: {location_id: pine_grove, quantity: 12}
+- id: fuel_stock
+  name: 松坳已采柴束
+  location_id: pine_grove
+  initial_state: {location_id: pine_grove, quantity: 6}
+- id: ore_seam
+  name: 松坳可采浅矿
+  location_id: pine_grove
+  initial_state: {location_id: pine_grove, quantity: 16}
+- id: grove_ore
+  name: 矿口已装矿袋
+  location_id: pine_grove
+  initial_state: {location_id: pine_grove, quantity: 0}
+- id: shed_ore
+  name: 北棚矿料
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 12}
+- id: kitchen_grain
+  name: 炊坊用谷
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 4}
+- id: kitchen_fuel
+  name: 炊坊柴束
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 2}
+- id: kitchen_water
+  name: 炊坊净水
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 6}
+- id: kitchen_meals
+  name: 炊坊餐食
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 8}
+- id: opening_meals
+  name: 已付款的首批饭
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: stove_slot
+  name: 可租灶位
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 1}
+- id: workshop_ore
+  name: 修具台矿袋
+  location_id: old_workshop
+  initial_state: {location_id: old_workshop, quantity: 4}
+- id: workshop_fuel
+  name: 修具台柴束
+  location_id: old_workshop
+  initial_state: {location_id: old_workshop, quantity: 2}
+- id: workshop_tools
+  name: 修具台成品
+  location_id: old_workshop
+  initial_state: {location_id: old_workshop, quantity: 1}
+- id: clinic_cloth
+  name: 诊所布卷
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 3}
+- id: clinic_herbs
+  name: 诊所草药
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 2}
+- id: clinic_water
+  name: 诊所净水
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 2}
+- id: clinic_medicine
+  name: 诊所疗剂
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 4}
+- id: inn_food
+  name: 驿舍柜台饭
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 4}
+- id: inn_water
+  name: 驿舍柜台水
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 4}
+- id: inn_beds
+  name: 可租旅床
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 2}
+- id: migration_beds
+  name: 可入籍的长租床
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 0}
+- id: inn_guest_food
+  name: 自家待客饭
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 0}
+- id: inn_guest_water
+  name: 自家待客水
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 0}
+- id: reed_grain
+  name: 芦岸外埠谷仓
+  location_id: reed_bank
+  initial_state: {location_id: reed_bank, quantity: 16}
+- id: reed_fuel
+  name: 芦岸外埠柴架
+  location_id: reed_bank
+  initial_state: {location_id: reed_bank, quantity: 8}
+- id: bay_cloth
+  name: 石湾布卷
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 12}
+- id: bay_ore
+  name: 石湾已验矿料
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 0}
+- id: freight_slots
+  name: 北棚车位
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 1}
+- id: freight_license
+  name: 北棚代收授权位
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 1}
+- id: public_request_slot
+  name: 议事登记位
+  location_id: gate_square
+  initial_state: {location_id: gate_square, quantity: 1}
+- id: grain_sown
+  name: 芦田留种谷已播种的地块
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 0}
+- id: herb_sown
+  name: 药畦留种草药已播种的地块
+  location_id: reed_fields
+  initial_state: {location_id: reed_fields, quantity: 0}
+- id: carry_grain_escrow
+  name: 炊坊用谷的运单托管
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: carry_kitchen_fuel_escrow
+  name: 炊坊柴束的运单托管
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: carry_court_fuel_escrow
+  name: 水庭燃料的运单托管
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 0}
+- id: carry_shop_fuel_escrow
+  name: 修具台柴束的运单托管
+  location_id: old_workshop
+  initial_state: {location_id: old_workshop, quantity: 0}
+- id: carry_kitchen_water_escrow
+  name: 炊坊净水的运单托管
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: carry_clinic_water_escrow
+  name: 诊所净水的运单托管
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 0}
+- id: carry_herbs_escrow
+  name: 诊所草药的运单托管
+  location_id: south_clinic
+  initial_state: {location_id: south_clinic, quantity: 0}
+- id: carry_ore_escrow
+  name: 北棚矿料的运单托管
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
+- id: carry_shop_ore_escrow
+  name: 修具台矿袋的运单托管
+  location_id: old_workshop
+  initial_state: {location_id: old_workshop, quantity: 0}
+- id: farm_buyer_escrow
+  name: 水庭已托管饭款
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 0}
+- id: farm_manager_escrow
+  name: 委托管事已托管班费
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: commission_batches
+  name: 当下可开炉的已付款工班
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: commission_food
+  name: 待验收的委托饭
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: commission_grain
+  name: 给已付工班预留的谷
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: commission_fuel
+  name: 给已付工班预留的柴
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: commission_water
+  name: 给已付工班预留的水
+  location_id: river_kitchen
+  initial_state: {location_id: river_kitchen, quantity: 0}
+- id: reed_tools
+  name: 芦岸渡口已到修具
+  location_id: reed_bank
+  initial_state: {location_id: reed_bank, quantity: 0}
+- id: haul_buyer_escrow
+  name: 长期矿单货款托管
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 0}
+- id: haul_pay_escrow
+  name: 在途运力工资托管
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
+- id: haul_cost_escrow
+  name: 在途矿款及运输准备金
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
+- id: credit_receipt
+  name: 白砾的赊货凭证
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 1}
+- id: credit_buyer_escrow
+  name: 担保矿单的实际货款
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 0}

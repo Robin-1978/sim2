@@ -11,6 +11,48 @@ from ..world.lifecycle import is_inactive
 _LIVING_TYPES = {"agent", "player"}
 
 
+def street_scene(platform: Any, player_id: str, location_id: str, clock: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    if not config:
+        return {}
+    place = (config.get("places") or {}).get(location_id, {})
+    phase = clock.get("day_phase", "")
+    repositories = platform.store.repositories
+    reaction = {}
+    for receipt in place.get("receipts", []):
+        events = repositories.events.recent_events_by_types(
+            [receipt["type"]], actor_id=player_id, location_id=location_id,
+            action_ids=receipt.get("actions") or (), limit=1,
+        )
+        if events and events[0]["event_id"] > reaction.get("event_id", 0):
+            reaction = {"event_id": events[0]["event_id"], "text": receipt["text"]}
+    moments = []
+    for event in repositories.events.recent_events_by_types(
+        config.get("local_events") or (), location_id=location_id, limit=8,
+    ):
+        audience = event.get("audience") or []
+        if audience and player_id not in audience and "player" not in audience:
+            continue
+        if event.get("actor_id") == player_id or clock.get("minute", 0) - event["world_minute"] > 1440 or not event.get("summary"):
+            continue
+        try:
+            actor = repositories.entities.get_entity(event["actor_id"])["name"] if event.get("actor_id") else ""
+        except KeyError:
+            actor = ""
+        moments.append({"event_id": event["event_id"], "actor": actor, "text": str(event["summary"])[:180]})
+        if len(moments) == 2:
+            break
+    return {
+        "phase": phase,
+        "description": (place.get("at") or {}).get(phase, place.get("description", "")),
+        "host": place.get("host", ""),
+        "theme": place.get("theme", ""),
+        "reaction": reaction,
+        "local_moments": moments,
+        "offers": config.get("offers") or {},
+        "wallet": config.get("wallet") or {},
+    }
+
+
 def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str, Any]],
                  nodes: dict[str, Any], rules: dict[str, Any], ui: dict[str, Any]) -> tuple[int, list[dict[str, Any]]]:
     repo = platform.store.repositories
@@ -22,7 +64,8 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
         if item.get("type") in _LIVING_TYPES and item["id"] != player["id"]
         and not is_inactive(item.get("initial_state"))
     ]
-    profiles = (rules.get("resident_conversations") or {}).get("residents") or {}
+    conversations = rules.get("resident_conversations") or {}
+    profiles = conversations.get("residents") or {}
     residents.sort(key=lambda item: (
         item["id"] not in profiles,
         (item.get("initial_state") or {}).get("active_action") in {None, "wait"},
@@ -46,13 +89,16 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
             if destination in nodes and action.get("verb") in {"move", "travel"} and labels:
                 label = f"正在前往{nodes[destination]['name']}"
         can_talk = player_available and social._available_for_instant_interaction(actor, actions)
-        profile = resident_conversation(rules, actor_id) if controller_mode(actor) == "bt" else {}
+        controller = controller_mode(actor)
+        has_topics = controller == "bt" or (conversations.get("llm_offline_topics") and actor_id in profiles)
+        profile = resident_conversation(rules, actor_id) if has_topics else {}
         portrait = repo.artwork.generated_for(actor_id)
         people.append({
             "id": actor_id,
             "name": item["name"],
             "type": item["type"],
             "role": item.get("role"),
+            "controller": controller,
             "status": status,
             "active_behavior": state.get("active_behavior_id") or "",
             "location": nodes.get(state.get("location_id"), {}).get("name"),
@@ -71,7 +117,8 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
     return len(residents), people
 
 
-def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui: dict[str, Any]) -> dict[str, Any]:
+def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui: dict[str, Any],
+               visible_locations: dict[str, Any]) -> dict[str, Any]:
     config = ui.get("city_watch") or {}
     if not config:
         return {}
@@ -82,6 +129,24 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
     ]
     types = config.get("events") or {}
     repo = platform.store.repositories
+    district_ids = config.get("districts")
+    districts = {
+        location_id: {"place": visible_locations[location_id]["name"], "count": 0, "activity": ""}
+        for location_id in (district_ids[:6] if isinstance(district_ids, list) else [])
+        if isinstance(location_id, str) and location_id in visible_locations
+    }
+    if districts:
+        labels = ui.get("resident_actions") or {}
+        for resident in repo.entities.list_agents():
+            state = resident.get("initial_state") or {}
+            district = districts.get(state.get("location_id"))
+            if district is None or resident["id"] == player["id"] or is_inactive(state):
+                continue
+            district["count"] += 1
+            if not district["activity"] and state.get("status") == "executing":
+                action = labels.get(state.get("active_action"))
+                if action:
+                    district["activity"] = f"{resident['name']} · {action}"
     milestones = []
     if types:
         for event in repo.events.timeline_events(
@@ -108,5 +173,6 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
             report = next(iter(repo.events.recent_events_by_types(events, limit=1)), None)
     return {
         "signals": signals[:4], "milestones": list(reversed(milestones)),
+        "districts": [district for district in districts.values() if district["count"]],
         "report": {"summary": str(report.get("summary") or "")[:180]} if report else None,
     }

@@ -54,17 +54,10 @@ class EvolutionService(PlatformService):
             self._release_unused_lock()
 
     def world_trigger_context(self) -> dict[str, Any]:
-        context = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
-        for resource in self.store.repositories.entities.entities_of_type("resource"):
-            try:
-                entity = self.store.repositories.entities.get_entity(resource["id"])
-            except KeyError:
-                continue
-            amount = entity.get("amount", (entity.get("initial_state") or {}).get("quantity"))
-            if isinstance(amount, (int, float)):
-                self.store.repositories.entities.sync_world_property_from_resource(resource["id"], amount)
-                context[resource["id"]] = amount
-        return context
+        entities = self.store.repositories.entities
+        amounts = entities.resource_amounts()
+        properties, _ = entities.sync_world_properties_from_resources(amounts)
+        return {**properties, **amounts}
 
     def recent_event_types(self, limit: int = 120) -> list[str]:
         rows = self.store.connection.execute(
@@ -76,6 +69,9 @@ class EvolutionService(PlatformService):
     def emit_world_rule_signals(self, minute: int, *, agent_ids: set[str] | None = None) -> None:
         """Emit edge-triggered signals from active declarative world rules."""
 
+        rules = self.rule_compiler.all_rules()
+        if not rules:
+            return
         world = self.world_trigger_context()
         signals = self.rule_compiler.signal_specs(agent={}, context={"recent_event_types": self.recent_event_types()}, world=world)
         state = dict(self.store.repositories.metadata.get("world_rule_signal_state", {}) or {})
@@ -104,7 +100,7 @@ class EvolutionService(PlatformService):
                         role, actor_id = target, None
                     self._context.services["events"].queue_consumer(role, event_id, str(signal.get("event_type") or f"world.rule.{name}"), actor_id, minute, task_type=f"rule:{name}")
         active_ids = {str(item.get("id")) for item in signals}
-        for rule in self.rule_compiler.all_rules():
+        for rule in rules:
             state_key = str(rule.get("id") or rule.get("name") or "world_rule")
             state[state_key] = state_key in active_ids
         self.store.repositories.metadata.set("world_rule_signal_state", state)
@@ -113,6 +109,8 @@ class EvolutionService(PlatformService):
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         config = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
         triggers = config.get("triggers", []) if isinstance(config, dict) else []
+        if not triggers:
+            return
         states = dict(self.store.repositories.metadata.get("evolution_trigger_state", {}) or {})
         world = self.world_trigger_context()
         known_agents = agent_ids if agent_ids is not None else {agent["id"] for agent in self.store.repositories.entities.list_agents()}

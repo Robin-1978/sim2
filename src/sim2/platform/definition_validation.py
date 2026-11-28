@@ -265,6 +265,40 @@ class DefinitionValidationMixin:
                             "set maximum or rules.resource_caps max so production cannot inflate the stock"
                         )
 
+    def _check_protected_economy(self, definition: dict[str, Any], errors: list[str]) -> None:
+        """Keep authored escrow, permits and wallets behind their existing transactions."""
+
+        rules = self.store.repositories.metadata.rules()
+        policy = rules.get("generated_economy") or {}
+        if not policy.get("protect_settlement"):
+            return
+        currency = rules.get("currency") or {}
+        wallet = currency.get("item")
+        protected = set(currency.get("accounts") or []) | set(policy.get("protected_properties") or [])
+        costs = definition.get("costs") or {}
+        protected_reservations = protected | {wallet, "resource_parameter", "item_parameter"}
+        if any(set(row) & protected_reservations for row in costs.values() if isinstance(row, dict)):
+            errors.append("Use an existing funded action for protected cash, escrow and permissions.")
+        for field in ("effects", "progress_effects"):
+            for effect in definition.get(field) or []:
+                if not isinstance(effect, dict):
+                    continue
+                kind = effect.get("type") or effect.get("op")
+                if kind in {"world_property_set", "world_property_delta", "world_resource_delta", "entity_state_set"}:
+                    reference = str(effect.get("resource_id") or effect.get("resource") or effect.get("entity_id")
+                                    or effect.get("target_entity") or effect.get("world_property") or effect.get("property") or "")
+                    name = self.targets.canonical_id(reference) or reference
+                    if name in protected or reference.startswith("context."):
+                        errors.append(f"{field} cannot change protected or unbound world stock: {reference}")
+                if kind in {"inventory_add", "inventory_remove", "inventory.consume_item"}:
+                    item = str(effect.get("item") or effect.get("item_id") or "")
+                    if item == wallet or item.startswith("context."):
+                        errors.append(f"{field} must use an existing funded action for wallet changes: {item}")
+                if kind in {"resource_take", "resource_withdrawal", "resource_transfer"}:
+                    reference = str(effect.get("resource_id") or effect.get("resource") or "")
+                    if (self.targets.canonical_id(reference) or reference) in protected or reference.startswith("context."):
+                        errors.append(f"{field} must use an existing transaction for protected stock: {reference}")
+
     def _check_contested_resource_effects(self, definition: dict[str, Any], errors: list[str]) -> None:
         """Validate the generic withdrawal and take effects against current resources."""
 
@@ -431,6 +465,7 @@ class DefinitionValidationMixin:
 
     def _validate_action(self, name: str, definition: dict[str, Any], definition_id: str, errors: list[str]) -> None:
         self._check_action_fields(definition, errors)
+        self._check_protected_economy(definition, errors)
         _check_dynamic_inventory_parameters(definition, errors)
         _check_resource_transfers(definition, errors)
         _check_world_resource_deltas(definition, errors)

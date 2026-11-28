@@ -78,6 +78,7 @@ def player_dialogue(ctx: RequestContext) -> dict[str, Any]:
         listener,
         str(ctx.body.get("topic") or "general"),
         str(ctx.body.get("message") or ""),
+        offline=ctx.body.get("provider") == "offline",
     )
     if result.get("status") == "accepted" and "reply" not in result:
         ctx.server.queue_dialogue_reply(

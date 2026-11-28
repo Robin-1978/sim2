@@ -489,6 +489,7 @@ export async function submitAction(action, extra = {}, button = null) {
     if (!state.playerId || state.busy) return;
     state.busy = true;
     const label = action.choice || action.name || "行动";
+    const fromStreet = Boolean(state.view?.street_scene?.phase && button?.closest("#opportunity-panel"));
     await withPending(button, async () => {
       try {
         const result = await write(`/api/v1/player/${encodeURIComponent(state.playerId)}/actions`, {
@@ -508,6 +509,10 @@ export async function submitAction(action, extra = {}, button = null) {
         }
         if (!state.runtime?.running) {
           await advanceTask(`${label}：`);
+          if (fromStreet && state.view?.last_action_outcome?.status === "completed"
+              && $("game").dataset.screen === "scene") {
+            $("scene-art").scrollIntoView({ block: "nearest" });
+          }
         }
       } catch (error) {
         toast(describeError(error, "行动未提交"), "error", 6500);
@@ -669,6 +674,11 @@ export function selectedProvider() {
     return value || state.runtime?.provider || null;
   }
 
+export function providerPreferenceKey() {
+    if (state.runtime?.manual_model_opt_in) return `sim2.game.provider:${state.entry?.instance_id || "opt-in"}`;
+    return "sim2.game.provider";
+}
+
 
   /* ---------- Goals / world properties ---------- */
 
@@ -698,7 +708,8 @@ export async function loadDialogue(characterId = state.selectedCharacter?.id || 
         const bubble = el("div", `dialogue-bubble ${mine ? "mine" : "theirs"}`);
         const speaker = mine ? "你" : (item.speaker || personName(item.speaker_id));
         bubble.append(el("strong", "", speaker));
-        if (item.topic && item.topic !== "general" && !["work", "home", "greet"].includes(item.topic)) bubble.append(el("span", "dialogue-topic", item.topic));
+        if (!state.view?.street_scene?.phase && item.topic && item.topic !== "general"
+            && !["work", "home", "greet"].includes(item.topic)) bubble.append(el("span", "dialogue-topic", item.topic));
         bubble.append(el("p", "", item.message || ""));
         root.append(bubble);
       }
@@ -911,20 +922,21 @@ export function renderProviderSelect() {
     if (!select) return;
     const runtime = state.runtime || {};
     const names = Array.isArray(runtime.available_providers) ? runtime.available_providers : [];
+    const optIn = runtime.manual_model_opt_in;
     let stored = null;
-    try { stored = localStorage.getItem("sim2.game.provider"); } catch (error) { stored = null; }
+    try { stored = localStorage.getItem(providerPreferenceKey()); } catch (error) { stored = null; }
     const preferred = stored === null ? "" : stored === "default" ? "" : stored;
-    const previous = select.value || preferred;
-    select.replaceChildren(new Option("默认（服务端配置）", ""));
+    const previous = optIn ? preferred : select.value || preferred;
+    select.replaceChildren(optIn ? new Option("仅规则推进 · 不调用模型", "offline") : new Option("默认（服务端配置）", ""));
     for (const name of names) select.append(new Option(name, name));
     if (runtime.llm_configured === false) {
-      select.replaceChildren(new Option("未配置模型（仅推进时间）", ""));
+      select.replaceChildren(new Option("仅规则推进 · 未配置模型", optIn ? "offline" : ""));
       select.disabled = true;
       return;
     }
     select.disabled = false;
     let chosen = previous;
-    if (stored === null && names.includes("remote")) chosen = "remote";
+    if (!optIn && stored === null && names.includes("remote")) chosen = "remote";
     if (chosen && [...select.options].some((option) => option.value === chosen)) select.value = chosen;
   }
 
@@ -933,6 +945,16 @@ export function renderRuntimeStatus() {
     const runtime = state.runtime || {};
     renderProviderSelect();
     const running = Boolean(runtime.running);
+    const providerDetail = $("provider-detail");
+    if (providerDetail) {
+      if (runtime.llm_configured === false) {
+        providerDetail.textContent = "当前未配置模型。居民仍会按规则生活和工作。";
+      } else if (selectedProvider() === "offline") {
+        providerDetail.textContent = "居民仍会按规则生活和工作。选择 remote 等模型，关键角色就能按需做新的判断和对话，世界演化也可调用模型。";
+      } else {
+        providerDetail.textContent = "普通居民按规则生活和工作。关键角色的决策、对话和世界演化按需调用选中的模型。";
+      }
+    }
     const pill = $("runtime-pill");
     if (pill) {
       pill.textContent = running ? "自动运行中" : "手动世界";
@@ -950,6 +972,12 @@ export function renderRuntimeStatus() {
       } else {
         detail.textContent = `手动世界 · 第 ${runtime.world_minute ?? state.view?.world_time?.minute ?? 0} 分钟${runtime.last_error ? ` · 上次错误：${runtime.last_error}` : ""}`;
       }
+    }
+    const quota = $("daily-model-requests");
+    if (quota) {
+      const counts = runtime.daily_model_requests;
+      quota.classList.toggle("hidden", !counts?.day);
+      quota.textContent = counts?.day ? `今日自动请求 ${counts.automatic}/${counts.automatic_limit} · 玩家主动对话 ${counts.interaction}/${counts.interaction_limit}` : "";
     }
     renderTask();
   }

@@ -1,0 +1,112 @@
+roles: {director: true, god: true, story: true}
+cadence: {reflection: 2d, innovation: 7d}
+director:
+  policy: llm
+  cadence: 8h
+  window: 2d
+  targets:
+  - place
+  - social
+  - verb
+  instruction: 先问已经发生的事让谁缺少可以亲自采取的行动。当地出现长期落脚、装运或维修缺口时，考虑一个能从旧路实际走到的地点。货款和救济仍靠可执行交割。不要选择只宣布资金重新分配却无到账动作的规则。目标、地点和取舍要跟本档回执相符。
+  narrative_direction: true
+  replan_on:
+  - town.season_closed
+  context_events:
+  - town.food_delivered
+  - town.ore_delivered
+  - town.stay_settled
+  - town.inn_policy
+  - town.inn_restocked
+  - town.wild_goods_sold
+  - town.game_cooked
+  - town.delegation
+  - town.freight_delay
+  - town.freight_returned
+  - town.management_settled
+  - town.construction
+  - town.cross_town_trade
+  - town.charter_signed
+  - town.shortage
+  - town.relief_fulfilled
+  - town.apprenticed
+  - town.resident_promoted
+  - town.housing_reserved
+  - town.stay_expired
+  - town.season_closed
+  context_residents: 3
+  context_properties:
+  - season_number
+  - public_cash
+  - relief_cash
+  - water_stock
+  - gate_status
+  - kitchen_meals
+  - inn_beds
+  - town_charter
+  - public_contracts
+  - first_food
+  - first_stay
+  - first_freight
+  - manager_shifts
+  - migration_beds
+  - clinic_path
+  - inn_offer
+  - inn_paid_stays
+  - kitchen_game
+  - wild_herbs
+limits: {manual_without_model: true, manual_provider_opt_in: true, continue_during_cooldown: true, max_ready_god_tasks: 1}
+contracts:
+  god_structural:
+    tools:
+    - query_history
+    - query_world_index
+    - inspect_definition
+    - propose_entity
+    - propose_definition
+    - propose_institution
+    - propose_world_change
+    - wait
+    max_proposals: 1
+    max_read_tool_calls: 1
+    required_content: {growth_cell: true}
+    purpose: 补小镇实际发生的一处供给、关系、路权或工位缺口。
+    result: 只提出能被现有角色使用的地点、关系、规则或动作，资金和物品都来自真实供给。优先直接提交结构提案以留出校正机会。若要新增公共地点，调用 propose_entity，entity_type 为 location，state 含 public:true、safe:true、routes:[一个确切已知的地点]、route_distances:{该地点:实际的正数分钟}。给出访客实际到达后能检查的用途，勿声明未付款的工资或建好的设施。规则必须通过
+      authorization、behavior_constraint 或 deny 等执行效果来改变权限。信号不能扣款、分账或配置资格。钱或实物的变化必须通过已验证的行动。
+wakes:
+- id: town_story
+  'on':
+  - town.charter_signed
+  - town.delegation
+  - town.freight_delay
+  - town.freight_returned
+  - town.stay_settled
+  - town.wild_goods_sold
+  - town.construction
+  - town.resident_promoted
+  - town.housing_reserved
+  - town.season_closed
+  - world.location.created
+  - entity.created
+  for: story
+  every: 6h
+  external: true
+  tools:
+  - query_history
+  - propose_story_beat
+  - wait
+  purpose: 从已发生的事接续一项有真实现行入口的选择。
+- id: town_emergency
+  'on': [town.shortage]
+  for: story
+  every: 6h
+  external: true
+  tools: [query_history, propose_story_beat, wait]
+  purpose: 水庭见底时核对仍有资金和库存的救济入口。
+triggers:
+- id: review_town_charges
+  when: world.charter_stage == 1
+  invoke:
+  - 江遥
+  - 白砾
+  - 梁照

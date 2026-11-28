@@ -88,6 +88,8 @@ class EntityProposalRuntimeMixin:
                 return plan
         elif entity_type == "location":
             self._promote_location_structure(plan)
+            if submission.actor_id == "god":
+                plan.entity_data["definition_source"] = "god_proposal"
         if proposal.get("location_id"):
             plan.entity_data["initial_state"]["location_id"] = proposal["location_id"]
         return plan

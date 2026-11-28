@@ -1,0 +1,2 @@
+opening_events:
+- {id: market_start, type: town.opening, world_minute: 0, payload: {summary: 门下早市开了。六位居民已经订饭，石湾等四份矿，两位预付的客人傍晚到南巷。, location_id: gate_square}}
