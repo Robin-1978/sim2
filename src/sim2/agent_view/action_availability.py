@@ -8,6 +8,7 @@ from ..actions.capacity import check_action_capacity
 from ..actions.institutions import allocation_preflight
 from ..actions.pacing import generated_action_unavailable
 from ..world.context import action_condition_context
+from ..world.stock_location import stock_location_error
 
 
 class ActionAvailabilityMixin:
@@ -111,26 +112,8 @@ class ActionAvailabilityMixin:
                 return "the recipe is not registered"
             context["station_tags"] = list(recipe.get("station_tags", []) or [])
         actor_location = str((agent.get("initial_state") or {}).get("location_id") or "")
-        stock_effect_types = {"resource_transfer", "resource_withdrawal", "resource_take"}
-        for effect in action.get("effects", []) or []:
-            if not isinstance(effect, dict):
-                continue
-            if str(effect.get("type") or effect.get("op") or "") not in stock_effect_types:
-                continue
-            reference = effect.get("resource_id") or effect.get("resource")
-            if isinstance(reference, str) and reference.startswith("context."):
-                reference = parameters.get(reference.removeprefix("context."))
-            if not reference:
-                continue
-            resource_id = str(self.targets.canonical_id(str(reference)) or reference)
-            try:
-                resource = self.entities_repo.get_entity(resource_id)
-            except KeyError:
-                continue
-            state = resource.get("initial_state") if isinstance(resource.get("initial_state"), dict) else {}
-            resource_location = str(state.get("location_id") or resource.get("location_id") or "")
-            if resource_location and resource_location != actor_location:
-                return "the actor is not at the resource location"
+        if error := stock_location_error(action, parameters, actor_location, self.store.repositories, self.targets):
+            return error
         if self.rule_compiler.denial(
             action=action,
             agent=agent,

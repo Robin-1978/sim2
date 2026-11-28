@@ -15,13 +15,16 @@ def holding_reports(
         desk = plot.get("desk")
         if not desk or not world.get(plot["opened"]) or plot["location"] not in visible_places:
             continue
+        if plot.get("owner_property") and world.get(plot["owner_property"]) != player["id"]:
+            continue
         notes = [
             note["text"] for note in desk.get("notes", [])
             if platform.conditions.evaluate(note["when"], agent=player, world=world, context=clock)
         ]
         ledger = desk.get("ledger", {})
         receipts = []
-        for event in repositories.events.recent_events_by_types(list(ledger), limit=16):
+        since = world.get(plot["receipt_after_property"]) if plot.get("receipt_after_property") else None
+        for event in repositories.events.recent_events_by_types(list(ledger), limit=16, since_minute=since):
             spec = ledger[event["event_type"]]
             if spec.get("actions") and event.get("action_id") not in spec["actions"]:
                 continue

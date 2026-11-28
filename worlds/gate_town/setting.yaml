@@ -144,6 +144,45 @@ ui:
       actions: [filter_water]
       places: [water_court]
       receipt: 水已入公仓，水庭把这班工钱结给了你。
+    - behavior: build_cistern
+      group: build
+      label: 给水庭留一口备用池
+      button: 修建蓄水池
+      purpose: 井水富余时最多存下 48 份原水。遇到缺水就补给滤台，最多续两班。
+      actions: [build_cistern]
+      places: [water_court]
+      done_when: world.cistern_built == 1
+      receipt: 备用池已完工。可亲手存水，也可等水庭工人有余水时存。
+      related: [store_cistern_water, release_cistern_water]
+    - behavior: trial_gate_plot
+      group: build
+      label: 在门前木棚短租柜台
+      button: 花 20 分试卖两小时
+      purpose: 可以把随身的饭或药先上架。有人亲自来买才有收款，余货和营业收入可在期满后带走。
+      actions: [trial_gate_plot]
+      places: [gate_shop_plot]
+      related: [claim_gate_plot]
+    - behavior: claim_gate_plot
+      group: build
+      label: 给自己的铺面办长期登记
+      button: 登记门前铺地 · 180 分
+      purpose: 先拿到单独的使用权，再用一件修具、两卷布和 60 分木工费实际开店。完工前仍可继续做别的生意。
+      actions: [claim_gate_plot]
+      places: [gate_shop_plot]
+    - behavior: store_cistern_water
+      group: build
+      label: 存一批余水
+      button: 把 24 份原水存进备用池
+      purpose: 只有井里和柜上都有余水、备用池也还有空间时才存。
+      actions: [store_cistern_water]
+      places: [water_court]
+    - behavior: release_cistern_water
+      group: build
+      label: 给滤台补一班原水
+      button: 从备用池放 24 份原水
+      purpose: 原水还不够一班时，将存下的原水放回滤台。
+      actions: [release_cistern_water]
+      places: [water_court]
     - behavior: supply_clinic_cloth
       group: earn
       label: 把石湾的布卖给南巷诊所
@@ -638,6 +677,7 @@ ui:
     - {label: 镇账, property: public_cash, suffix: ' 分'}
     - {label: 饭食报价, property: meal_price, suffix: ' 分'}
     - {label: 净水报价, property: water_price, suffix: ' 分'}
+    - {label: 备用池原水, property: cistern_raw, suffix: ' 份'}
   holdings:
     title: 镇上生意
     summary: 亲自接单，或者把工钱和补货交给店里的人。
@@ -649,6 +689,62 @@ ui:
     - {label: 随身钱, item: coin, suffix: ' 分'}
     - {label: 当季, property: season_number, suffix: ''}
     plots:
+    - id: gate_plot
+      name: 门前铺地
+      name_property: plot_name
+      owner_property: plot_owner
+      receipt_after_property: plot_owned_since
+      status_labels: {0: 可短租或登记, 1: 短租木棚, 2: 待施工, 3: 饭铺营业, 4: 药铺营业}
+      layout:
+        enabled_values: [3, 4]
+        property: plot_has_workbench
+        with_workbench: [收银柜台, 工台, 工台, 储藏]
+        stock_only: [收银柜台, 储藏, 储藏, 储藏]
+      location: gate_shop_plot
+      opened: plot_stage
+      cost: 20
+      description: 先短租两小时试卖，或登记为自己的铺面。饭铺接早市饭客，药铺给受伤的居民备疗剂。
+      build: {id: trial_gate_plot, label: 短租木棚试卖 · 20 分}
+      alternatives: [{id: claim_gate_plot, label: 登记长期使用 · 180 分}]
+      metrics:
+      - {label: 钱柜实收, property: plot_funds, suffix: ' 分'}
+      - {label: 货架空间, property: plot_capacity, suffix: ' 份'}
+      - {label: 温饭, property: plot_meals, suffix: ' 份'}
+      - {label: 疗剂, property: plot_medicine, suffix: ' 份'}
+      - {label: 工台, property: plot_has_workbench, unit: bool, true_label: 可加工, false_label: 只售现货}
+      - {label: 累计成交, property: plot_customers, suffix: ' 笔'}
+      management:
+        property: plot_delegated
+        label: 管事备货
+        detail: 有实际客人、库存偏低、店账足够时才接班。班次验收后管事领取 25 分工资。
+      actions:
+      - {id: upgrade_plot_tenure, label: 登记长期使用 · 180 分, when_values: {property: plot_stage, values: [1]}}
+      - {id: release_trial_plot, label: 交还短租柜台, group: accounts, when_values: {property: plot_stage, values: [1]}}
+      - {id: build_gate_meal_shop, label: 施工挂牌为饭铺, when_values: {property: plot_stage, values: [2]}}
+      - {id: build_gate_medicine_shop, label: 施工挂牌为药铺, when_values: {property: plot_stage, values: [2]}}
+      - {id: stock_plot_meal, label: 上架一份温饭, when_values: {property: plot_stage, values: [1, 3]}}
+      - {id: stock_plot_medicine, label: 上架一份疗剂, when_values: {property: plot_stage, values: [1, 4]}}
+      - {id: make_plot_meal, label: 在店里开灶备饭, show_when: plot_has_workbench, when_values: {property: plot_stage, values: [3]}}
+      - {id: make_plot_medicine, label: 在店里制药, show_when: plot_has_workbench, when_values: {property: plot_stage, values: [4]}}
+      - {id: fit_plot_shelves, label: 拆下工台改为储货, group: layout, show_when: plot_has_workbench}
+      - {id: fit_plot_workbench, label: 腾出两格安装工台, group: layout, hide_when: plot_has_workbench, when_values: {property: plot_stage, values: [3, 4]}}
+      - {id: collect_plot_meal, label: 领回柜台余饭, group: accounts, show_when: plot_meals}
+      - {id: collect_plot_medicine, label: 领回柜台余药, group: accounts, show_when: plot_medicine}
+      - {id: draw_plot_funds, label: 取走已收的货款, group: accounts, show_when: plot_funds}
+      - {id: fund_plot, label: 存入一班周转金 · 125 分, group: staffing, when_values: {property: plot_stage, values: [3, 4]}}
+      - {id: hire_plot_manager, label: 授权管事看店备货, group: staffing, show_when: plot_has_workbench, hide_when: plot_delegated}
+      - {id: pause_plot_manager, label: 暂缓新备货班, group: staffing, show_when: plot_delegated}
+      - {id: clear_plot_use, label: 歇业并改行, group: layout, when_values: {property: plot_stage, values: [3, 4]}}
+      desk:
+        groups: [{id: main, label: 菜单与营业}, {id: layout, label: 室内布置}, {id: staffing, label: 管事与周转金}, {id: accounts, label: 钱与库存}]
+        notes:
+        - {when: world.plot_stage == 1, text: 短租两小时，期满停止售货。余款与留货可取回，也可以办长期登记。}
+        - {when: world.plot_stage == 2, text: 长期使用费已入镇账。带一件修具、两卷布和六十分木工费来开工。}
+        ledger:
+          town.plot_sale: {label: 柜台实际成交, amount: paid}
+          town.plot_shift_settled: {label: 工钱和进货, amount: paid, expense: true}
+          town.plot_built: {label: 改建工费, amount: paid, expense: true}
+          town.plot_leased: {label: 长期登记, amount: paid, expense: true}
     - id: farm
       name: 河滩炊坊
       location: river_kitchen
@@ -697,6 +793,7 @@ ui:
       - {label: 经营现金, property: holding_freight_cash, suffix: ' 分'}
       - {label: 整车买方托管, property: haul_buyer_escrow, suffix: ' 分'}
       - {label: 已锁运力工资, property: haul_pay_escrow, suffix: ' 分'}
+      - {label: 两份小单货款, property: haul_small_buyer, suffix: ' 分', when_nonzero: true}
       build: {id: start_freight, label: 跑一趟石湾矿单}
       actions:
       - {id: load_own_ore, label: 北棚买四份矿 · 160 分}
@@ -722,7 +819,8 @@ ui:
       desk:
         groups: [{id: main, label: 交货与担保}, {id: staff, label: 班组与转账}, {id: expansion, label: 货门}]
         notes:
-        - {when: world.bay_cash < 260, text: 石湾货栈现钱不足。此时装矿发车会压住你的本钱。}
+        - {when: world.bay_cash < 130, text: 石湾货栈连两份矿的货款都不够。先等修具回款，或安排其他工班。}
+        - {when: world.bay_cash >= 130 and world.bay_cash < 520, text: 石湾还有钱付两份矿。已授权且资金够时，北棚可用小车接这一批。}
         - {when: world.haul_buyer_escrow > 0, text: 石湾已锁款，班组正在办这张整车单。验收后才结运费。}
         ledger:
           town.ore_delivered: {label: 石湾验收, amount: paid}
@@ -804,6 +902,7 @@ ui:
   - town.community_aid
   - town.season_closed
   city_watch:
+    direction: {active: 镇上的新议题, observing: 已有人试用, completed: 上次完成的议案}
     districts:
     - water_court
     - river_kitchen
@@ -817,6 +916,12 @@ ui:
     - {place: 南巷驿舍, when: world.inn_open == 1 and world.guest_deposits < 2, text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。}
     - {place: 北棚货场, when: world.gate_status == 0, text: 旧货门待修，去石湾请走陆路。}
     events:
+      town.plot_sale: 门前铺面收款
+      town.plot_built: 门前店面完工
+      town.bay_tools_settled: 石湾修具到达芦岸
+      town.ferry_serviced: 芦岸保养船台
+      town.waystation_used: 歇脚棚有人使用
+      director.plan.completed: 本季方案已被采用
       town.opening: 门下早市开张
       town.opening_closed: 首日预订窗口结束
       town.food_delivered: 饭食真实交割

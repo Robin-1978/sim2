@@ -332,6 +332,12 @@ CREATE INDEX IF NOT EXISTS institution_ledger_lookup
   ON institution_ledger_entry(institution_id, period_key, subject_id, category);
 """
 
+BT_PLAN_SCHEMA = """CREATE TABLE IF NOT EXISTS bt_plan_snapshot (
+  digest TEXT PRIMARY KEY,
+  compressed_json BLOB NOT NULL
+) WITHOUT ROWID;"""
+SCHEMA += BT_PLAN_SCHEMA
+
 
 def json_dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -358,6 +364,7 @@ class WorldStore:
         # default 1,000-page auto-checkpoint can therefore run on almost every
         # tick. Keep commits short and checkpoint at a bounded store cadence.
         self.connection.execute("PRAGMA wal_autocheckpoint = 0")
+        self.connection.execute("PRAGMA journal_size_limit = 16777216")
         self._commits_since_checkpoint = 0
         self._checkpoint_interval = 64
         self._checkpoint_thread: threading.Thread | None = None

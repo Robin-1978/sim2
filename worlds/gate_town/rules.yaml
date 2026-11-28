@@ -9,6 +9,14 @@ travel:
 resource_entity_types:
 - resource
 resource_caps:
+  cistern_raw: {min: 0, max: 48}
+  cistern_construction: {min: 0, max: 1}
+  plot_key: {min: 0, max: 1}
+  plot_funds: {min: 0, max: 20000}
+  plot_shift_slot: {min: 0, max: 1}
+  plot_checkout: {min: 0, max: 1}
+  plot_meals: {min: 0, max: 12}
+  plot_medicine: {min: 0, max: 12}
   reed_beasts: {min: 0, max: 6}
   ridge_beasts: {min: 0, max: 3}
   wild_herbs: {min: 0, max: 8}
@@ -36,6 +44,7 @@ resource_caps:
   water_stock: {min: 0, max: 96}
   raw_water: {min: 0, max: 72}
   public_food: {min: 0, max: 24}
+  relief_slot: {min: 0, max: 1}
   court_fuel: {min: 0, max: 18}
   irrigation: {min: 0, max: 24}
   grain_stock: {min: 0, max: 36}
@@ -70,6 +79,9 @@ resource_caps:
   reed_fuel: {min: 0, max: 18}
   bay_cloth: {min: 0, max: 24}
   bay_ore: {min: 0, max: 24}
+  bay_tools: {min: 0, max: 8}
+  bay_tool_lot: {min: 0, max: 1}
+  bay_tool_escrow: {min: 0, max: 270}
   freight_slots: {min: 0, max: 1}
   freight_license: {min: 0, max: 1}
   public_request_slot: {min: 0, max: 1}
@@ -93,11 +105,21 @@ resource_caps:
   commission_water: {min: 0, max: 4}
   reed_tools: {min: 0, max: 8}
   haul_buyer_escrow: {min: 0, max: 20000}
+  haul_small_buyer: {min: 0, max: 130}
+  haul_small_cost: {min: 0, max: 115}
   haul_pay_escrow: {min: 0, max: 20000}
   haul_cost_escrow: {min: 0, max: 20000}
   credit_receipt: {min: 0, max: 1}
   credit_buyer_escrow: {min: 0, max: 20000}
 resource_property_projections:
+  cistern_raw: cistern_raw
+  cistern_construction: cistern_construction
+  plot_key: plot_key
+  plot_funds: plot_funds
+  plot_shift_slot: plot_shift_slot
+  plot_checkout: plot_checkout
+  plot_meals: plot_meals
+  plot_medicine: plot_medicine
   reed_beasts: reed_beasts
   ridge_beasts: ridge_beasts
   wild_herbs: wild_herbs
@@ -125,6 +147,7 @@ resource_property_projections:
   water_stock: water_stock
   raw_water: raw_water
   public_food: public_food
+  relief_slot: relief_slot
   court_fuel: court_fuel
   irrigation: irrigation
   grain_stock: grain_stock
@@ -159,6 +182,9 @@ resource_property_projections:
   reed_fuel: reed_fuel
   bay_cloth: bay_cloth
   bay_ore: bay_ore
+  bay_tools: bay_tools
+  bay_tool_lot: bay_tool_lot
+  bay_tool_escrow: bay_tool_escrow
   freight_slots: freight_slots
   freight_license: freight_license
   public_request_slot: public_request_slot
@@ -182,11 +208,26 @@ resource_property_projections:
   commission_water: commission_water
   reed_tools: reed_tools
   haul_buyer_escrow: haul_buyer_escrow
+  haul_small_buyer: haul_small_buyer
+  haul_small_cost: haul_small_cost
   haul_pay_escrow: haul_pay_escrow
   haul_cost_escrow: haul_cost_escrow
   credit_receipt: credit_receipt
   credit_buyer_escrow: credit_buyer_escrow
 world_property_labels:
+  cistern_raw: 备用池原水
+  cistern_built: 水庭备用池
+  plot_key: 门前铺地使用权
+  plot_funds: 铺面钱柜
+  plot_meals: 待售温饭
+  plot_medicine: 待售疗剂
+  plot_owner: 当前业主
+  plot_stage: 铺地状态
+  plot_has_workbench: 加工工台
+  plot_shift_slot: 备货班席位
+  plot_checkout: 收银位
+  plot_delegated: 管事授权
+  plot_customers: 已服务顾客
   public_cash: 水庭公账
   relief_cash: 救济专款
   coop_cash: 井田合作社账
@@ -248,6 +289,7 @@ world_property_labels:
   reed_fuel: 芦岸外埠柴架
   bay_cloth: 石湾布卷
   bay_ore: 石湾已验矿料
+  bay_tools: 石湾待发修具
   freight_slots: 北棚车位
   freight_license: 北棚代收授权位
   public_request_slot: 议事登记位
@@ -276,6 +318,8 @@ world_property_labels:
   commission_water: 给已付工班预留的水
   reed_tools: 芦岸渡口已到修具
   haul_buyer_escrow: 长期矿单货款托管
+  haul_small_buyer: 小批矿单货款托管
+  haul_small_cost: 小批矿单料款与工钱
   haul_pay_escrow: 在途运力工资托管
   haul_cost_escrow: 在途矿款及运输准备金
   credit_receipt: 白砾的赊货凭证
@@ -406,26 +450,35 @@ minute_effects:
   condition: world.gate_status > 0 and world.gate_status < 3 and world.gate_crossings >= 10
   event_type: town.gate_worn
   event_summary: 货门已耗尽保养，货队改走陆路。
-- id: across_town_routine
-  scope: world
-  every_minutes: 720
-  effects:
-  - {type: world_resource_delta, resource_id: bay_ore, delta: -4}
-  condition: world.bay_ore >= 4
 - id: reed_repairs
   scope: world
   every_minutes: 1440
   effects:
   - {type: world_resource_delta, resource_id: reed_tools, delta: -1}
   condition: world.reed_tools >= 1
+  event_type: town.ferry_serviced
+  event_summary: 芦岸从渡口仓领一件修具保养船台，随后会按库存和现金决定是否续买。
+  event_data: {location_id: reed_bank, units: 1}
+- id: mark_supply_pressure
+  scope: world
+  every_minutes: 60
+  condition: world.supply_alert_streak < 2 and (world.public_food <= world.relief_alert_stock or world.water_stock < world.floor_water)
+  effects: [{type: world_property_delta, property: supply_alert_streak, delta: 1}]
 - id: recheck_public_need
   scope: world
-  every_minutes: 240
+  every_minutes: 60
   effects:
   - {type: world_property_set, property: hall_notice, value: 1}
-  condition: world.hall_notice == 0 and (world.public_food <= 4 or world.water_stock < 20)
+  - {type: world_property_set, property: supply_alert_streak, value: 3}
+  condition: world.supply_alert_streak == 2
   event_type: town.shortage
   event_summary: 水庭连续巡查确认口粮或净水接近用完，布告栏可以召集议事。
+  event_data: {location_id: water_court}
+- id: reset_supply_pressure
+  scope: world
+  every_minutes: 60
+  condition: world.supply_alert_streak > 0 and world.public_food > world.relief_alert_stock and world.water_stock >= world.floor_water
+  effects: [{type: world_property_set, property: supply_alert_streak, value: 0}]
 - id: season_book
   scope: world
   every_minutes: 20160
@@ -615,6 +668,13 @@ progression:
   - start_freight
   - open_inn
 player_requirement_hints:
+  world.plot_owner == actor.id: 由持有门前铺地使用权的业主办理。
+  world.plot_meals + world.plot_medicine < world.plot_capacity: 柜台已经摆满，可以先收回余货，或换成储物架。
+  world.plot_shift_slot == 1: 店里的备货班还在忙，等工钱和库存结算后再操作。
+  world.plot_checkout == 1: 有一位客人正在结账，等这一笔完成后再操作。
+  world.plot_has_workbench == 1: 要先保留两格加工工台。
+  world.plot_stage == 2: 需要先登记长期使用权，再开始施工。
+  world.plot_key == 1: 这块地已有使用人，等短租柜交还后再登记。
   actor.state.hunting >= 2: 猎技至少要 2。每次完成一次芦团兽狩猎会练到 1 点猎技。
   world.reed_beasts >= 1: 这片芦田已经没有芦团兽可以捕猎，种群会在下一次换日恢复。
   world.ridge_beasts >= 1: 松坳的灰脊兽暂时找不到，种群会慢慢恢复。
@@ -711,14 +771,22 @@ currency:
   - farm_buyer_escrow
   - farm_manager_escrow
   - haul_buyer_escrow
+  - haul_small_buyer
+  - haul_small_cost
   - haul_pay_escrow
   - haul_cost_escrow
   - credit_buyer_escrow
+  - bay_tool_escrow
+  - plot_funds
   opening_total: 20000
 generated_economy:
   protect_settlement: true
+  paid_location_states: [rest_shelter]
   protected_properties: [freight_slots, wages_dispute, freight_open, farm_open, inn_open, inn_beds, inn_offer, inn_managed,
-    charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds]
+    charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds, relief_slot,
+    bay_tool_lot, bay_tools, plot_key, plot_stage, plot_name, plot_owner, plot_capacity, plot_has_workbench,
+    plot_trial_since, plot_meals, plot_medicine, plot_shift_slot, plot_delegated, plot_customers, plot_checkout, plot_owned_since,
+    cistern_raw, cistern_construction, cistern_built]
 generated_rule_effects:
 - authorization
 - behavior_constraint

@@ -175,4 +175,32 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
         "signals": signals[:4], "milestones": list(reversed(milestones)),
         "districts": [district for district in districts.values() if district["count"]],
         "report": {"summary": str(report.get("summary") or "")[:180]} if report else None,
+        "direction": _public_direction(repo, player["id"], visible_locations, config.get("direction") or {}),
+    }
+
+
+def _public_direction(repo: Any, player_id: str, visible_locations: dict[str, Any], labels: dict[str, str]) -> dict[str, Any] | None:
+    if not labels:
+        return None
+    plan = repo.metadata.get("season_plan", {}) or {}
+    if plan.get("status") != "active":
+        plan = repo.metadata.get("last_completed_season_plan", {}) or {}
+    mainline = plan.get("mainline") or {}
+    if not mainline.get("objective") or not mainline.get("source_event_id"):
+        return None
+    evidence_id = plan.get("outcome_event_id") or mainline["source_event_id"]
+    evidence = repo.events.events_by_ids([evidence_id])
+    if not evidence:
+        return None
+    receipt = evidence[0]
+    audience = receipt.get("audience") or []
+    if audience and player_id not in audience and "player" not in audience:
+        return None
+    stage = "completed" if plan.get("status") == "completed" else "observing" if plan.get("first_use_event_id") else "active"
+    return {
+        "stage": labels.get(stage, ""),
+        "objective": str(mainline["objective"])[:240],
+        "choice": str(mainline.get("player_choice") or "")[:320],
+        "evidence": str(receipt.get("summary") or "")[:180],
+        "place": visible_locations.get(receipt.get("location_id"), {}).get("name", ""),
     }

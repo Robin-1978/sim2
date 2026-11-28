@@ -211,6 +211,7 @@ class EventsRepository:
     def recent_events_by_types(
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str] | tuple[str, ...] = (),
+        since_minute: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return the newest events of the given types, newest first."""
 
@@ -219,6 +220,9 @@ class EventsRepository:
             return []
         clauses = [f"event_type IN ({','.join('?' for _ in wanted)})"]
         parameters: list[Any] = list(wanted)
+        if since_minute is not None:
+            clauses.append("world_minute>=?")
+            parameters.append(since_minute)
         if actor_id is not None:
             clauses.append("actor_id=?")
             parameters.append(actor_id)

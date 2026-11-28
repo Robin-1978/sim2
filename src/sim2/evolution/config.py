@@ -11,6 +11,7 @@ import copy
 import re
 from typing import Any
 
+from ..dsl.expressions import parse_expression, reference_paths
 from ..world.growth_evidence import validate_evidence
 
 
@@ -110,10 +111,49 @@ def _stagnation(value: Any) -> dict[str, Any]:
     return compiled
 
 
+def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise ValueError("director.gaps must be a list")
+    result = []
+    seen = set()
+    for spec in value:
+        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match"}:
+            raise ValueError("invalid director.gaps entry")
+        key, label = spec.get("id"), spec.get("label")
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in seen:
+            raise ValueError("director gap ids must be unique identifiers")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("director gap requires a label")
+        events, cells = spec.get("events"), spec.get("targets")
+        if not isinstance(events, list) or not events or any(not isinstance(event, str) or not event for event in events):
+            raise ValueError("director gap requires event types")
+        if not isinstance(cells, list) or not cells or any(cell not in targets for cell in cells):
+            raise ValueError("director gap targets must be configured Director cells")
+        count, within = spec.get("count", 1), duration_minutes(spec.get("within", "2d"))
+        if type(count) is not int or not 1 <= count <= 12 or within <= 0:
+            raise ValueError("director gap requires 1–12 observations and a positive window")
+        distinct = spec.get("distinct_by")
+        if distinct is not None and (not isinstance(distinct, str) or not re.fullmatch(r"\w+", distinct)):
+            raise ValueError("director gap distinct_by must name an event field")
+        match = spec.get("match", {})
+        if not isinstance(match, dict) or any(
+            not isinstance(field, str) or type(expected) not in (str, int, float, bool)
+            for field, expected in match.items()
+        ):
+            raise ValueError("director gap match must map event field names to scalar values")
+        condition = spec.get("when")
+        if condition is not None:
+            if not isinstance(condition, str) or any(not path.startswith("world.") for path in reference_paths(parse_expression(condition))):
+                raise ValueError("director gap conditions read world properties only")
+        seen.add(key)
+        result.append({**spec, "count": count, "within_minutes": within})
+    return result
+
+
 def _director(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("director must be an object")
-    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "instruction"})
+    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "instruction", "gaps"})
     if unknown:
         raise ValueError("unknown director field(s): " + ", ".join(unknown))
     cadence = duration_minutes(value.get("cadence", "1d"))
@@ -165,6 +205,9 @@ def _director(value: Any) -> dict[str, Any]:
     unknown_targets = sorted(set(targets) - allowed)
     if unknown_targets:
         raise ValueError("director.targets has unknown targets: " + ", ".join(unknown_targets))
+    gaps = _director_gaps(value.get("gaps", []), targets)
+    if gaps and not narrative_direction:
+        raise ValueError("director.gaps requires narrative_direction")
     evidence = value.get("evidence", {})
     followups = value.get("followups", {})
     if not isinstance(evidence, dict) or set(evidence) - set(targets):
@@ -175,14 +218,23 @@ def _director(value: Any) -> dict[str, Any]:
         raise ValueError("director.followups must refer to a cell with configured evidence")
     compiled_followups = {}
     for cell, review in followups.items():
-        if (not isinstance(review, dict) or set(review) - {"after", "for", "task"}
+        if (not isinstance(review, dict) or set(review) - {"after", "for", "task", "max_reviews", "observe_after_first_use"}
                 or review.get("for") not in ("god", "story") or not isinstance(review.get("task"), str)
                 or not review["task"].strip()):
             raise ValueError("director.followups requires a role (god or story) and a task contract")
         delay = duration_minutes(review.get("after", 0))
         if delay >= window:
             raise ValueError("director.followups.after must be shorter than the plan window")
-        compiled_followups[cell] = {"after_minutes": delay, "role": review["for"], "task": review["task"]}
+        reviews = review.get("max_reviews", 1)
+        if type(reviews) is not int or not 1 <= reviews <= 4:
+            raise ValueError("director.followups.max_reviews must be between 1 and 4")
+        observation = duration_minutes(review.get("observe_after_first_use", 0))
+        if not 0 <= observation <= window:
+            raise ValueError("director.followups.observe_after_first_use must fit the plan window")
+        compiled_followups[cell] = {
+            "after_minutes": delay, "role": review["for"], "task": review["task"], "max_reviews": reviews,
+            **({"observe_after_first_use": observation} if observation else {}),
+        }
     behavior_action = value.get("behavior_action")
     if behavior_action is not None and (
         not isinstance(behavior_action, str) or not behavior_action.strip() or "verb" not in targets
@@ -203,6 +255,7 @@ def _director(value: Any) -> dict[str, Any]:
         **({"context_residents": context_residents} if context_residents else {}),
         **({"context_events": list(dict.fromkeys(item.strip() for item in context_events))} if context_events else {}),
         **({"evidence": evidence} if evidence else {}),
+        **({"gaps": gaps} if gaps else {}),
         **({"followups": compiled_followups} if followups else {}),
         **({"behavior_action": behavior_action.strip()} if behavior_action else {}),
     }

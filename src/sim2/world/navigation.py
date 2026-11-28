@@ -65,6 +65,23 @@ def route_edge_distance(store: Any, origin_id: str, destination_id: str) -> floa
     return _route_edge_distance(location, str(destination_id))
 
 
+def bound_location_with_state(store: Any, origin: str | None, binding: str) -> str | None:
+    """Resolve a declared nearby service that a character can actually reach."""
+    parts = binding.split(":")
+    if not origin or len(parts) != 3 or parts[0] != "nearest_active_location":
+        return None
+    _, flag, limit = parts
+    if not flag.isidentifier() or not limit.isdecimal() or not 0 < int(limit) <= 120:
+        return None
+    places = store.repositories.entities.locations_with_state_flag(flag)
+    if not places:
+        return None
+    reachable = set(reachable_locations(store, origin)) | {origin}
+    distances = [(route_minutes(store, origin, place), place) for place in places if place in reachable]
+    distance, place = min(distances, default=(int(limit) + 1, None))
+    return place if distance <= int(limit) else None
+
+
 def route_distance(store: Any, origin_id: str | None, destination_id: str | None) -> float:
     """Find the shortest weighted route distance in configured distance units."""
 
@@ -120,7 +137,10 @@ def generic_player_travel_enabled(store: Any) -> bool:
     return not (setting.get("ui") or {}).get("explicit_travel")
 
 
-def movement_speed(store: Any, agent: dict[str, Any] | None = None, parameters: dict[str, Any] | None = None) -> float:
+def movement_speed(
+    store: Any, agent: dict[str, Any] | None = None, parameters: dict[str, Any] | None = None,
+    *, travel_rules: dict[str, Any] | None = None,
+) -> float:
     """Resolve an actor's configured movement speed.
 
     Speed is content data.  A package may declare an agent state attribute and
@@ -130,7 +150,7 @@ def movement_speed(store: Any, agent: dict[str, Any] | None = None, parameters: 
     distance still deterministically converts to time.
     """
 
-    travel = _configured_travel_rules(store)
+    travel = _configured_travel_rules(store) if travel_rules is None else travel_rules
     default_speed = travel.get("default_speed", 1.0)
     try:
         speed = float(default_speed)
@@ -187,7 +207,8 @@ def travel_minutes_for_distance(store: Any, distance: float, *, agent: dict[str,
     if distance <= 0:
         return 0
     rules = store.repositories.metadata.get("rules", {}) or {}
-    travel = _configured_travel_rules(store)
+    travel = rules.get("travel")
+    travel = travel if isinstance(travel, dict) else {}
     per_distance = travel.get("minutes_per_distance", rules.get("route_minutes_per_hop", 1))
     try:
         per_distance_value = float(per_distance)
@@ -195,7 +216,7 @@ def travel_minutes_for_distance(store: Any, distance: float, *, agent: dict[str,
         per_distance_value = 1.0
     if not math.isfinite(per_distance_value) or per_distance_value <= 0:
         per_distance_value = 1.0
-    return max(1, int(round(distance * per_distance_value / movement_speed(store, agent, parameters))))
+    return max(1, int(round(distance * per_distance_value / movement_speed(store, agent, parameters, travel_rules=travel))))
 
 
 def nearest_safe_location(store: Any, origin_id: str | None) -> str | None:

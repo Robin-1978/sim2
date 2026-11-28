@@ -13,6 +13,7 @@ from ..behavior.recovery import failure_block_recovered
 from ..actions.effects import EffectPipeline
 from ..world.action_tools import best_time_tool
 from ..world.navigation import (
+    bound_location_with_state,
     configured_location_tags,
     movement_speed,
     nearest_location_with_tag,
@@ -191,6 +192,9 @@ class BehaviorViewMixin:
         # same resource binding before it can offer the behavior.
         for key, value in (bt.get("parameter_defaults") or {}).items():
             behavior_context.setdefault(str(key), value)
+        for key, binding in (bt.get("parameter_bindings") or {}).items():
+            if str(binding).startswith("nearest_active_location:"):
+                behavior_context[str(key)] = bound_location_with_state(self.store, location_id, str(binding))
         uses_source_parameter = any(
             value == "context.source_id"
             for node in self._iter_behavior_actions(bt_id)
@@ -359,8 +363,13 @@ class BehaviorViewMixin:
 
         index = 0
         condition_checked = False
+        parallel_group = None
+        group_before = None
         while index < len(plan):
             node = plan[index]
+            if node.get("parallel_group") != parallel_group:
+                parallel_group = node.get("parallel_group")
+                group_before = copy.deepcopy(sim) if parallel_group else None
             kind = node.get("type")
             if kind == "jump":
                 index = node["to"]
@@ -386,6 +395,14 @@ class BehaviorViewMixin:
             if sim.unavailable:
                 if "on_failure" not in node:
                     break
+                if group_before is not None:
+                    # The runtime reserves a parallel branch atomically.
+                    # A rejected group cannot reduce the fallback's stock.
+                    sim = group_before
+                    frame.estimator.capabilities = sim.agent.get("capabilities", {}) or {}
+                    frame.estimator.inventory = sim.agent.get("inventory", {}) or {}
+                    group_before = None
+                    parallel_group = None
                 sim.unavailable = False
                 sim.agent.get("initial_state", {}).pop("last_action_result", None)
                 index = node["on_failure"]

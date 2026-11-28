@@ -1,5 +1,24 @@
 world_state:
   properties:
+    plot_key: 1
+    plot_funds: 0
+    plot_meals: 0
+    plot_medicine: 0
+    plot_owner: ''
+    plot_name: ''
+    plot_stage: 0
+    plot_trial_since: 0
+    plot_trial_minutes: 120
+    plot_capacity: 3
+    plot_has_workbench: 0
+    plot_delegated: 0
+    plot_customers: 0
+    plot_shift_slot: 1
+    plot_checkout: 1
+    plot_owned_since: 0
+    cistern_built: 0
+    cistern_raw: 0
+    cistern_construction: 1
     farm_open: 0
     inn_open: 0
     inn_offer: 0
@@ -46,6 +65,7 @@ world_state:
     aid_batches: 0
     opening_expired: 0
     hall_notice: 0
+    supply_alert_streak: 0
     public_vote: 0
     lane_closed: 0
     cook_promotion: 0
@@ -54,6 +74,12 @@ world_state:
     water_price: 10
     public_cash: 3000
     relief_cash: 1200
+    relief_slot: 1
+    relief_alert_stock: 4
+    relief_target_stock: 8
+    relief_batch_limit: 4
+    relief_town_float: 160
+    relief_coop_float: 400
     coop_cash: 2400
     kitchen_cash: 1200
     workshop_cash: 1400
@@ -109,6 +135,9 @@ world_state:
     reed_fuel: 8
     bay_cloth: 12
     bay_ore: 0
+    bay_tools: 0
+    bay_tool_lot: 1
+    bay_tool_escrow: 0
     freight_slots: 1
     freight_license: 1
     public_request_slot: 1
@@ -134,5 +163,7 @@ world_state:
     haul_buyer_escrow: 0
     haul_pay_escrow: 0
     haul_cost_escrow: 0
+    haul_small_buyer: 0
+    haul_small_cost: 0
     credit_receipt: 1
     credit_buyer_escrow: 0

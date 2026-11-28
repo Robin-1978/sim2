@@ -5,6 +5,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from ..persistence.store import BT_PLAN_SCHEMA
+
 
 class SnapshotService:
     """Read-only metrics, audit export and SQLite snapshot operations."""
@@ -66,7 +68,9 @@ class SnapshotService:
         self.store.wait_for_checkpoint()
         backup = sqlite3.connect(source)
         try:
-            backup.backup(self.store.connection)
-            self.store.connection.commit()
+            with self.store.read_transaction() as connection:
+                backup.backup(connection)
+                connection.execute(BT_PLAN_SCHEMA)
+                connection.commit()
         finally:
             backup.close()

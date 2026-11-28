@@ -12,6 +12,8 @@ agents:
   - charter_trade
   - charter_housing
   - filter_water
+  - store_cistern_water
+  - release_cistern_water
   - drink
   - eat
   - stay_at_player_inn
@@ -20,10 +22,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_town_steward
   routine_bt_id: routine_town_steward
@@ -57,10 +62,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_workshop_master
   routine_bt_id: routine_workshop_master
@@ -80,6 +88,9 @@ agents:
   initial_bt_ids:
   - haul_wholesale_resume
   - haul_wholesale
+  - haul_small_resume
+  - haul_small_return
+  - haul_small
   - haul_report_delay
   - carry_ore
   - carry_shop_ore
@@ -104,10 +115,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_freight_broker
   routine_bt_id: routine_freight_broker
@@ -140,10 +154,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_innkeeper
   routine_bt_id: routine_innkeeper
@@ -176,10 +193,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_farmer_heting
   routine_bt_id: routine_farmer_heting
@@ -210,10 +230,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_grower_xujie
   routine_bt_id: routine_grower_xujie
@@ -231,6 +254,8 @@ agents:
   ultimate_goal: 把水庭的净水与最低库存照看好。
   initial_bt_ids:
   - filter_water
+  - store_cistern_water
+  - release_cistern_water
   - carry_court_fuel
   - carry_kitchen_water
   - carry_court_fuel_resume
@@ -245,10 +270,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_water_yequ
   routine_bt_id: routine_water_yequ
@@ -280,10 +308,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_pump_sutao
   routine_bt_id: routine_pump_sutao
@@ -318,10 +349,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_wood_wuzhi
   routine_bt_id: routine_wood_wuzhi
@@ -340,6 +374,9 @@ agents:
   initial_bt_ids:
   - haul_wholesale_resume
   - haul_wholesale
+  - haul_small_resume
+  - haul_small_return
+  - haul_small
   - haul_report_delay
   - carry_ore
   - carry_grain
@@ -360,10 +397,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_carrier_ruansheng
   routine_bt_id: routine_carrier_ruansheng
@@ -395,10 +435,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_miner_guyan
   routine_bt_id: routine_miner_guyan
@@ -430,10 +473,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_miner_guhe
   routine_bt_id: routine_miner_guhe
@@ -467,10 +513,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_loader_shiqi
   routine_bt_id: routine_loader_shiqi
@@ -502,10 +551,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_yard_yaoqi
   routine_bt_id: routine_yard_yaoqi
@@ -542,10 +594,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_cook_xunlian
   routine_bt_id: routine_cook_xunlian
@@ -562,6 +617,7 @@ agents:
   controller: bt
   ultimate_goal: 学够火候后摆自己的摊。
   initial_bt_ids:
+  - manage_plot_meal
   - cook_commission
   - carry_grain
   - carry_kitchen_water
@@ -578,10 +634,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_server_mizhao
   routine_bt_id: routine_server_mizhao
@@ -616,10 +675,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_host_hefeng
   routine_bt_id: routine_host_hefeng
@@ -653,10 +715,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_clerk_xuwen
   routine_bt_id: routine_clerk_xuwen
@@ -673,6 +738,7 @@ agents:
   controller: bt
   ultimate_goal: 给病患找一条更短的路。
   initial_bt_ids:
+  - manage_plot_medicine
   - carry_herbs
   - carry_clinic_water
   - brew_shift
@@ -688,10 +754,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_orderly_fenghe
   routine_bt_id: routine_orderly_fenghe
@@ -723,10 +792,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_medic_qinyi
   routine_bt_id: routine_medic_qinyi
@@ -760,10 +832,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_grocer_luxian
   routine_bt_id: routine_grocer_luxian
@@ -795,10 +870,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_carpenter_songqiao
   routine_bt_id: routine_carpenter_songqiao
@@ -832,10 +910,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_accountant_zhengluo
   routine_bt_id: routine_accountant_zhengluo
@@ -869,10 +950,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_watch_shenmang
   routine_bt_id: routine_watch_shenmang
@@ -898,10 +982,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_bank_broker_qiaosui
   routine_bt_id: routine_bank_broker_qiaosui
@@ -917,6 +1004,10 @@ agents:
   controller: bt
   ultimate_goal: 愿为准时交货的货主续签。
   initial_bt_ids:
+  - forge_bay_tools
+  - ship_bay_tools
+  - deliver_bay_tools
+  - return_bay_tools
   - redeem_bay_bed
   - drink
   - eat
@@ -926,10 +1017,13 @@ agents:
   - seek_water
   - claim_prepaid_meal
   - refund_meal
+  - buy_plot_meal
   - seek_meal
   - medicine
+  - buy_plot_medicine
   - seek_medicine
   - sleep
+  - rest_at_public_shelter
   - rest
   - routine_bay_broker_wenlu
   routine_bt_id: routine_bay_broker_wenlu

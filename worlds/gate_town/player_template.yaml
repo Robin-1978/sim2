@@ -4,6 +4,30 @@ controller: manual
 inventory: {coin: 600, meal: 1, water: 2, bed_ticket: 1}
 initial_state: {home_location: south_inn, profession: proprietor}
 initial_bt_ids:
+- build_cistern
+- store_cistern_water
+- release_cistern_water
+- fund_plot
+- hire_plot_manager
+- pause_plot_manager
+- clear_plot_use
+- trial_gate_plot
+- claim_gate_plot
+- release_trial_plot
+- upgrade_plot_tenure
+- build_gate_meal_shop
+- build_gate_medicine_shop
+- fit_plot_shelves
+- fit_plot_workbench
+- draw_plot_funds
+- stock_plot_meal
+- buy_plot_meal
+- make_plot_meal
+- collect_plot_meal
+- stock_plot_medicine
+- buy_plot_medicine
+- make_plot_medicine
+- collect_plot_medicine
 - prepare_waystation
 - rest_at_waystation
 - gather_wild_herbs
@@ -128,6 +152,7 @@ initial_bt_ids:
 - cancel_commission
 knowledge_seed:
 - public:gate_square
+- public:gate_shop_plot
 - public:water_court
 - public:river_kitchen
 - public:reed_fields

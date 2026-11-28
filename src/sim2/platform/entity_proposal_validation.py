@@ -260,6 +260,7 @@ class EntityProposalValidationMixin:
         for step in (
             self._check_entity_label,
             self._normalize_location_routes,
+            self._check_location_facilities,
             self._check_god_limits,
             self._check_location_reference,
             self._check_research_state,
@@ -267,6 +268,16 @@ class EntityProposalValidationMixin:
             self._check_entity_id_free,
         ):
             step(submission)
+
+    def _check_location_facilities(self, submission: EntitySubmission) -> None:
+        if submission.proposal.get("entity_type") != "location" or submission.actor_id != "god":
+            return
+        policy = self.store.repositories.metadata.rules().get("generated_economy") or {}
+        state = submission.proposal.get("state")
+        if isinstance(state, dict):
+            protected = set(policy.get("paid_location_states") or []) & set(state)
+            if protected:
+                submission.errors.append("Use a funded construction Action for: " + ", ".join(sorted(protected)))
 
     def _check_entity_label(self, submission: EntitySubmission) -> None:
         """The type and a short visible name are required; the name must not duplicate another entity's."""

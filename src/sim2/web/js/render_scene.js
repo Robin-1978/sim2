@@ -141,7 +141,9 @@ export function renderScene() {
     for (const plot of view.ui?.holdings?.plots || []) {
       if (plot.location !== location.id || !properties[plot.opened]) continue;
       const sign = el("div", "scene-object holding-sign");
-      sign.append(el("i"), el("span", "", `${plot.name} · 你的产业`));
+      const owned = !plot.owner_property || properties[plot.owner_property] === state.playerId;
+      const label = properties[plot.name_property] || plot.name;
+      sign.append(el("i"), el("span", "", owned ? `${label} · 你的产业` : label));
       objects.prepend(sign);
     }
 
@@ -184,6 +186,12 @@ export function renderScene() {
         signals.append(line);
       }
       if (!watch.signals.length) signals.append(el("li", "scene-empty", "各处照常开工。"));
+      const direction = watch.direction;
+      $("city-direction").classList.toggle("hidden", !direction);
+      $("city-direction-title").textContent = direction?.stage || "";
+      $("city-direction-objective").textContent = direction?.objective || "";
+      $("city-direction-choice").textContent = direction?.choice || "";
+      $("city-direction-evidence").textContent = [direction?.place, direction?.evidence].filter(Boolean).join(" · ");
       const districts = $("city-district-list");
       districts.replaceChildren();
       $("city-districts").classList.toggle("hidden", !watch.districts?.length);

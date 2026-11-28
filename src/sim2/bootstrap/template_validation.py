@@ -408,8 +408,8 @@ class _TemplateChecks:
             errors.append(f"{owner} attribute_set requires value")
         elif effect_type in {"inventory_add", "inventory_remove", "inventory.consume_item"}:
             quantity = effect.get("quantity", 1)
-            if not str(effect.get("item") or "").strip() or not (isinstance(quantity, (int, float)) or isinstance(quantity, str) and quantity.startswith("context.")):
-                errors.append(f"{owner} {effect_type} requires item and numeric quantity")
+            if not str(effect.get("item") or "").strip() or not (isinstance(quantity, (int, float)) or isinstance(quantity, str) and quantity.startswith(("context.", "reserved."))):
+                errors.append(f"{owner} {effect_type} requires an item and a numeric or bound quantity")
         elif effect_type == "location_set" and not str(effect.get("location_id") or "").strip():
             errors.append(f"{owner} location_set requires location_id")
         elif effect_type == "institution_allocation":

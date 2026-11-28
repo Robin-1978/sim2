@@ -8,6 +8,66 @@ director:
   - place
   - social
   - verb
+  - rule
+  gaps:
+  - id: unavailable_provisions
+    label: 公仓或饮水出现短缺，需要补齐能执行的一段供应
+    events: [town.shortage]
+    within: 2d
+    when: world.public_food <= world.relief_alert_stock or world.water_stock < world.floor_water
+    targets: [place, verb, rule]
+  - id: unmet_lodging
+    label: 顾客已经实际住下，需在夜班短住、长租和旅商之间分配床位
+    events: [town.stay_settled, town.housing_reserved]
+    count: 2
+    distinct_by: actor_id
+    within: 2d
+    when: world.inn_open == 1 or world.migration_beds > 0
+    targets: [place, social, rule]
+  - id: freight_pressure
+    label: 交割、退货或渡口修具补货已经改变运力与两端的生意
+    events: [town.freight_delay, town.freight_returned, town.ore_delivered, town.bay_tools_settled]
+    count: 2
+    within: 2d
+    targets: [place, social, verb, rule]
+  - id: local_market
+    label: 柜台有真实客人或药材实际交割，可补齐工班、分货或供给入口
+    events: [town.plot_sale, town.wild_goods_sold, town.game_cooked]
+    count: 2
+    distinct_by: actor_id
+    within: 2d
+    targets: [social, verb]
+  - id: public_commitment
+    label: 镇上刚形成有会计回执的公共议约，需要让当事人有落实的办法
+    events: [town.charter_signed]
+    within: 2d
+    targets: [place, social, verb, rule]
+  - id: adopted_place
+    label: 一处新地点已有实际用户，检查谁会持续维护、是否还需要其他用途
+    events: [director.plan.completed]
+    match: {target_cell: place}
+    within: 2d
+    targets: [social, verb, rule]
+  evidence:
+    place:
+    - registered: [{event: entity.created, key: [entity_id], label: name, when: "event.entity_type == 'location'"}]
+      used: [{event: town.waystation_used, key: [location_id]}]
+      minimum_uses: 2
+      distinct_by: actor_id
+    social: social_activity
+    verb:
+    - registered: [{event: definition.registered, key: [definition_id], when: "event.definition_type == 'behavior'"}]
+      used: [{event: behavior.completed, key: [behavior_id]}]
+      minimum_uses: 2
+      distinct_by: execution_id
+    rule:
+    - registered: [{event: world.change.rule, key: [expected_state.rule_id], label: summary}]
+      used: [{event: world.rule.followed, key: [rule_id]}, {event: behavior.denied, key: [rule_id]}]
+      minimum_uses: 2
+      distinct_by: actor_id
+  followups:
+    place: {after: 4h, for: god, task: gate_town_place_use, max_reviews: 3, observe_after_first_use: 2d}
+    rule: {after: 4h, for: god, task: gate_town_rule_use}
   instruction: 先问已经发生的事让谁缺少可以亲自采取的行动。当地出现长期落脚、装运或维修缺口时，考虑一个能从旧路实际走到的地点。货款和救济仍靠可执行交割。不要选择只宣布资金重新分配却无到账动作的规则。目标、地点和取舍要跟本档回执相符。
   narrative_direction: true
   replan_on:
@@ -15,6 +75,9 @@ director:
   context_events:
   - town.food_delivered
   - town.ore_delivered
+  - town.bay_tools_settled
+  - town.ferry_serviced
+  - town.plot_sale
   - town.stay_settled
   - town.inn_policy
   - town.inn_restocked
@@ -73,6 +136,19 @@ contracts:
     purpose: 补小镇实际发生的一处供给、关系、路权或工位缺口。
     result: 只提出能被现有角色使用的地点、关系、规则或动作，资金和物品都来自真实供给。优先直接提交结构提案以留出校正机会。若要新增公共地点，调用 propose_entity，entity_type 为 location，state 含 public:true、safe:true、routes:[一个确切已知的地点]、route_distances:{该地点:实际的正数分钟}。给出访客实际到达后能检查的用途，勿声明未付款的工资或建好的设施。规则必须通过
       authorization、behavior_constraint 或 deny 等执行效果来改变权限。信号不能扣款、分账或配置资格。钱或实物的变化必须通过已验证的行动。
+  gate_town_place_use:
+    tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
+    max_proposals: 2
+    max_read_tool_calls: 2
+    require_resident_assignee: true
+    purpose: 让新地点接上现有供给并被真正使用。
+    result: 核对新地点的实际 id、原有道路、修具和布。有已生效议约、现金及库存时，给宋桥新增一个先用 travel_to、再用 build_funded_waystation 的行为，两步 location_id 都是新地 id。两位实际需要休息的居民可以在落成后用 travel_to 和 rest_at_waystation，location_id 同样绑定新地。私人施工可用 prepare_waystation。根据实际库存与路线安排，缺条件就等待。
+  gate_town_rule_use:
+    tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
+    max_proposals: 1
+    require_resident_assignee: true
+    purpose: 查看新规则如何影响当班人的实际准入与交割。
+    result: 查明谁受规则影响、可以去哪里、会支付什么。给有动机的人绑定一道现有可执行行为，让规则在正常请求和履约中被验证。
 wakes:
 - id: town_story
   'on':
@@ -83,6 +159,10 @@ wakes:
   - town.stay_settled
   - town.wild_goods_sold
   - town.construction
+  - town.bay_tools_settled
+  - town.plot_sale
+  - town.plot_shift_settled
+  - director.plan.completed
   - town.resident_promoted
   - town.housing_reserved
   - town.season_closed

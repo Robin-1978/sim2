@@ -53,6 +53,12 @@ class BinaryExpression(Expression):
 
 
 @dataclass(frozen=True)
+class NumericCall(Expression):
+    function: str
+    arguments: tuple[Expression, ...]
+
+
+@dataclass(frozen=True)
 class _Token:
     kind: str
     text: str
@@ -220,6 +226,16 @@ class _Parser:
             return LiteralExpression(number)
         if token.kind != "word":
             raise ExpressionSyntaxError(f"expected value at position {token.position}")
+        if self.accept(kind="operator", text="("):
+            if token.text not in {"min", "max", "floor"}:
+                raise ExpressionSyntaxError(f"unsupported function at position {token.position}")
+            arguments = [self.parse_additive(reference=True)]
+            while self.accept(kind="operator", text=","):
+                arguments.append(self.parse_additive(reference=True))
+            self.expect(kind="operator", text=")")
+            if token.text == "floor" and len(arguments) != 1:
+                raise ExpressionSyntaxError("floor expects one argument")
+            return NumericCall(token.text, tuple(arguments))
         if self.accept(kind="operator", text="["):
             if token.text not in _INDEXED_PATHS:
                 raise ExpressionSyntaxError(f"unsupported indexed path at position {token.position}")
@@ -268,6 +284,9 @@ def reference_paths(tree: Expression) -> Iterator[str]:
     elif isinstance(tree, BinaryExpression):
         yield from reference_paths(tree.left)
         yield from reference_paths(tree.right)
+    elif isinstance(tree, NumericCall):
+        for argument in tree.arguments:
+            yield from reference_paths(argument)
     elif isinstance(tree, LiteralExpression) and isinstance(tree.value, tuple):
         for item in tree.value:
             if isinstance(item, Expression):

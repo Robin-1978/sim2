@@ -12,8 +12,18 @@ locations:
   - water_court
   - north_shed
   - south_inn
-  route_distances: {water_court: 4, north_shed: 5, south_inn: 3}
+  - gate_shop_plot
+  route_distances: {water_court: 4, north_shed: 5, south_inn: 3, gate_shop_plot: 2}
   map_position: {x: 43, y: 38}
+- id: gate_shop_plot
+  name: 门前铺地
+  description: 木棚面向来早市的人。宋桥在这里接铺面的勘验和改建。
+  public: true
+  safe: true
+  tags: [safe, market, storefront]
+  routes: [gate_square]
+  route_distances: {gate_square: 2}
+  map_position: {x: 54, y: 33}
 - id: water_court
   name: 水庭公仓
   description: 井台旁堆着滤水桶和封好的公粮。公账与班次都挂在柱上。
@@ -151,6 +161,46 @@ locations:
   route_distances: {north_shed: 28}
   map_position: {x: 88, y: 16}
 resources:
+- id: haul_small_buyer
+  name: 小批矿单货款托管
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 0}
+- id: haul_small_cost
+  name: 小批矿单料款与工资托管
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
+- id: cistern_raw
+  name: 水庭备用池原水
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 0}
+- id: cistern_construction
+  name: 备用池施工位
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 1}
+- id: plot_key
+  name: 门前铺地使用权
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 1}
+- id: plot_funds
+  name: 门前铺面钱柜
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 0}
+- id: plot_shift_slot
+  name: 铺面备货班席位
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 1}
+- id: plot_checkout
+  name: 门前铺面收银位
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 1}
+- id: plot_meals
+  name: 铺面温饭
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 0}
+- id: plot_medicine
+  name: 铺面疗剂
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 0}
 - id: reed_beasts
   name: 芦团兽种群
   location_id: reed_fields
@@ -175,6 +225,10 @@ resources:
   name: 救济专款
   location_id: water_court
   initial_state: {location_id: water_court, quantity: 1200}
+- id: relief_slot
+  name: 救济采购席位
+  location_id: water_court
+  initial_state: {location_id: water_court, quantity: 1}
 - id: coop_cash
   name: 井田合作社账
   location_id: water_court
@@ -393,6 +447,17 @@ resources:
   initial_state: {location_id: stone_bay, quantity: 12}
 - id: bay_ore
   name: 石湾已验矿料
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 0}
+- id: bay_tools
+  name: 石湾待发修具
+  location_id: stone_bay
+  initial_state: {location_id: stone_bay, quantity: 0}
+- id: bay_tool_lot
+  name: 石湾修具运单位
+  initial_state: {quantity: 1}
+- id: bay_tool_escrow
+  name: 芦岸预付修具款
   location_id: stone_bay
   initial_state: {location_id: stone_bay, quantity: 0}
 - id: freight_slots

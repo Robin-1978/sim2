@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..world.navigation import route_minutes, travel_minutes_for_distance
+from ..world.reservation_amounts import reserve_amount
 
 
 def _bundle(action: dict[str, Any], world: dict[str, Any], items: dict[str, str]) -> dict[str, float]:
@@ -12,6 +13,8 @@ def _bundle(action: dict[str, Any], world: dict[str, Any], items: dict[str, str]
     for item, amount in (action.get("costs", {}).get("reserve") or {}).items():
         if isinstance(amount, str) and amount.startswith("world."):
             amount = world.get(amount.removeprefix("world."))
+        elif isinstance(amount, dict) and "formula" in amount:
+            amount = reserve_amount(amount["formula"], world)
         if item in items and isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0:
             bundle[item] = amount
     return bundle

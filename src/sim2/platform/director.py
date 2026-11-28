@@ -72,9 +72,26 @@ class DirectorRuntimeMixin:
                 outcome_event = evidence.outcome
             else:
                 outcome_event = growth_outcome_event(store, plan) if growth else None
+            review = (config.get("followups") or {}).get(target) or plan.get("followup")
+            if (review and evidence and evidence.first_use and not outcome_event and not plan.get("first_use_event_id")
+                    and review.get("observe_after_first_use")):
+                plan["first_use_event_id"] = evidence.first_use
+                plan["expires_minute"] = max(plan["expires_minute"], evidence.first_use_minute + review["observe_after_first_use"])
+                metadata.set("season_plan", plan)
             if outcome_event:
                 plan.update(status="completed", completed_minute=minute, outcome_event_id=outcome_event)
                 metadata.set("last_completed_season_plan", plan)
+                if plan.get("mainline", {}).get("gap_id"):
+                    outcomes = store.repositories.events.events_by_ids([outcome_event])
+                    outcome = outcomes[0] if outcomes else {}
+                    self._context.services["events"].publish(
+                        "director.plan.completed", "director", minute,
+                        {
+                            "plan_id": plan["plan_id"], "target_cell": target, "outcome_event_id": outcome_event, **plan["mainline"],
+                            **{key: outcome[key] for key in ("summary", "location_id", "paid", "units") if key in outcome},
+                        },
+                        wake="configured",
+                    )
             elif metric_changed or replan_event or int(plan.get("expires_minute", 0) or 0) <= minute:
                 plan.update(status="expired", completed_minute=minute)
                 if replan_event:
@@ -84,14 +101,16 @@ class DirectorRuntimeMixin:
                 elif growth:
                     plan["closure_reason"] = "registered content has no verified use"
             else:
-                review = plan.get("followup")
-                if (review and evidence and evidence.registration and "use_review_minute" not in plan
-                        and minute >= evidence.registered_minute + review["after_minutes"]):
+                reviews = plan.get("use_review_count", int("use_review_minute" in plan))
+                if (review and evidence and evidence.registration and reviews < review.get("max_reviews", 1)
+                        and minute >= plan.get("use_review_minute", evidence.registered_minute) + review["after_minutes"]):
                     plan["use_review_minute"] = minute
+                    plan["use_review_count"] = reviews + 1
                     plan["use_review_subject"] = evidence.subject
                     metadata.set("season_plan", plan)
+                    task_id = f"director:use:{plan['plan_id']}" + (f":{reviews + 1}" if reviews else "")
                     store.repositories.evolution.put_evolution_task(
-                        f"director:use:{plan['plan_id']}", review["role"], review["role"], review["task"],
+                        task_id, review["role"], review["role"], review["task"],
                         minute, 0, status="ready", data={"season_plan": plan, "source_event_id": evidence.registration, "use_review": True},
                     )
                 return plan
@@ -178,6 +197,44 @@ class DirectorRuntimeMixin:
                 "reason": f"all target cells reached max_cell_units={limit}",
             })
 
+    def _eligible_gaps(self, config: dict[str, Any], minute: int, targets: list[str]) -> list[dict[str, Any]]:
+        store = self._dependency("store")
+        metadata = store.repositories.metadata
+        source_cursors: dict[str, int] = {}
+        for prior in (metadata.get("season_plan_history", {}) or {}).values():
+            mainline = prior.get("mainline") or {}
+            gap_id = mainline.get("gap_id")
+            if gap_id:
+                source = int(mainline.get("evidence_cursor") or mainline.get("source_event_id") or 0)
+                source_cursors[gap_id] = max(source, source_cursors.get(gap_id, 0))
+        world = metadata.world_properties()
+        gaps = []
+        for spec in config.get("gaps", []):
+            cells = [cell for cell in spec["targets"] if cell in targets]
+            if not cells or not self.conditions.evaluate(spec.get("when", ""), agent={}, world=world):
+                continue
+            observations = store.repositories.events.recent_events_by_types(
+                spec["events"], since_minute=max(0, minute - spec["within_minutes"]), limit=48,
+            )
+            fresh = [
+                item for item in observations if item["event_id"] > source_cursors.get(spec["id"], 0)
+                and all(item.get(field) == expected for field, expected in spec.get("match", {}).items())
+            ]
+            distinct = spec.get("distinct_by", "event_id")
+            witnesses = {}
+            for item in fresh:
+                key = item.get(distinct)
+                if isinstance(key, (int, float, str)):
+                    witnesses.setdefault(key, item)
+            if len(witnesses) < spec["count"]:
+                continue
+            gaps.append({
+                "gap_id": spec["id"], "label": spec["label"], "targets": cells,
+                "count": len(witnesses), "events": list(witnesses.values())[:spec["count"] + 2],
+                "evidence_cursor": fresh[0]["event_id"],
+            })
+        return gaps
+
     def _write_plan(
         self, minute: int, target: str, counts: dict[str, int], reason: str | None = None,
         *, rotate: bool = True, mainline: dict[str, Any] | None = None,
@@ -260,6 +317,11 @@ class DirectorRuntimeMixin:
         if not targets:
             self._mark_saturated(config, minute)
             return None
+        gaps = self._eligible_gaps(config, minute, targets) if config.get("gaps") else []
+        if config.get("gaps"):
+            if not gaps:
+                return None
+            targets = [cell for cell in targets if any(cell in gap["targets"] for gap in gaps)]
         last = metadata.get("last_completed_season_plan", {}) or {}
         last_target = str(last.get("target_cell") or "")
         instruction = (
@@ -290,6 +352,18 @@ class DirectorRuntimeMixin:
                 " Ground the reason in a committed event when available. A story chapter describes a possibility;"
                 " only its source event and subsequent outcomes establish physical changes. World events in chronological order: "
                 + json.dumps(facts, ensure_ascii=False)
+            )
+        if gaps:
+            source_ids = {event["event_id"] for gap in gaps for event in gap["events"]}
+            options = []
+            for gap in gaps:
+                events = [{key: event[key] for key in ("event_id", "event_type", "actor_id", "location_id", "units", "paid")
+                           if key in event} for event in gap["events"]]
+                options.append({key: gap[key] for key in ("gap_id", "label", "targets", "count")} | {"events": events})
+            instruction += (
+                ' Select one of these open gaps. Include its "gap_id", one of its "targets", and a "source_event_id"'
+                ' from that gap. If intervention is unwarranted, return {"target_cell":"wait"}. Open gaps: '
+                + json.dumps(options, ensure_ascii=False)
             )
         if config.get("context_residents"):
             residents = self._resident_context(config["context_residents"], minute)
@@ -358,6 +432,18 @@ class DirectorRuntimeMixin:
                     and isinstance(choice, str) and choice.strip()):
                 brief = {"source_event_id": source_id, "objective": objective.strip()[:240],
                          "player_choice": choice.strip()[:320]}
+        if gaps:
+            if not brief:
+                return None
+            requested = response.get("gap_id")
+            matches = [
+                gap for gap in gaps if (not requested or gap["gap_id"] == requested)
+                and target in gap["targets"] and any(item["event_id"] == brief["source_event_id"] for item in gap["events"])
+            ]
+            if len(matches) != 1:
+                return None
+            gap, = matches
+            brief.update(gap_id=gap["gap_id"], evidence_cursor=gap["evidence_cursor"])
         return self._write_plan(minute, target, counts, str(response.get("reason") or ""), mainline=brief)
 
     def _config(self) -> dict[str, Any] | None:
@@ -382,6 +468,8 @@ class DirectorRuntimeMixin:
         active = self._advance_plan(minute, config, counts)
         if active is not None:
             return active
+        if config.get("gaps"):
+            return None
         targets = self._eligible_targets(config, counts)
         if not targets:
             self._mark_saturated(config, minute)

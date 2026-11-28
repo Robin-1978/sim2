@@ -1,4 +1,9 @@
 emergent_source_event_types:
+- director.plan.completed
+- town.plot_sale
+- town.plot_shift_settled
+- town.bay_tools_settled
+- town.waystation_used
 - town.wild_goods_sold
 - town.game_cooked
 - town.inn_restocked
@@ -26,6 +31,11 @@ emergent_source_event_types:
 - definition.registered
 - story.beat.completed
 context_events:
+- director.plan.completed
+- town.plot_sale
+- town.plot_shift_settled
+- town.bay_tools_settled
+- town.waystation_used
 - town.wild_goods_sold
 - town.game_cooked
 - town.inn_restocked

@@ -12,6 +12,8 @@ def market_quote(
 
     pressure = 1 - max(0, available) / max(1, target)
     desired = base * (1 + responsiveness * pressure)
-    floor = max(1, math.ceil(base * minimum_ratio), math.ceil(previous * (1 - max_change_ratio)))
-    ceiling = min(math.floor(base * maximum_ratio), math.floor(previous * (1 + max_change_ratio)))
-    return min(max(round(desired), floor), max(floor, ceiling))
+    minimum = max(1, math.ceil(base * minimum_ratio))
+    maximum = max(minimum, math.floor(base * maximum_ratio))
+    previous = min(max(previous, minimum), maximum)
+    step = max(1, math.floor(previous * max_change_ratio))
+    return min(max(round(desired), minimum, previous - step), maximum, previous + step)

@@ -673,7 +673,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     capabilities.sort(key=lambda item: (-item["value"], item["id"]))
     location = {
         "id": current_id,
-        "name": str(location_entity.get("name") or current.get("name") or current_id),
+        "name": str(nodes.get(current_id, {}).get("name") or location_entity.get("name") or current.get("name") or current_id),
         "description": str(location_entity.get("description") or ""),
         "tags": [str(item) for item in (location_entity.get("tags") or current.get("tags") or [])],
         "safe": bool(location_entity.get("safe", current.get("safe", False))),

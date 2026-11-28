@@ -121,6 +121,43 @@ def test_gate_town_phone_explains_trade_and_construction_before_spending(tmp_pat
             page.close()
 
 
+@pytest.mark.parametrize("width", [390, 1366])
+def test_gate_town_names_and_fits_a_real_shop_in_the_client(tmp_path, browser, width):
+    database = create_instance(WORLDS / "gate_town", "town-shop-web", tmp_path)
+    with closing(ControlService(database)) as setup:
+        store = setup.platform.store
+        with store.transaction():
+            template = store.repositories.metadata.get("player_template")
+            template["inventory"].update(repair_kit=1, cloth=2)
+            store.repositories.metadata.set("player_template", template)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=width < 500)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url, wait_until="domcontentloaded")
+            page.locator("#entry-name").fill("林晚")
+            page.locator("#entry-submit").click()
+            page.locator("#holdings-nav").click(timeout=25000)
+            page.locator("#holdings-tabs").get_by_role("button", name="门前铺地", exact=False).click()
+            shop = page.locator("[data-plot='gate_plot']")
+            shop.get_by_role("button", name="登记长期使用", exact=False).click()
+            pw.expect(shop).to_contain_text("待施工", timeout=30000)
+            shop.get_by_role("button", name="施工挂牌为饭铺", exact=False).click()
+            page.get_by_label("店名").fill("桥头饭铺")
+            page.locator("#action-dialog-confirm").click()
+            pw.expect(shop.get_by_role("heading", name="桥头饭铺")).to_be_visible(timeout=35000)
+            pw.expect(shop.locator(".holding-room li")).to_have_count(4)
+            pw.expect(shop.locator(".holding-room")).to_contain_text("工台")
+            shop.get_by_role("button", name="拆下工台改为储货", exact=False).click()
+            pw.expect(shop.locator(".holding-room")).not_to_contain_text("工台", timeout=30000)
+            pw.expect(shop).to_contain_text("12 份")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert not errors
+        finally:
+            page.close()
+
+
 def test_first_freight_enables_each_next_choice_after_the_previous_update(tmp_path, browser):
     database = create_instance(WORLDS / "gate_cities", "web-first-freight", tmp_path)
     with server_url(tmp_path, database) as url:

@@ -1106,6 +1106,38 @@ def write_world_package_from_template(
     return output_dir
 
 
+def _add_package_locations(store: WorldStore, locations: list[dict[str, Any]]) -> int:
+    """Install new locations and their authored entrances on existing maps."""
+    entities = store.repositories.entities
+    existing = {item["id"]: item for item in entities.entities_of_type("location")}
+    additions = {item["id"] for item in locations if item["id"] not in existing}
+    for entry in locations:
+        location_id = entry["id"]
+        if location_id in additions:
+            try:
+                entities.get_entity(location_id)
+            except KeyError:
+                pass
+            else:
+                raise ValueError(f"package location {location_id} conflicts with an existing entity")
+            entities.put_entity(location_id, "location", entry.get("name", location_id), entry)
+            continue
+        entrances = [destination for destination in entry.get("routes") or [] if destination in additions]
+        if not entrances:
+            continue
+        state = entities.get_entity(location_id)
+        routes = list(state.get("routes") or [])
+        distances = dict(state.get("route_distances") or {})
+        authored = entry.get("route_distances") or {}
+        for entrance in entrances:
+            if entrance not in routes:
+                routes.append(entrance)
+            if entrance in authored:
+                distances.setdefault(entrance, authored[entrance])
+        entities.put_entity(location_id, "location", state["name"], {**state, "routes": routes, "route_distances": distances})
+    return len(additions)
+
+
 def upgrade_instance(
     config_dir: Path, db_path: Path, *, preserve_controllers: bool = False,
 ) -> dict[str, Any]:
@@ -1168,7 +1200,9 @@ def upgrade_instance(
             for key, value in (configured_state.get("properties") or {}).items():
                 properties.setdefault(key, value)
             store.repositories.metadata.set("world_properties", properties)
-            for resource in load_yaml(config_dir, "locations.yaml", {}).get("resources", []):
+            map_package = load_yaml(config_dir, "locations.yaml", {})
+            counts["locations_added"] = _add_package_locations(store, map_package.get("locations", []))
+            for resource in map_package.get("resources", []):
                 try:
                     store.repositories.entities.get_entity(resource["id"])
                 except KeyError:
@@ -1238,6 +1272,8 @@ def upgrade_instance(
                     store.repositories.evolution.sync_resident_cadence(agent, minute, schedule)
             counts["agents_updated"] = agents_updated
             player_template = load_yaml(config_dir, "player_template.yaml", {})
+            if player_template:
+                store.repositories.metadata.set("player_template", player_template)
             template_behaviors = [
                 str(value) for value in (player_template.get("initial_bt_ids") or [])
             ]

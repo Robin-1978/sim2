@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import hashlib
+import copy
 import json
 import sqlite3
 from typing import Any
 
+from ..behavior_snapshots import PLAN_REFERENCE, is_pinned_plan, pack_execution, resolve_execution_plan
 from ..store import json_dumps
 from ...world.execution_recipes import recipe_snapshots
 
@@ -57,7 +58,7 @@ class ActivityRepository:
     def put_bt_instance(self, execution_id: str, actor_id: str, behavior_id: str, status: str, current_node: int, data: dict[str, Any], started_minute: int, updated_minute: int) -> None:
         self.store.connection.execute(
             "INSERT OR REPLACE INTO bt_instance(execution_id,actor_id,behavior_id,status,current_node,data_json,started_minute,updated_minute) VALUES (?,?,?,?,?,?,?,?)",
-            (execution_id, actor_id, behavior_id, status, int(current_node), json_dumps(data), int(started_minute), int(updated_minute)),
+            (execution_id, actor_id, behavior_id, status, int(current_node), pack_execution(self.store.connection, data), int(started_minute), int(updated_minute)),
         )
 
     def update_bt_instance(self, execution_id: str, *, status: str, current_node: int, updated_minute: int, data: dict[str, Any] | None = None) -> None:
@@ -69,8 +70,11 @@ class ActivityRepository:
             return
         self.store.connection.execute(
             "UPDATE bt_instance SET status=?,current_node=?,data_json=?,updated_minute=? WHERE execution_id=?",
-            (status, int(current_node), json_dumps(data), int(updated_minute), execution_id),
+            (status, int(current_node), pack_execution(self.store.connection, data), int(updated_minute), execution_id),
         )
+
+    def execution_plan(self, data: dict[str, Any]) -> dict[str, Any]:
+        return resolve_execution_plan(self.store.connection, data)
 
     def snapshot_active_definitions(self) -> None:
         """Pin definitions for unfinished activities from saves predating snapshots."""
@@ -85,6 +89,12 @@ class ActivityRepository:
         actions = {row["id"]: row for row in definitions.get_definitions("action_def")}
         for row in rows:
             data = json.loads(row["data_json"])
+            if data.get(PLAN_REFERENCE):
+                pinned = self.execution_plan(data)
+                if is_pinned_plan(pinned):
+                    continue
+                data.update(copy.deepcopy(pinned))
+                data.pop(PLAN_REFERENCE)
             if "behavior_snapshot" not in data:
                 data["behavior_snapshot"] = behaviors.get(row["behavior_id"], {})
             for action in data.get("actions") or []:
@@ -94,7 +104,7 @@ class ActivityRepository:
                 data["recipe_snapshots"] = recipe_snapshots(self.store, data.get("actions") or [], data.get("parameters") or {})
             self.store.connection.execute(
                 "UPDATE bt_instance SET data_json=? WHERE execution_id=?",
-                (json_dumps(data), row["execution_id"]),
+                (pack_execution(self.store.connection, data), row["execution_id"]),
             )
 
     def put_action_instance(self, action_instance_id: str, execution_id: str, actor_id: str, action_id: str, status: str, elapsed_minutes: int, remaining_minutes: int, data: dict[str, Any], started_minute: int, updated_minute: int) -> None:
@@ -103,7 +113,16 @@ class ActivityRepository:
             (action_instance_id, execution_id, actor_id, action_id, status, int(elapsed_minutes), int(remaining_minutes), json_dumps(data), int(started_minute), int(updated_minute)),
         )
 
-    def update_action_instance(self, action_instance_id: str, *, status: str, elapsed_minutes: int, remaining_minutes: int, data: dict[str, Any], updated_minute: int) -> None:
+    def update_action_instance(
+        self, action_instance_id: str, *, status: str, elapsed_minutes: int, remaining_minutes: int,
+        updated_minute: int, data: dict[str, Any] | None = None,
+    ) -> None:
+        if data is None:
+            self.store.connection.execute(
+                "UPDATE action_instance SET status=?,elapsed_minutes=?,remaining_minutes=?,updated_minute=? WHERE action_instance_id=?",
+                (status, int(elapsed_minutes), int(remaining_minutes), updated_minute, action_instance_id),
+            )
+            return
         self.store.connection.execute(
             "UPDATE action_instance SET status=?,elapsed_minutes=?,remaining_minutes=?,data_json=?,updated_minute=? WHERE action_instance_id=?",
             (status, int(elapsed_minutes), int(remaining_minutes), json_dumps(data), int(updated_minute), action_instance_id),

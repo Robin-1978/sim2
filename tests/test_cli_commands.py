@@ -22,7 +22,7 @@ from sim2.api import cli
 COMMANDS = (
     "init", "validate-world", "describe-world", "world-schema", "build-world", "decide", "mud", "tui",
     "simulate", "serve", "play", "status", "health", "timeline", "map", "pause", "resume", "step", "metrics",
-    "audit", "snapshot", "restore", "enter-player", "sync-player-template", "inject", "artwork",
+    "audit", "snapshot", "compact-save", "restore", "enter-player", "sync-player-template", "inject", "artwork",
 )
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -298,6 +298,7 @@ def test_the_parser_offers_exactly_these_commands_in_this_order(env, monkeypatch
         (("serve", "--db", "/d", "--instance-id", "i"), "not allowed with argument"),
         (("serve", "--log-level", "loud"), "invalid choice"),
         (("snapshot", "--db", "/d"), "--destination"),
+        (("compact-save",), "--db"),
         (("restore", "--db", "/d"), "--source"),
         (("enter-player", "--db", "/d", "--player-id", "p"), "--origin"),
         (("enter-player", "--db", "/d", "--origin", "o"), "--player-id"),
@@ -765,6 +766,17 @@ def test_snapshot_prints_the_file_that_was_written(env, monkeypatch, capsys):
     result = run_cli(monkeypatch, capsys, "snapshot", "--db", "/db", "--destination", "/snaps")
     assert env.log[1] == ("platform.snapshot", (Path("/snaps"),), {})
     assert result.out == compact({"snapshot": "/snaps/world.sqlite"})
+
+
+def test_compact_save_reports_reclaimed_bytes_without_opening_platform(env, monkeypatch, capsys):
+    def compact_save(path):
+        env.log.append(("compact_save", path))
+        return {"freed_bytes": 1024}
+
+    monkeypatch.setattr(cli, "compact_save", compact_save)
+    result = run_cli(monkeypatch, capsys, "compact-save", "--db", "/db")
+    assert env.log == [("compact_save", Path("/db"))]
+    assert result.out == compact({"freed_bytes": 1024})
 
 
 def test_restore_prints_the_platform_answer(env, monkeypatch, capsys):

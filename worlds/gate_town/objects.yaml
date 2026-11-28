@@ -11,6 +11,8 @@ objects:
 - {id: bed_ticket, name: 首夜床票, type: item, initial_state: {}}
 - {id: meal_ticket, name: 首炉饭券, type: item, initial_state: {}}
 - {id: wholesale_ore, name: 在途托管矿料, type: item, initial_state: {}}
+- {id: bay_tool_parcel, name: 芦岸的在途修具, type: item, initial_state: {}}
+- {id: small_ore_parcel, name: 在途小批矿料, type: item, initial_state: {}}
 - {id: tool_charge, name: 采集工具可用次数, type: item, initial_state: {}}
 - {id: gate_arch, name: 旧货门, type: facility, initial_state: {location_id: north_shed}}
 - {id: cooking_bench, name: 河口炉位, type: facility, initial_state: {location_id: river_kitchen}}

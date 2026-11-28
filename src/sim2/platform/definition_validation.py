@@ -290,6 +290,8 @@ class DefinitionValidationMixin:
                     name = self.targets.canonical_id(reference) or reference
                     if name in protected or reference.startswith("context."):
                         errors.append(f"{field} cannot change protected or unbound world stock: {reference}")
+                    if kind == "entity_state_set" and (effect.get("state") or effect.get("property")) in (policy.get("paid_location_states") or []):
+                        errors.append(f"{field} must use an existing funded Action for paid facilities")
                 if kind in {"inventory_add", "inventory_remove", "inventory.consume_item"}:
                     item = str(effect.get("item") or effect.get("item_id") or "")
                     if item == wallet or item.startswith("context."):

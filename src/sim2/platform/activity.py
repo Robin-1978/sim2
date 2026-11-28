@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+from functools import lru_cache
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +16,13 @@ from ..world.context import action_condition_context, calendar_context, configur
 from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
 from ..world.execution_recipes import execution_recipe, pin_execution_recipe
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
+from ..world.stock_location import stock_location_error
+
+
+@lru_cache(maxsize=32)
+def _read_execution_plan(serialized: str) -> dict[str, Any]:
+    """Decode a pinned execution snapshot shared by successive progress reads."""
+    return json.loads(serialized)
 
 
 class ActivityRuntimeMixin:
@@ -124,36 +132,10 @@ class ActivityRuntimeMixin:
         parameters: dict[str, Any],
         state: dict[str, Any],
     ) -> tuple[bool, str]:
-        """Every stock change requires the actor at the stock's location.
-
-        ``resource_transfer`` deposits a carried item, while
-        ``resource_withdrawal`` and ``resource_take`` remove stock.  All three
-        mutate one located world stock, so the same generic location gate
-        applies regardless of the stock name or how a Behavior binds it.
-        """
-
-        actor_location = str(state.get("location_id") or "")
-        stock_effect_types = {"resource_transfer", "resource_withdrawal", "resource_take"}
-        for effect in action.get("effects", []) or []:
-            if not isinstance(effect, dict):
-                continue
-            if str(effect.get("type") or effect.get("op") or "") not in stock_effect_types:
-                continue
-            reference = effect.get("resource_id") or effect.get("resource")
-            if isinstance(reference, str) and reference.startswith("context."):
-                reference = parameters.get(reference.removeprefix("context."))
-            if not reference:
-                continue
-            resource_id = str(self.targets.canonical_id(str(reference)) or reference)
-            try:
-                resource = self.store.repositories.entities.get_entity(resource_id)
-            except KeyError:
-                continue
-            resource_state = resource.get("initial_state") if isinstance(resource.get("initial_state"), dict) else {}
-            resource_location = str(resource_state.get("location_id") or resource.get("location_id") or "")
-            if resource_location and resource_location != actor_location:
-                return False, "the actor is not at the resource location"
-        return True, ""
+        error = stock_location_error(
+            action, parameters, str(state.get("location_id") or ""), self.store.repositories, self.targets,
+        )
+        return not error, error
 
     def _prepare_parallel_action(self, agent: dict[str, Any], action_info: dict[str, Any], bt_data: dict[str, Any], minute: int) -> tuple[dict[str, Any] | None, str]:
         action = self._action_definition(action_info)
@@ -268,7 +250,7 @@ class ActivityRuntimeMixin:
                     "definition_version": int(action.get("definition_version", action.get("version", 1)) or 1),
                     "definition_snapshot": copy.deepcopy(action),
                 }
-                self.store.repositories.activity.put_action_instance(action_instance_id, execution_id, agent["id"], action_id, "running", 0, info["duration"], {"parameters": info["parameters"], "target": info["target"], "reservation": info.get("reservation", []), "parallel_group": group, "definition_version": int(action.get("definition_version", action.get("version", 1)) or 1), "definition_snapshot": copy.deepcopy(action)}, minute, minute)
+                self.store.repositories.activity.put_action_instance(action_instance_id, execution_id, agent["id"], action_id, "running", 0, info["duration"], {"parameters": info["parameters"], "target": info["target"], "reservation": info.get("reservation", []), "parallel_group": group, "no_op": bool(info.get("no_op")), "definition_version": int(action.get("definition_version", action.get("version", 1)) or 1), "definition_snapshot": copy.deepcopy(action)}, minute, minute)
                 self._context.services["events"].append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": info["duration"], "parallel_group": group})
             state["active_parallel_actions"] = active
             state["active_action"] = "parallel"
@@ -288,7 +270,7 @@ class ActivityRuntimeMixin:
                 self._context.services["execution"].apply_action_progress(agent, action)
             remaining = max(0, int(entry["remaining"]) - 1)
             elapsed = int(entry["duration"]) - remaining
-            self.store.repositories.activity.update_action_instance(entry["action_instance_id"], status="succeeded" if remaining == 0 else "running", elapsed_minutes=elapsed, remaining_minutes=remaining, data={"parameters": entry["parameters"], "target": entry["target"], "reservation": entry.get("reservation", []), "parallel_group": group, "no_op": bool(entry.get("no_op")), "definition_version": int(entry.get("definition_version", action.get("definition_version", action.get("version", 1))) or 1), "definition_snapshot": entry.get("definition_snapshot") or copy.deepcopy(action)}, updated_minute=minute)
+            self.store.repositories.activity.update_action_instance(entry["action_instance_id"], status="succeeded" if remaining == 0 else "running", elapsed_minutes=elapsed, remaining_minutes=remaining, updated_minute=minute)
             if remaining == 0:
                 failure = self._action_failure_reason(agent, action, entry["parameters"], entry.get("target"), minute)
                 if failure:
@@ -362,7 +344,8 @@ class ActivityRuntimeMixin:
             agent["initial_state"] = state
             self.store.repositories.entities.update_agent(agent["id"], agent)
             return
-        bt_data = json.loads(bt_rows["data_json"])
+        execution = _read_execution_plan(bt_rows["data_json"])
+        bt_data = self.store.repositories.activity.execution_plan(execution)
         actions = bt_data.get("actions", [])
         index = int(state.get("active_action_index", bt_rows["current_node"] or 0))
         while True:
@@ -382,18 +365,21 @@ class ActivityRuntimeMixin:
         actions: list[dict[str, Any]], index: int, minute: int,
     ) -> int | None:
         state = agent["initial_state"]
-        metadata = self.store.repositories.metadata
-        world = metadata.get("world_properties", {}) or {}
-        simple_context = {
-            **configured_context_values(metadata.get("rules", {}) or {}, agent),
-            **calendar_context(self.store, minute),
-        }
+        simple_context = None
+        world = None
         while index < len(actions):
             state["active_action_index"] = index
             step = actions[index]
             if step.get("type") == "jump":
                 index = step["to"]
             elif step.get("type") == "condition":
+                if simple_context is None:
+                    metadata = self.store.repositories.metadata
+                    world = metadata.world_properties()
+                    simple_context = {
+                        **configured_context_values(metadata.rules(), agent),
+                        **calendar_context(self.store, minute),
+                    }
                 expression = str(step.get("expression") or "").strip()
                 parameters = state.get("active_parameters") or {}
                 try:
@@ -401,7 +387,7 @@ class ActivityRuntimeMixin:
                 except ExpressionSyntaxError:
                     refs = ()
                 if all(ref.startswith(("actor.need.", "actor.urgency.", "actor.state.", "actor.inventory.", "world."))
-                       or ref in {"actor.alive", "actor.role"}
+                       or ref in {"actor.alive", "actor.id", "actor.role"}
                        or (ref.startswith("context.") and ref.removeprefix("context.") in simple_context)
                        for ref in refs):
                     target, context = None, simple_context
@@ -500,7 +486,7 @@ class ActivityRuntimeMixin:
         agent["initial_state"] = state
         action_instance_id = state.get("active_action_instance")
         if action_instance_id:
-            self.store.repositories.activity.update_action_instance(action_instance_id, status="succeeded" if remaining == 0 else "running", elapsed_minutes=duration - remaining, remaining_minutes=remaining, data={"parameters": state.get("active_action_parameters", {}), "reservation": state.get("active_action_reservation", []), "no_op": bool(state.get("active_action_noop")), "definition_version": int(state.get("active_action_definition_version", action.get("definition_version", action.get("version", 1))) or 1), "definition_snapshot": copy.deepcopy(action)}, updated_minute=minute)
+            self.store.repositories.activity.update_action_instance(action_instance_id, status="succeeded" if remaining == 0 else "running", elapsed_minutes=duration - remaining, remaining_minutes=remaining, updated_minute=minute)
         if remaining > 0:
             self.store.repositories.activity.update_bt_instance(execution_id, status="executing", current_node=index, updated_minute=minute)
             self.store.repositories.entities.update_agent(agent["id"], agent)
@@ -595,12 +581,16 @@ class ActivityRuntimeMixin:
         reservations: list[dict[str, Any]] | None = None,
     ) -> list[str]:
         errors: list[str] = []
-        transferred_items: set[str] = set()
+        transferred_reservations: set[tuple[str, str]] = set()
         location_ok, location_reason = self._resource_effect_location(
             agent, action, parameters, agent.get("initial_state") or {}
         )
         if not location_ok:
             return [location_reason]
+        reserved_quantities: dict[str, float] = {}
+        for row in reservations or []:
+            key = row["key"]
+            reserved_quantities[key] = reserved_quantities.get(key, 0) + row["amount"]
         effects = list(action.get("effects", []) or [])
         for effect in effects:
             effect = bind_legacy_inventory_effect(effect, action.get("parameters") or {}, parameters)
@@ -610,6 +600,20 @@ class ActivityRuntimeMixin:
                 key: parameters.get(value.removeprefix("context."), value) if isinstance(value, str) and value.startswith("context.") else value
                 for key, value in effect.items()
             }
+            quantity = effect.get("quantity")
+            if isinstance(quantity, str) and quantity.startswith("reserved."):
+                resource = quantity.removeprefix("reserved.")
+                source = ("world", resource)
+                amount = sum(row["amount"] for row in reservations or [] if row["scope"] == "world" and row["key"] == resource)
+                if (effect.get("type") or effect.get("op")) != "inventory_add" or source in transferred_reservations or amount <= 0:
+                    errors.append("an inventory credit must use an unspent world reservation")
+                    continue
+                resolved_effect["quantity"] = amount
+                transferred_reservations.add(source)
+            if effect.get("value") == "actor.id":
+                resolved_effect["value"] = agent["id"]
+            elif effect.get("value") == "clock.minute":
+                resolved_effect["value"] = minute
             effect_target = target or parameters
             receiver = agent
             if effect.get("target") == "target" and target and target.get("id"):
@@ -641,6 +645,8 @@ class ActivityRuntimeMixin:
                 def _resolve_public_value(value: Any) -> Any:
                     if isinstance(value, str) and value.startswith("context."):
                         return parameters.get(value.removeprefix("context."), value)
+                    if isinstance(value, str) and value.startswith("reserved."):
+                        return reserved_quantities.get(value.removeprefix("reserved."), 0)
                     if isinstance(value, dict):
                         return {key: _resolve_public_value(item) for key, item in value.items()}
                     if isinstance(value, list):
@@ -829,35 +835,35 @@ class ActivityRuntimeMixin:
                                     })
                                     self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake="configured")
             elif effect_type == "resource_transfer":
-                # ResourceLedger has already reserved/removed any carried
-                # source item before success effects run.  This primitive
-                # transfers that conserved amount into an existing world
-                # resource entity; it cannot mint a new stock.
+                # Deposit a locked reservation. The source may be a wallet,
+                # a shared stock or a budget account.
                 resource_ref = resolved_effect.get("resource_id") or resolved_effect.get("resource")
                 resource_id = str(self.targets.canonical_id(str(resource_ref or "")) or resource_ref or "")
                 quantity_parameter = resolved_effect.get("quantity_parameter")
                 quantity_value = parameters.get(str(quantity_parameter)) if quantity_parameter else resolved_effect.get("quantity", resolved_effect.get("amount", 0))
-                source_hint = resolved_effect.get("source_item")
+                source_resource = resolved_effect.get("source_resource")
+                source_scope = "world" if source_resource else "agent"
+                source_hint = source_resource or resolved_effect.get("source_item")
                 source_parameter = resolved_effect.get("source_item_parameter")
                 if source_parameter:
                     source_hint = parameters.get(str(source_parameter))
-                carried_reservations = [
+                source_reservations = [
                     item for item in (reservations or [])
-                    if item.get("scope") == "agent" and float(item.get("amount", 0) or 0) > 0
+                    if item.get("scope") == source_scope and float(item.get("amount", 0) or 0) > 0
                     and (not source_hint or item.get("key") == source_hint)
                 ]
-                keys = {str(item.get("key")) for item in carried_reservations}
+                keys = {str(item.get("key")) for item in source_reservations}
                 if len(keys) != 1:
-                    errors.append("resource_transfer must identify exactly one reserved carried item")
+                    errors.append(f"resource_transfer must identify exactly one reserved {source_scope} resource")
                     continue
-                source_key = keys.pop()
-                if source_key in transferred_items:
-                    errors.append("a carried reservation can only fund one resource_transfer")
+                source_key = (source_scope, keys.pop())
+                if source_key in transferred_reservations:
+                    errors.append("a reservation can only fund one resource_transfer")
                     continue
-                reserved_quantity = sum(float(item["amount"]) for item in carried_reservations)
+                reserved_quantity = sum(float(item["amount"]) for item in source_reservations)
                 quantity = reserved_quantity if quantity_value == "reserved" else float(quantity_value or 0)
                 if abs(quantity - reserved_quantity) > 1e-9:
-                    errors.append("resource_transfer quantity must equal the reserved carried item amount")
+                    errors.append("resource_transfer quantity must equal the reserved amount")
                     continue
                 try:
                     resource = self.store.repositories.entities.get_entity(resource_id)
@@ -875,7 +881,7 @@ class ActivityRuntimeMixin:
                     errors.append("the shared resource is at capacity")
                     continue
                 self.resources.change_for_behavior(agent, resource_id, quantity)
-                transferred_items.add(source_key)
+                transferred_reservations.add(source_key)
             elif effect_type == "entity_state_set":
                 if error := self._set_entity_state(resolved_effect, agent["id"], action.get("id"), minute):
                     errors.append(error)
@@ -1511,7 +1517,8 @@ class ActivityRuntimeMixin:
         bt_row = self.store.connection.execute("SELECT data_json FROM bt_instance WHERE execution_id=?", (execution_id,)).fetchone()
         bt_data = json.loads(bt_row["data_json"]) if bt_row is not None else {}
         before = dict(bt_data.get("before") or {})
-        behavior_definition = self._behavior_definition(bt_data, behavior_id)
+        pinned = self.store.repositories.activity.execution_plan(bt_data)
+        behavior_definition = self._behavior_definition(pinned, behavior_id)
         if status == "completed" and result == "behavior_completed":
             result = str(state.get("last_action_result") or result)
         outcome_effects = behavior_definition.get("outcome_effects") or []

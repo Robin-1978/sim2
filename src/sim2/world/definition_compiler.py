@@ -16,6 +16,7 @@ from typing import Any, Iterator
 
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression
 from .action_tools import validate_tool_duration
+from .reservation_amounts import reserve_formula
 
 
 DEFINITION_TYPES: tuple[str, ...] = (
@@ -107,8 +108,8 @@ def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str 
     if effect_type in {"inventory_add", "inventory_remove", "inventory.consume_item"}:
         quantity = effect.get("quantity", effect.get("amount", 1))
         if (not str(effect.get("item") or "").strip() or "quantity_parameter" in effect
-                or not (_is_number(quantity) and quantity > 0 or isinstance(quantity, str) and quantity.startswith("context."))):
-            return f"{effect_type} requires item and a positive quantity or context.<quantity parameter>"
+                or not (_is_number(quantity) and quantity > 0 or isinstance(quantity, str) and quantity.startswith(("context.", "reserved.")))):
+            return f"{effect_type} requires an item and a positive or bound quantity"
     if effect_type == "relationship_delta" and any(key in effect for key in ("from", "to", "relationship_type")):
         return "relationship_delta changes the executing character's relation; use target_id and relation"
     if effect_type == "entity_state_set":
@@ -118,6 +119,11 @@ def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str 
             return "entity_state_set requires entity_id, state and value"
     if effect_type == "public_event" and not str(effect.get("event") or "").strip():
         return "public_event requires event"
+    if effect_type == "resource_transfer" and "source_resource" in effect:
+        if not isinstance(effect["source_resource"], str) or not effect["source_resource"].strip():
+            return "resource_transfer.source_resource must identify a reserved world resource"
+        if any(key in effect for key in ("source_item", "source_item_parameter")):
+            return "resource_transfer must use one source scope"
     if effect_type == "route_edit":
         mode = effect.get("mode", "link")
         distance = effect.get("distance")
@@ -254,6 +260,15 @@ def compile_definition_shape(
                     errors.append(f"action.costs.{section} must be an object")
             reserve = costs.get("reserve", {})
             if isinstance(reserve, dict):
+                for key, amount in reserve.items():
+                    if isinstance(amount, dict):
+                        if set(amount) != {"formula"} or not isinstance(amount["formula"], str):
+                            errors.append(f"action.costs.reserve.{key} must declare a world formula")
+                            continue
+                        try:
+                            reserve_formula(amount["formula"])
+                        except ExpressionSyntaxError as exc:
+                            errors.append(f"action.costs.reserve.{key}: {exc}")
                 parameters = definition.get("parameters") or {}
                 for key in ("item_parameter", "item_quantity_parameter"):
                     if key in reserve and (not isinstance(parameters, dict) or not isinstance(reserve[key], str)

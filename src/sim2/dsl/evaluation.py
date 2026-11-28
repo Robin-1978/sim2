@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import operator
 from typing import Any, Callable
 
-from .expressions import BinaryExpression, Expression, IndexedReference, LiteralExpression, ReferenceExpression, UnaryExpression
+from .expressions import BinaryExpression, Expression, IndexedReference, LiteralExpression, NumericCall, ReferenceExpression, UnaryExpression
 
 
 UNKNOWN = object()
@@ -13,6 +14,7 @@ _COMPARISONS = {
     "==": operator.eq, "!=": operator.ne, ">=": operator.ge,
     "<=": operator.le, ">": operator.gt, "<": operator.lt,
 }
+_NUMERIC_FUNCTIONS = {"min": min, "max": max, "floor": lambda values: math.floor(values[0])}
 
 
 def evaluate_tree(
@@ -34,6 +36,11 @@ def evaluate_tree(
             if not isinstance(key, (str, int, float)) or isinstance(key, bool):
                 return missing
             return resolve_index(tree.path, str(key))
+        if isinstance(tree, NumericCall):
+            values = [visit(argument) for argument in tree.arguments]
+            if any(type(value) not in (int, float) or isinstance(value, float) and not math.isfinite(value) for value in values):
+                return missing
+            return _NUMERIC_FUNCTIONS[tree.function](values)
         if isinstance(tree, UnaryExpression):
             value = visit(tree.operand)
             if value is UNKNOWN:

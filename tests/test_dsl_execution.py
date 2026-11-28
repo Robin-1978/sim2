@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import copy
 from contextlib import closing
 from pathlib import Path
 from shutil import copytree
@@ -185,6 +186,9 @@ def test_upgrade_pins_pending_actions_and_behavior_outcome(tmp_path: Path, legac
         if legacy:
             with platform.store.transaction() as connection:
                 data = json.loads(connection.execute("SELECT data_json FROM bt_instance WHERE execution_id=?", (execution_id,)).fetchone()["data_json"])
+                pinned = copy.deepcopy(platform.store.repositories.activity.execution_plan(data))
+                data.update(pinned)
+                data.pop("plan_snapshot_digest")
                 data.pop("behavior_snapshot")
                 data.pop("recipe_snapshots")
                 for action in data["actions"]:

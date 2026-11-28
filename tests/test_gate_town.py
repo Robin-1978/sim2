@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
+import sys
 from contextlib import closing
 from pathlib import Path
 
 import httpx
 import pytest
 
+from scripts import audit_gate_town
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
@@ -49,12 +52,12 @@ def cash_total(service: ControlService) -> float:
     return total
 
 
-def start(service: ControlService, behavior: str, actor: str = PLAYER) -> dict:
+def start(service: ControlService, behavior: str, actor: str = PLAYER, *, parameters: dict | None = None) -> dict:
     if actor != PLAYER:
-        intent = BehaviorIntent.from_json({"behavior_ref": behavior}, actor_id=actor)
+        intent = BehaviorIntent.from_json({"behavior_ref": behavior, "parameters": parameters or {}}, actor_id=actor)
         result = service.platform.submit_behavior(intent)
     else:
-        result = service.player_act({"player_id": actor, "behavior_ref": f"behavior:{behavior}"})
+        result = service.player_act({"player_id": actor, "behavior_ref": f"behavior:{behavior}", "parameters": parameters or {}})
     assert result["status"] == "accepted", result
     return result
 
@@ -78,13 +81,30 @@ def test_gate_town_is_a_bundled_world_with_all_starting_choices(town: ControlSer
     assert len(people) == 27
     assert sum(person.get("controller") == "llm" for person in people) == 4
     view = town.player_view(PLAYER)
-    assert len(view["map"]["nodes"]) == 11
+    assert len(view["map"]["nodes"]) == 12
+    assert any(row["id"] == "gate_shop_plot" for row in view["map"]["nodes"])
     assert any(row["place"] == "水庭公仓" and row["count"] >= 1 for row in view["city_watch"]["districts"])
     assert view["goals"][0]["id"] == "choose_business"
     assert view["goals"][0]["ready_behavior_refs"] == [
         "behavior:start_food", "behavior:start_freight", "behavior:open_inn",
     ]
     assert cash_total(town) == 20000
+
+
+def test_gate_town_audit_defaults_to_one_short_probe_and_removes_its_save(monkeypatch, capsys):
+    temporary_saves = []
+
+    def audit(runner, minutes):
+        temporary_saves.append(runner.platform.store.db_path)
+        assert temporary_saves[-1].is_file()
+        return {"minute": minutes}
+
+    monkeypatch.setattr(sys, "argv", ["audit_gate_town.py"])
+    monkeypatch.setitem(audit_gate_town.ROUTES, "food", ())
+    monkeypatch.setattr(audit_gate_town, "audit_period", audit)
+    audit_gate_town.main()
+    assert json.loads(capsys.readouterr().out) == {"probe_minutes": 60, "minute": 60}
+    assert len(temporary_saves) == 1 and not temporary_saves[0].exists()
 
 
 def test_daily_model_quota_counts_http_retries_and_keeps_player_quota_separate(town, monkeypatch):
@@ -708,16 +728,383 @@ def test_public_food_can_be_bought_again_when_the_relief_account_runs_low(town):
     store = town.platform.store
     tick = town.platform._services["tick"]
     with store.transaction():
-        tick.set_world_property("public_cash", 4100)
-        tick.set_world_property("relief_cash", 100)
+        tick.set_world_property("public_cash", 800)
+        tick.set_world_property("relief_cash", 40)
+        tick.set_world_property("inn_cash", 4360)
+        tick.set_world_property("kitchen_meals", 16)
         tick.set_world_property("public_food", 0)
     start(town, "refill_relief_fund")
     state = finish(town)["world_properties"]
-    assert state["public_cash"] == 3960
-    assert state["relief_cash"] == 240
+    assert state["public_cash"] == 700
+    assert state["relief_cash"] == 140
     before = state["kitchen_cash"]
     start(town, "buy_relief", "town_steward")
     state = finish(town, "town_steward")["world_properties"]
-    assert state["relief_cash"] == 100
+    assert state["relief_cash"] == 0
     assert state["public_food"] == 4
+    assert state["kitchen_meals"] == 12
     assert state["kitchen_cash"] == before + 140
+    assert state["relief_slot"] == 1
+
+
+def test_relief_buys_affordable_stock_and_keeps_the_locked_price(town):
+    store = town.platform.store
+    tick = town.platform._services["tick"]
+    with store.transaction():
+        tick.set_world_property("relief_cash", 40)
+        tick.set_world_property("inn_cash", 2160)
+        tick.set_world_property("kitchen_meals", 1)
+        tick.set_world_property("public_food", 0)
+    start(town, "buy_relief", "town_steward")
+    town.platform.step()
+    view = town.player_view(PLAYER)["world_properties"]
+    assert (view["relief_cash"], view["kitchen_meals"], view["relief_slot"]) == (5, 0, 0)
+    with store.transaction():
+        tick.set_world_property("meal_price", 42)
+    view = finish(town, "town_steward")["world_properties"]
+    assert view["public_food"] == 1
+    assert view["kitchen_cash"] == 1235
+    assert view["relief_slot"] == 1
+    receipt, *_ = store.repositories.events.recent_events_by_types(["town.relief_fulfilled"])
+    assert (receipt["units"], receipt["paid"]) == (1, 35)
+
+
+def test_small_market_prices_can_move_inside_the_configured_band():
+    assert market_quote(10, 9, available=0, target=50) == 10
+    assert market_quote(10, 9, available=100, target=50) == 8
+    assert market_quote(10, 6, available=100, target=50) == 6
+    assert market_quote(10, 15, available=0, target=50) == 15
+
+
+def test_bay_tools_replenish_the_real_ore_budget(town):
+    trader = "bay_broker_wenlu"
+    store = town.platform.store
+    tick = town.platform._services["tick"]
+    with store.transaction():
+        tick.set_world_property("bay_cash", 185)
+        tick.set_world_property("reed_cash", 1765)
+        tick.set_world_property("bay_ore", 8)
+    start(town, "forge_bay_tools", trader)
+    before = finish(town, trader)["world_properties"]
+    assert (before["bay_cash"], before["bay_ore"], before["bay_tools"], before["coop_cash"]) == (85, 4, 4, 2440)
+    start(town, "ship_bay_tools", trader)
+    loaded = finish(town, trader)["world_properties"]
+    assert (loaded["bay_tool_escrow"], loaded["bay_tool_lot"], loaded["bay_tools"]) == (270, 0, 2)
+    start(town, "deliver_bay_tools", trader)
+    after = finish(town, trader)["world_properties"]
+    assert (after["bay_cash"], after["bay_tool_escrow"], after["reed_tools"], after["reed_cash"]) == (355, 0, 2, 1495)
+    assert store.repositories.entities.get_agent(trader)["initial_state"]["location_id"] == "reed_bank"
+    assert store.repositories.events.recent_events_by_types(["town.bay_tools_settled"])[0]["paid"] == 270
+
+
+def test_gate_plot_trial_sales_and_expiry_preserve_property_and_receipts(town):
+    store = town.platform.store
+    start(town, "trial_gate_plot")
+    view = finish(town)
+    assert view["world_properties"]["plot_owner"] == PLAYER
+    assert view["world_properties"]["plot_key"] == 0
+    assert view["world_properties"]["public_cash"] == 3020
+    assert view["world_properties"]["plot_capacity"] == 3
+    start(town, "stock_plot_meal")
+    finish(town)
+    buyer = "cook_xunlian"
+    with store.transaction():
+        agent = store.repositories.entities.get_agent(buyer)
+        agent["needs"]["satiety"] = 30
+        store.repositories.entities.put_agent(buyer, agent, agent["name"])
+    start(town, "buy_plot_meal", buyer)
+    view = finish(town, buyer)
+    assert view["world_properties"]["plot_funds"] == 35
+    assert view["world_properties"]["plot_meals"] == 0
+    assert view["holding_reports"]["gate_plot"]["receipts"][0]["actor"] == "荀莲"
+    start(town, "eat", buyer)
+    finish(town, buyer)
+    assert store.repositories.entities.get_agent(buyer)["needs"]["satiety"] > 60
+    for _ in range(122):
+        town.platform.step()
+    start(town, "draw_plot_funds")
+    view = finish(town)
+    assert view["inventory"]["coin"] == 615
+    start(town, "release_trial_plot")
+    assert finish(town)["world_properties"]["plot_key"] == 1
+
+
+@pytest.mark.parametrize(("goods", "stage", "materials", "output"), [
+    ("meal", 3, {"grain": 2, "fuel": 1, "water": 1}, 3),
+    ("medicine", 4, {"herb": 2, "cloth": 1, "water": 1}, 2),
+])
+def test_named_store_layout_changes_its_actual_production(town, goods, stage, materials, output):
+    store = town.platform.store
+    with store.transaction():
+        agent = store.repositories.entities.get_agent(PLAYER)
+        agent["inventory"].update(materials)
+        agent["inventory"]["repair_kit"] = 1
+        agent["inventory"]["cloth"] = 2 + materials.get("cloth", 0)
+        store.repositories.entities.put_agent(PLAYER, agent, agent["name"])
+    start(town, "claim_gate_plot")
+    finish(town)
+    start(town, f"build_gate_{goods}_shop", parameters={"shop_name": "听雨小铺"})
+    view = finish(town)
+    assert view["world_properties"]["plot_name"] == "听雨小铺"
+    assert view["world_properties"]["plot_stage"] == stage
+    assert view["inventory"].get("repair_kit", 0) == 0
+    assert view["inventory"]["coin"] == 360
+    assert view["world_properties"]["workshop_cash"] == 1460
+    start(town, f"make_plot_{goods}")
+    view = finish(town)
+    assert view["world_properties"]["plot_meals" if goods == "meal" else "plot_medicine"] == output
+    start(town, "fit_plot_shelves")
+    view = finish(town)
+    assert view["world_properties"]["plot_capacity"] == 12
+    assert view["world_properties"]["plot_has_workbench"] == 0
+    assert not any(row["ref"] == f"behavior:make_plot_{goods}" for row in view["actions"])
+
+
+def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_place(town):
+    platform = town.platform
+    store = platform.store
+    events = store.repositories.events
+    metadata = store.repositories.metadata
+
+    class Director:
+        calls = 0
+
+        def complete_json(self, *, system, context):
+            self.calls += 1
+            assert system == "Director structural planning"
+            if self.calls == 2:
+                assert "adopted_place" in context
+                receipt = events.recent_events_by_types(["director.plan.completed"])[0]
+                return {
+                    "target_cell": "social", "gap_id": "adopted_place", "source_event_id": receipt["event_id"],
+                    "reason": "工人已经用过，接着讨论谁维护。",
+                    "objective": "让附近两个班组轮流维护。",
+                    "player_choice": {"option_a": "共同出资", "option_b": "轮值班", "tradeoff": "现金换班次"},
+                }
+            assert "public_commitment" in context
+            return {
+                "target_cell": "place",
+                "source_event_id": events.recent_events_by_types(["town.charter_signed"])[0]["event_id"],
+                "reason": "为工人就近留一处可用的棚。",
+                "objective": "在已有路边建成一处可用的歇脚棚。",
+                "player_choice": {"option_a": "靠近公仓", "option_b": "靠近工坊", "tradeoff": "照顾供给或维修工班"},
+            }
+
+    provider = Director()
+    assert platform.plan_structure_with_provider(provider, 480) is None
+    assert provider.calls == 0
+    for key in ("start_food", "call_meeting", "charter_commons"):
+        start(town, key)
+        finish(town)
+    with store.transaction():
+        metadata.set("world_minute", 480)
+    plan = platform.plan_structure_with_provider(provider, 480)
+    assert plan["mainline"]["gap_id"] == "public_commitment"
+    displayed = town.player_view(PLAYER)["city_watch"]["direction"]
+    assert displayed["stage"] == "镇上的新议题"
+    assert displayed["objective"] == plan["mainline"]["objective"]
+    assert "实" in displayed["evidence"] or "拨" in displayed["evidence"]
+    assert any(task.get("season_plan", {}).get("plan_id") == plan["plan_id"] for task in platform.ready_evolution_tasks())
+    created = platform.submit_entity_proposal("god", {
+        "entity_type": "location", "name": "早班的歇脚地", "description": "沿水庭旧路可达。",
+        "state": {"routes": ["water_court"], "route_distances": {"water_court": 3}, "public": True, "safe": True},
+    })
+    assert created["status"] == "accepted", created
+    assert platform.plan_structure(960)["status"] == "active"
+    assert events.recent_events_by_types(["director.plan.completed"]) == []
+    place = created["entity_id"]
+    with store.transaction():
+        entities = store.repositories.entities
+        player = entities.get_agent(PLAYER)
+        player["inventory"].update(repair_kit=1, cloth=2)
+        player["initial_state"]["stamina"] = 30
+        entities.put_agent(PLAYER, player, player["name"])
+    start(town, "travel", parameters={"location_id": place})
+    finish(town)
+    start(town, "prepare_waystation")
+    finish(town)
+    start(town, "rest_at_waystation")
+    finish(town)
+    assert platform.plan_structure(960)["status"] == "active"
+    buyer = "cook_xunlian"
+    with store.transaction():
+        entities = store.repositories.entities
+        agent = entities.get_agent(buyer)
+        agent["initial_state"]["stamina"] = 45
+        entities.put_agent(buyer, agent, agent["name"])
+    assignment = platform.submit_definition_proposal("god", {
+        "definition_type": "behavior", "name": "进早班歇脚棚补体力",
+        "definition": {
+            "id": "use_early_shift_shelter", "agent_label": "进早班歇脚棚补体力",
+            "summary": "体力不足时去已落成的棚休息。",
+            "entry_conditions": ["actor.state.stamina < 80"],
+            "nodes": [
+                {"type": "action", "action_id": "travel_to", "parameters": {"location_id": place}},
+                {"type": "action", "action_id": "rest_at_waystation", "parameters": {"location_id": place}},
+            ],
+        },
+        "assign_to": ["荀莲"],
+    })
+    assert assignment["status"] == "accepted", assignment
+    start(town, "use_early_shift_shelter", buyer)
+    finish(town, buyer)
+    next_plan = platform.plan_structure_with_provider(provider, 960)
+    assert provider.calls == 2
+    assert next_plan["mainline"]["gap_id"] == "adopted_place"
+    assert next_plan["plan_id"] != plan["plan_id"]
+    completed = metadata.get("last_completed_season_plan")
+    assert completed["plan_id"] == plan["plan_id"]
+    rest_event = events.recent_events_by_types(["town.waystation_used"])[0]
+    assert completed["outcome_event_id"] == rest_event["event_id"]
+    assert rest_event["actor_id"] == buyer
+    adoption = events.recent_events_by_types(["director.plan.completed"])[0]
+    assert adoption["outcome_event_id"] == rest_event["event_id"]
+    assert next_plan["mainline"]["source_event_id"] == adoption["event_id"]
+
+
+def test_waystation_construction_has_to_be_funded(town):
+    platform = town.platform
+    proposal = {
+        "entity_type": "location", "name": "山脚的歇脚地", "description": "在水庭和工人之间预留的地。",
+        "state": {"routes": ["water_court"], "route_distances": {"water_court": 2}, "public": True, "safe": True},
+    }
+    invalid = platform.submit_entity_proposal("god", {**proposal, "state": {**proposal["state"], "rest_shelter": True}})
+    assert invalid["status"] == "rejected"
+    assert any("funded construction" in error for error in invalid["errors"])
+    start(town, "start_food")
+    finish(town)
+    start(town, "call_meeting")
+    finish(town)
+    start(town, "charter_housing")
+    view = finish(town)
+    before = view["world_properties"]
+    registered = platform.submit_entity_proposal("god", proposal)
+    assert registered["status"] == "accepted", registered
+    place = registered["entity_id"]
+    built = platform.submit_definition_proposal("god", {
+        "definition_type": "behavior", "name": "用议约经费建山脚歇脚棚",
+        "definition": {
+            "id": "build_hill_foot_shelter",
+            "nodes": [
+                {"type": "action", "action_id": "travel_to", "parameters": {"location_id": place}},
+                {"type": "action", "action_id": "build_funded_waystation", "parameters": {"location_id": place}},
+            ],
+        },
+        "assign_to": ["宋桥"],
+    })
+    assert built["status"] == "accepted", built
+    worker = "carpenter_songqiao"
+    start(town, "build_hill_foot_shelter", worker)
+    after = finish(town, worker)["world_properties"]
+    store = platform.store
+    assert store.repositories.entities.get_entity(place)["initial_state"]["rest_shelter"] is True
+    assert after["public_cash"] == before["public_cash"] - 265
+    assert after["workshop_tools"] == before["workshop_tools"] - 1
+    assert after["clinic_cloth"] == before["clinic_cloth"] - 2
+    assert store.repositories.entities.get_agent(worker)["inventory"]["coin"] == 240
+    nearby = ("town_steward", "water_yequ")
+    with store.transaction():
+        for resident in nearby:
+            visitor = store.repositories.entities.get_agent(resident)
+            visitor["initial_state"]["stamina"] = 50
+            store.repositories.entities.put_agent(resident, visitor, visitor["name"])
+    platform.run(55, providers={})
+    visits = store.repositories.events.recent_events_by_types(["town.waystation_used"], location_id=place)
+    assert set(nearby) <= {row["actor_id"] for row in visits}
+
+
+def test_cistern_stores_and_releases_real_raw_water(town):
+    platform = town.platform
+    store = platform.store
+    tick = platform._services["tick"]
+    with store.transaction():
+        agent = store.repositories.entities.get_agent(PLAYER)
+        agent["inventory"].update(repair_kit=1, cloth=2)
+        store.repositories.entities.put_agent(PLAYER, agent, agent["name"])
+    start(town, "build_cistern")
+    assert finish(town)["world_properties"]["cistern_built"] == 1
+    start(town, "store_cistern_water", "water_yequ")
+    state = finish(town, "water_yequ")["world_properties"]
+    assert (state["cistern_raw"], state["raw_water"], state["water_stock"]) == (24, 48, 48)
+    with store.transaction():
+        tick.set_world_property("raw_water", 0)
+    start(town, "release_cistern_water", "water_yequ")
+    state = finish(town, "water_yequ")["world_properties"]
+    assert (state["cistern_raw"], state["raw_water"]) == (0, 24)
+    start(town, "filter_water", "water_yequ")
+    assert finish(town, "water_yequ")["world_properties"]["water_stock"] == 72
+
+
+def test_hired_shop_worker_uses_the_players_store_account(town):
+    platform = town.platform
+    store = platform.store
+    with store.transaction():
+        agent = store.repositories.entities.get_agent(PLAYER)
+        agent["inventory"].update(repair_kit=1, cloth=2)
+        store.repositories.entities.put_agent(PLAYER, agent, agent["name"])
+    start(town, "claim_gate_plot")
+    finish(town)
+    start(town, "build_gate_meal_shop", parameters={"shop_name": "门口的火炉"})
+    finish(town)
+    start(town, "stock_plot_meal")
+    finish(town)
+    buyer, worker = "cook_xunlian", "server_mizhao"
+    with store.transaction():
+        person = store.repositories.entities.get_agent(buyer)
+        person["needs"]["satiety"] = 32
+        store.repositories.entities.put_agent(buyer, person, person["name"])
+    start(town, "buy_plot_meal", buyer)
+    finish(town, buyer)
+    for action in ("fund_plot", "hire_plot_manager"):
+        start(town, action)
+        finish(town)
+    before = town.player_view(PLAYER)
+    start(town, "manage_plot_meal", worker)
+    after = finish(town, worker)
+    assert after["inventory"]["coin"] == before["inventory"]["coin"] == 235
+    assert after["world_properties"]["plot_funds"] == 35
+    assert after["world_properties"]["plot_meals"] == 4
+    assert after["world_properties"]["plot_shift_slot"] == 1
+    assert after["world_properties"]["kitchen_cash"] == before["world_properties"]["kitchen_cash"] + 100
+    reported = after["holding_reports"]["gate_plot"]["receipts"]
+    assert reported[0]["actor"] == "米照" and reported[0]["amount"] == -125
+
+
+@pytest.mark.parametrize("return_cargo", [False, True])
+def test_becoming_too_poor_for_a_whole_truck_still_allows_two_ore(town, return_cargo):
+    for action in ("start_freight", "fund_freight", "hire_hauler"):
+        start(town, action)
+        finish(town)
+    platform = town.platform
+    store = platform.store
+    tick = platform._services["tick"]
+    carrier = "carrier_ruansheng"
+    with store.transaction():
+        world = store.repositories.metadata.world_properties()
+        tick.set_world_property("reed_cash", world["reed_cash"] + world["bay_cash"] - 185)
+        tick.set_world_property("bay_cash", 185)
+        tick.set_world_property("shed_ore", 4)
+    before = store.repositories.metadata.world_properties()
+    wallet = store.repositories.entities.get_agent(carrier)["inventory"]["coin"]
+    start(town, "haul_small", carrier)
+    loaded = finish(town, carrier)["world_properties"]
+    assert loaded["haul_small_buyer"] == 130
+    assert loaded["haul_small_cost"] == 115
+    assert loaded["freight_slots"] == 0
+    if return_cargo:
+        with store.transaction():
+            tick.set_world_property("bay_ore", 23)
+    start(town, "routine_carrier_ruansheng", carrier)
+    after = finish(town, carrier)["world_properties"]
+    assert after["haul_small_buyer"] == after["haul_small_cost"] == 0
+    assert after["freight_slots"] == 1
+    assert store.repositories.entities.get_agent(carrier)["inventory"]["coin"] == wallet + 35
+    if return_cargo:
+        assert after["bay_cash"] == before["bay_cash"]
+        assert after["holding_freight_cash"] == before["holding_freight_cash"] - 35
+        assert after["shed_ore"] == before["shed_ore"]
+    else:
+        assert after["bay_cash"] == before["bay_cash"] - 130
+        assert after["bay_ore"] == before["bay_ore"] + 2
+        assert after["holding_freight_cash"] == before["holding_freight_cash"] + 15
+        assert after["freight_cash"] == before["freight_cash"] + 80

@@ -14,7 +14,7 @@ behavior_trees:
   - {type: action, action_id: prepare_waystation, parameters: {location_id: context.location_id}}
   goal_tags: [building]
 - id: rest_at_waystation
-  version: 1
+  version: 2
   agent_label: 进歇脚棚休息
   summary: 花 12 分钟恢复 35 点体力。
   entry_conditions:
@@ -22,32 +22,36 @@ behavior_trees:
   - context.current_location.initial_state.rest_shelter == true
   - actor.state.stamina < 80
   nodes:
-  - {type: action, action_id: rest_at_waystation, parameters: {}}
+  - {type: action, action_id: rest_at_waystation, parameters: {location_id: context.location_id}}
   goal_tags: [recovery]
 - id: refill_relief_fund
-  version: 1
-  agent_label: 从镇账拨 140 分补买公粮
-  summary: 救济账低于 140 分且公粮只余四份时，镇账保留至少 800 分，其余可补救济。
+  version: 2
+  agent_label: 按实际缺口补救济专款
+  summary: 柜台有饭时，镇账保留已承诺的款项和周转底金，再补当前采购差额。
   entry_conditions:
   - actor.alive
   - (actor.role == 'player' or actor.state.profession == 'steward')
-  - world.public_cash >= 940
-  - world.relief_cash < 140
-  - world.public_food <= 4
+  - world.relief_slot == 1
+  - world.public_cash > world.relief_town_float
+  - world.relief_cash + world.public_cash - world.relief_town_float >= world.meal_price
+  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
+  - world.public_food <= world.relief_alert_stock
   nodes:
   - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
   - {type: action, action_id: refill_relief_fund, parameters: {}}
   goal_tags: [decision]
 - id: donate_coop_relief
-  version: 1
+  version: 2
   agent_label: 从合作社结余补一笔救急口粮
   entry_conditions:
   - actor.alive
   - actor.state.profession == 'farmer'
-  - world.public_cash < 940
-  - world.coop_cash >= 2340
-  - world.relief_cash < 140
-  - world.public_food <= 4
+  - world.relief_slot == 1
+  - world.public_cash <= world.relief_town_float or world.relief_cash + max(0, world.public_cash - world.relief_town_float) < world.meal_price
+  - world.coop_cash > world.relief_coop_float + max(0, world.floor_water - world.water_stock) * world.water_price
+  - world.relief_cash + world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price >= world.meal_price
+  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
+  - world.public_food <= world.relief_alert_stock
   nodes:
   - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
   - {type: action, action_id: donate_coop_relief, parameters: {}}
@@ -1675,15 +1679,16 @@ behavior_trees:
   goal_tags:
   - decision
 - id: buy_relief
-  version: 1
-  agent_label: 用公账补四份应急饭
-  summary: 用公账补四份应急饭
+  version: 2
+  agent_label: 按现货和预算买应急饭
+  summary: 用救济专款向炊坊采购一至四份公粮，份数取可售、缺口和可付款的最小值。
   entry_conditions:
   - actor.alive
   - actor.state.profession == 'steward'
-  - world.relief_cash >= 140
-  - world.kitchen_meals >= 4
-  - world.public_food <= 12
+  - world.relief_slot == 1
+  - world.relief_cash >= world.meal_price
+  - world.kitchen_meals >= 1
+  - world.public_food <= world.relief_alert_stock
   nodes:
   - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
   - {type: action, action_id: buy_relief, parameters: {}}
@@ -2326,14 +2331,17 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: refill_relief_fund}, {type: behavior, behavior_id: buy_relief}, {type: behavior, behavior_id: call_meeting},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: refill_relief_fund}, {type: behavior, behavior_id: buy_relief}, {type: behavior, behavior_id: call_meeting},
       {type: behavior, behavior_id: charter_commons}, {type: behavior, behavior_id: charter_trade}, {type: behavior, behavior_id: charter_housing},
-      {type: behavior, behavior_id: filter_water}, {type: wait, minutes: 50}]}
+      {type: behavior, behavior_id: release_cistern_water}, {type: behavior, behavior_id: filter_water}, {type: behavior, behavior_id: store_cistern_water}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
   goal_tags: []
 - id: routine_workshop_master
@@ -2342,12 +2350,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_shop_fuel_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_shop_fuel_resume},
       {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_shop_fuel_return}, {type: behavior,
         behavior_id: forge_shift}, {type: behavior, behavior_id: carry_shop_ore}, {type: behavior, behavior_id: carry_shop_fuel},
       {type: behavior, behavior_id: repair_gate}, {type: wait, minutes: 50}]}
@@ -2359,16 +2370,20 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: haul_report_delay}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: carry_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: haul_report_delay}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: carry_ore_resume},
       {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume}, {type: behavior,
         behavior_id: carry_grain_resume}, {type: behavior, behavior_id: haul_wholesale_return}, {type: behavior, behavior_id: carry_ore_return},
       {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior,
-        behavior_id: carry_grain_return}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: haul_wholesale},
+        behavior_id: carry_grain_return}, {type: behavior, behavior_id: haul_small_resume}, {type: behavior, behavior_id: haul_small_return},
+      {type: behavior, behavior_id: haul_wholesale}, {type: behavior, behavior_id: haul_small},
       {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_shop_ore}, {type: behavior, behavior_id: repair_gate},
       {type: behavior, behavior_id: carry_kitchen_fuel}, {type: behavior, behavior_id: carry_grain}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -2379,12 +2394,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_herbs_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_herbs_resume},
       {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_herbs_return}, {type: behavior,
         behavior_id: carry_clinic_water}, {type: behavior, behavior_id: carry_herbs}, {type: behavior, behavior_id: cook_shift},
       {type: wait, minutes: 50}]}
@@ -2396,12 +2414,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: donate_coop_relief}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: donate_coop_relief}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
       {type: behavior, behavior_id: sow_grain}, {type: behavior, behavior_id: harvest_grain}, {type: behavior, behavior_id: carry_grain},
       {type: behavior, behavior_id: harvest_herbs}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -2412,12 +2433,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_herbs_return},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_herbs_return},
       {type: behavior, behavior_id: sow_herb}, {type: behavior, behavior_id: harvest_herbs}, {type: behavior, behavior_id: carry_herbs},
       {type: behavior, behavior_id: harvest_grain}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -2428,12 +2452,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
       {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior,
         behavior_id: filter_water}, {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_kitchen_water},
       {type: wait, minutes: 50}]}
@@ -2445,12 +2472,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
       {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
         behavior_id: filter_water}, {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_clinic_water},
       {type: wait, minutes: 50}]}
@@ -2462,12 +2492,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume},
       {type: behavior, behavior_id: carry_shop_fuel_resume}, {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior,
         behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: carry_shop_fuel_return}, {type: behavior, behavior_id: chop_fuel},
       {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_kitchen_fuel}, {type: behavior, behavior_id: carry_shop_fuel},
@@ -2480,16 +2513,19 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: haul_report_delay}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: carry_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: haul_report_delay}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: carry_ore_resume},
       {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume}, {type: behavior,
         behavior_id: haul_wholesale_return}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_grain_return},
-      {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior,
-        behavior_id: haul_wholesale}, {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_grain}, {type: behavior,
+      {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: haul_small_resume}, {type: behavior, behavior_id: haul_small_return},
+      {type: behavior, behavior_id: haul_wholesale}, {type: behavior, behavior_id: haul_small}, {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_grain}, {type: behavior,
         behavior_id: carry_kitchen_fuel}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
   goal_tags: []
@@ -2499,12 +2535,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
       {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: mine_shift},
       {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_shop_ore}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -2515,12 +2554,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
       {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_ore},
       {type: behavior, behavior_id: mine_shift}, {type: behavior, behavior_id: carry_shop_ore}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -2531,12 +2573,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
       {type: behavior, behavior_id: carry_kitchen_fuel_resume}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior,
         behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: carry_ore},
       {type: behavior, behavior_id: carry_shop_ore}, {type: behavior, behavior_id: carry_kitchen_fuel}, {type: wait, minutes: 50}]}
@@ -2548,12 +2593,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_ore_resume},
       {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_shop_ore},
       {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: forge_shift}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -2564,12 +2612,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
       {type: behavior, behavior_id: accept_promotion}, {type: behavior, behavior_id: close_commission}, {type: behavior, behavior_id: deliver_commission},
       {type: behavior, behavior_id: carry_commission_food}, {type: behavior, behavior_id: cook_commission}, {type: behavior, behavior_id: manage_food},
       {type: behavior, behavior_id: cook_game_meat}, {type: behavior, behavior_id: cook_upgraded_shift}, {type: behavior, behavior_id: cook_shift}, {type: behavior, behavior_id: carry_grain},
@@ -2582,15 +2633,18 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
       {type: behavior, behavior_id: carry_grain_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior,
         behavior_id: cook_commission}, {type: behavior, behavior_id: carry_grain}, {type: behavior, behavior_id: carry_kitchen_water},
-      {type: behavior, behavior_id: cook_shift}, {type: wait, minutes: 50}]}
+      {type: behavior, behavior_id: cook_shift}, {type: behavior, behavior_id: manage_plot_meal}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
   goal_tags: []
 - id: routine_host_hefeng
@@ -2599,12 +2653,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
       {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
         behavior_id: carry_kitchen_water_return}, {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: restock_inn}, {type: behavior, behavior_id: carry_clinic_water},
       {type: behavior, behavior_id: carry_kitchen_water}, {type: behavior, behavior_id: carry_court_fuel}, {type: wait, minutes: 50}]}
@@ -2616,12 +2673,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
       {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_herbs_return}, {type: behavior,
         behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior, behavior_id: carry_herbs},
       {type: behavior, behavior_id: carry_clinic_water}, {type: behavior, behavior_id: carry_kitchen_water}, {type: wait, minutes: 50}]}
@@ -2633,15 +2693,18 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
       {type: behavior, behavior_id: carry_herbs_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
         behavior_id: carry_herbs}, {type: behavior, behavior_id: carry_clinic_water}, {type: behavior, behavior_id: brew_shift},
-      {type: wait, minutes: 50}]}
+      {type: behavior, behavior_id: manage_plot_medicine}, {type: wait, minutes: 50}]}
   cooldown_minutes: 0
   goal_tags: []
 - id: routine_medic_qinyi
@@ -2650,12 +2713,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
       {type: behavior, behavior_id: carry_herbs_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
         behavior_id: brew_shift}, {type: behavior, behavior_id: carry_herbs}, {type: behavior, behavior_id: carry_clinic_water},
       {type: wait, minutes: 50}]}
@@ -2667,12 +2733,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume},
       {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_grain_return}, {type: behavior,
         behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior, behavior_id: carry_grain},
       {type: behavior, behavior_id: carry_kitchen_fuel}, {type: behavior, behavior_id: carry_kitchen_water}, {type: wait, minutes: 50}]}
@@ -2684,12 +2753,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_fuel_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_fuel_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
       {type: behavior, behavior_id: carry_shop_fuel_return}, {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior,
         behavior_id: forge_shift}, {type: behavior, behavior_id: carry_shop_fuel}, {type: behavior, behavior_id: carry_shop_ore},
       {type: wait, minutes: 50}]}
@@ -2701,12 +2773,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_grain_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_grain_resume},
       {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior,
         behavior_id: carry_grain_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_kitchen_water},
       {type: behavior, behavior_id: carry_grain}, {type: behavior, behavior_id: carry_clinic_water}, {type: wait, minutes: 50}]}
@@ -2718,12 +2793,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
       {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_court_fuel_resume},
+      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal},
+      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
+      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_court_fuel_resume},
       {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior,
         behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_ore},
       {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_clinic_water}, {type: wait, minutes: 50}]}
@@ -2735,12 +2813,15 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: redeem_reed_bed}, {type: behavior, behavior_id: drink}, {type: behavior,
         behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn}, {type: behavior, behavior_id: ration_water}, {type: behavior,
         behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water}, {type: behavior, behavior_id: claim_prepaid_meal},
-      {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal}, {type: behavior, behavior_id: medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep}, {type: behavior, behavior_id: rest}, {
+      {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal}, {type: behavior, behavior_id: medicine},
+      {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: sleep}, {type: behavior, behavior_id: rest}, {
         type: wait, minutes: 35}]}
   cooldown_minutes: 0
   goal_tags: []
@@ -2750,12 +2831,702 @@ behavior_trees:
   summary: 照顾自己，接适合的活
   entry_conditions:
   - actor.alive
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
   nodes:
   - {type: selector, children: [{type: behavior, behavior_id: redeem_bay_bed}, {type: behavior, behavior_id: drink}, {type: behavior,
         behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn}, {type: behavior, behavior_id: ration_water}, {type: behavior,
         behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water}, {type: behavior, behavior_id: claim_prepaid_meal},
-      {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: seek_meal}, {type: behavior, behavior_id: medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep}, {type: behavior, behavior_id: rest}, {
-        type: wait, minutes: 35}]}
+      {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
+      {type: behavior, behavior_id: seek_meal}, {type: behavior, behavior_id: medicine},
+      {type: behavior, behavior_id: buy_plot_medicine},
+      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: sleep}, {type: behavior, behavior_id: rest},
+      {type: behavior, behavior_id: deliver_bay_tools}, {type: behavior, behavior_id: return_bay_tools},
+      {type: behavior, behavior_id: ship_bay_tools}, {type: behavior, behavior_id: forge_bay_tools}, {type: wait, minutes: 35}]}
   cooldown_minutes: 0
   goal_tags: []
+- id: forge_bay_tools
+  version: 1
+  agent_label: 把矿铸成渡口需要的修具
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'bay_broker'
+  - actor.state.stamina >= 35
+  - world.bay_tools <= 2 and world.bay_ore >= 4
+  - world.fuel_stock >= 2 and world.bay_cash >= 100
+  - world.reed_cash >= 270 and world.reed_tools <= 2
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
+  - {type: action, action_id: forge_bay_tools}
+  goal_tags: [work]
+- id: ship_bay_tools
+  version: 1
+  agent_label: 为芦岸打包两件已经预订的修具
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'bay_broker'
+  - actor.inventory.bay_tool_parcel == 0
+  - world.bay_tool_lot == 1 and world.bay_tools >= 2
+  - world.reed_cash >= 270 and world.reed_tools <= 2
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
+  - {type: action, action_id: load_bay_tools}
+  goal_tags: [trade]
+- id: deliver_bay_tools
+  version: 1
+  agent_label: 去芦岸送修具并结货款
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'bay_broker'
+  - actor.inventory.bay_tool_parcel >= 2
+  - world.bay_tool_escrow == 270 and world.reed_tools <= 6
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: reed_bank}}
+  - {type: action, action_id: unload_bay_tools}
+  goal_tags: [trade]
+- id: return_bay_tools
+  version: 1
+  agent_label: 把芦岸无法接收的修具送回去
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'bay_broker'
+  - actor.inventory.bay_tool_parcel >= 2
+  - world.bay_tool_escrow == 270 and world.reed_tools > 6
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
+  - {type: action, action_id: return_bay_tool_lot}
+  goal_tags: [trade]
+- id: trial_gate_plot
+  version: 1
+  agent_label: 短租门前柜台 · 20 分
+  summary: 试卖两小时，柜台能摆三件货，租期过后可带走余货。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_key == 1
+  - actor.inventory.coin >= 20
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: trial_gate_plot
+  goal_tags:
+  - work
+- id: claim_gate_plot
+  version: 1
+  agent_label: 登记门前铺地 · 180 分
+  summary: 登记后可选建饭铺或药铺。后续工程需要修具、两卷布和木工费。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_key == 1
+  - actor.inventory.coin >= 180
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: claim_gate_plot
+  goal_tags:
+  - work
+- id: upgrade_plot_tenure
+  version: 1
+  agent_label: 把试租改为长期使用 · 180 分
+  summary: 原来货物与已到账收入依旧留在柜台。可另择日完工。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage == 1
+  - actor.inventory.coin >= 180
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: upgrade_plot_tenure
+  goal_tags:
+  - work
+- id: release_trial_plot
+  version: 1
+  agent_label: 交还短租木棚
+  summary: 结清钱柜和余货后交还柜台，下一位居民就能使用。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage == 1
+  - world.plot_funds == 0
+  - world.plot_meals + world.plot_medicine == 0
+  - world.plot_checkout == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: release_trial_plot
+  goal_tags:
+  - trade
+- id: build_gate_meal_shop
+  version: 1
+  agent_label: 挂牌建饭铺 · 60 分工钱
+  summary: 需要一件修具、两卷布。完工后有四格室内空间，起步布置为一格柜台、两格工台和一格储藏。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage == 2
+  - world.plot_medicine == 0
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  - actor.inventory.coin >= 60
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: build_gate_meal_shop
+    parameters:
+      shop_name: context.shop_name
+  goal_tags:
+  - work
+  agent_parameters: &id001
+    shop_name:
+      type: string
+      required: true
+      max_length: 24
+      description: 给这间店取个名字，最多 24 个字
+- id: stock_plot_meal
+  version: 1
+  agent_label: 带一份温饭上架
+  summary: 从行囊转一份温饭到仓。顾客亲自到店购买后，货款进铺面钱柜。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3)
+  - actor.inventory.meal >= 1
+  - world.plot_meals + world.plot_medicine < world.plot_capacity
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: stock_plot_meal
+  goal_tags:
+  - trade
+- id: buy_plot_meal
+  version: 1
+  agent_label: 到门前铺地买一份温饭
+  summary: 柜台有货才接待。付到铺面账上后带走一份温饭。
+  entry_conditions:
+  - actor.alive
+  - actor.id != world.plot_owner
+  - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3)
+  - world.plot_meals >= 1
+  - actor.inventory.coin >= world.meal_price
+  - (actor.role == "player" or actor.need.satiety < 55)
+  - world.plot_checkout == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: buy_plot_meal
+  goal_tags:
+  - trade
+- id: make_plot_meal
+  version: 1
+  agent_label: 在店里加工3份温饭
+  summary: 用自己的工台和行囊原料直接备货。柜台库存须留有3份空间。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage == 3
+  - world.plot_has_workbench == 1
+  - world.plot_meals + world.plot_medicine + 3 <= world.plot_capacity
+  - actor.inventory.grain >= 2
+  - actor.inventory.fuel >= 1
+  - actor.inventory.water >= 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: make_plot_meal
+  goal_tags:
+  - work
+- id: collect_plot_meal
+  version: 1
+  agent_label: 领回未售温饭
+  summary: 柜台余货全部退回行囊，可以改在别处用或重新上架。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 1
+  - world.plot_meals >= 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: collect_plot_meal
+  goal_tags:
+  - trade
+- id: build_gate_medicine_shop
+  version: 1
+  agent_label: 挂牌建药铺 · 60 分工钱
+  summary: 需要一件修具、两卷布。完工后有四格室内空间，起步布置为一格柜台、两格工台和一格储藏。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage == 2
+  - world.plot_meals == 0
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  - actor.inventory.coin >= 60
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: build_gate_medicine_shop
+    parameters:
+      shop_name: context.shop_name
+  goal_tags:
+  - work
+  agent_parameters: *id001
+- id: stock_plot_medicine
+  version: 1
+  agent_label: 带一份疗剂上架
+  summary: 从行囊转一份疗剂到仓。顾客亲自到店购买后，货款进铺面钱柜。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 4)
+  - actor.inventory.medicine >= 1
+  - world.plot_meals + world.plot_medicine < world.plot_capacity
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: stock_plot_medicine
+  goal_tags:
+  - trade
+- id: buy_plot_medicine
+  version: 1
+  agent_label: 到门前铺地买一份疗剂
+  summary: 柜台有货才接待。付到铺面账上后带走一份疗剂。
+  entry_conditions:
+  - actor.alive
+  - actor.id != world.plot_owner
+  - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 4)
+  - world.plot_medicine >= 1
+  - actor.inventory.coin >= 65
+  - (actor.role == "player" or actor.state.integrity < 72)
+  - world.plot_checkout == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: buy_plot_medicine
+  goal_tags:
+  - trade
+- id: make_plot_medicine
+  version: 1
+  agent_label: 在店里加工2份疗剂
+  summary: 用自己的工台和行囊原料直接备货。柜台库存须留有2份空间。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage == 4
+  - world.plot_has_workbench == 1
+  - world.plot_meals + world.plot_medicine + 2 <= world.plot_capacity
+  - actor.inventory.herb >= 2
+  - actor.inventory.cloth >= 1
+  - actor.inventory.water >= 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: make_plot_medicine
+  goal_tags:
+  - work
+- id: collect_plot_medicine
+  version: 1
+  agent_label: 领回未售疗剂
+  summary: 柜台余货全部退回行囊，可以改在别处用或重新上架。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 1
+  - world.plot_medicine >= 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: collect_plot_medicine
+  goal_tags:
+  - trade
+- id: fit_plot_shelves
+  version: 1
+  agent_label: 把工台改成储物架
+  summary: 改成一格柜台加三格储物，容量增到十二份，适合采购成品再卖。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  - world.plot_has_workbench == 1
+  - world.plot_shift_slot == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: fit_plot_shelves
+  goal_tags:
+  - work
+- id: fit_plot_workbench
+  version: 1
+  agent_label: 拆储物架换回工台
+  summary: 保留一格柜台、一格储藏，空出两格做加工。货物需先减至六份。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  - world.plot_has_workbench == 0
+  - world.plot_meals + world.plot_medicine <= 6
+  - world.plot_shift_slot == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: fit_plot_workbench
+  goal_tags:
+  - work
+- id: draw_plot_funds
+  version: 1
+  agent_label: 把已售货款取回行囊
+  summary: 钱柜里只记已结清的收款。可留下这笔钱，也可取出进货。
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 1
+  - world.plot_funds > 0
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: draw_plot_funds
+  goal_tags:
+  - trade
+- id: fund_plot
+  version: 1
+  agent_label: 向铺面存入 125 分周转金
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  - actor.inventory.coin >= 125
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: fund_plot
+  goal_tags:
+  - trade
+- id: hire_plot_manager
+  version: 1
+  agent_label: 委托管事备货 · 每班 25 分工资
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  - world.plot_delegated == 0
+  - world.plot_has_workbench == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: hire_plot_manager
+  goal_tags:
+  - work
+- id: pause_plot_manager
+  version: 1
+  agent_label: 暂停管事接新的一班
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  - world.plot_delegated == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: pause_plot_manager
+  goal_tags:
+  - work
+- id: clear_plot_use
+  version: 1
+  agent_label: 歇业后调整经营种类
+  entry_conditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  - world.plot_delegated == 0
+  - world.plot_meals + world.plot_medicine == 0
+  - world.plot_funds == 0
+  - world.plot_shift_slot == 1
+  - world.plot_checkout == 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: clear_plot_use
+  goal_tags:
+  - work
+- id: manage_plot_meal
+  version: 1
+  agent_label: 米照用铺面周转金备下一班
+  entry_conditions:
+  - actor.alive
+  - actor.id == "server_mizhao"
+  - actor.state.stamina >= 40
+  - actor.need.satiety >= 35
+  - actor.need.hydration >= 35
+  - world.plot_delegated == 1
+  - world.plot_has_workbench == 1
+  - world.plot_stage == 3
+  - world.plot_shift_slot == 1
+  - world.plot_customers > 0
+  - world.plot_meals <= 1
+  - world.plot_meals + 4 <= world.plot_capacity
+  - world.plot_funds >= 125
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 1
+  - 4 * world.meal_price >= 125
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: manage_plot_meal
+  goal_tags:
+  - work
+- id: manage_plot_medicine
+  version: 1
+  agent_label: 冯禾用铺面周转金备下一班
+  entry_conditions:
+  - actor.alive
+  - actor.id == "orderly_fenghe"
+  - actor.state.stamina >= 40
+  - actor.need.satiety >= 35
+  - actor.need.hydration >= 35
+  - world.plot_delegated == 1
+  - world.plot_has_workbench == 1
+  - world.plot_stage == 4
+  - world.plot_shift_slot == 1
+  - world.plot_customers > 0
+  - world.plot_medicine <= 1
+  - world.plot_medicine + 2 <= world.plot_capacity
+  - world.plot_funds >= 115
+  - world.clinic_herbs >= 2
+  - world.clinic_cloth >= 1
+  - world.clinic_water >= 1
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: gate_shop_plot
+  - type: action
+    action_id: manage_plot_medicine
+  goal_tags:
+  - work
+- id: build_cistern
+  version: 1
+  agent_label: 在水庭修一口备用水池
+  summary: 修好后可储存 48 份原水，滤台缺原水时能顶上两个工班。
+  entry_conditions:
+  - actor.alive
+  - (actor.role == "player")
+  - world.cistern_built == 0
+  - world.cistern_construction == 1
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  - actor.inventory.coin >= 60
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: water_court
+  - type: action
+    action_id: build_cistern
+  goal_tags:
+  - work
+- id: store_cistern_water
+  version: 1
+  agent_label: 把 24 份原水存进备用池
+  summary: 井和滤台已有余水时，趁下一轮补水之前先存起来。
+  entry_conditions:
+  - actor.alive
+  - (actor.role == "player" or actor.state.profession in ["steward", "waterer"])
+  - world.cistern_built == 1
+  - world.raw_water >= 48
+  - world.water_stock >= 48
+  - world.cistern_raw <= 24
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: water_court
+  - type: action
+    action_id: store_cistern_water
+  goal_tags:
+  - work
+- id: release_cistern_water
+  version: 1
+  agent_label: 从备用水池放 24 份原水
+  summary: 滤台原水短缺时把曾经存下的水放回工作水槽。
+  entry_conditions:
+  - actor.alive
+  - (actor.role == "player" or actor.state.profession in ["steward", "waterer"])
+  - world.cistern_built == 1
+  - world.raw_water < 24
+  - world.cistern_raw >= 24
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: water_court
+  - type: action
+    action_id: release_cistern_water
+  goal_tags:
+  - work
+- id: rest_at_public_shelter
+  version: 1
+  agent_label: 去附近已落成的歇脚棚
+  summary: 进一座实际开放的歇脚棚，歇息 12 分钟。各自按体力和实际路程决定。
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina < 80
+  - context.shelter_destination != null
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: context.shelter_destination}}
+  - {type: action, action_id: rest_at_waystation, parameters: {location_id: context.shelter_destination}}
+  goal_tags: [recovery]
+- id: haul_small
+  version: 1
+  agent_label: 北棚小车接两份矿
+  summary: 正常整车发不了时，先锁石湾的 130 分并装两份矿。
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession in ["broker", "carrier"]
+  - world.haul_managed == 1
+  - world.freight_slots == 1
+  - actor.inventory.small_ore_parcel == 0
+  - world.holding_freight_cash >= 115
+  - world.bay_cash >= 130
+  - world.bay_ore <= 22
+  - world.shed_ore >= 2
+  - (world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
+  - actor.state.stamina >= 34
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: north_shed
+  - type: action
+    action_id: haul_small_load
+    parameters: {}
+  goal_tags:
+  - trade
+- id: haul_small_resume
+  version: 1
+  agent_label: 送完已经装好的小车
+  summary: 托管已锁价，到货过秤才结钱。
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession in ["broker", "carrier"]
+  - actor.inventory.small_ore_parcel >= 2
+  - world.haul_small_buyer == 130
+  - world.haul_small_cost == 115
+  - world.bay_ore <= 22
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: stone_bay
+  - type: action
+    action_id: haul_small_receive
+    parameters: {}
+  goal_tags:
+  - trade
+- id: haul_small_return
+  version: 1
+  agent_label: 把石湾收不下的两份矿原路退回
+  summary: 买方取回预付，实际返程仍付车夫工资。
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession in ["broker", "carrier"]
+  - actor.inventory.small_ore_parcel >= 2
+  - world.haul_small_buyer == 130
+  - world.haul_small_cost == 115
+  - world.bay_ore > 22
+  - world.shed_ore <= 38
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters:
+      location_id: north_shed
+  - type: action
+    action_id: haul_small_return
+    parameters: {}
+  goal_tags:
+  - trade

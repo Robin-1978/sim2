@@ -25,6 +25,7 @@ function actionList(specs, view, active, useSpec = false) {
     for (const spec of specs || []) {
         if (spec.show_when && !props[spec.show_when]) continue;
         if (spec.hide_when && props[spec.hide_when]) continue;
+        if (spec.when_values && !spec.when_values.values.includes(props[spec.when_values.property])) continue;
         if (spec.when_item && !view.inventory?.[spec.when_item]) continue;
         const ref = `behavior:${spec.id}`;
         const action = (view.actions || []).find((row) => row.ref === ref);
@@ -81,7 +82,9 @@ function selectHolding(config, view, active) {
         const button = el("button", "holding-tab");
         button.type = "button";
         button.setAttribute("aria-pressed", String(plot === selected));
-        button.append(el("strong", "", plot.name), el("small", "", properties[plot.opened] ? "已开业" : "待开办"));
+        const label = properties[plot.name_property] || plot.name;
+        const status = plot.status_labels?.[properties[plot.opened]] || (properties[plot.opened] ? "已开业" : "待开办");
+        button.append(el("strong", "", label), el("small", "", status));
         button.addEventListener("click", () => {
             state.holdingSelection = plot.id;
             renderHoldings();
@@ -165,9 +168,10 @@ export function renderHoldings() {
         card.dataset.plot = plot.id;
         const header = el("header", "holding-plot-head");
         header.append(el("span", "holding-place", map.get(plot.location) || ""));
-        header.append(el("h2", "", plot.name));
+        header.append(el("h2", "", view.world_properties?.[plot.name_property] || plot.name));
         const quote = config.focused && view.world_properties?.[plot.late_when] ? plot.late_cost : plot.cost;
-        header.append(el("span", "holding-status", managed ? plot.management.label : isOpen ? "经营中" : `开办需 ${quote} ${config.currency_unit || "枚"}`));
+        const status = plot.status_labels?.[view.world_properties?.[plot.opened]];
+        header.append(el("span", "holding-status", managed ? plot.management.label : status || (isOpen ? "经营中" : `开办需 ${quote} ${config.currency_unit || "枚"}`)));
         card.append(header, el("p", "holding-description", plot.description));
         if (managed) card.append(el("p", "holding-upgrade", plot.management.detail));
         if (plot.upgrade && view.world_properties?.[plot.upgrade]) {
@@ -177,6 +181,13 @@ export function renderHoldings() {
             const stats = el("dl", "venture-metrics holding-metrics");
             metrics(stats, plot.metrics, view);
             card.append(stats);
+        }
+        if (plot.layout?.enabled_values.includes(view.world_properties?.[plot.opened])) {
+            const room = el("ul", "holding-room");
+            room.setAttribute("aria-label", "店铺平面布置");
+            const modules = view.world_properties?.[plot.layout.property] ? plot.layout.with_workbench : plot.layout.stock_only;
+            for (const module of modules) room.append(el("li", "", module));
+            card.append(room);
         }
         if (isOpen && plot.desk) renderHoldingDesk(card, plot, view, active, config.currency_unit || "枚");
         else card.append(actionList(isOpen ? plot.actions : [plot.build, ...(plot.alternatives || [])], view, active, config.focused));

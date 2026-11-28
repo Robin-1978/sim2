@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sqlite3
 from pathlib import Path
 from typing import Any, Callable
 
@@ -11,6 +12,7 @@ import yaml
 from ..agents.engine import AgentEngine
 from ..bootstrap.service import create_instance, describe_config, validate_config, world_template_schema, write_world_package_from_template
 from ..llm.gateway import LLMRouter
+from ..persistence.compaction import compact_save
 from ..platform.runtime import Platform
 from ..simulation.runner import SimulationRunner
 from worlds import world_path
@@ -191,6 +193,8 @@ def _add_instance_commands(sub: argparse._SubParsersAction[argparse.ArgumentPars
     snapshot = sub.add_parser("snapshot", help="copy a consistent SQLite snapshot")
     snapshot.add_argument("--db", type=Path, required=True)
     snapshot.add_argument("--destination", type=Path, required=True)
+    compact = sub.add_parser("compact-save", help="deduplicate snapshots and shrink a closed world save")
+    compact.add_argument("--db", type=Path, required=True)
     restore = sub.add_parser("restore", help="restore a SQLite snapshot")
     restore.add_argument("--db", type=Path, required=True)
     restore.add_argument("--source", type=Path, required=True)
@@ -502,6 +506,13 @@ def _run_platform_command(args: argparse.Namespace) -> None:
         platform.close()
 
 
+def _run_compact_save(args: argparse.Namespace) -> None:
+    try:
+        print(json.dumps(compact_save(args.db), ensure_ascii=False))
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        raise SystemExit(f"Could not compact the save: {exc}") from exc
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "init": _run_init,
     "validate-world": _run_validate_world,
@@ -515,6 +526,7 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "simulate": _run_simulate,
     "serve": _run_serve,
     "play": _run_play,
+    "compact-save": _run_compact_save,
     "map": _run_platform_command,
     **{name: _run_platform_command for name in _PLATFORM_COMMANDS},
 }

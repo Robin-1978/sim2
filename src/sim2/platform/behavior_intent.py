@@ -9,7 +9,7 @@ An admitted behavior opens its activity in one transaction.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from typing import Any
 
 from ..actions.pacing import generated_action_unavailable
@@ -19,6 +19,7 @@ from ..behavior.recovery import failure_block_recovered
 from ..intents.models import BehaviorIntent
 from ..world.execution_recipes import recipe_snapshots
 from ..world.navigation import (
+    bound_location_with_state,
     generic_player_travel_enabled,
     configured_location_tags,
     movement_speed,
@@ -153,12 +154,13 @@ class BehaviorIntentService(PlatformService):
         bt = next((item for item in self.store.repositories.entities.get_definitions("bt_def") if item.get("id") == behavior_id), None)
         if not bt:
             return ["behavior is not registered"]
-        action_defs = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
         allowed: set[str] = set()
-        for node in self.view._iter_behavior_actions(behavior_id):
-            action = action_defs.get(node.get("action_id"), {})
-            allowed.update((action.get("parameters") or {}).keys())
-            allowed.update((node.get("parameters") or {}).keys())
+        if parameters:
+            action_defs = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
+            for node in self.view._iter_behavior_actions(behavior_id):
+                action = action_defs.get(node.get("action_id"), {})
+                allowed.update((action.get("parameters") or {}).keys())
+                allowed.update((node.get("parameters") or {}).keys())
         allowed.update((bt.get("agent_parameters") or {}).keys())
         errors = [f"unknown behavior parameter: {key}" for key in parameters if key not in allowed]
         type_checks = {
@@ -549,6 +551,8 @@ class BehaviorIntentService(PlatformService):
                 value = (resource or {}).get("location_id" if resolver == "nearest_resource_node" else "resource_tag")
             elif resolver == "nearest_health_service":
                 value = nearest_location_with_tag(self.store, state.get("location_id"), configured_location_tags(self.store, "health_service"))
+            elif resolver.startswith("nearest_active_location:"):
+                value = bound_location_with_state(self.store, state.get("location_id"), resolver)
             elif resolver == "resource_location":
                 # Derive the stock's location from the same resolved
                 # resource_withdrawal/resource_take target the authorization
@@ -741,12 +745,17 @@ class BehaviorIntentService(PlatformService):
         return None
 
     def _estimate_minutes(self, submission: BehaviorSubmission) -> int:
+        if submission.configured_routine:
+            # A resident selector chooses its branch on the first runtime
+            # tick. Its current Action supplies the duration once selected.
+            return 1
         agent, intent = submission.agent, submission.intent
+        route_distance = cache(self._context.services["execution"].route_distance)
         estimator = BehaviorDurationEstimator(
             {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")},
             submission.definitions,
             {item["id"]: item for item in self.store.repositories.entities.get_definitions("recipe_def")},
-            self._context.services["execution"].route_distance,
+            route_distance,
             capabilities=agent.get("capabilities", {}),
             inventory=agent.get("inventory", {}),
             capability_modifiers=(self.store.repositories.metadata.get("rules", {}) or {}).get("capability_modifiers", {}),

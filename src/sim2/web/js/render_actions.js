@@ -799,13 +799,15 @@ export function openActionDialog(action) {
         fields.append(label);
         continue;
       }
-      if (name === "message" || name === "topic") {
-        const label = el("label", "", name === "message" ? "消息" : "话题");
+      if (kind.includes("string") || name === "message" || name === "topic") {
+        const fieldLabels = { message: "消息", topic: "话题", shop_name: "店名" };
+        const label = el("label", "", fieldLabels[name] || description || name);
         const input = name === "message" ? document.createElement("textarea") : document.createElement("input");
         input.dataset.param = name;
         input.required = kind.includes("required");
         input.rows = 3;
         if (name === "topic") input.value = "近况";
+        if (name === "shop_name") input.maxLength = 24;
         input.placeholder = description || "";
         label.append(input);
         fields.append(label);
@@ -829,6 +831,11 @@ export function openActionDialog(action) {
       const parameters = {};
       for (const node of fields.querySelectorAll("[data-param]")) {
         const value = String(node.value || "").trim();
+        if (node.required && !value) {
+          node.reportValidity();
+          node.focus();
+          return;
+        }
         if (value) parameters[node.dataset.param] = value;
       }
       if (action.target_required && !parameters.message) {

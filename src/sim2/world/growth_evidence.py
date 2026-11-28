@@ -33,10 +33,16 @@ def validate_evidence(spec: Any) -> None:
     if not isinstance(rules, list) or not rules:
         raise ValueError("growth evidence requires at least one registered/used rule")
     for rule in rules:
-        if not isinstance(rule, dict) or set(rule) != {"registered", "used"}:
+        if not isinstance(rule, dict) or not {"registered", "used"} <= set(rule) <= {"registered", "used", "minimum_uses", "distinct_by"}:
             raise ValueError("growth evidence rule requires registered and used selectors")
+        if type(rule.get("minimum_uses", 1)) is not int or not 1 <= rule.get("minimum_uses", 1) <= 8:
+            raise ValueError("growth evidence minimum_uses must be between 1 and 8")
+        distinct = rule.get("distinct_by")
+        if distinct is not None and (not isinstance(distinct, str) or not re.fullmatch(r"\w+(?:\.\w+)*", distinct)):
+            raise ValueError("growth evidence distinct_by must name an event field")
         widths = set()
-        for selectors in rule.values():
+        for phase in ("registered", "used"):
+            selectors = rule[phase]
             if not isinstance(selectors, list) or not selectors:
                 raise ValueError("growth evidence selectors must be a non-empty list")
             for selector in selectors:
@@ -92,12 +98,15 @@ class GrowthEvidence:
     registered_minute: int = 0
     subject: str = ""
     outcome: int | None = None
+    first_use: int | None = None
+    first_use_minute: int = 0
 
 
 def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
     # Use is matched before registration so an event cannot prove its own adoption.
     selectors: dict[str, list] = {}
-    for index, rule in enumerate(evidence_rules(spec)):
+    rules = evidence_rules(spec)
+    for index, rule in enumerate(rules):
         for phase in ("used", "registered"):
             for item in rule[phase]:
                 selectors.setdefault(item["event"], []).append((phase, index, item))
@@ -110,6 +119,7 @@ def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
     )
     evidence = GrowthEvidence()
     registered: set[tuple] = set()
+    uses: dict[tuple, set] = {}
     for row in rows:
         data = {**json.loads(row["data_json"]), "actor_id": row["actor_id"]}
         new = []
@@ -125,7 +135,17 @@ def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
                     value = _field(data, selector.get("label", "summary"))
                     evidence.subject = str(value) if isinstance(value, (str, int, float)) else ""
             elif row["character_action"] and (index, key) in registered:
-                evidence.outcome = row["event_id"]
-                return evidence
+                distinct = rules[index].get("distinct_by")
+                witness = _field(data, distinct) if distinct else row["event_id"]
+                if not isinstance(witness, (str, int, float)):
+                    continue
+                observed = uses.setdefault((index, key), set())
+                observed.add(witness)
+                if evidence.first_use is None:
+                    evidence.first_use = row["event_id"]
+                    evidence.first_use_minute = row["world_minute"]
+                if len(observed) >= rules[index].get("minimum_uses", 1):
+                    evidence.outcome = row["event_id"]
+                    return evidence
         registered.update(new)
     return evidence

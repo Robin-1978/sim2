@@ -4,6 +4,7 @@ import math
 from typing import Any, TYPE_CHECKING
 
 from ..world.execution_recipes import execution_recipe
+from ..world.reservation_amounts import reserve_amount
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..persistence.store import WorldStore
@@ -60,6 +61,12 @@ class ResourceLedger:
                 continue
             elif key == "item_quantity_parameter":
                 continue
+            elif isinstance(value, dict) and "formula" in value:
+                world = self.store.repositories.metadata.get("world_properties", {}) or {}
+                amount = reserve_amount(value["formula"], world)
+                if amount is None:
+                    return False, f"no valid quantity to reserve for {key}", []
+                required.append((str(key), amount, "world"))
             elif isinstance(value, str) and value.startswith("world."):
                 property_id = value.removeprefix("world.")
                 world = self.store.repositories.metadata.get("world_properties", {}) or {}

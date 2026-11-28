@@ -16,7 +16,10 @@ from .time import world_time_view
 
 def calendar_context(store: Any, minute: int | None = None) -> dict[str, Any]:
     clock = world_time_view(store, minute)
-    return {"day_phase": clock["day_phase"], "calendar_day": clock["day"], "minute_of_day": clock["minute_of_day"]}
+    return {
+        "day_phase": clock["day_phase"], "calendar_day": clock["day"], "minute_of_day": clock["minute_of_day"],
+        "world_minute": clock["minute"],
+    }
 
 
 def conflict_context(store: Any, actor_id: str, participants: list[dict[str, Any]]) -> dict[str, Any]:

@@ -208,6 +208,17 @@ class EntitiesRepository:
             result.append({"id": row["id"], "entity_type": row["entity_type"], "name": row["name"], "summary": data.get("description", data.get("role", entity_type))})
         return result
 
+    def locations_with_state_flag(self, flag: str) -> list[str]:
+        rows = self.store.connection.execute(
+            """SELECT id FROM entity WHERE entity_type='location'
+               AND json_type(data_json, ?)='true'
+               AND coalesce(json_type(data_json,'$.initial_state.open'),'true') != 'false'
+               AND coalesce(json_type(data_json,'$.initial_state.closed'),'false') != 'true'
+               AND coalesce(json_extract(data_json,'$.public'),1)=1 ORDER BY id""",
+            (f"$.initial_state.{flag}",),
+        ).fetchall()
+        return [row["id"] for row in rows]
+
     def get_definitions(self, table: str) -> list[dict[str, Any]]:
         if table not in {"action_def", "bt_def", "recipe_def", "capability_def"}:
             raise ValueError(f"unsupported definition table: {table}")

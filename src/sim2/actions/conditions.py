@@ -136,7 +136,7 @@ class ConditionEngine:
         )):
             return True
         return path in {
-            "actor.alive", "actor.incapacitated", "actor.role", "actor.mobile",
+            "actor.alive", "actor.incapacitated", "actor.id", "actor.role", "actor.mobile",
             "actor.faction_id", "actor.at_location", "actor.exhausted", "actor.stunned",
             "inventory.available", "inventory.item_available", "actor.inventory_item_available", "resource.here",
             "target.location_id",
@@ -167,6 +167,8 @@ class ConditionEngine:
             return bool(vital_zero or INCAPACITATED_CONDITION in state.get("conditions", []) or is_inactive(state))
         if path == "actor.role":
             return agent.get("role")
+        if path == "actor.id":
+            return agent.get("id")
         if path.startswith("actor.need."):
             return (agent.get("needs", {}) or {}).get(path.removeprefix("actor.need."), state.get(path.removeprefix("actor.need.")))
         if path.startswith("actor.urgency."):

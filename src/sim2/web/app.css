@@ -2297,6 +2297,26 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .holding-description { color: #d1d5c6; font-size: 13px; line-height: 1.5; margin: 7px 0 10px; }
 .holding-upgrade { margin: 4px 0 9px; padding: 6px 7px; background: #ede0bd12; color: #f2d9a0; font-size: 12px; }
 .holding-metrics { border-block: 1px solid #b49e7738; padding: 7px 0; margin: 0 0 10px; }
+.holding-room {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 360px);
+  padding: 8px;
+  margin: 12px 0;
+  border: 1px solid #b49e775e;
+  background: #4a32281c;
+  list-style: none;
+}
+.holding-room li {
+  display: grid;
+  min-height: 42px;
+  place-items: center;
+  background: #b4996940;
+  border: 1px solid #b49e775e;
+  border-radius: 3px;
+  font-size: .85rem;
+}
 .holding-actions { display: grid; gap: 5px; }
 .holding-choice { display: grid; gap: 3px; text-align: left; padding: 8px 10px; min-height: 38px; border: 1px solid #a98b605c; border-radius: 3px; color: #f5e7c7; background: #f7ddaa0a; cursor: pointer; }
 .holding-choice:hover:not(:disabled), .holding-choice:focus-visible { background: #f7ddaa22; border-color: #c7a16d; }

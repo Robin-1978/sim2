@@ -28,7 +28,7 @@ def build_map_view(store: Any, *, viewer_id: str | None = None, observer: bool =
         is_open = location_is_open(location)
         locations.append({
             "id": str(location["id"]),
-            "name": str(location.get("name") or location["id"]),
+            "name": str(state.get("display_name") or location.get("name") or location["id"]),
             "tags": [str(item) for item in (location.get("tags") or [])],
             "visibility": visibility,
             "safe": bool(location.get("safe", False)),
