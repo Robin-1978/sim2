@@ -112,6 +112,13 @@ initial_bt_ids:
 - close_late_stay
 - wait_for_guests
 - sell_own_meals
+- sell_inn_meals
+- reserve_inn_meals
+- deliver_inn_meals
+- refund_inn_meals
+- fund_farm_small
+- delegate_farm_small
+- cancel_commission_small
 - fund_farm
 - draw_farm
 - fund_inn
@@ -145,6 +152,7 @@ initial_bt_ids:
 - stock_inn
 - stock_inn_water
 - hire_hauler
+- delegate_freight_small
 - pause_hauler
 - open_credit
 - close_credit

@@ -35,9 +35,10 @@ def holding_reports(
             if not isinstance(amount, (int, float)) or isinstance(amount, bool) or amount <= 0:
                 continue
             actor = ""
-            if event["actor_id"]:
+            actor_id = event.get(spec.get("buyer")) or event.get("actor_id")
+            if actor_id:
                 try:
-                    actor = repositories.entities.get_entity(event["actor_id"])["name"]
+                    actor = repositories.entities.get_entity(actor_id)["name"]
                 except KeyError:
                     pass
             receipts.append({
@@ -46,5 +47,14 @@ def holding_reports(
             })
             if len(receipts) == 4:
                 break
-        reports[plot["id"]] = {"notes": notes[:3], "receipts": receipts}
+        milestones = []
+        for step in desk.get("milestones", [])[:4]:
+            if step.get("event"):
+                done = bool(repositories.events.recent_events_by_types(
+                    [step["event"]], action_ids=step.get("actions") or (), limit=1,
+                ))
+            else:
+                done = platform.conditions.evaluate(step["when"], agent=player, world=world, context=clock)
+            milestones.append({"label": step["label"], "done": done, "next": step.get("next", "")})
+        reports[plot["id"]] = {"notes": notes[:3], "receipts": receipts, "milestones": milestones}
     return reports

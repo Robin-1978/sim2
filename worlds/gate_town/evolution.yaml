@@ -32,7 +32,7 @@ director:
     targets: [place, social, verb, rule]
   - id: local_market
     label: 柜台有真实客人或药材实际交割，可补齐工班、分货或供给入口
-    events: [town.plot_sale, town.wild_goods_sold, town.game_cooked]
+    events: [town.plot_sale, town.wild_goods_sold, town.game_cooked, town.inn_meal_sale, town.management_settled]
     count: 2
     distinct_by: actor_id
     within: 2d
@@ -81,6 +81,10 @@ director:
   - town.stay_settled
   - town.inn_policy
   - town.inn_restocked
+  - town.inn_meal_sale
+  - town.inn_meal_order
+  - town.inn_meal_refund
+  - route.used
   - town.wild_goods_sold
   - town.game_cooked
   - town.delegation
@@ -159,6 +163,10 @@ wakes:
   - town.stay_settled
   - town.wild_goods_sold
   - town.construction
+  - town.inn_meal_sale
+  - town.inn_meal_order
+  - town.inn_meal_refund
+  - route.used
   - town.bay_tools_settled
   - town.plot_sale
   - town.plot_shift_settled

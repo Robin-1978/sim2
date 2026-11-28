@@ -40,10 +40,11 @@ def server_url(tmp_path: Path, database: Path | None = None):
             thread.join()
 
 
-def test_gate_town_phone_has_three_starting_businesses_and_a_meal_receipt(tmp_path, browser):
+@pytest.mark.parametrize("width", [390, 1366])
+def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_path, browser, width):
     database = create_instance(WORLDS / "gate_town", "town-phone", tmp_path)
     with server_url(tmp_path, database) as url:
-        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=width < 500)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
@@ -72,7 +73,24 @@ def test_gate_town_phone_has_three_starting_businesses_and_a_meal_receipt(tmp_pa
             food.click()
             pw.expect(page.locator("#scene-title")).to_have_text("河滩炊坊", timeout=25000)
             pw.expect(page.locator("#scene-reaction")).to_contain_text("饭钱也结进了你的钱袋", timeout=25000)
-            pw.expect(page.get_by_text("找相关的人开一场议事", exact=True).first).to_be_visible(timeout=25000)
+            pw.expect(page.locator("#opportunity-title")).to_have_text("接着经营河滩炊坊")
+            pw.expect(page.locator("#scene-art")).to_have_attribute("data-feature", "hearth")
+            pw.expect(page.locator("#scene-world-cover img")).to_be_visible()
+            pw.expect(page.locator("#scene-resources")).not_to_contain_text("工钱")
+            pw.expect(page.locator("#scene-resources")).not_to_contain_text("枯竭")
+            page.locator("#opportunity-comparison summary").click()
+            quotes = page.locator("#opportunity-comparison-list")
+            pw.expect(quotes).to_contain_text("交付 2 温饭")
+            pw.expect(quotes).to_contain_text("60 分")
+            pw.expect(quotes).to_contain_text("净回 45 分")
+            pw.expect(quotes).to_contain_text("预计料差 +52.5 分")
+            page.locator("#opportunity-comparison summary").click()
+            page.get_by_role("button", name="查看这门生意", exact=False).click()
+            pw.expect(page.get_by_role("list", name="经营进展")).to_contain_text("第一炉交付")
+            pw.expect(page.get_by_role("list", name="经营进展")).to_contain_text("已完成")
+            pw.expect(page.locator("#holdings-tabs button[aria-pressed='true']")).to_contain_text("河滩炊坊")
+            pw.expect(page.locator("#holdings-grid")).not_to_contain_text("world.first_food == 0")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors
         finally:
             page.close()

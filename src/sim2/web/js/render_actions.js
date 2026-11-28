@@ -86,6 +86,16 @@ function guideTerms(entry) {
 }
 
 
+function guideMargin(entry) {
+    const { cost, revenue, margin, unit, allocated } = entry.resale;
+    const signed = margin > 0 ? `+${margin}` : margin;
+    if (allocated) return `按新炉材料摊分 ${cost} ${unit} · 预计料差 ${signed} ${unit}（未计租灶和人工）`;
+    const price = entry.terms.length > 1 ? "" : `进货 ${cost} ${unit} · 卖出 ${revenue} ${unit} · `;
+    const gross = margin < 0 ? `货差亏 ${Math.abs(margin)}` : `货差 ${signed}`;
+    return `${price}${gross} ${unit}（未计路费）`;
+}
+
+
 function guideLink(ref) {
     const entry = guideEntry(ref);
     if (!entry) return null;
@@ -157,10 +167,7 @@ function renderActionGuide() {
       if (!entry.done) {
         for (const term of guideTerms(entry)) row.append(el("p", "guide-terms", term));
         if (entry.resale) {
-          const { cost, revenue, margin, unit } = entry.resale;
-          const price = entry.terms.length > 1 ? "" : `进货 ${cost} ${unit} · 卖出 ${revenue} ${unit} · `;
-          const gross = margin < 0 ? `货差亏 ${Math.abs(margin)}` : `货差 ${margin > 0 ? "+" : ""}${margin}`;
-          row.append(el("p", "guide-terms guide-margin", `${price}${gross} ${unit}（未计路费）`));
+          row.append(el("p", "guide-terms guide-margin", guideMargin(entry)));
         }
       }
       const action = actions.get(entry.ref);
@@ -218,13 +225,22 @@ export function activeOpportunity() {
     const spotlights = uiConfig().spotlights || {};
     const venture = uiConfig().venture;
     const actions = new Map((view?.actions || []).map((action) => [action.ref, action]));
+    const here = view?.location?.id;
+    const goals = [...(view?.goals || [])];
+    const focus = (goal) => {
+      const spec = spotlights[goal.id];
+      if (spec?.pending_property && view.world_properties?.[spec.pending_property]) return 2;
+      return Number(Boolean(spec?.locations?.includes(here)));
+    };
+    goals.sort((a, b) => focus(b) - focus(a));
     let blocked = null;
-    for (const goal of view?.goals || []) {
+    for (const goal of goals) {
       if (!Object.hasOwn(spotlights, goal.id)) continue;
       const presentation = spotlights[goal.id] || {};
       const refs = [...(goal.ready_behavior_refs || []), ...(venture ? goal.support_behavior_refs || [] : [])];
       const choices = [...new Set(refs)].map((ref) => actions.get(ref)).filter(Boolean);
-      if (choices.length) return { goal, choices: venture ? choices.slice(0, presentation.desk ? 4 : 3) : choices, presentation };
+      if (choices.length) return { goal, choices: venture ? choices.slice(0, presentation.desk || presentation.compare ? 4 : 3) : choices, presentation };
+      if (presentation.locations && presentation.blocker) return { goal, choices, presentation };
       if (venture && presentation.blocker && !blocked) blocked = { goal, choices, presentation };
     }
     return blocked;
@@ -281,8 +297,12 @@ function renderOpportunity(opportunity) {
     panel.classList.toggle("hidden", !opportunity);
     const list = $("opportunity-choices");
     const blocker = $("opportunity-blocker");
+    const comparison = $("opportunity-comparison");
+    const quotes = $("opportunity-comparison-list");
     list.replaceChildren();
     blocker.classList.add("hidden");
+    comparison.classList.add("hidden");
+    quotes.replaceChildren();
     if (!opportunity) return;
     const { goal, choices, presentation } = opportunity;
     $("opportunity-title").textContent = goal.label;
@@ -296,9 +316,21 @@ function renderOpportunity(opportunity) {
     brief.textContent = goal.summary;
     brief.classList.toggle("hidden", choices.length > 0 && choices.every(action => offers[action.ref]?.message));
     if (!choices.length && presentation.blocker) {
-      blocker.textContent = presentation.blocker;
+      blocker.textContent = goal.missing_requirements?.[0] || presentation.blocker;
       blocker.classList.remove("hidden");
     }
+    for (const id of presentation.compare || []) {
+      const guide = guideEntry(`behavior:${id}`);
+      if (!guide) continue;
+      const quote = el("li", "opportunity-quote");
+      quote.append(el("strong", "", guide.label), el("span", "", guideTerms(guide).join(" · ")),
+        el("small", "", guide.purpose));
+      if (guide.resale) quote.append(el("small", "", guideMargin(guide)));
+      if (guide.reasons?.length) quote.append(el("small", "opportunity-quote-blocked", guide.reasons[0]));
+      quotes.append(quote);
+    }
+    if (quotes.childElementCount) comparison.querySelector("summary").textContent = presentation.compare_label || "比较经营办法";
+    comparison.classList.toggle("hidden", !quotes.childElementCount);
     const deadline = $("opportunity-deadline");
     const minutes = presentation.deadline_property
       ? state.view.world_properties?.[presentation.deadline_property]

@@ -254,6 +254,19 @@ class _TemplateChecks:
             self.check_street_scene(ui["street_scene"])
         if isinstance(ui, dict) and "action_guide" in ui:
             self.check_action_guide(ui["action_guide"])
+        travel = self.rules.get("travel") or {}
+        observed_routes = travel.get("observed_routes", []) if isinstance(travel, dict) else []
+        if not isinstance(observed_routes, list):
+            errors.append("travel.observed_routes must be a list")
+        else:
+            for route in observed_routes:
+                if (not isinstance(route, dict) or not all(isinstance(route.get(key), str) and route[key]
+                        for key in ("from", "to", "when", "summary"))
+                        or route["from"] == route["to"] or {route["from"], route["to"]} - self.location_ids
+                        or type(route.get("max_minutes")) is not int or route["max_minutes"] <= 0):
+                    errors.append("travel.observed_routes needs distinct known locations, a positive time, a condition and a summary")
+                    continue
+                self.check_expression(route["when"], "travel.observed_routes")
         for location in self.collections["locations"]:
             if not isinstance(location.get("routes"), list):
                 errors.append(f"location {location.get('id')} must declare routes as a list")
@@ -301,6 +314,15 @@ class _TemplateChecks:
                 key = entry.get(field)
                 if key is not None and (not isinstance(key, str) or key not in self.action_ids):
                     self.errors.append(f"action_guide {behavior_id}.{field} needs a known action")
+            for field in ("action_variant", "purchase_variant"):
+                variant = entry.get(field)
+                if field not in entry:
+                    continue
+                if (not isinstance(variant, dict) or not isinstance(variant.get("action"), str)
+                        or variant["action"] not in self.action_ids or not isinstance(variant.get("when"), str)):
+                    self.errors.append(f"action_guide {behavior_id}.{field} needs a known action and condition")
+                    continue
+                self.check_expression(variant["when"], f"action_guide {behavior_id}.{field}")
             if isinstance(entry.get("crossing"), str) and entry["crossing"] in actions_by_id:
                 crossing = actions_by_id[entry["crossing"]]
                 destination = next((effect.get("location_id") for effect in crossing.get("effects", [])
@@ -322,6 +344,11 @@ class _TemplateChecks:
         if not isinstance(value, dict) or not isinstance(value.get("places"), dict):
             self.errors.append("world.ui.street_scene must declare a places object")
             return
+        stock_ids = {str(resource.get("id")) for resource in self.collections["resources"]}
+        if not isinstance(value.get("default_stocks", []), list) or any(
+            not isinstance(stock, str) or stock not in stock_ids for stock in value.get("default_stocks", [])
+        ):
+            self.errors.append("street_scene.default_stocks needs known resources")
         for location_id, place in value["places"].items():
             if location_id not in self.location_ids or not isinstance(place, dict):
                 self.errors.append(f"street_scene.places requires a known location: {location_id}")
@@ -329,6 +356,24 @@ class _TemplateChecks:
             host = place.get("host")
             if host and (not isinstance(host, str) or host not in self.agent_ids):
                 self.errors.append(f"street_scene.places.{location_id} references an unknown resident")
+            if not isinstance(place.get("stocks", []), list) or any(
+                not isinstance(stock, str) or stock not in stock_ids for stock in place.get("stocks", [])
+            ):
+                self.errors.append(f"street_scene.places.{location_id} needs known resources in stocks")
+            highlights = place.get("highlights", [])
+            if not isinstance(highlights, list):
+                self.errors.append(f"street_scene.places.{location_id} highlights must be a list")
+            else:
+                for highlight in highlights:
+                    if not isinstance(highlight, dict) or not all(
+                        isinstance(highlight.get(field), str) and highlight[field] for field in ("when", "label")
+                    ):
+                        self.errors.append(f"street_scene.places.{location_id} highlight needs a condition and label")
+                        continue
+                    self.check_expression(highlight["when"], f"street_scene.places.{location_id} highlight")
+                    name_property = highlight.get("name_property")
+                    if name_property is not None and (not isinstance(name_property, str) or name_property not in self.world_properties):
+                        self.errors.append(f"street_scene.places.{location_id} highlight has unknown name_property")
             if not isinstance(place.get("at", {}), dict) or not isinstance(place.get("receipts", []), list):
                 self.errors.append(f"street_scene.places.{location_id} needs a phase map and a list of receipts")
                 continue

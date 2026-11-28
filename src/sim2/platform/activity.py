@@ -493,6 +493,7 @@ class ActivityRuntimeMixin:
             return False
         action_parameters = state.get("active_action_parameters", {})
         completed_noop = bool(state.get("active_action_noop"))
+        departure = state.get("location_id")
         failure = self._action_failure_reason(agent, action, action_parameters, self.targets.resolve(agent, action_parameters)[0], minute)
         if failure:
             self._fail_behavior_step(agent, execution_id, behavior_id, step, failure, minute)
@@ -515,6 +516,8 @@ class ActivityRuntimeMixin:
         state["last_action_result"] = action_result
         agent["initial_state"] = state
         self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "result": action_result})
+        if action.get("verb") in {"move", "travel"} and departure != state.get("location_id"):
+            self._record_route_use(agent, departure, duration, minute)
         # Effects may update location, health, inventory or needs; retain that
         # projection before clearing the completed action fields.
         state = dict(agent.get("initial_state") or {})
@@ -527,6 +530,24 @@ class ActivityRuntimeMixin:
             return True
         self._continue_behavior_after_step(agent, execution_id, behavior_id, actions, index + 1, minute)
         return False
+
+    def _record_route_use(self, agent: dict[str, Any], departure: str | None, duration: int, minute: int) -> None:
+        repositories = self.store.repositories
+        observations = (repositories.metadata.rules().get("travel") or {}).get("observed_routes") or []
+        arrival = agent["initial_state"].get("location_id")
+        for route in observations:
+            if (route["from"], route["to"]) != (departure, arrival) or duration > route["max_minutes"]:
+                continue
+            if not self.conditions.evaluate(route["when"], agent=agent, world=repositories.metadata.world_properties()):
+                continue
+            recent = repositories.events.recent_events_by_types(
+                ["route.used"], location_id=arrival, since_minute=minute - (minute % 1440), limit=8,
+            )
+            if not any(event.get("from") == departure for event in recent):
+                self._context.services["events"].append("route.used", agent["id"], minute, {
+                    "from": departure, "location_id": arrival, "minutes": duration,
+                    "summary": route["summary"].replace("{minutes}", str(duration)),
+                })
 
     def _record_declared_capability_evidence(
         self,

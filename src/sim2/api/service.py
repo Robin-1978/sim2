@@ -583,16 +583,19 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     bt_defs = {str(item.get("id")): item for item in platform.store.repositories.entities.get_definitions("bt_def")}
 
     rules = platform.store.repositories.metadata.get("rules", {}) or {}
+    world_properties = platform.store.repositories.metadata.get("world_properties", {}) or {}
     ui_settings = dict(setting.get("ui") or {})
     street_config = ui_settings.pop("street_scene", {})
-    street_view = street_scene(platform, player_id, current_id, decision.get("world_time") or {}, street_config)
+    street_view = street_scene(platform, agent, current_id, decision.get("world_time") or {}, world_properties, street_config)
     guide_config = ui_settings.pop("action_guide", {})
     if ui_settings.get("city_watch") and current_id:
         nearby = platform.store.repositories.entities.entities_at_location(current_id)
     resident_count, participants = scene_people(platform, agent, nearby, nodes, rules, ui_settings)
+    stock_ids = street_view.get("stock_ids")
     nearby = [
         item for item in nearby if item["id"] != player_id
         and item.get("type") not in {"agent", "player"}
+        and (item.get("type") != "resource" or stock_ids is None or item["id"] in stock_ids)
     ] + participants
     unavailable_actions = []
     behavior_failures: dict[str, list[str]] = {}
@@ -641,7 +644,6 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         str(key): str((node or {}).get("name") or key)
         for key, node in nodes.items()
     }
-    world_properties = platform.store.repositories.metadata.get("world_properties", {}) or {}
     inventory = decision.get("inventory") or {}
     localize_requirements = str(setting.get("locale") or "").startswith("zh")
     hints = rules.get("player_requirement_hints") or {}

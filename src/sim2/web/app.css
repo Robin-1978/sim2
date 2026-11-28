@@ -2358,3 +2358,63 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
   .holding-desk { grid-template-columns: minmax(0, 1fr); }
   .holding-register { grid-row: 1; }
 }
+.scene-milestone {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+  max-width: 31rem;
+}
+.scene-milestone-entry {
+  display: grid;
+  gap: 3px;
+  padding: 9px 12px;
+  border-inline-start: 2px solid #e6b671;
+  background: linear-gradient(90deg, #271a13de, #271a1366);
+  color: #fff0d8;
+  font-size: .84rem;
+}
+.scene-milestone-entry strong { color: #ffdf9a; }
+.scene-holding-link {
+  justify-self: start;
+  border: 1px solid #d8b57d9c;
+  border-radius: 4px;
+  background: #182522ec;
+  color: #ffebb9;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.opportunity-comparison { margin-top: 13px; }
+.opportunity-comparison summary { cursor: pointer; font-weight: 650; }
+.opportunity-comparison ul, .holding-milestones {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+.opportunity-quote, .holding-milestones li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 4px;
+}
+.opportunity-quote small { line-height: 1.55; }
+.opportunity-quote-blocked { color: #934021; }
+.holding-milestones {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  margin: 12px 0;
+}
+.holding-milestones .complete { color: #e8c48d; }
+.scene-art:is([data-feature="hearth"], [data-feature="lantern"], [data-feature="shop"]) .scene-world-cover::before {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 73% 60%, #ff9c443b, transparent 54%);
+  content: "";
+  pointer-events: none;
+  z-index: 1;
+}
+.scene-art[data-feature="open-route"] .scene-milestone-entry {
+  border-inline-start-color: #95cfb4;
+  background: linear-gradient(90deg, #142520ee, #14252066);
+}

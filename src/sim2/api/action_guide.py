@@ -47,12 +47,20 @@ def build_action_guide(
         return "、".join(f"{n:g} {unit if item == money and unit else items.get(item, item)}"
                         for item, n in bundle.items())
 
+    def select_action(default: str, variant: dict[str, Any] | None) -> str:
+        if variant and platform.conditions.evaluate(variant["when"], agent=player, world=world):
+            return variant["action"]
+        return default
+
     entries = []
     for spec in config.get("entries", []):
         if any(place not in visible_places for place in spec["places"]):
             continue
         ref = f"behavior:{spec['behavior']}"
-        steps = [definitions.get(action_id, {}) for action_id in spec["actions"]]
+        step_ids = spec["actions"]
+        if spec.get("action_variant"):
+            step_ids = [select_action(step_ids[0], spec["action_variant"]), *step_ids[1:]]
+        steps = [definitions.get(action_id, {}) for action_id in step_ids]
         done = bool(spec.get("done_when")) and platform.conditions.evaluate(spec["done_when"], agent=player, world=world)
         row = {
             "ref": ref, "group": spec["group"], "label": spec["label"], "button": spec["button"],
@@ -70,15 +78,18 @@ def build_action_guide(
                 "give": bundle_text(cost), "get": bundle_text(payment),
             })
         if spec.get("purchase") and len(steps) == 1:
-            purchase = definitions.get(spec["purchase"], {})
+            purchase = definitions.get(select_action(spec["purchase"], spec.get("purchase_variant")), {})
             purchase_price = _bundle(purchase, world, items).get(money)
             purchase_yield = _receives(purchase)
+            allocated = spec.get("allocate_batch_cost") is True
             for item, sale_amount in given[0].items():
                 units = purchase_yield.get(item)
-                if units and sale_amount % units == 0 and purchase_price and money in taken[0]:
+                if units and (allocated or sale_amount % units == 0) and purchase_price and money in taken[0]:
                     cost = purchase_price * (sale_amount / units)
-                    row["resale"] = {"cost": cost, "revenue": taken[0][money],
-                                     "margin": taken[0][money] - cost, "unit": unit}
+                    revenue = taken[0][money]
+                    row["resale"] = {"cost": cost, "revenue": revenue, "margin": revenue - cost, "unit": unit}
+                    if allocated:
+                        row["resale"].update(cost=round(cost, 2), margin=round(revenue - cost, 2), allocated=True)
                     break
         if len(steps) == 2 and money in given[0] and money in taken[1]:
             row["resale"] = {"cost": given[0][money], "revenue": taken[1][money],

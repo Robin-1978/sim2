@@ -91,6 +91,136 @@ def test_gate_town_is_a_bundled_world_with_all_starting_choices(town: ControlSer
     assert cash_total(town) == 20000
 
 
+@pytest.mark.parametrize(("opening", "goal", "holding"), [
+    ("start_food", "farm_follow", "farm"),
+    ("start_freight", "freight_follow", "freight"),
+    ("open_inn", "inn_start", "inn"),
+])
+def test_opening_recommends_the_same_business_and_shows_its_progress(town, opening, goal, holding):
+    start(town, opening)
+    view = finish(town)
+    assert view["goals"][0]["id"] == goal
+    other_openings = {"food_start", "freight_start", "inn_start"} - {goal}
+    assert not other_openings.intersection(row["id"] for row in view["goals"])
+    steps = view["holding_reports"][holding]["milestones"]
+    assert [step["done"] for step in steps] == [holding != "inn", False, False]
+    if holding == "farm":
+        assert "behavior:sell_inn_meals" in view["goals"][0]["ready_behavior_refs"]
+        assert view["street_scene"]["highlights"][0]["label"] == "河边的灶已经开火"
+        assert {row["id"] for row in view["nearby_entities"] if row["type"] == "resource"} == {
+            "kitchen_meals", "kitchen_grain", "kitchen_fuel",
+        }
+
+
+@pytest.mark.parametrize("refund", [False, True])
+def test_inn_buyer_gives_real_credit_after_delivery_and_settles_it_once(town, refund):
+    start(town, "start_food")
+    view = finish(town)
+    before = view["world_properties"]
+    assert "behavior:reserve_inn_meals" not in {row["ref"] for row in view["actions"]}
+    start(town, "sell_inn_meals")
+    view = finish(town)
+    stock = view["world_properties"]
+    assert (view["inventory"]["coin"], stock["inn_cash"], stock["inn_food"]) == (
+        700, before["inn_cash"] - 80, before["inn_food"] + 2,
+    )
+    repo = town.platform.store.repositories
+    assert repo.entities.relationship_strength("host_hefeng", PLAYER, "trust") == 0.25
+    start(town, "reserve_inn_meals")
+    view = finish(town)
+    owed = view["world_properties"]
+    assert (view["inventory"]["coin"], owed["farm_inn_remaining"], owed["farm_inn_order_slot"]) == (760, 100, 0)
+    assert owed["farm_gross"] == stock["farm_gross"]
+    assert "behavior:reserve_inn_meals" not in {row["ref"] for row in view["actions"]}
+    with town.platform.store.transaction():
+        repo.metadata.set("world_minute", 20159)
+    town.platform.step()
+    next_season = town.player_view(PLAYER)["world_properties"]
+    assert (next_season["season_number"], next_season["farm_inn_remaining"], next_season["farm_inn_order_owner"]) == (2, 100, PLAYER)
+    assert repo.entities.relationship_strength("host_hefeng", PLAYER, "trust") == 0.25
+    if refund:
+        start(town, "refund_inn_meals")
+        view = finish(town)
+        assert view["inventory"]["coin"] == 700
+        assert view["world_properties"]["inn_cash"] == stock["inn_cash"]
+        assert repo.entities.relationship_strength("host_hefeng", PLAYER, "trust") < 0.2
+    else:
+        start(town, "cook_own")
+        finish(town)
+        start(town, "deliver_inn_meals")
+        view = finish(town)
+        assert view["inventory"]["coin"] == 750
+        receipt = view["holding_reports"]["farm"]["receipts"][0]
+        assert (receipt["actor"], receipt["amount"]) == ("何风", 100)
+        assert view["world_properties"]["farm_gross"] == stock["farm_gross"] + 160
+        start(town, "sell_own_meals")
+        view = finish(town)
+        assert view["inventory"]["coin"] == 890
+    assert view["world_properties"]["farm_inn_remaining"] == 0
+    assert view["world_properties"]["farm_inn_order_slot"] == 1
+    assert view["world_properties"]["farm_inn_order_owner"] == ""
+    assert "behavior:deliver_inn_meals" not in {row["ref"] for row in view["actions"]}
+    assert cash_total(town) == 20000
+
+
+def test_xunlian_finishes_a_real_small_order_without_player_intervention(town):
+    for behavior in ("start_food", "sell_inn_meals", "delegate_farm_small"):
+        start(town, behavior)
+        view = finish(town)
+    assert view["world_properties"]["holding_farm_cash"] == 235
+    assert not view["holding_reports"]["farm"]["milestones"][1]["done"]
+    report = town.platform.run(150, providers={})
+    assert report.end_minute - report.start_minute == 150
+    after = town.player_view(PLAYER)
+    assert after["inventory"]["coin"] == 465
+    assert after["world_properties"]["holding_farm_cash"] == 280
+    assert after["world_properties"]["manager_cost"] == 25
+    assert after["holding_reports"]["farm"]["milestones"][1]["done"]
+    assert after["holding_reports"]["farm"]["receipts"][0]["amount"] == 45
+    receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.management_settled"])
+    assert (receipt["actor_id"], receipt["units"], receipt["paid"]) == ("cook_xunlian", 8, 280)
+    assert cash_total(town) == 20000
+
+
+def test_unstarted_small_commission_refunds_the_owner_buyer_and_materials(town):
+    for behavior in ("start_food", "delegate_farm_small"):
+        start(town, behavior)
+        view = finish(town)
+    before = view["world_properties"]
+    start(town, "manage_food_small", "cook_xunlian")
+    reserved = finish(town, "cook_xunlian")["world_properties"]
+    assert (reserved["commission_batches"], reserved["farm_buyer_escrow"]) == (1, 280)
+    start(town, "cancel_commission_small")
+    after = finish(town)["world_properties"]
+    for key in ("holding_farm_cash", "public_cash", "coop_cash", "kitchen_grain", "kitchen_fuel", "kitchen_water",
+                "work_escrow", "farm_buyer_escrow", "farm_manager_escrow", "commission_batches"):
+        assert after[key] == before[key]
+    assert after["farm_managed"] == 0
+    assert cash_total(town) == 20000
+
+
+def test_small_freight_budget_can_pay_for_real_autonomous_delivery(town):
+    for behavior in ("start_freight", "delegate_freight_small"):
+        start(town, behavior)
+        view = finish(town)
+    assert view["world_properties"]["holding_freight_cash"] == 115
+    runner = SimulationRunner(town.platform, {})
+    events = town.platform.store.repositories.events
+    deliveries = []
+    for _ in range(12):
+        runner.run(12)
+        deliveries = events.recent_events_by_types(["town.ore_delivered"], action_ids=["haul_small_receive"])
+        if deliveries:
+            break
+    receipt, = deliveries
+    assert receipt["actor_id"] in {"freight_broker", "carrier_ruansheng"}
+    assert (receipt["units"], receipt["paid"], receipt["wage"]) == (2, 130, 35)
+    after = town.player_view(PLAYER)
+    assert after["world_properties"]["holding_freight_cash"] == 130
+    assert after["holding_reports"]["freight"]["milestones"][1]["done"]
+    assert cash_total(town) == 20000
+
+
 def test_gate_town_audit_defaults_to_one_short_probe_and_removes_its_save(monkeypatch, capsys):
     temporary_saves = []
 
@@ -434,6 +564,40 @@ def test_paid_public_works_changes_the_actual_route(town):
     assert route_minutes(store, "reed_fields", "south_clinic") == 8
     road = next(row for row in view["action_guide"]["entries"] if row["ref"] == "behavior:build_clinic_path")
     assert road["done"] and road["route"]["before"] == road["route"]["after"] == 8
+    assert view["street_scene"]["highlights"][0]["visual"] == "open-route"
+    assert not store.repositories.events.recent_events_by_types(["route.used"])
+    with store.transaction():
+        town.platform._services["tick"].set_world_property("clinic_herbs", 3)
+    carrier = "orderly_fenghe"
+    start(town, "carry_herbs", carrier)
+    finish(town, carrier)
+    start(town, "carry_herbs_resume", carrier)
+    finish(town, carrier)
+    receipt, = store.repositories.events.recent_events_by_types(["route.used"])
+    assert (receipt["actor_id"], receipt["from"], receipt["location_id"], receipt["minutes"]) == (
+        carrier, "reed_fields", "south_clinic", 8,
+    )
+    start(town, "travel", parameters={"location_id": "south_clinic"})
+    clinic = finish(town)
+    assert any(moment["actor"] == "冯禾" and "实走 8 分钟" in moment["text"]
+               for moment in clinic["street_scene"]["local_moments"])
+
+
+def test_food_offer_uses_the_current_kiln_yield_for_material_costs(town):
+    def quotes():
+        return {row["ref"].removeprefix("behavior:"): row for row in town.player_view(PLAYER)["action_guide"]["entries"]}
+
+    before = quotes()
+    assert before["sell_inn_meals"]["resale"] == {
+        "cost": 27.5, "revenue": 80, "margin": 52.5, "unit": "分", "allocated": True,
+    }
+    assert before["sell_own_meals"]["resale"]["margin"] == 85
+    with town.platform.store.transaction():
+        town.platform._services["tick"].set_world_property("kiln_upgrade", 1)
+    after = quotes()
+    assert after["cook_own"]["terms"][0]["get"] == "10 温饭"
+    assert after["sell_inn_meals"]["resale"]["margin"] == 58
+    assert after["sell_own_meals"]["resale"]["margin"] == 96
 
 
 def test_trade_guide_quotes_real_prices_and_explains_when_the_buyer_stops(town):

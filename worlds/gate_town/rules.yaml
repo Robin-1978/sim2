@@ -6,6 +6,8 @@ travel:
   minutes_per_distance: 1
   map_links:
   - {from: north_shed, to: stone_bay, minutes: 9, kind: gate, when: world.gate_status >= 1 and world.lane_closed == 0}
+  observed_routes:
+  - {from: reed_fields, to: south_clinic, max_minutes: 8, when: "actor.role != 'player' and world.clinic_path == 1", summary: '从芦田走新便道到了南巷诊所，实走 {minutes} 分钟。'}
 resource_entity_types:
 - resource
 resource_caps:
@@ -96,6 +98,8 @@ resource_caps:
   carry_herbs_escrow: {min: 0, max: 20000}
   carry_ore_escrow: {min: 0, max: 20000}
   carry_shop_ore_escrow: {min: 0, max: 20000}
+  farm_inn_remaining: {min: 0, max: 100}
+  farm_inn_order_slot: {min: 0, max: 1}
   farm_buyer_escrow: {min: 0, max: 20000}
   farm_manager_escrow: {min: 0, max: 20000}
   commission_batches: {min: 0, max: 2}
@@ -199,6 +203,8 @@ resource_property_projections:
   carry_herbs_escrow: carry_herbs_escrow
   carry_ore_escrow: carry_ore_escrow
   carry_shop_ore_escrow: carry_shop_ore_escrow
+  farm_inn_remaining: farm_inn_remaining
+  farm_inn_order_slot: farm_inn_order_slot
   farm_buyer_escrow: farm_buyer_escrow
   farm_manager_escrow: farm_manager_escrow
   commission_batches: commission_batches
@@ -309,6 +315,8 @@ world_property_labels:
   carry_herbs_escrow: 诊所草药的运单托管
   carry_ore_escrow: 北棚矿料的运单托管
   carry_shop_ore_escrow: 修具台矿袋的运单托管
+  farm_inn_remaining: 南巷托管饭款
+  farm_inn_order_slot: 南巷预支名额
   farm_buyer_escrow: 水庭已托管饭款
   farm_manager_escrow: 委托管事已托管班费
   commission_batches: 当下可开炉的已付款工班
@@ -522,7 +530,7 @@ progression:
   label: 让河滩的第二口灶开火
   summary: 第一炉找得到六位预付的邻居，材料和租金都列在开工前。
   priority: 0.93
-  visible_when: world.first_food == 0 and world.opening_expired == 0
+  visible_when: world.first_food == 0 and world.opening_expired == 0 and (world.farm_open == 1 or (world.freight_open == 0 and world.inn_open == 0))
   target_behaviors:
   - start_food
   - serve_first
@@ -536,7 +544,7 @@ progression:
   label: 给石湾交第一车矿
   summary: 把矿真正送到石湾验收。旧货门没开，陆路现在能走。
   priority: 0.92
-  visible_when: world.first_freight == 0 and world.opening_expired == 0
+  visible_when: world.first_freight == 0 and world.opening_expired == 0 and (world.freight_open == 1 or actor.inventory.ore >= 4 or (world.farm_open == 0 and world.inn_open == 0))
   target_behaviors:
   - start_freight
   - unload_first_ore
@@ -549,7 +557,7 @@ progression:
   label: 接住南巷的两位预付客人
   summary: 客人晚班以后从两个外埠来，实际入住才结款。
   priority: 0.91
-  visible_when: world.first_stay == 0 and world.opening_expired == 0
+  visible_when: world.first_stay == 0 and world.opening_expired == 0 and (world.inn_open == 1 or (world.farm_open == 0 and world.freight_open == 0))
   target_behaviors:
   - open_inn
   - close_first_stay
@@ -576,38 +584,53 @@ progression:
   target_behaviors:
   - call_meeting
 - id: farm_follow
-  label: 按销路做饭或委托管事
-  summary: 你可以继续开炉自卖，攒好周转金后让荀莲决定是否接单。
-  priority: 0.69
+  label: 接着经营河滩炊坊
+  summary: 两份余饭可以现卖给何风。再开一炉可以送公仓，或留一班周转金给荀莲。
+  priority: 1.11
   visible_when: world.farm_open == 1 and (world.first_food == 1 or world.opening_expired == 1)
   target_behaviors:
-  - cook_own
+  - deliver_inn_meals
+  - sell_inn_meals
+  - reserve_inn_meals
   - sell_own_meals
+  - cook_own
+  - delegate_farm_small
   - hire_manager
-  - pause_manager
   - upgrade_kiln
   support_behaviors:
-  - fund_farm
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel
+  - carry_kitchen_water_resume
+  - carry_kitchen_water
+  - fund_farm_small
 - id: freight_follow
   label: 让石湾线长期有货可走
   summary: 小批可以手推自走。也可以做修具、修货门或扩大下一份合约。
-  priority: 0.68
+  priority: 1.10
   visible_when: world.freight_open == 1 and (world.first_freight == 1 or world.opening_expired == 1)
   target_behaviors:
-  - ship_again
+  - close_credit
   - sell_regular_ore
   - open_credit
-  - close_credit
+  - ship_again
+  - delegate_freight_small
+  - hire_hauler
   - restore_gate
   support_behaviors:
+  - fund_freight
   - buy_tool
 - id: inn_follow
   label: 留住客人或给邻居腾床
   summary: 柜台、床票和开工所需物资都能在产业页核对。
-  priority: 0.67
+  priority: 1.09
   visible_when: world.inn_open == 1 and (world.first_stay == 1 or world.opening_expired == 1)
   target_behaviors:
   - close_late_stay
+  - inn_offer_budget
+  - inn_offer_full
+  - hire_inn_host
+  - stock_inn_water
+  - stock_inn
   - build_inn
   - sponsor_resident
   support_behaviors:
@@ -668,6 +691,16 @@ progression:
   - start_freight
   - open_inn
 player_requirement_hints:
+  world.kitchen_fuel >= 1: 炉边缺一束柴。可走松坳的送柴单，把实际柴束带回炊坊。
+  world.inn_cash >= 80: 何风的柜台预算不足八十分。
+  world.inn_cash >= 160: 何风目前不能留出一百六十分的订餐款。
+  world.inn_food <= 4: 驿舍柜台的饭足够，何风暂时不收现货。
+  world.inn_food <= 6: 何风的柜台还有饭，暂时不用预订。
+  world.inn_food <= 12: 南巷柜台暂时放不下四份预订饭。
+  world.farm_inn_order_slot == 1: 南巷已有一份预支订单，请先交货或退还预支。
+  context.counterparty_trust >= 0.2: 何风想先看一次实物交割再预支。可送两份当天现货给他。
+  world.holding_freight_cash >= 115: 店账至少留一趟小车的 115 分，班组才有工钱和货钱。
+  world.holding_farm_cash >= 235: 炊坊的经营现金还不够准备一炉，请存入周转金。
   world.plot_owner == actor.id: 由持有门前铺地使用权的业主办理。
   world.plot_meals + world.plot_medicine < world.plot_capacity: 柜台已经摆满，可以先收回余货，或换成储物架。
   world.plot_shift_slot == 1: 店里的备货班还在忙，等工钱和库存结算后再操作。
@@ -769,6 +802,7 @@ currency:
   - carry_ore_escrow
   - carry_shop_ore_escrow
   - farm_buyer_escrow
+  - farm_inn_remaining
   - farm_manager_escrow
   - haul_buyer_escrow
   - haul_small_buyer
@@ -786,7 +820,7 @@ generated_economy:
     charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds, relief_slot,
     bay_tool_lot, bay_tools, plot_key, plot_stage, plot_name, plot_owner, plot_capacity, plot_has_workbench,
     plot_trial_since, plot_meals, plot_medicine, plot_shift_slot, plot_delegated, plot_customers, plot_checkout, plot_owned_since,
-    cistern_raw, cistern_construction, cistern_built]
+    cistern_raw, cistern_construction, cistern_built, farm_inn_order_slot, farm_inn_order_owner]
 generated_rule_effects:
 - authorization
 - behavior_constraint

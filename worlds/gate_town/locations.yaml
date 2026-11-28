@@ -520,6 +520,14 @@ resources:
   name: 水庭已托管饭款
   location_id: water_court
   initial_state: {location_id: water_court, quantity: 0}
+- id: farm_inn_remaining
+  name: 南巷托管饭款
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 0}
+- id: farm_inn_order_slot
+  name: 南巷预支名额
+  location_id: south_inn
+  initial_state: {location_id: south_inn, quantity: 1}
 - id: farm_manager_escrow
   name: 委托管事已托管班费
   location_id: river_kitchen

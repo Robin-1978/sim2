@@ -11,9 +11,20 @@ from ..world.lifecycle import is_inactive
 _LIVING_TYPES = {"agent", "player"}
 
 
-def street_scene(platform: Any, player_id: str, location_id: str, clock: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+def _person_name(repositories: Any, actor_id: str | None) -> str:
+    if actor_id:
+        try:
+            return str(repositories.entities.get_entity(actor_id)["name"])
+        except KeyError:
+            pass
+    return ""
+
+
+def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock: dict[str, Any],
+                 world: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     if not config:
         return {}
+    player_id = player["id"]
     place = (config.get("places") or {}).get(location_id, {})
     phase = clock.get("day_phase", "")
     repositories = platform.store.repositories
@@ -34,10 +45,7 @@ def street_scene(platform: Any, player_id: str, location_id: str, clock: dict[st
             continue
         if event.get("actor_id") == player_id or clock.get("minute", 0) - event["world_minute"] > 1440 or not event.get("summary"):
             continue
-        try:
-            actor = repositories.entities.get_entity(event["actor_id"])["name"] if event.get("actor_id") else ""
-        except KeyError:
-            actor = ""
+        actor = _person_name(repositories, event.get("buyer_id") or event.get("actor_id"))
         moments.append({"event_id": event["event_id"], "actor": actor, "text": str(event["summary"])[:180]})
         if len(moments) == 2:
             break
@@ -46,6 +54,13 @@ def street_scene(platform: Any, player_id: str, location_id: str, clock: dict[st
         "description": (place.get("at") or {}).get(phase, place.get("description", "")),
         "host": place.get("host", ""),
         "theme": place.get("theme", ""),
+        "stock_ids": place.get("stocks", config.get("default_stocks")),
+        "highlights": [
+            {"label": str(world.get(row.get("name_property")) or row["label"]),
+             "detail": row.get("detail", ""), "visual": row.get("visual", "")}
+            for row in place.get("highlights", [])
+            if platform.conditions.evaluate(row["when"], agent=player, world=world, context=clock)
+        ][:3],
         "reaction": reaction,
         "local_moments": moments,
         "offers": config.get("offers") or {},
@@ -157,13 +172,9 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
                 continue
             label = str(event.get("title") or types[event["event_type"]])
             summary = str(event.get("summary") or label)
-            try:
-                actor = repo.entities.get_entity(event["actor_id"]) if event.get("actor_id") else {}
-            except KeyError:
-                actor = {}
             milestones.append({
                 "id": event["event_id"], "minute": event["world_minute"], "title": label, "event_type": event["event_type"],
-                "summary": summary[:180], "actor": actor.get("name", ""),
+                "summary": summary[:180], "actor": _person_name(repo, event.get("buyer_id") or event.get("actor_id")),
             })
     report = None
     presentation = ui.get("decision_report") or {}
@@ -202,5 +213,6 @@ def _public_direction(repo: Any, player_id: str, visible_locations: dict[str, An
         "objective": str(mainline["objective"])[:240],
         "choice": str(mainline.get("player_choice") or "")[:320],
         "evidence": str(receipt.get("summary") or "")[:180],
+        "actor": _person_name(repo, receipt.get("buyer_id") or receipt.get("actor_id")),
         "place": visible_locations.get(receipt.get("location_id"), {}).get("name", ""),
     }

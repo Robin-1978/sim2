@@ -107,6 +107,16 @@ function selectHolding(config, view, active) {
 function renderHoldingDesk(card, plot, view, active, unit) {
     const report = view.holding_reports?.[plot.id] || {};
     for (const text of report.notes || []) card.append(el("p", "holding-note", text));
+    if (report.milestones?.length) {
+        const steps = el("ul", "holding-milestones");
+        steps.setAttribute("aria-label", "经营进展");
+        for (const step of report.milestones) {
+            const entry = el("li", step.done ? "complete" : "");
+            entry.append(el("strong", "", step.label), el("small", "", step.done ? "已完成" : step.next));
+            steps.append(entry);
+        }
+        card.append(steps);
+    }
     const desk = el("div", "holding-desk");
     const controls = el("div", "holding-controls");
     for (const group of plot.desk.groups || []) {

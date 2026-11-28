@@ -1,4 +1,5 @@
 emergent_source_event_types:
+- route.used
 - director.plan.completed
 - town.plot_sale
 - town.plot_shift_settled
@@ -7,6 +8,9 @@ emergent_source_event_types:
 - town.wild_goods_sold
 - town.game_cooked
 - town.inn_restocked
+- town.inn_meal_sale
+- town.inn_meal_order
+- town.inn_meal_refund
 - town.inn_policy
 - town.food_delivered
 - town.ore_delivered
@@ -31,6 +35,7 @@ emergent_source_event_types:
 - definition.registered
 - story.beat.completed
 context_events:
+- route.used
 - director.plan.completed
 - town.plot_sale
 - town.plot_shift_settled
@@ -39,6 +44,9 @@ context_events:
 - town.wild_goods_sold
 - town.game_cooked
 - town.inn_restocked
+- town.inn_meal_sale
+- town.inn_meal_order
+- town.inn_meal_refund
 - town.inn_policy
 - town.food_delivered
 - town.ore_delivered

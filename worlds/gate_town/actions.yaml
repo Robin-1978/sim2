@@ -2532,7 +2532,7 @@ actions:
   - actor.role == 'player'
   - world.farm_open == 1
   - world.farm_managed == 0
-  - world.holding_farm_cash >= 470
+  - world.holding_farm_cash >= 235
   duration: {minutes: 4}
   costs:
     reserve: {}
@@ -2586,7 +2586,7 @@ actions:
   preconditions:
   - actor.alive
   - actor.state.location_id == 'river_kitchen'
-  - actor.state.profession == 'cook'
+  - actor.id == 'cook_xunlian'
   - world.farm_managed == 1
   - world.holding_farm_cash >= 470
   - world.public_cash >= 660
@@ -2595,6 +2595,8 @@ actions:
   - world.kitchen_fuel >= 2
   - world.kitchen_water >= 4
   - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow == 0
+  - world.commission_batches == 0
   - world.commission_food == 0
   - actor.need.hydration >= 40
   - actor.need.satiety >= 40
@@ -3896,7 +3898,7 @@ actions:
 - id: hire_hauler
   version: 1
   verb: negotiate
-  description: 委托北棚班组接整车矿单
+  description: 委托北棚班组按预算接矿单
   parameters: {}
   preconditions:
   - actor.alive
@@ -3904,7 +3906,7 @@ actions:
   - actor.role == 'player'
   - world.freight_open == 1
   - world.haul_managed == 0
-  - world.holding_freight_cash >= 445
+  - world.holding_freight_cash >= 115
   duration: {minutes: 4}
   costs:
     reserve: {}
@@ -3914,7 +3916,7 @@ actions:
     refund: {}
   effects:
   - {type: world_property_set, property: haul_managed, value: 1}
-  - {type: public_event, event: town.delegation, summary: 委托北棚班组接整车矿单。已装车的约定照常核销。, data: {target_id: freight_broker, active: true,
+  - {type: public_event, event: town.delegation, summary: 委托北棚班组按预算接矿单。已装车的约定照常核销。, data: {target_id: freight_broker, active: true,
       location_id: north_shed}}
   success: {condition: actor.alive, result: hire_hauler}
   failure: {condition: actor.incapacitated, result: interrupted}
@@ -5721,7 +5723,7 @@ actions:
   - world.bay_cash >= 130
   - world.bay_ore <= 22
   - world.shed_ore >= 2
-  - (world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
+  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
   - actor.state.stamina >= 34
   duration:
     minutes: 5
@@ -5881,6 +5883,323 @@ actions:
   failure:
     condition: actor.incapacitated or world.shed_ore > 38
     result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: sell_inn_meals
+  version: 1
+  verb: trade
+  description: "卖两份饭给何风 · 收 80 分"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_inn_order_slot == 1
+  - actor.inventory.meal >= 2
+  - world.inn_cash >= 80
+  - world.inn_food <= 4
+  - actor.state.location_id == 'south_inn'
+  duration: {minutes: 5}
+  costs: {reserve: {"meal": 2, "inn_cash": 80}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "inn_food", "delta": 2}
+  - {"type": "inventory_add", "item": "coin", "quantity": 80}
+  - {"type": "world_property_delta", "property": "farm_gross", "delta": 80}
+  - {"type": "world_property_delta", "property": "food_season", "delta": 1}
+  - {"type": "relationship_delta", "target_id": "host_hefeng", "direction": "incoming", "relation": "trust", "delta": 0.25}
+  - {type: public_event, event: town.inn_meal_sale, summary: 何风按约付了八十分，两份温饭进了南巷柜台。他愿意谈下一笔预支订单。, data: {units: 2, paid: 80, balance: 80, buyer_id: host_hefeng, location_id: south_inn}}
+  success: {condition: actor.alive, result: sell_inn_meals}
+  failure: {condition: "actor.incapacitated or world.inn_food > 4", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: reserve_inn_meals
+  version: 1
+  verb: negotiate
+  description: "接何风的预支饭单 · 先领 60 分"
+  parameters: {"counterparty_id": "string"}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_inn_order_slot == 1
+  - world.inn_cash >= 160
+  - world.inn_food <= 6
+  - context.counterparty_trust >= 0.2
+  - actor.state.location_id == 'south_inn'
+  duration: {minutes: 4}
+  costs: {reserve: {"inn_cash": 160, "farm_inn_order_slot": 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "farm_inn_remaining", "delta": 100}
+  - {"type": "world_property_set", "property": "farm_inn_order_owner", "value": "actor.id"}
+  - {"type": "inventory_add", "item": "coin", "quantity": 60}
+  - {"type": "public_event", "event": "town.inn_meal_order", "summary": "何风因上次的实交收据同意预支六十分，另有一百分锁在验收账。", "data": {"units": 4, "advance": 60, "escrow": 100, "buyer_id": "host_hefeng", "location_id": "south_inn"}}
+  success: {condition: actor.alive, result: reserve_inn_meals}
+  failure: {condition: "actor.incapacitated or world.inn_food > 6", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: deliver_inn_meals
+  version: 1
+  verb: trade
+  description: "给何风交四份预订饭 · 再收 100 分"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_inn_order_owner == actor.id
+  - world.farm_inn_remaining == 100
+  - actor.inventory.meal >= 4
+  - world.inn_food <= 12
+  - actor.state.location_id == 'south_inn'
+  duration: {minutes: 5}
+  costs: {reserve: {"meal": 4, "farm_inn_remaining": 100}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "inn_food", "delta": 4}
+  - {"type": "world_resource_delta", "resource_id": "farm_inn_order_slot", "delta": 1}
+  - {"type": "world_property_set", "property": "farm_inn_order_owner", "value": ""}
+  - {"type": "inventory_add", "item": "coin", "quantity": 100}
+  - {"type": "world_property_delta", "property": "farm_gross", "delta": 160}
+  - {"type": "world_property_delta", "property": "food_season", "delta": 1}
+  - {"type": "relationship_delta", "target_id": "host_hefeng", "direction": "incoming", "relation": "trust", "delta": 0.2}
+  - {"type": "public_event", "event": "town.inn_meal_sale", "summary": "四份预订饭入柜，何风结清一百分尾款。连同预支，这单共收一百六十分。", "data": {"units": 4, "paid": 160, "balance": 100, "buyer_id": "host_hefeng", "location_id": "south_inn"}}
+  success: {condition: actor.alive, result: deliver_inn_meals}
+  failure: {condition: "actor.incapacitated or world.inn_food > 12", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: refund_inn_meals
+  version: 1
+  verb: trade
+  description: "退还何风预支的 60 分"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_inn_order_owner == actor.id
+  - world.farm_inn_remaining == 100
+  - actor.inventory.coin >= 60
+  - actor.state.location_id == 'south_inn'
+  duration: {minutes: 4}
+  costs: {reserve: {"coin": 60, "farm_inn_remaining": 100}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "inn_cash", "delta": 160}
+  - {"type": "world_resource_delta", "resource_id": "farm_inn_order_slot", "delta": 1}
+  - {"type": "world_property_set", "property": "farm_inn_order_owner", "value": ""}
+  - {"type": "relationship_delta", "target_id": "host_hefeng", "direction": "incoming", "relation": "trust", "delta": -0.35}
+  - {"type": "public_event", "event": "town.inn_meal_refund", "summary": "何风收回预支及托管款，下一次预支需要新的履约记录。", "data": {"refunded": 60, "buyer_id": "host_hefeng", "location_id": "south_inn"}}
+  success: {condition: actor.alive, result: refund_inn_meals}
+  failure: {condition: "actor.incapacitated", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: fund_farm_small
+  version: 1
+  verb: trade
+  description: "给炊坊留一炉周转金 · 235 分"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - actor.inventory.coin >= 235
+  - actor.state.location_id == 'river_kitchen'
+  duration: {minutes: 2}
+  costs: {reserve: {"coin": 235}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "holding_farm_cash", "delta": 235}
+  success: {condition: actor.alive, result: fund_farm_small}
+  failure: {condition: "actor.incapacitated", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: delegate_farm_small
+  version: 1
+  verb: negotiate
+  description: "请荀莲接班 · 存入 235 分"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_managed == 0
+  - world.holding_farm_cash < 235
+  - actor.inventory.coin >= 235
+  - actor.state.location_id == 'river_kitchen'
+  duration: {minutes: 4}
+  costs: {reserve: {"coin": 235}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "holding_farm_cash", "delta": 235}
+  - {"type": "world_property_set", "property": "farm_managed", "value": 1}
+  - {"type": "public_event", "event": "town.delegation", "summary": "东家留够一炉的材料和工钱，荀莲会按公仓的实际缺口接班。", "data": {"target_id": "cook_xunlian", "active": true, "holding": "farm", "location_id": "river_kitchen"}}
+  success: {condition: actor.alive, result: delegate_farm_small}
+  failure: {condition: "actor.incapacitated", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: manage_food_small
+  version: 1
+  verb: negotiate
+  description: "荀莲锁下一炉公仓饭"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == 'cook_xunlian'
+  - world.farm_managed == 1
+  - world.holding_farm_cash >= 235
+  - world.public_cash >= 380
+  - world.public_food <= 12
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow == 0
+  - world.commission_food == 0
+  - world.commission_batches == 0
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - actor.state.stamina >= 45
+  - context.day_phase != 'night'
+  - actor.state.location_id == 'river_kitchen'
+  duration: {minutes: 7}
+  costs: {reserve: {"holding_farm_cash": 235, "public_cash": 280, "kitchen_grain": 2, "kitchen_fuel": 1, "kitchen_water": 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "coop_cash", "delta": 110}
+  - {"type": "world_resource_delta", "resource_id": "work_escrow", "delta": 100}
+  - {"type": "world_resource_delta", "resource_id": "farm_manager_escrow", "delta": 25}
+  - {"type": "world_resource_delta", "resource_id": "farm_buyer_escrow", "delta": 280}
+  - {"type": "world_resource_delta", "resource_id": "commission_grain", "delta": 2}
+  - {"type": "world_resource_delta", "resource_id": "commission_fuel", "delta": 1}
+  - {"type": "world_resource_delta", "resource_id": "commission_water", "delta": 2}
+  - {"type": "world_resource_delta", "resource_id": "commission_batches", "delta": 1}
+  - {"type": "public_event", "event": "town.commission_signed", "summary": "荀莲核对了公仓缺口，替东家锁下一炉八份饭和真实工钱。", "data": {"units": 8, "paid": 280, "cost": 235, "holding": "farm", "location_id": "river_kitchen"}}
+  success: {condition: actor.alive, result: manage_food_small}
+  failure: {condition: "actor.incapacitated or world.public_food > 16", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: close_commission_small
+  version: 1
+  verb: trade
+  description: "一炉饭验收后领取 25 分管事费"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == 'cook_xunlian'
+  - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow == 25
+  - world.commission_batches == 0
+  - world.commission_food == 0
+  - actor.inventory.commission_parcel == 0
+  - actor.state.location_id == 'river_kitchen'
+  duration: {minutes: 4}
+  costs: {reserve: {"farm_manager_escrow": 25}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "inventory_add", "item": "coin", "quantity": 25}
+  - {"type": "world_property_delta", "property": "manager_cost", "delta": 25}
+  - {"type": "world_property_delta", "property": "manager_shifts", "delta": 1}
+  - {"type": "world_property_delta", "property": "food_season", "delta": 1}
+  - {"type": "public_event", "event": "town.management_settled", "summary": "荀莲送完一炉公仓饭，交货收二百八十分。材料、厨工和管事费共二百三十五分。", "data": {"units": 8, "paid": 280, "wage": 25, "profit": 45, "holding": "farm", "location_id": "river_kitchen"}}
+  success: {condition: actor.alive, result: close_commission_small}
+  failure: {condition: "actor.incapacitated", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: cancel_commission_small
+  version: 1
+  verb: trade
+  description: "撤回尚未开工的一炉委托"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.commission_batches == 1
+  - world.work_escrow == 100
+  - world.farm_manager_escrow == 25
+  - world.farm_buyer_escrow == 280
+  - world.coop_cash >= 110
+  - world.commission_food == 0
+  - world.kitchen_grain <= 16
+  - world.kitchen_fuel <= 13
+  - world.kitchen_water <= 16
+  - actor.state.location_id == 'river_kitchen'
+  duration: {minutes: 4}
+  costs: {reserve: {"commission_batches": 1, "commission_grain": 2, "commission_fuel": 1, "commission_water": 2, "work_escrow": 100, "farm_manager_escrow": 25, "farm_buyer_escrow": 280, "coop_cash": 110}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "holding_farm_cash", "delta": 235}
+  - {"type": "world_resource_delta", "resource_id": "public_cash", "delta": 280}
+  - {"type": "world_resource_delta", "resource_id": "kitchen_grain", "delta": 2}
+  - {"type": "world_resource_delta", "resource_id": "kitchen_fuel", "delta": 1}
+  - {"type": "world_resource_delta", "resource_id": "kitchen_water", "delta": 2}
+  - {"type": "world_property_set", "property": "farm_managed", "value": 0}
+  - {"type": "public_event", "event": "town.commission_cancelled", "summary": "一炉委托尚未开工，水庭的预付、店账和原材料已经退回。", "data": {"holding": "farm", "location_id": "river_kitchen"}}
+  success: {condition: actor.alive, result: cancel_commission_small}
+  failure: {condition: "actor.incapacitated or world.kitchen_grain > 16 or world.kitchen_fuel > 13 or world.kitchen_water > 16", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: restock_inn_from_counter
+  version: 1
+  verb: trade
+  description: "何风从南巷柜台取一份已入库饭"
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.inn_managed == 1
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  - world.inn_offer == 0
+  - world.inn_guest_food == 0
+  - world.holding_inn_cash >= 40
+  - world.inn_food >= 1
+  - actor.state.location_id == 'south_inn'
+  duration: {minutes: 10}
+  costs: {reserve: {"holding_inn_cash": 40, "inn_food": 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {"type": "world_resource_delta", "resource_id": "inn_guest_food", "delta": 1}
+  - {"type": "world_resource_delta", "resource_id": "inn_cash", "delta": 35}
+  - {"type": "inventory_add", "item": "coin", "quantity": 5}
+  - {"type": "world_property_delta", "property": "inn_operating_cost", "delta": 40}
+  - {"type": "public_event", "event": "town.inn_restocked", "summary": "何风从南巷柜面补了一份饭，柜台实收三十五分，他领五分工钱。", "data": {"cost": 40, "wage": 5, "holding": "inn", "location_id": "south_inn"}}
+  success: {condition: actor.alive, result: restock_inn_from_counter}
+  failure: {condition: "actor.incapacitated or world.inn_guest_food > 0", result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: delegate_freight_small
+  version: 1
+  verb: negotiate
+  description: 留 115 分，请阮生接小车
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'north_shed'
+  - world.freight_open == 1
+  - world.haul_managed == 0
+  - world.holding_freight_cash < 115
+  - actor.inventory.coin >= 115
+  duration: {minutes: 4}
+  costs: {reserve: {coin: 115}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 115}
+  - {type: world_property_set, property: haul_managed, value: 1}
+  - {type: public_event, event: town.delegation, summary: 北棚先留一趟小车的周转金，阮生和白砾按仓位接单。, data: {target_id: carrier_ruansheng, active: true, holding: freight, location_id: north_shed}}
+  success: {condition: actor.alive, result: delegate_freight_small}
+  failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel

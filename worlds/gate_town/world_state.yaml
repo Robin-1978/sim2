@@ -152,6 +152,9 @@ world_state:
     carry_herbs_escrow: 0
     carry_ore_escrow: 0
     carry_shop_ore_escrow: 0
+    farm_inn_remaining: 0
+    farm_inn_order_slot: 1
+    farm_inn_order_owner: ''
     farm_buyer_escrow: 0
     farm_manager_escrow: 0
     commission_batches: 0

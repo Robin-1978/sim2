@@ -1396,7 +1396,7 @@ behavior_trees:
   - actor.role == 'player'
   - world.farm_open == 1
   - world.farm_managed == 0
-  - world.holding_farm_cash >= 470
+  - world.holding_farm_cash >= 235
   nodes:
   - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
   - {type: action, action_id: hire_manager, parameters: {}}
@@ -1424,7 +1424,7 @@ behavior_trees:
   summary: 以已有的六百六十分公共预算接单，锁下十六份的货款。每炉完工先给厨工结薪。
   entry_conditions:
   - actor.alive
-  - actor.state.profession == 'cook'
+  - actor.id == 'cook_xunlian'
   - world.farm_managed == 1
   - world.holding_farm_cash >= 470
   - world.public_cash >= 660
@@ -1433,6 +1433,8 @@ behavior_trees:
   - world.kitchen_fuel >= 2
   - world.kitchen_water >= 4
   - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow == 0
+  - world.commission_batches == 0
   - world.commission_food == 0
   - actor.need.hydration >= 40
   - actor.need.satiety >= 40
@@ -2108,6 +2110,8 @@ behavior_trees:
       - {type: condition, expression: world.inn_guest_water == 0 and world.holding_inn_cash >= 15 and world.water_stock >= 17}
       - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
       - {type: action, action_id: inn_restock_water, parameters: {}}
+    - type: behavior
+      behavior_id: restock_inn_from_counter
     - type: sequence
       children:
       - {type: condition, expression: world.inn_offer == 0 and world.inn_guest_food == 0 and world.holding_inn_cash >= 40 and world.kitchen_meals >= 5}
@@ -2136,14 +2140,14 @@ behavior_trees:
   - recovery
 - id: hire_hauler
   version: 1
-  agent_label: 委托北棚班组接整车矿单
-  summary: 委托北棚班组接整车矿单
+  agent_label: 委托北棚班组按预算接矿单
+  summary: 委托北棚班组按预算接矿单
   entry_conditions:
   - actor.alive
   - actor.role == 'player'
   - world.freight_open == 1
   - world.haul_managed == 0
-  - world.holding_freight_cash >= 445
+  - world.holding_freight_cash >= 115
   nodes:
   - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
   - {type: action, action_id: hire_hauler, parameters: {}}
@@ -2621,8 +2625,8 @@ behavior_trees:
       {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
       {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
       {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
-      {type: behavior, behavior_id: accept_promotion}, {type: behavior, behavior_id: close_commission}, {type: behavior, behavior_id: deliver_commission},
-      {type: behavior, behavior_id: carry_commission_food}, {type: behavior, behavior_id: cook_commission}, {type: behavior, behavior_id: manage_food},
+      {type: behavior, behavior_id: accept_promotion}, {type: behavior, behavior_id: close_commission}, {type: behavior, behavior_id: close_commission_small}, {type: behavior, behavior_id: deliver_commission},
+      {type: behavior, behavior_id: carry_commission_food}, {type: behavior, behavior_id: cook_commission}, {type: behavior, behavior_id: manage_food}, {type: behavior, behavior_id: manage_food_small},
       {type: behavior, behavior_id: cook_game_meat}, {type: behavior, behavior_id: cook_upgraded_shift}, {type: behavior, behavior_id: cook_shift}, {type: behavior, behavior_id: carry_grain},
       {type: wait, minutes: 50}]}
   cooldown_minutes: 0
@@ -3475,7 +3479,7 @@ behavior_trees:
   - world.bay_cash >= 130
   - world.bay_ore <= 22
   - world.shed_ore >= 2
-  - (world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
+  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
   - actor.state.stamina >= 34
   nodes:
   - type: action
@@ -3530,3 +3534,197 @@ behavior_trees:
     parameters: {}
   goal_tags:
   - trade
+- id: sell_inn_meals
+  version: 1
+  agent_label: "卖两份饭给何风 · 收 80 分"
+  summary: "南巷现结 80 分，两份饭进驿舍柜台。这一单会留下何风的信任。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_inn_order_slot == 1
+  - actor.inventory.meal >= 2
+  - world.inn_cash >= 80
+  - world.inn_food <= 4
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
+  - {"type": "action", "action_id": "sell_inn_meals", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: reserve_inn_meals
+  version: 1
+  agent_label: "接何风的预支饭单 · 先领 60 分"
+  summary: "凭上次准时交货预领 60 分。交四份饭再收 100 分。退单要归还预支，并会影响信任。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_inn_order_slot == 1
+  - world.inn_cash >= 160
+  - world.inn_food <= 6
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
+  - {"type": "action", "action_id": "reserve_inn_meals", "parameters": {"counterparty_id": "host_hefeng"}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: deliver_inn_meals
+  version: 1
+  agent_label: "给何风交四份预订饭 · 再收 100 分"
+  summary: "送入南巷柜台后收剩余 100 分。加上先前预支，这笔成交合计 160 分。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_inn_order_owner == actor.id
+  - world.farm_inn_remaining == 100
+  - actor.inventory.meal >= 4
+  - world.inn_food <= 12
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
+  - {"type": "action", "action_id": "deliver_inn_meals", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: refund_inn_meals
+  version: 1
+  agent_label: "退还何风预支的 60 分"
+  summary: "返还手上的 60 分，同时释放锁住的 100 分。何风会记下这次退单。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_inn_order_owner == actor.id
+  - world.farm_inn_remaining == 100
+  - actor.inventory.coin >= 60
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
+  - {"type": "action", "action_id": "refund_inn_meals", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: fund_farm_small
+  version: 1
+  agent_label: "给炊坊留一炉周转金 · 235 分"
+  summary: "材料 110、厨工 100、管事 25。水庭签单后锁 280 分，交八份实物才结清。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - actor.inventory.coin >= 235
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
+  - {"type": "action", "action_id": "fund_farm_small", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: delegate_farm_small
+  version: 1
+  agent_label: "请荀莲接班 · 存入 235 分"
+  summary: "存一炉周转并授权。每单交割后实收 280 分，扣材料和工钱净回 45 分。缺公粮才接班。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_managed == 0
+  - world.holding_farm_cash < 235
+  - actor.inventory.coin >= 235
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
+  - {"type": "action", "action_id": "delegate_farm_small", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: manage_food_small
+  version: 1
+  agent_label: "荀莲锁下一炉公仓饭"
+  summary: "公仓为八份饭锁 280 分，炊坊支出 235 分。由有食水和体力的管事接班。"
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'cook_xunlian'
+  - world.farm_managed == 1
+  - world.holding_farm_cash >= 235
+  - world.public_cash >= 380
+  - world.public_food <= 12
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow == 0
+  - world.commission_food == 0
+  - world.commission_batches == 0
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - actor.state.stamina >= 45
+  - context.day_phase != 'night'
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
+  - {"type": "action", "action_id": "manage_food_small", "parameters": {}}
+  cooldown_minutes: 30
+  goal_tags: [trade]
+- id: close_commission_small
+  version: 1
+  agent_label: "一炉饭验收后领取 25 分管事费"
+  summary: "公仓已录八份实物，产业账实收 280 分并扣过 235 分，净回 45 分。"
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'cook_xunlian'
+  - world.farm_buyer_escrow == 0
+  - world.farm_manager_escrow == 25
+  - world.commission_batches == 0
+  - world.commission_food == 0
+  - actor.inventory.commission_parcel == 0
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
+  - {"type": "action", "action_id": "close_commission_small", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: cancel_commission_small
+  version: 1
+  agent_label: "撤回尚未开工的一炉委托"
+  summary: "收回 235 分店账和原材料，水庭取回全部 280 分。已开工的班由荀莲交割。"
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.commission_batches == 1
+  - world.work_escrow == 100
+  - world.farm_manager_escrow == 25
+  - world.farm_buyer_escrow == 280
+  - world.coop_cash >= 110
+  - world.commission_food == 0
+  - world.kitchen_grain <= 16
+  - world.kitchen_fuel <= 13
+  - world.kitchen_water <= 16
+  nodes:
+  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
+  - {"type": "action", "action_id": "cancel_commission_small", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: restock_inn_from_counter
+  version: 1
+  agent_label: "何风从南巷柜台取一份已入库饭"
+  summary: "旅床店账付 40 分，柜台实收 35 分，何风领 5 分。"
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.inn_managed == 1
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  - world.inn_offer == 0
+  - world.inn_guest_food == 0
+  - world.holding_inn_cash >= 40
+  - world.inn_food >= 1
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
+  - {"type": "action", "action_id": "restock_inn_from_counter", "parameters": {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: delegate_freight_small
+  version: 1
+  agent_label: 留 115 分，请阮生接小车
+  summary: 买家肯预付且有仓位时，班组自动运两份矿。验收收 130 分，店账净回 15 分。若退货，仍结 35 分履约工资。
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.freight_open == 1
+  - world.haul_managed == 0
+  - world.holding_freight_cash < 115
+  - actor.inventory.coin >= 115
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
+  - {type: action, action_id: delegate_freight_small, parameters: {}}
+  cooldown_minutes: 0
+  goal_tags: [trade, decision]

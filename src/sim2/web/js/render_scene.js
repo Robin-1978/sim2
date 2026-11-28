@@ -2,6 +2,7 @@ import { paintAvatar, renderSceneWorldCover } from "./art.js";
 import { applyAmbientProfile } from "./audio.js";
 import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldProperty, humanizeKey, state, toast, uiConfig } from "./core.js";
 import { openCharacter } from "./render_panels.js";
+import { showGameScreen } from "./actions.js";
 
 
 export function sceneTheme(location) {
@@ -83,6 +84,28 @@ export function renderScene() {
     const reaction = $("scene-reaction");
     reaction.textContent = streetScene.reaction?.text || "";
     reaction.classList.toggle("hidden", !reaction.textContent);
+    const milestone = $("scene-milestone");
+    milestone.replaceChildren();
+    art.dataset.feature = streetScene.highlights?.find(highlight => highlight.visual)?.visual || "";
+    for (const highlight of streetScene.highlights || []) {
+      const item = el("div", "scene-milestone-entry");
+      item.append(el("strong", "", highlight.label));
+      if (highlight.detail) item.append(el("span", "", highlight.detail));
+      milestone.append(item);
+    }
+    const properties = view.world_properties || {};
+    const holding = view.ui?.holdings?.plots?.find(plot => plot.location === location.id && properties[plot.opened]
+        && (!plot.owner_property || properties[plot.owner_property] === state.playerId));
+    if (holding && (reaction.textContent || milestone.childElementCount)) {
+      const link = el("button", "scene-holding-link", "查看这门生意 →");
+      link.type = "button";
+      link.addEventListener("click", () => {
+        state.holdingSelection = holding.id;
+        showGameScreen("holdings");
+      });
+      milestone.append(link);
+    }
+    milestone.classList.toggle("hidden", !milestone.childElementCount);
     const encounter = $("scene-encounter");
     encounter.replaceChildren();
     if (hasStreetScene) {
@@ -95,7 +118,8 @@ export function renderScene() {
         button.type = "button";
         button.append(paintAvatar(el("span", "person-avatar"), resident));
         const text = el("span", "scene-person-copy");
-        text.append(el("strong", "", resident.name), el("small", "", resident.can_talk ? (resident.role || "可以交谈") : (resident.active_behavior_label || "正在忙")));
+        text.append(el("strong", "", resident.name), el("small", "",
+          resident.active_behavior_label || (resident.can_talk ? resident.role || "可以交谈" : "正在忙")));
         button.append(text);
         button.addEventListener("click", () => openCharacter(resident));
         encounter.append(button);
@@ -117,7 +141,6 @@ export function renderScene() {
     for (const tag of location.tags || []) {
       if (tagNames[tag]) tags.append(el("span", "badge", tagNames[tag]));
     }
-    const properties = view.world_properties || {};
     const propertyLabels = view.world_property_labels || {};
     const levels = new Map(crisisMetrics().map((metric) => [metric.key, metric.level]));
     for (const [key, meta] of Object.entries(propertyLabels)) {
@@ -191,7 +214,7 @@ export function renderScene() {
       $("city-direction-title").textContent = direction?.stage || "";
       $("city-direction-objective").textContent = direction?.objective || "";
       $("city-direction-choice").textContent = direction?.choice || "";
-      $("city-direction-evidence").textContent = [direction?.place, direction?.evidence].filter(Boolean).join(" · ");
+      $("city-direction-evidence").textContent = [direction?.place, direction?.actor, direction?.evidence].filter(Boolean).join(" · ");
       const districts = $("city-district-list");
       districts.replaceChildren();
       $("city-districts").classList.toggle("hidden", !watch.districts?.length);
@@ -217,12 +240,14 @@ export function renderScene() {
     const resources = $("scene-resources");
     resources.replaceChildren();
     const resourceItems = nearby.filter((item) => item.type === "resource");
+    const publicInventory = Array.isArray(streetScene.stock_ids);
+    resources.parentElement.classList.toggle("hidden", publicInventory && !resourceItems.length);
     if (!resourceItems.length) resources.append(el("span", "scene-empty", "这里没有可采集的资源点。"));
     for (const item of resourceItems) {
       const amount = Number(item.amount ?? item.initial_state?.quantity ?? 0);
       const chip = el("span", `resource-chip${amount <= 0 ? " empty" : ""}`);
       chip.append(el("span", "", item.name || item.id));
-      chip.append(el("strong", "", amount <= 0 ? "枯竭" : Math.round(amount)));
+      chip.append(el("strong", "", amount <= 0 ? (publicInventory ? "暂无" : "枯竭") : Math.round(amount)));
       resources.append(chip);
     }
     renderSceneAlert();

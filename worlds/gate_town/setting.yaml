@@ -14,10 +14,15 @@ ui:
   tagline: 货有去处，人有打算。
   entry_action: 走进门前广场
   cover_art: assets/freight-gate.webp
-  scene_art: {gate_square: assets/freight-gate.webp}
+  scene_art:
+    gate_square: assets/freight-gate.webp
+    river_kitchen: assets/river-kitchen.webp
+    north_shed: assets/north-shed.webp
+    south_inn: assets/south-inn.webp
   street_scene:
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
-    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction]
+    default_stocks: []
+    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used]
     places:
       gate_square:
         host: grocer_luxian
@@ -32,6 +37,11 @@ ui:
       river_kitchen:
         host: cook_xunlian
         theme: workshop
+        stocks: [kitchen_meals, kitchen_grain, kitchen_fuel]
+        highlights:
+        - {when: world.kiln_upgrade == 1, label: 扩建的新灶, detail: 一炉可以做十份温饭。, visual: hearth}
+        - {when: world.farm_open == 1 and world.kiln_upgrade == 0, label: 河边的灶已经开火, visual: hearth}
+        - {when: world.commission_batches > 0, label: 有一班公仓饭待开工, detail: 料钱与厨工工资已经预留。}
         description: 两口灶顺着河摆开。靠门那口火旺，另一口的长案上码着洗净的粗瓷碗。
         at:
           night: 河水擦着窗下的石头。灶膛还透着一点红，长案边堆着待洗的粗瓷碗。
@@ -42,10 +52,15 @@ ui:
       north_shed:
         host: carrier_ruansheng
         theme: gatehouse
+        stocks: [shed_ore]
+        highlights:
+        - {when: world.gate_status >= 1 and world.lane_closed == 0, label: 货门已通车, detail: 货门到石湾九分钟，可去地图比较陆路和通行费。, visual: open-route}
+        - {when: world.gate_status >= 1 and world.lane_closed == 1, label: 货门暂时关闭, detail: 石湾陆路仍可走。}
         description: 棚柱上系着旧绳。往东是石湾驮道，卸下的矿袋一排排靠着墙。
       stone_bay:
         host: bay_broker_wenlu
         theme: quay
+        stocks: [bay_ore, bay_tools, bay_cloth]
         description: 磅秤就架在货栈檐下。布铺的窗板挑得很高，站在坡口能望回镇上的旧门。
         receipts:
         - type: town.ore_delivered
@@ -54,6 +69,10 @@ ui:
       south_inn:
         host: host_hefeng
         theme: lantern
+        stocks: [inn_food, inn_beds]
+        highlights:
+        - {when: world.inn_upgrade == 1, label: 临街长住屋已开, detail: 傍晚有灯，镇上的夜班工也能在这里找长期住处。, visual: lantern}
+        - {when: world.guest_deposits > 0 and world.first_stay == 0, label: 首夜客人已经到店, detail: 两个人都到了就可以结清预订。, visual: lantern}
         description: 廊檐压得很低，雨天也淋不到门边的长凳。临街房间外留着放行李的位置。
         at:
           dusk: 南巷的灯一盏盏点起来。驿舍门外的长凳正好够两位赶路人放下包袱。
@@ -64,9 +83,20 @@ ui:
           text: 两张床和两份吃食已经备好。便条上写着，得等外埠的人亲自进门，桌上的单子才算数。
         - type: town.stay_settled
           text: 两位客人确实在这里歇过。钥匙和收条都交回了柜台，首夜的房钱已经结清。
+        - type: town.inn_meal_sale
+          text: 何风点清了饭，钱已经结进你的钱袋。下一份订单会按柜台存货和你们的交割记录谈。
+        - type: town.inn_meal_order
+          text: 何风付了 60 分预支，还留了 100 分等四份饭验收。
+        - type: town.inn_meal_refund
+          text: 预支和托管已退给何风。下次可先从现货交割重新建立信用。
+      gate_shop_plot:
+        highlights:
+        - {when: world.plot_stage == 3 or world.plot_stage == 4, label: 铺面已经挂牌, name_property: plot_name, detail: 可进经营页查看上架货物和真实收银记录。, visual: shop}
+        - {when: world.plot_stage >= 3 and world.plot_has_workbench == 1, label: 桌边装好了加工工台, detail: 可以在这间铺里备饭或制药。}
       water_court:
         host: water_yequ
         theme: quay
+        stocks: [water_stock, raw_water, public_food, cistern_raw]
         description: 井口的石栏被桶绳磨出一道印。净水归一边，公粮归另一边，两边都要过账。
         receipts:
         - type: town.construction
@@ -75,6 +105,9 @@ ui:
       reed_fields:
         host: farmer_heting
         theme: marsh
+        stocks: [grain_stock, herb_stock, irrigation, wild_herbs, reed_beasts]
+        highlights:
+        - {when: world.clinic_path == 1, label: 通诊所的新便道, detail: 带药去南巷八分钟，附近居民也能走这条路。, visual: open-route}
         description: 水从芦根边慢慢淌进沟里。谷地旁空出半畦，墙上晾着上一茬割下的药草。
         receipts:
         - type: town.construction
@@ -83,6 +116,7 @@ ui:
       south_clinic:
         host: medic_qinyi
         theme: lantern
+        stocks: [clinic_herbs, clinic_medicine]
         description: 药布晒在窗前。推开门是窄长凳，再往里才是秦医盛水用的青瓷碗。
       old_workshop:
         host: workshop_master
@@ -93,10 +127,12 @@ ui:
       pine_grove:
         host: wood_wuzhi
         theme: marsh
+        stocks: [grove_ore, forest_stock, ridge_beasts]
         description: 松针下面露出几处灰白的矿脉。人走过时地上总有细小的碎响。
       reed_bank:
         host: bank_broker_qiaosui
         theme: quay
+        stocks: [reed_grain, reed_tools]
         description: 木桩拴着渡船。谷袋口扎得紧，怕一路上的湿气钻进去。
     offers:
       behavior:start_food:
@@ -116,7 +152,19 @@ ui:
         message: 前两车照实结了，这一车我肯在账上签字。先把矿带过去，等石湾验货再扣本钱。
       behavior:hire_manager:
         author: 荀莲的代班便条
-        message: 你想腾出手去别处，就把灶交我一班。工钱先锁好，我和米照看着两笼出炉。
+        message: 账上留够 235 分，我就能接公仓的一炉饭。货进仓才入账。
+      behavior:sell_inn_meals:
+        author: 何风的柜台便条
+        message: 两份余饭就能送，店里还有位子时我当面结。
+      behavior:reserve_inn_meals:
+        author: 何风的预支收据
+        message: 你上次交得准。我先付 60 分，另外 100 分等四份饭到齐。
+      behavior:sell_own_meals:
+        author: 水庭公仓的采购单
+        message: 公仓缺饭时，一次收四份，验收入库后当面结。
+      behavior:delegate_farm_small:
+        author: 荀莲的接班便笺
+        message: 先留料钱和工资。你去别处做生意，等我亲手把饭送进公仓。
       behavior:build_canal:
         author: 药圃挂在井栏边的纸条
         message: 菜畦都接到了水，唯独药畦还得人一桶桶提。往井边引一条细渠，许芥就能腾出空来收药。
@@ -124,7 +172,7 @@ ui:
         author: 冯禾写给药圃的短笺
         message: 药草送得勤，来回走得远。若把田埂到诊所的小路铺好，下回需要看病的人也少走一段。
   action_guide:
-    groups: {earn: 赚钱, wild: 野外采猎, shop: 买补给和材料, build: 修建小镇}
+    groups: {earn: 赚钱, business: 经营选择, wild: 野外采猎, shop: 买补给和材料, build: 修建小镇}
     entries:
     - behavior: start_freight
       group: earn
@@ -136,6 +184,27 @@ ui:
       done_when: world.first_freight == 1
       receipt: 石湾已验收首车矿，货款进了你的钱袋。以后可以按货栈的库存和现款接单。
       related: [ship_again]
+    - behavior: delegate_freight_small
+      group: business
+      label: 交班给阮生的小车
+      button: 留 115 分并安排小车
+      purpose: 两份矿先由石湾锁 130 分，结算扣货价和车夫 35 分后净回 15 分。库满退货会退矿退钱，但仍付车夫实际工资。
+      actions: [delegate_freight_small]
+      places: [north_shed]
+    - behavior: inn_offer_budget
+      group: business
+      label: 歇脚床 · 55 分
+      button: 挂便宜的歇脚床价牌
+      purpose: 接付得起 55 分的住客，只备一份水。由何风补水花 15 分时，房费净余 40 分，尚未计入床位和租金成本。
+      actions: [set_inn_offer]
+      places: [south_inn]
+    - behavior: inn_offer_full
+      group: business
+      label: 热饭房 · 95 分
+      button: 挂热饭房的牌子
+      purpose: 热饭住客实付 95 分，消耗一饭一水。由何风补齐需 55 分，房费净余 40 分，尚未计入床位和租金成本。少一样都不能接待。
+      actions: [set_inn_offer]
+      places: [south_inn]
     - behavior: filter_water
       group: earn
       label: 替公仓滤水，领工钱
@@ -144,6 +213,29 @@ ui:
       actions: [filter_water]
       places: [water_court]
       receipt: 水已入公仓，水庭把这班工钱结给了你。
+    - behavior: build_clinic_path
+      group: build
+      label: 铺药圃到诊所的便道
+      button: 开工铺诊所便道
+      purpose: 以前送草药要绕经河滩、广场和驿舍。修好后，送药的居民和你都能走田埂近路。
+      actions: [build_clinic_path]
+      places: [reed_fields]
+      done_when: world.clinic_path == 1
+      receipt: 新便道已加入地图。下次从药圃去诊所，可以走新增的那条路。
+      related: [buy_tool]
+    - behavior: restore_gate
+      group: build
+      label: 修通北棚到石湾的货门
+      button: 开工修货门
+      purpose: 经常去石湾时，可以付费走货门省时。陆路仍可免费通行，门费存进维修专款。
+      actions: [restore_gate]
+      places: [north_shed]
+      crossing: use_gate
+      usual_label: 陆路
+      crossing_label: 货门
+      done_when: world.gate_status >= 1 and world.lane_closed == 0
+      receipt: 地图已开放货门通道。以后想省时间，可选付费穿门。
+      related: [buy_tool, ship_again]
     - behavior: build_cistern
       group: build
       label: 给水庭留一口备用池
@@ -200,7 +292,78 @@ ui:
       purpose: 有自家灶位并带着四份饭时，可以补公仓口粮。公仓存量过多或账上没钱时会停收。
       actions: [sell_own_meals]
       places: [water_court]
+      purchase: cook_own
+      purchase_variant: {when: world.kiln_upgrade == 1, action: cook_own_upgraded}
+      allocate_batch_cost: true
+      related: [sell_inn_meals, cook_own]
       receipt: 四份饭已入公仓，货款已进你的钱袋。
+    - behavior: sell_inn_meals
+      group: business
+      label: 把两份温饭交给何风
+      button: 去南巷卖现货
+      purpose: 两份现货当场收 80 分，库存足够则停收。初次交割会积累何风的信任，为下次预支开门。
+      actions: [sell_inn_meals]
+      places: [south_inn]
+      purchase: cook_own
+      purchase_variant: {when: world.kiln_upgrade == 1, action: cook_own_upgraded}
+      allocate_batch_cost: true
+      related: [sell_own_meals, reserve_inn_meals]
+    - behavior: reserve_inn_meals
+      group: business
+      label: 让何风预支一笔饭钱
+      button: 查预支条件
+      purpose: 有履约记录、柜台缺货且何风账够时，先领 60 分，交四份再领 100 分。退单退回 60 分，并损失信任；预支不计营业收入。
+      actions: [reserve_inn_meals]
+      places: [south_inn]
+      related: [sell_inn_meals, deliver_inn_meals]
+    - behavior: deliver_inn_meals
+      group: business
+      label: 结清何风的预订饭
+      button: 带四份预订饭去验收
+      purpose: 四份实物到柜后再收 100 分，先前的 60 分计入这单总额。
+      actions: [deliver_inn_meals]
+      places: [south_inn]
+      related: [refund_inn_meals, cook_own]
+    - behavior: refund_inn_meals
+      group: business
+      label: 把预支还给何风
+      button: 去南巷结清预支
+      purpose: 退还已经到账的 60 分后，托管的 100 分也回到何风账里。退单会影响信任。
+      actions: [refund_inn_meals]
+      places: [south_inn]
+    - behavior: cook_own
+      group: business
+      label: 自己开下一锅
+      button: 回炊坊准备下一炉
+      purpose: 一锅材料 110 分，普通灶出八份、扩建后十份。出锅后可以分别送给何风和水庭，也可以自留补给。
+      actions: [cook_own]
+      places: [river_kitchen]
+      action_variant: {when: world.kiln_upgrade == 1, action: cook_own_upgraded}
+      related: [carry_kitchen_fuel, sell_own_meals]
+    - behavior: carry_kitchen_fuel
+      group: business
+      label: 从松坳给炊坊送三束柴
+      button: 去松坳装柴
+      purpose: 炉边缺柴时，从松坳取三束，再送到炊坊验收。到货时合作社实收 60 分，你实领 20 分运费。
+      actions: [carry_kitchen_fuel_load]
+      places: [pine_grove]
+      related: [carry_kitchen_fuel_resume]
+    - behavior: carry_kitchen_fuel_resume
+      group: business
+      label: 把已装的柴送回灶边
+      button: 到炊坊卸柴领工钱
+      purpose: 到货后给灶边添三束柴，实际到账 20 分。柴钱早已留在托管账里。
+      actions: [carry_kitchen_fuel_receive]
+      places: [river_kitchen]
+      related: [cook_own]
+    - behavior: delegate_farm_small
+      group: business
+      label: 荀莲替你做一炉公仓饭
+      button: 留 235 分并授权
+      purpose: 材料 110、厨工 100、管事 25。水庭确认缺粮后预留 280 分，实交八份才到账，一炉净回 45 分。仓位不足会等候。
+      actions: [delegate_farm_small]
+      places: [river_kitchen]
+      related: [sell_own_meals]
     - behavior: forge_shift
       group: earn
       label: 给旧站打一班修具，领工钱
@@ -356,16 +519,6 @@ ui:
       actions: [buy_reed_fuel]
       places: [reed_bank]
       related: [upgrade_kiln]
-    - behavior: build_clinic_path
-      group: build
-      label: 铺药圃到诊所的便道
-      button: 开工铺诊所便道
-      purpose: 以前送草药要绕经河滩、广场和驿舍。修好后，送药的居民和你都能走田埂近路。
-      actions: [build_clinic_path]
-      places: [reed_fields]
-      done_when: world.clinic_path == 1
-      receipt: 新便道已加入地图。下次从药圃去诊所，可以走新增的那条路。
-      related: [buy_tool]
     - behavior: build_canal
       group: build
       label: 给药圃引水
@@ -376,19 +529,6 @@ ui:
       done_when: world.canal_upgrade == 1
       receipt: 引水渠已接通。每日原水够用时，药圃会多收到灌溉水。
       related: [buy_tool]
-    - behavior: restore_gate
-      group: build
-      label: 修通北棚到石湾的货门
-      button: 开工修货门
-      purpose: 经常去石湾时，可以付费走货门省时。陆路仍可免费通行，门费存进维修专款。
-      actions: [restore_gate]
-      places: [north_shed]
-      crossing: use_gate
-      usual_label: 陆路
-      crossing_label: 货门
-      done_when: world.gate_status >= 1 and world.lane_closed == 0
-      receipt: 地图已开放货门通道。以后想省时间，可选付费穿门。
-      related: [buy_tool, ship_again]
     - behavior: build_inn
       group: build
       label: 给自家驿舍加长租床
@@ -750,7 +890,7 @@ ui:
       location: river_kitchen
       opened: farm_open
       cost: 80
-      description: 按订单开炉，也可以卖给水庭。把资金存入经营账后能委托荀莲。
+      description: 炉上做好温饭，可以送水庭公仓或南巷柜台。留下周转金，荀莲能照公仓缺口接班。
       metrics:
       - {label: 已到账, property: farm_gross, suffix: ' 分'}
       - {label: 经营现金, property: holding_farm_cash, suffix: ' 分'}
@@ -761,27 +901,42 @@ ui:
       build: {id: lease_stove, label: 租河滩炉位 · 80 分}
       actions:
       - {id: cook_own, label: 自己开炉备餐}
-      - {id: serve_first, label: 把首批六份温饭交给邻居}
+      - {id: serve_first, label: 把首批六份温饭交给邻居, hide_when: first_food}
       - {id: sell_own_meals, label: 去水庭卖四份饭 · 140 分}
+      - {id: sell_inn_meals, label: 去南巷卖两份饭 · 80 分}
+      - {id: reserve_inn_meals, label: 与何风谈预支 · 先收 60 分, hide_when: farm_inn_remaining}
+      - {id: deliver_inn_meals, label: 交四份饭收 100 分尾款, show_when: farm_inn_remaining}
+      - {id: refund_inn_meals, label: 退还何风的预支, group: staff, show_when: farm_inn_remaining}
+      - {id: delegate_farm_small, label: 留 235 分并授权荀莲, group: staff, hide_when: farm_managed}
+      - {id: fund_farm_small, label: 存入一炉周转金 · 235 分, group: staff}
       - {id: fund_farm, label: 存入 470 分经营金, group: staff}
       - {id: draw_farm, label: 取出 100 分, group: staff}
       - {id: hire_manager, label: 委托荀莲代管炊坊, group: staff, hide_when: farm_managed}
       - {id: pause_manager, label: 暂停炊坊接新单, group: staff, show_when: farm_managed}
       - {id: cancel_commission, label: 撤回未开工的炊坊委托, group: staff, show_when: farm_buyer_escrow}
+      - {id: cancel_commission_small, label: 撤回未开工的一炉委托, group: staff, when_values: {property: farm_manager_escrow, values: [25]}}
       - {id: upgrade_kiln, label: 把炊坊改成一炉十份, group: expansion, hide_when: kiln_upgrade}
       - {id: promote_cook, label: 请荀莲做正式管事, group: expansion, hide_when: cook_promotion}
       management:
         property: farm_managed
         label: 荀莲受托
-        detail: 每一班先锁定两炉饭的资金与材料。实际结算后发五十分工钱。
+        detail: 小班留 235 分，实交八份结 280 分；两炉单留 470 分。管事费在饭入仓后结清。
       desk:
         groups: [{id: main, label: 开炉与交货}, {id: staff, label: 管事与转账}, {id: expansion, label: 改造}]
         notes:
         - {when: world.public_food > 12, text: 公仓现有饭食够用，暂时不收自营炊坊的饭。}
-        - {when: world.farm_managed == 1 and world.public_food > 8, text: 荀莲已经受托。等公仓缺粮才接下一份代做订单。}
+        - {when: world.farm_managed == 1 and world.public_food > 12, text: 荀莲已经受托。等公仓缺粮才接下一份代做订单。}
+        - {when: world.farm_inn_remaining == 100, text: 已预领南巷 60 分。四份饭入柜后收 100 分尾款，或退还预支结清欠款。}
+        milestones:
+        - {when: world.first_food == 1, label: 第一炉交付, next: 先完成早班邻居的预购。}
+        - {when: world.manager_shifts >= 1, label: 荀莲独立交单, next: 留 235 分并授权，等荀莲把饭送进水庭。}
+        - {when: world.kiln_upgrade == 1, label: 新灶扩为十份, next: 准备修具、柴和工钱扩炉。}
         ledger:
           town.food_delivered: {label: 饭食交割, amount: paid, actions: [serve_first, cook_and_serve_first, sell_own_meals]}
-          town.management_settled: {label: 代做订单净利, amount: profit, actions: [close_commission]}
+          town.inn_meal_sale: {label: 南巷柜台到账, amount: balance, buyer: buyer_id}
+          town.inn_meal_order: {label: 收到预支，待交货, amount: advance, buyer: buyer_id}
+          town.inn_meal_refund: {label: 退还预支, amount: refunded, buyer: buyer_id, expense: true}
+          town.management_settled: {label: 代做订单净利, amount: profit, actions: [close_commission, close_commission_small]}
     - id: freight
       name: 北棚货运
       location: north_shed
@@ -802,7 +957,8 @@ ui:
       - {id: sell_regular_ore, label: 把这车矿卖到石湾}
       - {id: fund_freight, label: 存入 445 分经营金, group: staff}
       - {id: draw_freight, label: 取出 100 分, group: staff}
-      - {id: hire_hauler, label: 委托北棚班组接整车矿单, group: staff, hide_when: haul_managed}
+      - {id: hire_hauler, label: 委托北棚班组按预算接矿单, group: staff, hide_when: haul_managed}
+      - {id: delegate_freight_small, label: 留 115 分，请阮生接小车, group: staff}
       - {id: pause_hauler, label: 暂停北棚接新单, group: staff, show_when: haul_managed}
       - {id: approve_haul_refund, label: 退货并给车夫 30 分回程工钱, group: staff, show_when: haul_buyer_escrow}
       - {id: open_credit, label: 请白砾用履约记录为这一车担保}
@@ -815,9 +971,13 @@ ui:
       management:
         property: haul_managed
         label: 白砾领班
-        detail: 石湾托管货款、北棚备足矿和费用后，班组才会接整车单。
+        detail: 两份矿的小车需 115 分，整车需 445 分。石湾托管货款、北棚备足矿和费用后才装车。
       desk:
         groups: [{id: main, label: 交货与担保}, {id: staff, label: 班组与转账}, {id: expansion, label: 货门}]
+        milestones:
+        - {when: world.first_freight == 1, label: 首车过秤, next: 到石湾完成一车实际交割。}
+        - {event: town.ore_delivered, actions: [haul_receive, haul_small_receive], label: 班组独立运货, next: 给阮生留工钱和货款，等石湾验收。}
+        - {when: world.gate_status >= 1, label: 石湾货门修通, next: 修好货门，让班组多一条可用路线。}
         notes:
         - {when: world.bay_cash < 130, text: 石湾货栈连两份矿的货款都不够。先等修具回款，或安排其他工班。}
         - {when: world.bay_cash >= 130 and world.bay_cash < 520, text: 石湾还有钱付两份矿。已授权且资金够时，北棚可用小车接这一批。}
@@ -863,6 +1023,10 @@ ui:
         detail: 店账有钱、供方有货时，何风会替你补缺的饭或水。每补一份结五分工钱。
       desk:
         groups: [{id: main, label: 营业方案}, {id: staff, label: 库存与管事}, {id: account, label: 钱柜与扩建}]
+        milestones:
+        - {event: town.stay_settled, label: 首夜两位客人结账, next: 等两位预订旅客实际入住后再结账。}
+        - {when: world.inn_paid_stays >= 1, label: 柜台接到新散客, next: 备好所选价牌所需的饭水，等客人退房付款。}
+        - {when: world.inn_upgrade == 1, label: 长租屋开门, next: 准备材料，把储物室改成两个长期床位。}
         notes:
         - {when: world.first_stay == 0, text: 先结清或释放首夜两张床，再把价牌挂到门口招揽新客。}
         - {when: world.first_stay >= 1 and world.inn_guest_water == 0, text: 客人就算走到门口也得有水才能入住。补一份水，或让何风用店账采购。}
@@ -873,6 +1037,10 @@ ui:
           town.guest_arrived: {label: 房费入账, amount: paid}
           town.inn_restocked: {label: 补货及工钱, amount: cost, expense: true}
   chronicle_events:
+  - route.used
+  - town.inn_meal_sale
+  - town.inn_meal_order
+  - town.inn_meal_refund
   - town.inn_policy
   - town.inn_restocked
   - town.hunt_completed
@@ -916,6 +1084,10 @@ ui:
     - {place: 南巷驿舍, when: world.inn_open == 1 and world.guest_deposits < 2, text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。}
     - {place: 北棚货场, when: world.gate_status == 0, text: 旧货门待修，去石湾请走陆路。}
     events:
+      route.used: 邻居走了新便道
+      town.inn_meal_sale: 何风验收温饭
+      town.inn_meal_order: 何风预支下一单
+      town.inn_meal_refund: 南巷退还预支
       town.plot_sale: 门前铺面收款
       town.plot_built: 门前店面完工
       town.bay_tools_settled: 石湾修具到达芦岸
@@ -954,9 +1126,14 @@ ui:
     inn_start: {}
     town_assembly: {}
     town_agenda: {}
-    farm_follow: {}
-    freight_follow: {}
-    inn_follow: {}
+    farm_follow:
+      locations: [river_kitchen, water_court]
+      pending_property: farm_inn_remaining
+      blocker: 你在这里开的灶还在。看看两位买家的条件，或去经营页留下一班料钱。
+      compare_label: 比较买家与代班
+      compare: [sell_inn_meals, sell_own_meals, reserve_inn_meals, delegate_farm_small]
+    freight_follow: {locations: [north_shed, stone_bay], blocker: 可从经营页看石湾预算、班组和现有货位。}
+    inn_follow: {locations: [south_inn], blocker: 看柜台库存、价牌和空床，再决定要不要让何风准备下一班。, compare_label: 比较两种价牌, compare: [inn_offer_budget, inn_offer_full]}
     across_town: {}
     town_work: {}
     public_works: {}
