@@ -5,6 +5,7 @@ import json
 import sqlite3
 from typing import Any
 
+from ...behavior.bindings import expand_behavior_binding
 from ..store import json_dumps
 
 
@@ -223,7 +224,8 @@ class EntitiesRepository:
         if table not in {"action_def", "bt_def", "recipe_def", "capability_def"}:
             raise ValueError(f"unsupported definition table: {table}")
         rows = self.store.connection.execute(f"SELECT data_json FROM {table} ORDER BY id").fetchall()
-        return [json.loads(row["data_json"]) for row in rows]
+        decoded = [json.loads(row["data_json"]) for row in rows]
+        return [expand_behavior_binding(row) for row in decoded] if table == "bt_def" else decoded
 
     def get_generated_actions(self) -> list[dict[str, Any]]:
         return [json.loads(row[0]) for row in self.store.connection.execute(

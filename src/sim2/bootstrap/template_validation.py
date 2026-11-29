@@ -356,10 +356,20 @@ class _TemplateChecks:
             host = place.get("host")
             if host and (not isinstance(host, str) or host not in self.agent_ids):
                 self.errors.append(f"street_scene.places.{location_id} references an unknown resident")
-            if not isinstance(place.get("stocks", []), list) or any(
-                not isinstance(stock, str) or stock not in stock_ids for stock in place.get("stocks", [])
-            ):
+            stocks = place.get("stocks", [])
+            if not isinstance(stocks, list):
                 self.errors.append(f"street_scene.places.{location_id} needs known resources in stocks")
+            else:
+                for stock in stocks:
+                    stock_id = stock.get("id") if isinstance(stock, dict) else stock
+                    if not isinstance(stock_id, str) or stock_id not in stock_ids:
+                        self.errors.append(f"street_scene.places.{location_id} needs known resources in stocks")
+                    elif isinstance(stock, dict):
+                        condition = stock.get("when")
+                        if not isinstance(condition, str) or not condition:
+                            self.errors.append(f"street_scene.places.{location_id} stock {stock_id} needs a condition")
+                        else:
+                            self.check_expression(condition, f"street_scene.places.{location_id} stock {stock_id}")
             highlights = place.get("highlights", [])
             if not isinstance(highlights, list):
                 self.errors.append(f"street_scene.places.{location_id} highlights must be a list")
@@ -659,6 +669,9 @@ class _TemplateChecks:
 
     def check_agents(self) -> None:
         errors = self.errors
+        routines = self.rules.get("resident_routines")
+        if routines is not None:
+            self.check_resident_routines(routines)
         for agent in self.collections["agents"]:
             state = agent.get("initial_state") if isinstance(agent.get("initial_state"), dict) else {}
             for field in ("name", "role", "ultimate_goal", "initial_state", "initial_bt_ids", "needs", "inventory"):
@@ -692,6 +705,37 @@ class _TemplateChecks:
                     continue
                 if self.attribute_ids and key not in self.attribute_ids:
                     errors.append(f"agent {agent.get('id')} has undeclared state attribute {key}")
+
+    def check_resident_routines(self, routines: Any) -> None:
+        if not isinstance(routines, dict) or not all(isinstance(routines.get(key), dict)
+                                                       for key in ("groups", "profiles", "members")):
+            self.errors.append("resident_routines needs groups, profiles and members")
+            return
+        groups, profiles, members = (routines[key] for key in ("groups", "profiles", "members"))
+        leaves = self.behavior_ids - {row["id"] for row in self.collections["behavior_trees"]
+                                      if row.get("id") and row.get("controller_only")}
+        default = routines.get("default")
+        if not isinstance(default, str) or default not in profiles:
+            self.errors.append("resident_routines requires a default profile")
+        for name, refs in groups.items():
+            if not isinstance(refs, list) or any(not isinstance(ref, str) or ref not in leaves for ref in refs):
+                self.errors.append(f"resident_routines group {name} must list existing activities")
+        for name, profile in profiles.items():
+            if (not isinstance(profile, dict) or not isinstance(profile.get("activities"), list)
+                    or type(profile.get("idle_minutes")) is not int or profile["idle_minutes"] < 1):
+                self.errors.append(f"resident_routines profile {name} needs ordered activities and a positive wait")
+                continue
+            for part in profile["activities"]:
+                if isinstance(part, str) and part in leaves:
+                    continue
+                if isinstance(part, dict) and isinstance(part.get("group"), str) and part["group"] in groups:
+                    continue
+                if isinstance(part, dict) and isinstance(part.get("action"), str) and part["action"] in self.action_ids:
+                    continue
+                self.errors.append(f"resident_routines profile {name} has unknown activity or group")
+        for actor, profile in members.items():
+            if actor not in self.agent_ids or not isinstance(profile, str) or profile not in profiles:
+                self.errors.append(f"resident_routines member {actor} must refer to a resident and profile")
 
     # ------------------------------------------------------------------ recipes
 

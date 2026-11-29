@@ -136,6 +136,8 @@ def _behavior_items(store: Any) -> list[dict[str, Any]]:
         for action in store.repositories.entities.get_definitions("action_def")
     }
     for behavior in store.repositories.entities.get_definitions("bt_def"):
+        if behavior.get("controller_only"):
+            continue
         operations = []
         for field in ("authorization_operation", "authorization_decision"):
             value = behavior.get(field)

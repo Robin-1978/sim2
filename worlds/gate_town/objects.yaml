@@ -31,3 +31,37 @@ objects:
 - {id: parcel_workshop_ore, name: 在途修具台矿袋, type: item, initial_state: {}}
 - {id: commission_parcel, name: 已验成本的在途饭, type: item, initial_state: {}}
 - {id: credit_ore, name: 白砾担保的矿, type: item, initial_state: {}}
+- id: board
+  name: 晾干木板
+  type: item
+  initial_state: {}
+- id: inn_bench
+  name: 木长凳
+  type: item
+  initial_state: {}
+- id: inn_locker
+  name: 带锁货柜
+  type: item
+  initial_state: {}
+- id: inn_washstand
+  name: 布帘洗漱台
+  type: item
+  initial_state: {}
+- id: inn_lantern
+  name: 木纹灯牌
+  type: item
+  initial_state: {}
+- id: thermal_urn
+  name: 保温茶桶
+  type: item
+  initial_state: {}
+- id: thermal_urn_notes
+  type: archive
+  name: 旧站茶桶试烧记录
+  initial_state:
+    location_id: old_workshop
+    readable: true
+  research_required: 1
+  research_discoveries:
+  - id: researched:thermal_urn_notes:insulation
+    fact: 旧站试烧后确认，木桶的夹层能留热。同一束柴可服务两份净水，耗水仍为两份。

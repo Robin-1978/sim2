@@ -1,4 +1,9 @@
 emergent_source_event_types:
+- research.completed
+- town.inn_day_service
+- town.inn_craft_learned
+- town.urn_adopted
+- town.kitchen_tea_sale
 - route.used
 - director.plan.completed
 - town.plot_sale
@@ -35,6 +40,11 @@ emergent_source_event_types:
 - definition.registered
 - story.beat.completed
 context_events:
+- research.completed
+- town.inn_day_service
+- town.inn_craft_learned
+- town.urn_adopted
+- town.kitchen_tea_sale
 - route.used
 - director.plan.completed
 - town.plot_sale

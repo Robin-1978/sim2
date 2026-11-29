@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from scripts import audit_gate_town
+from sim2.agents.tool_executor import AgentToolExecutor
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
@@ -17,6 +18,7 @@ from sim2.intents.models import BehaviorIntent
 from sim2.llm.config import ProviderConfig
 from sim2.llm.gateway import OpenAICompatibleProvider
 from sim2.llm.request_budget import ModelRequestBudgetExhausted, model_request, model_request_available
+from sim2.prompting.renderer import render_context_with_metrics
 from sim2.simulation.runner import SimulationRunner
 from sim2.world.market import market_quote
 from sim2.world.navigation import route_minutes
@@ -103,7 +105,13 @@ def test_opening_recommends_the_same_business_and_shows_its_progress(town, openi
     other_openings = {"food_start", "freight_start", "inn_start"} - {goal}
     assert not other_openings.intersection(row["id"] for row in view["goals"])
     steps = view["holding_reports"][holding]["milestones"]
-    assert [step["done"] for step in steps] == [holding != "inn", False, False]
+    if holding == "inn":
+        assert [step["label"] for step in steps] == [
+            "首夜两位客人结账", "白天有一笔真实成交", "旧站保温工艺", "长租屋开门",
+        ]
+        assert all(not step["done"] for step in steps)
+    else:
+        assert [step["done"] for step in steps] == [True, False, False]
     if holding == "farm":
         assert "behavior:sell_inn_meals" in view["goals"][0]["ready_behavior_refs"]
         assert view["street_scene"]["highlights"][0]["label"] == "河边的灶已经开火"
@@ -405,6 +413,238 @@ def test_inn_clears_only_when_both_customers_actually_arrive(town: ControlServic
     start(town, "close_first_stay")
     assert finish(town)["inventory"]["coin"] == 610
     assert cash_total(town) == 20000
+
+
+def inn_choice(town: ControlService, behavior: str, entry: str) -> dict:
+    start(town, behavior, parameters={"entry_id": entry})
+    return finish(town)
+
+
+def stage_inn_actor(
+    town: ControlService, actor: str, location: str, supplies: dict | None = None, *, rested: bool = False,
+) -> None:
+    store = town.platform.store
+    with store.transaction():
+        person = store.repositories.entities.get_agent(actor)
+        person["initial_state"].update(location_id=location, stamina=96 if rested else 72)
+        person["needs"].update(hydration=96 if rested else 60, satiety=96 if rested else 78)
+        person["inventory"].update(supplies or {})
+        store.repositories.entities.update_agent(actor, person)
+
+
+def test_day_counter_pays_for_a_real_bench_before_night(town: ControlService) -> None:
+    start(town, "open_inn")
+    finish(town)
+    opened = inn_choice(town, "inn_operate", "open_day")
+    assert opened["inventory"]["coin"] == 410
+    assert opened["world_properties"]["inn_day_water"] == 1
+    town.platform.run(55, providers={})
+    settled = town.player_view(PLAYER)
+    props = settled["world_properties"]
+    receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.inn_day_service"])
+    assert 0 < receipt["world_minute"] < 360 and receipt["paid"] == 35
+    assert props["inn_day_water"] == 0 and props["inn_day_visits"] == 1
+    assert props["holding_inn_cash"] == 35
+    assert (props["inn_guest_water"], props["inn_guest_food"], props["guest_deposits"]) == (2, 2, 0)
+    assert inn_choice(town, "inn_fittings", "buy_bench")["inventory"]["inn_bench"] == 1
+    placed = inn_choice(town, "inn_fittings", "place_bench_hall")
+    assert placed["world_properties"]["holding_inn_cash"] == 5
+    assert (placed["world_properties"]["inn_bench_position"], placed["world_properties"]["inn_day_seats"]) == ("hall", 2)
+    assert placed["inventory"].get("inn_bench", 0) == 0
+    assert inn_choice(town, "inn_fittings", "move_bench_window")["world_properties"]["inn_bench_position"] == "window"
+    removed = inn_choice(town, "inn_fittings", "remove_bench")
+    assert removed["inventory"]["inn_bench"] == 1
+    assert removed["world_properties"]["inn_day_seats"] == 1
+    assert cash_total(town) == 20000
+
+
+def test_inn_seats_and_locker_are_held_until_the_customer_finishes(town: ControlService) -> None:
+    start(town, "open_inn")
+    finish(town)
+    stage_inn_actor(town, PLAYER, "south_inn", {"inn_locker": 1, "inn_bench": 1})
+    inn_choice(town, "inn_operate", "open_day")
+    inn_choice(town, "inn_operate", "buy_day_water")
+    inn_choice(town, "inn_fittings", "place_bench_hall")
+    blocked = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:inn_fittings",
+                               "parameters": {"entry_id": "place_locker_hall"}})
+    assert blocked["status"] == "rejected"
+    inn_choice(town, "inn_fittings", "place_locker_door")
+    customers = ("grocer_luxian", "wood_wuzhi")
+    for actor in (*customers, "carrier_ruansheng"):
+        stage_inn_actor(town, actor, "south_inn", {"water": 1})
+        start(town, "visit_inn_day", actor)
+        town.platform.step()
+    props = town.platform.store.repositories.metadata.world_properties()
+    assert props["inn_day_seats"] == props["inn_lockers"] == 0
+    assert town.platform.store.repositories.entities.get_agent("carrier_ruansheng")["inventory"].get("water", 0) == 0
+    for entry in ("remove_bench", "move_bench_window", "remove_locker", "move_locker_counter"):
+        rejected = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:inn_fittings",
+                                    "parameters": {"entry_id": entry}})
+        assert rejected["status"] == "rejected"
+    for actor in (*customers, "carrier_ruansheng"):
+        result = finish(town, actor)
+    props = result["world_properties"]
+    assert props["inn_day_seats"] == 2 and props["inn_lockers"] == 1
+    assert props["holding_inn_cash"] == 100
+    assert town.platform.store.repositories.entities.get_agent("carrier_ruansheng")["inventory"]["water"] == 1
+
+
+def test_inn_day_restock_pays_host_and_supplier_without_touching_night_stores(town: ControlService) -> None:
+    start(town, "open_inn")
+    finish(town)
+    start(town, "hire_inn_host")
+    finish(town)
+    inn_choice(town, "inn_operate", "open_day")
+    stage_inn_actor(town, "grocer_luxian", "south_inn")
+    start(town, "visit_inn_day", "grocer_luxian")
+    before = finish(town, "grocer_luxian")["world_properties"]
+    staff = "host_hefeng"
+    stage_inn_actor(town, staff, "water_court", rested=True)
+    store = town.platform.store
+    wage_before = store.repositories.entities.get_agent(staff)["inventory"]["coin"]
+    intent = BehaviorIntent.from_json({"behavior_ref": "resident_routine"}, actor_id=staff)
+    assert town.platform.submit_behavior(intent, configured_routine=True)["status"] == "accepted"
+    after = finish(town, staff)["world_properties"]
+    assert before["inn_day_water"] == 0 and after["inn_day_water"] == 1
+    assert after["holding_inn_cash"] == before["holding_inn_cash"] - 15
+    assert after["coop_cash"] == before["coop_cash"] + 10
+    assert store.repositories.entities.get_agent(staff)["inventory"]["coin"] == wage_before + 5
+    assert (after["inn_guest_water"], after["inn_guest_food"], after["first_stay"]) == (2, 2, 0)
+
+
+def test_washstand_expands_night_offer_and_reserves_extra_water(town: ControlService) -> None:
+    start(town, "open_inn")
+    finish(town)
+    stage_inn_actor(town, PLAYER, "south_inn", {"inn_washstand": 1})
+    inn_choice(town, "inn_fittings", "place_wash_window")
+    visitor = "grocer_luxian"
+    stage_inn_actor(town, visitor, "south_inn")
+    store = town.platform.store
+    with store.transaction():
+        person = store.repositories.entities.get_agent(visitor)
+        person["needs"]["satiety"] = 40
+        store.repositories.entities.update_agent(visitor, person)
+        store.repositories.metadata.set("world_minute", 640)
+        town.platform._services["tick"].set_world_property("first_stay", 1)
+        town.platform._services["tick"].set_world_property("inn_beds", 2)
+    before = store.repositories.metadata.world_properties()
+    wallet = store.repositories.entities.get_agent(visitor)["inventory"]["coin"]
+    start(town, "stay_at_player_inn", visitor)
+    town.platform.step()
+    reserved = store.repositories.metadata.world_properties()
+    assert reserved["inn_wash_slot"] == 0 and reserved["inn_guest_water"] == before["inn_guest_water"] - 2
+    blocked = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:inn_fittings",
+                               "parameters": {"entry_id": "remove_wash"}})
+    assert blocked["status"] == "rejected"
+    after = finish(town, visitor)["world_properties"]
+    assert after["inn_wash_slot"] == 1 and after["inn_beds"] == before["inn_beds"]
+    assert store.repositories.entities.get_agent(visitor)["inventory"]["coin"] == wallet - 115
+    assert after["holding_inn_cash"] == before["holding_inn_cash"] + 115
+
+
+def test_inn_research_and_two_urns_change_actual_production_and_trade(town: ControlService) -> None:
+    start(town, "open_inn")
+    finish(town)
+    stage_inn_actor(town, PLAYER, "south_inn", {"fuel": 3, "water": 4, "cloth": 2, "repair_kit": 2, "board": 2})
+    before_study = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:study_inn_thermal"})
+    assert before_study["status"] == "rejected"
+    inn_choice(town, "inn_operate", "open_day")
+    inn_choice(town, "inn_operate", "buy_day_water")
+    for actor in ("grocer_luxian", "wood_wuzhi"):
+        stage_inn_actor(town, actor, "south_inn")
+        start(town, "visit_inn_day", actor)
+        finish(town, actor)
+    before = inn_choice(town, "inn_operate", "brew_one")
+    assert before["world_properties"]["inn_day_tea"] == 1
+    start(town, "study_inn_thermal")
+    learned = finish(town)
+    assert learned["world_properties"]["inn_thermal_tech"] == 1
+    assert learned["inventory"]["fuel"] == before["inventory"]["fuel"] - 1
+    assert learned["inventory"]["coin"] == before["inventory"]["coin"] - 35
+    receipts = town.platform.store.repositories.events
+    assert receipts.recent_events_by_types(["research.completed"], actor_id=PLAYER)
+    for _ in range(2):
+        built = inn_choice(town, "inn_workshop", "make_urn")
+    assert built["inventory"]["thermal_urn"] == 2
+    assert all(built["inventory"].get(item, 0) == 0 for item in ("board", "cloth", "repair_kit"))
+    start(town, "travel", parameters={"location_id": "south_inn"})
+    finish(town)
+    inn_choice(town, "inn_fittings", "place_urn_counter")
+    upgraded = inn_choice(town, "inn_operate", "brew_two")
+    assert upgraded["world_properties"]["inn_day_tea"] == 3
+    assert upgraded["inventory"]["fuel"] == 0 and upgraded["inventory"]["water"] == 1
+    inn_choice(town, "inn_operate", "close_day")
+    start(town, "travel", parameters={"location_id": "river_kitchen"})
+    finish(town)
+    sold = inn_choice(town, "inn_workshop", "sell_urn_kitchen")
+    assert sold["world_properties"]["kitchen_urn_installed"] == 1
+    assert sold["inventory"]["coin"] == upgraded["inventory"]["coin"] + 230
+    assert "kitchen_tea" in {item["id"] for item in sold["nearby_entities"]}
+    chef = "cook_xunlian"
+    stage_inn_actor(town, chef, "river_kitchen", rested=True)
+    intent = BehaviorIntent.from_json({"behavior_ref": "resident_routine"}, actor_id=chef)
+    assert town.platform.submit_behavior(intent, configured_routine=True)["status"] == "accepted"
+    restocked = finish(town, chef)["world_properties"]
+    assert restocked["kitchen_tea"] == 2
+    assert restocked["kitchen_water"] == sold["world_properties"]["kitchen_water"] - 2
+    assert restocked["kitchen_fuel"] == sold["world_properties"]["kitchen_fuel"] - 1
+    inn_closed = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:inn_operate",
+                                  "parameters": {"entry_id": "close_day"}})
+    assert inn_closed["status"] == "rejected"
+    stage_inn_actor(town, "clerk_xuwen", "river_kitchen")
+    start(town, "visit_inn_day", "clerk_xuwen")
+    traded = finish(town, "clerk_xuwen")["world_properties"]
+    assert traded["kitchen_tea"] == 1 and traded["kitchen_cash"] == restocked["kitchen_cash"] + 45
+    assert cash_total(town) == 20000
+
+
+def test_gate_town_shares_routines_and_bounds_model_action_context(town: ControlService) -> None:
+    store = town.platform.store
+    actors = {row["id"]: row for row in store.repositories.entities.list_agents() if row["id"] != PLAYER}
+    assert len(actors) == 26
+    assert {row["routine_bt_id"] for row in actors.values()} == {"resident_routine"}
+    explicit, bindings = store.connection.execute(
+        "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
+        "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
+    ).fetchone()
+    assert (explicit, bindings) == (17, 178)
+    for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
+        context = town.platform.decision_view(agent)
+        prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)
+        section = prompt.split("<executable_behaviors>", 1)[1].split("</executable_behaviors>", 1)[0]
+        assert context["behavior_prompt_limit"] == 8
+        assert "resident_routine" not in section and "steps:" not in section
+        shortlist = section.count("<behavior>") + section.count("\n      - ")
+        if "<blocked_behaviors>" in prompt:
+            blocked = prompt.split("<blocked_behaviors>", 1)[1].split("</blocked_behaviors>", 1)[0]
+            shortlist += blocked.count("\n    - choice:")
+        assert 0 < shortlist <= 8
+        assert len(section) < 3200
+    tools = AgentToolExecutor(town.platform, role="agent_decision", actor_id="freight_broker")
+    first = tools.execute("query_behavior_catalog", {"limit": 12})
+    second = tools.execute("query_behavior_catalog", {"offset": first["next_offset"]})
+    assert len(first["behaviors"]) == len(second["behaviors"]) == 8
+    assert first["behaviors"] != second["behaviors"]
+    assert all("steps" not in row for row in first["behaviors"] + second["behaviors"])
+    assert tools.execute("query_behavior_catalog", {"query": "居民日常排班"})["matched"] == 0
+    intent = BehaviorIntent.from_json({"behavior_ref": "resident_routine"}, actor_id="grocer_luxian")
+    assert town.platform.submit_behavior(intent)["status"] == "rejected"
+
+
+def test_gate_town_wakes_god_after_one_unchanged_structural_window(town: ControlService) -> None:
+    store = town.platform.store
+    observe = town.platform._services["stagnation"].emit_stagnation_signal
+    with store.transaction():
+        store.repositories.metadata.set("world_minute", 2880)
+        assert observe(2880) is None
+        store.repositories.metadata.set("world_minute", 5760)
+        signal = observe(5760)
+        assert signal is not None
+        assert observe(5761) is None
+    tasks = [row for row in town.platform.ready_evolution_tasks() if row["role"] == "god"]
+    evidence = [event for row in tasks for event in row["source_events"] if event["event_id"] == signal]
+    assert len(evidence) == 1
+    assert evidence[0]["event_type"] == "world.stagnation"
 
 
 def test_expired_inn_reservations_refund_guests_and_release_beds(town: ControlService) -> None:
@@ -1258,7 +1498,8 @@ def test_becoming_too_poor_for_a_whole_truck_still_allows_two_ore(town, return_c
     if return_cargo:
         with store.transaction():
             tick.set_world_property("bay_ore", 23)
-    start(town, "routine_carrier_ruansheng", carrier)
+    intent = BehaviorIntent.from_json({"behavior_ref": "resident_routine"}, actor_id=carrier)
+    assert platform.submit_behavior(intent, configured_routine=True)["status"] == "accepted"
     after = finish(town, carrier)["world_properties"]
     assert after["haul_small_buyer"] == after["haul_small_cost"] == 0
     assert after["freight_slots"] == 1

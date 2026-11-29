@@ -305,7 +305,19 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
         return direct if direct > 0 else support * 0.8
 
     behaviors = sorted(behaviors, key=lambda item: -priority(item)) if urgency else list(behaviors)
+    limit = context.get("behavior_prompt_limit")
+    compact = type(limit) is int and limit > 0
+    omitted = 0
+    if compact:
+        omitted = max(0, len(behaviors) - limit)
+        behaviors = behaviors[:limit]
     full_count = max(1, int(context.get("behavior_full_choices", 5) or 5))
+    compact_fields = {
+        "summary": 100, "target": 70, "parameters": 90, "parameter_options": 120,
+        "time": 30, "cost": 70, "impact": 90,
+    }
+    if compact:
+        full_count = min(full_count, 3)
     # The view already contains only Platform-validated executable BTs.
     # Reflection receives outcomes and the registered Action vocabulary,
     # not an unrelated planning catalog or a misleading instruction to
@@ -314,6 +326,8 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
         lines.append("    <behavior>")
         previous_values: dict[str, str] = {}
         for label in ("name", "summary", "purpose", "when", "requires", "target", "parameters", "parameter_options", "steps", "time", "cost", "impact", "success", "failure", "interrupt", "cooldown_minutes", "tags", "goal_tags", "drive_tags", "supports_drive_tags"):
+            if compact and label not in compact_fields:
+                continue
             value = behavior.get(label)
             if value:
                 if label == "parameter_options" and isinstance(value, dict):
@@ -327,7 +341,8 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
                         if names:
                             rendered_options.append(f"{name}: " + ", ".join(names[:8]))
                     if rendered_options:
-                        lines.append("      parameter_options: " + "; ".join(rendered_options))
+                        options = "; ".join(rendered_options)
+                        lines.append("      parameter_options: " + (options[:compact_fields[label]] if compact else options))
                     continue
                 if isinstance(value, list):
                     value = "; ".join(str(item) for item in value)
@@ -355,7 +370,7 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
                 if label == "impact" and value_text.startswith("Platform applies configured") and "; " not in value_text:
                     continue
                 previous_values[label] = value_text
-                lines.append(f"      {label}: {value_text}")
+                lines.append(f"      {label}: {value_text[:compact_fields[label]] if compact else value_text}")
         lines.append(f"      choice: {behavior.get('choice') or behavior.get('name') or 'unnamed behavior'}")
         lines.append("    </behavior>")
     rest = behaviors[full_count:]
@@ -370,7 +385,7 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
             if behavior.get("time"):
                 parts.append(str(behavior.get("time")))
             need = behavior.get("when") or behavior.get("requires")
-            if need:
+            if need and not compact:
                 text = "; ".join(str(item) for item in need) if isinstance(need, list) else str(need)
                 parts.append(text[:110])
             tags = list(behavior.get("drive_tags") or []) + list(behavior.get("supports_drive_tags") or [])
@@ -378,10 +393,14 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
                 parts.append("drives: " + ", ".join(str(item) for item in dict.fromkeys(tags))[:80])
             lines.append("      - " + " | ".join(parts))
         lines.append("    </more_behaviors>")
+    if omitted:
+        lines.append(f"    {omitted} further choices are available through query_behavior_catalog.")
     if not behaviors:
         lines.append("    - none; return wait")
     lines.append("  </executable_behaviors>")
     blocked = context.get("blocked_behaviors") or []
+    if compact:
+        blocked = blocked[:max(0, limit - len(behaviors))]
     if blocked:
         lines.append("  <blocked_behaviors>")
         lines.append("    A blocked behavior is visible so you can understand the obstacle. Attempt it only when attemptable is true; Platform will record a real denial.")
@@ -392,6 +411,8 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
                 f"{item.get('type')} ({item.get('message', '')})"
                 for item in reasons
             ) or "authorization unavailable"
+            if compact:
+                reason_text = reason_text[:140]
             lines.append(
                 f"    - choice: {behavior.get('choice') or behavior.get('name')}; "
                 f"attemptable: {str(bool(behavior.get('attemptable'))).lower()}; "

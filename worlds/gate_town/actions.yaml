@@ -6204,3 +6204,696 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
+- id: inn_day_drink
+  version: 1
+  verb: rest
+  description: 在南巷昼柜喝水歇脚
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role != 'player'
+  - world.inn_day_open == 1
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - actor.inventory.coin >= 35
+  - world.inn_day_water >= 1
+  - world.inn_day_seats >= 1
+  - (actor.need.hydration < 86 or actor.state.stamina <= 90)
+  duration:
+    minutes: 12
+  costs:
+    reserve:
+      coin: 35
+      inn_day_water: 1
+      inn_day_seats: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: holding_inn_cash
+    delta: 35
+  - type: world_resource_delta
+    resource_id: inn_day_seats
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_visits
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_gross
+    delta: 35
+  - type: need_delta
+    need: hydration
+    delta: 35
+  - type: attribute_delta
+    attribute: stamina
+    delta: 18
+  - type: public_event
+    event: town.inn_day_service
+    summary: 昼柜已完成「在南巷昼柜喝水歇脚」，顾客实付 35 分。
+    data:
+      location_id: south_inn
+      paid: 35
+      service: inn_day_drink
+      units: 1
+  success:
+    condition: actor.alive
+    result: inn_day_drink
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_day_tea
+  version: 1
+  verb: rest
+  description: 在南巷喝一份热茶
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role != 'player'
+  - world.inn_day_open == 1
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - actor.inventory.coin >= 50
+  - world.inn_day_tea >= 1
+  - world.inn_day_seats >= 1
+  - (actor.need.hydration < 80 or actor.state.stamina <= 82)
+  duration:
+    minutes: 12
+  costs:
+    reserve:
+      coin: 50
+      inn_day_tea: 1
+      inn_day_seats: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: holding_inn_cash
+    delta: 50
+  - type: world_resource_delta
+    resource_id: inn_day_seats
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_visits
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_gross
+    delta: 50
+  - type: need_delta
+    need: hydration
+    delta: 42
+  - type: attribute_delta
+    attribute: stamina
+    delta: 27
+  - type: public_event
+    event: town.inn_day_service
+    summary: 昼柜已完成「在南巷喝一份热茶」，顾客实付 50 分。
+    data:
+      location_id: south_inn
+      paid: 50
+      service: inn_day_tea
+      units: 1
+  success:
+    condition: actor.alive
+    result: inn_day_tea
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_day_meal
+  version: 1
+  verb: rest
+  description: 到南巷昼柜吃一份简餐
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role != 'player'
+  - world.inn_day_open == 1
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - actor.inventory.coin >= 55
+  - world.inn_day_meals >= 1
+  - world.inn_day_seats >= 1
+  - (actor.need.satiety <= 65)
+  duration:
+    minutes: 12
+  costs:
+    reserve:
+      coin: 55
+      inn_day_meals: 1
+      inn_day_seats: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: holding_inn_cash
+    delta: 55
+  - type: world_resource_delta
+    resource_id: inn_day_seats
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_visits
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_gross
+    delta: 55
+  - type: need_delta
+    need: satiety
+    delta: 65
+  - type: attribute_delta
+    attribute: stamina
+    delta: 12
+  - type: public_event
+    event: town.inn_day_service
+    summary: 昼柜已完成「到南巷昼柜吃一份简餐」，顾客实付 55 分。
+    data:
+      location_id: south_inn
+      paid: 55
+      service: inn_day_meal
+      units: 1
+  success:
+    condition: actor.alive
+    result: inn_day_meal
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_day_luggage
+  version: 1
+  verb: trade
+  description: 寄放随身水囊并整理行李
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role != 'player'
+  - world.inn_day_open == 1
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - world.inn_locker_position != ''
+  - world.inn_lockers == 1
+  - actor.state.profession in ['carrier', 'broker', 'reed_broker', 'bay_broker']
+  - actor.inventory.coin >= 30
+  - actor.inventory.water >= 1
+  - actor.state.stamina <= 82
+  duration:
+    minutes: 15
+  costs:
+    reserve:
+      coin: 30
+      water: 1
+      inn_lockers: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: inventory_add
+    item: water
+    quantity: 1
+  - type: world_resource_delta
+    resource_id: inn_lockers
+    delta: 1
+  - type: world_resource_delta
+    resource_id: holding_inn_cash
+    delta: 30
+  - type: attribute_delta
+    attribute: stamina
+    delta: 20
+  - type: world_property_delta
+    property: inn_day_visits
+    delta: 1
+  - type: world_property_delta
+    property: inn_day_gross
+    delta: 30
+  - type: public_event
+    event: town.inn_day_service
+    summary: 来客寄放水囊整理行李，取回原物并付了 30 分。
+    data:
+      location_id: south_inn
+      paid: 30
+      service: luggage
+      units: 1
+  success:
+    condition: actor.alive
+    result: inn_day_luggage
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_staff_day_water
+  version: 1
+  verb: trade
+  description: 何风为昼柜补一份在售实物
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.id == 'host_hefeng'
+  - world.inn_managed == 1
+  - world.inn_day_open == 1
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - world.inn_day_water == 0
+  - world.holding_inn_cash >= 15
+  - world.water_stock >= 17
+  duration:
+    minutes: 6
+  costs:
+    reserve:
+      holding_inn_cash: 15
+      water_stock: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: inn_day_water
+    delta: 1
+  - type: world_resource_delta
+    resource_id: coop_cash
+    delta: 10
+  - type: inventory_add
+    item: coin
+    quantity: 5
+  - type: world_property_delta
+    property: inn_operating_cost
+    delta: 15
+  - type: public_event
+    event: town.inn_restocked
+    summary: 何风向真实供方补了白日柜台的一份物资，并领取 5 分工钱。
+    data:
+      location_id: south_inn
+      cost: 15
+      wage: 5
+      supply: inn_day_water
+  success:
+    condition: actor.alive
+    result: inn_staff_day_water
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_staff_day_meals
+  version: 1
+  verb: trade
+  description: 何风为昼柜补一份在售实物
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.id == 'host_hefeng'
+  - world.inn_managed == 1
+  - world.inn_day_open == 1
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - world.inn_day_meals_enabled == 1
+  - world.inn_day_meals == 0
+  - world.holding_inn_cash >= 40
+  - world.kitchen_meals >= 5
+  duration:
+    minutes: 6
+  costs:
+    reserve:
+      holding_inn_cash: 40
+      kitchen_meals: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: inn_day_meals
+    delta: 1
+  - type: world_resource_delta
+    resource_id: kitchen_cash
+    delta: 35
+  - type: inventory_add
+    item: coin
+    quantity: 5
+  - type: world_property_delta
+    property: inn_operating_cost
+    delta: 40
+  - type: public_event
+    event: town.inn_restocked
+    summary: 何风向真实供方补了白日柜台的一份物资，并领取 5 分工钱。
+    data:
+      location_id: south_inn
+      cost: 40
+      wage: 5
+      supply: inn_day_meals
+  success:
+    condition: actor.alive
+    result: inn_staff_day_meals
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: stay_inn_wash
+  version: 1
+  verb: rest
+  description: 住宿、吃饭并使用洗漱台
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'south_inn'
+  - actor.role != 'player'
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  - world.inn_offer == 0
+  - world.inn_beds >= 1
+  - world.inn_wash_slot == 1
+  - world.inn_guest_food >= 1
+  - world.inn_guest_water >= 2
+  - actor.inventory.coin >= 115
+  - (context.day_phase == 'dusk' or context.day_phase == 'night')
+  - (actor.need.satiety < 48 or actor.state.stamina < 55)
+  duration:
+    minutes: 90
+  costs:
+    reserve:
+      coin: 115
+      inn_beds: 1
+      inn_wash_slot: 1
+      inn_guest_food: 1
+      inn_guest_water: 2
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: holding_inn_cash
+    delta: 115
+  - type: world_resource_delta
+    resource_id: inn_beds
+    delta: 1
+  - type: world_resource_delta
+    resource_id: inn_wash_slot
+    delta: 1
+  - type: world_property_delta
+    property: inn_gross
+    delta: 115
+  - type: world_property_delta
+    property: inn_paid_stays
+    delta: 1
+  - type: world_property_delta
+    property: stay_season
+    delta: 1
+  - type: need_delta
+    need: satiety
+    delta: 75
+  - type: need_delta
+    need: hydration
+    delta: 60
+  - type: attribute_delta
+    attribute: stamina
+    delta: 50
+  - type: public_event
+    event: town.guest_arrived
+    summary: 这位住客用过热饭、洗漱台和两份晚水，离店结了 115 分。
+    data:
+      location_id: south_inn
+      paid: 115
+      service: wash
+      units: 1
+  success:
+    condition: actor.alive
+    result: stay_inn_wash
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: brew_kitchen_tea
+  version: 1
+  verb: craft
+  description: 荀莲用炊坊的新茶桶备两份茶
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.id == 'cook_xunlian'
+  - world.kitchen_urn_installed == 1
+  - world.kitchen_tea == 0
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - world.kitchen_water >= 2
+  - world.kitchen_fuel >= 1
+  duration:
+    minutes: 12
+  costs:
+    reserve:
+      kitchen_water: 2
+      kitchen_fuel: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: kitchen_tea
+    delta: 2
+  - type: public_event
+    event: town.tea_brewed
+    summary: 荀莲用新茶桶只烧一束柴，为炊坊备好两份茶。
+    data:
+      location_id: river_kitchen
+      units: 2
+      water: 2
+      fuel: 1
+  success:
+    condition: actor.alive
+    result: brew_kitchen_tea
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: drink_kitchen_tea
+  version: 1
+  verb: rest
+  description: 购买炊坊新做的热茶
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role != 'player'
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - world.kitchen_tea >= 1
+  - actor.inventory.coin >= 45
+  - (actor.need.hydration < 86 or actor.state.stamina <= 86)
+  duration:
+    minutes: 8
+  costs:
+    reserve:
+      coin: 45
+      kitchen_tea: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: kitchen_cash
+    delta: 45
+  - type: need_delta
+    need: hydration
+    delta: 40
+  - type: attribute_delta
+    attribute: stamina
+    delta: 18
+  - type: public_event
+    event: town.kitchen_tea_sale
+    summary: 顾客在炊坊喝了新茶桶煮成的茶，实际付 45 分。
+    data:
+      location_id: river_kitchen
+      paid: 45
+      units: 1
+  success:
+    condition: actor.alive
+    result: drink_kitchen_tea
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: study_thermal_urn
+  version: 1
+  verb: research
+  description: 在旧站试烧并学会制做保温茶桶
+  parameters:
+    source_id: string
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - actor.state.location_id == 'old_workshop'
+  - world.inn_day_visits >= 2
+  - world.inn_thermal_tech == 0
+  - actor.inventory.coin >= 35
+  - actor.inventory.fuel >= 1
+  - research.new_fact_available
+  duration:
+    minutes: 18
+  costs:
+    reserve:
+      coin: 35
+      fuel: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: workshop_cash
+    delta: 35
+  - type: world_property_set
+    property: inn_thermal_tech
+    value: 1
+  - type: public_event
+    event: town.inn_craft_learned
+    summary: 唐真和东家用过试烧料后，把保温工艺和实耗记进旧站。
+    data:
+      location_id: old_workshop
+      paid: 35
+      fuel: 1
+  success:
+    condition: research.new_fact_found
+    result: research_completed
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+  progress:
+    key: research:{source_id}
+    scope: world
+    amount: 1
+    wake:
+    - story
+- id: inn_operate
+  version: 1
+  verb: trade
+  description: 经营昼柜
+  parameters:
+    entry_id: string
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  duration:
+    minutes: 4
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: catalog_action
+    catalog: inn_operations
+    entry: context.entry_id
+  success:
+    condition: actor.alive
+    result: inn_operate
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_fittings
+  version: 1
+  verb: build
+  description: 添置和摆放家具
+  parameters:
+    entry_id: string
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  duration:
+    minutes: 5
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: catalog_action
+    catalog: inn_furnishings
+    entry: context.entry_id
+  success:
+    condition: actor.alive
+    result: inn_fittings
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: inn_workshop
+  version: 1
+  verb: craft
+  description: 在工坊制做物品或交货
+  parameters:
+    entry_id: string
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  duration:
+    minutes: 12
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: catalog_action
+    catalog: inn_production
+    entry: context.entry_id
+  success:
+    condition: actor.alive
+    result: inn_workshop
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow

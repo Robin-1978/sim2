@@ -22,7 +22,7 @@ ui:
   street_scene:
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
     default_stocks: []
-    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used]
+    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted]
     places:
       gate_square:
         host: grocer_luxian
@@ -37,7 +37,11 @@ ui:
       river_kitchen:
         host: cook_xunlian
         theme: workshop
-        stocks: [kitchen_meals, kitchen_grain, kitchen_fuel]
+        stocks:
+        - kitchen_meals
+        - kitchen_grain
+        - kitchen_fuel
+        - {id: kitchen_tea, when: world.kitchen_urn_installed == 1}
         highlights:
         - {when: world.kiln_upgrade == 1, label: 扩建的新灶, detail: 一炉可以做十份温饭。, visual: hearth}
         - {when: world.farm_open == 1 and world.kiln_upgrade == 0, label: 河边的灶已经开火, visual: hearth}
@@ -69,8 +73,14 @@ ui:
       south_inn:
         host: host_hefeng
         theme: lantern
-        stocks: [inn_food, inn_beds]
+        stocks:
+        - inn_food
+        - inn_beds
+        - {id: inn_day_water, when: world.inn_day_opened == 1}
+        - {id: inn_day_meals, when: world.inn_day_opened == 1}
+        - {id: inn_day_tea, when: world.inn_day_opened == 1}
         highlights:
+        - {when: world.inn_day_open == 1 and (context.day_phase == 'dawn' or context.day_phase == 'workday'), label: 昼柜已经开张, detail: 歇脚水 35 分，热茶 50 分，简餐 55 分。按柜台的存货接客。, visual: lantern}
         - {when: world.inn_upgrade == 1, label: 临街长住屋已开, detail: 傍晚有灯，镇上的夜班工也能在这里找长期住处。, visual: lantern}
         - {when: world.guest_deposits > 0 and world.first_stay == 0, label: 首夜客人已经到店, detail: 两个人都到了就可以结清预订。, visual: lantern}
         description: 廊檐压得很低，雨天也淋不到门边的长凳。临街房间外留着放行李的位置。
@@ -991,7 +1001,39 @@ ui:
       cost: 180
       late_when: opening_expired
       late_cost: 90
-      description: 定床价，留饭水，让傍晚走累的居民自己找上门。
+      description: 白天开柜接歇脚、茶饭或寄存，17:00 起用独立的饭水接夜客。
+      room:
+        ref: inn_fittings
+        workshop: old_workshop
+        slots:
+        - {id: door, label: 门旁}
+        - {id: hall, label: 厅侧}
+        - {id: window, label: 窗边}
+        - {id: counter, label: 内柜}
+        furnishings:
+        - {id: bench, property: inn_bench_position, label: 木长凳, purpose: 昼柜多一个可占用的席位。, occupied: {stock: inn_day_seats, capacity: 2, label: 昼柜正在接待客人。}}
+        - {id: locker, property: inn_locker_position, label: 带锁货柜, purpose: 增加一格寄存水囊的空间。, occupied: {stock: inn_lockers, capacity: 1, label: 柜里还有客人的水囊。}}
+        - {id: wash, property: inn_wash_position, label: 布帘洗漱台, purpose: 允许接 115 分洗漱房，多用一份晚水。, occupied: {stock: inn_wash_slot, capacity: 1, label: 洗漱房正在使用。}}
+        - {id: lamp, property: inn_lamp_position, label: 木纹灯牌, purpose: 店面增加一处暖色灯牌。}
+        - {id: urn, property: inn_urn_position, label: 保温茶桶, purpose: 一束柴和两份净水可备两份茶。}
+        recipes:
+        - {label: 木长凳, materials: 两块木板}
+        - {label: 带锁货柜, materials: 两块木板、一件修具}
+        - {label: 布帘洗漱台, materials: 一块木板、一卷布、一件修具}
+        - {label: 木纹灯牌, materials: 一块木板、一卷布}
+        - {label: 保温茶桶, materials: 一块木板、一卷布、一件修具, requires: 保温工艺}
+      counter:
+        open: inn_day_open
+        receipt_count: inn_day_visits
+        ref: inn_operate
+        from_minute: 360
+        until_minute: 1020
+        offers:
+        - {label: 歇脚水, price: 35, stock: inn_day_water, unit: 份}
+        - {label: 热茶, price: 50, stock: inn_day_tea, unit: 份}
+        - {label: 简餐, price: 55, stock: inn_day_meals, unit: 份}
+        - {label: 短时寄存, price: 30, stock: inn_lockers, unit: 格, when: inn_locker_position}
+        reservation: {count: guest_deposits, total: 2, complete: first_stay}
       metrics:
       - {label: 当前价牌, property: inn_offer, unit: bool, true_label: 歇脚床 · 55 分, false_label: 热饭住宿 · 95 分}
       - {label: 店账余额, property: holding_inn_cash, suffix: ' 分'}
@@ -1000,18 +1042,21 @@ ui:
       - {label: 待客饮水, property: inn_guest_water, suffix: ' 份'}
       - {label: 平日实际入住, property: inn_paid_stays, suffix: ' 位次'}
       - {label: 房费累计, property: inn_gross, suffix: ' 分'}
+      - {label: 昼柜累计, property: inn_day_gross, suffix: ' 分'}
       - {label: 已支出代购费, property: inn_operating_cost, suffix: ' 分'}
       build: {id: open_inn, label: 接两张旅床的首夜预订, hide_when: opening_expired}
       alternatives: [{id: lease_inn, label: 租下两张旅床, show_when: opening_expired}]
       actions:
-      - {id: wait_for_guests, label: 等到客人实际入住, hide_when: first_stay}
+      - {id: wait_for_guests, label: 推进三小时，等夜客, hide_when: first_stay}
+      - {id: inn_workshop, label: 旧站加工板材和家具，炊坊验收茶桶, group: building}
+      - {id: study_inn_thermal, label: 请唐真试烧保温茶桶, group: building, hide_when: inn_thermal_tech}
       - {id: close_first_stay, label: 结清两位住客的首夜, hide_when: first_stay}
       - {id: close_late_stay, label: 结算到期预订，腾出两张床, show_when: opening_expired, hide_when: first_stay}
       - {id: inn_offer_budget, label: 挂歇脚床价牌 · 55 分, show_when: first_stay, hide_when: inn_offer}
       - {id: inn_offer_full, label: 挂热饭住宿价牌 · 95 分, show_when: inn_offer}
       - {id: stock_inn, label: 自己给旅床备一饭一水, group: staff, hide_when: inn_offer}
       - {id: stock_inn_water, label: 自己给歇脚床备一份饮水, group: staff, show_when: inn_offer}
-      - {id: hire_inn_host, label: 雇何风补货, group: staff, show_when: first_stay, hide_when: inn_managed}
+      - {id: hire_inn_host, label: 雇何风补货, group: staff, hide_when: inn_managed}
       - {id: pause_inn_host, label: 暂停何风采购, group: staff, show_when: inn_managed}
       - {id: fund_inn, label: 给驿舍存入 100 分, group: account}
       - {id: draw_inn, label: 从驿舍取出 100 分, group: account, show_when: first_stay}
@@ -1020,23 +1065,31 @@ ui:
       management:
         property: inn_managed
         label: 何风管补货
-        detail: 店账有钱、供方有货时，何风会替你补缺的饭或水。每补一份结五分工钱。
+        detail: 昼柜开着、店账与供货都有余量时，何风补白天水或已上过菜单的饭。每次实交结 5 分工钱；夜房的补货独立。
       desk:
-        groups: [{id: main, label: 营业方案}, {id: staff, label: 库存与管事}, {id: account, label: 钱柜与扩建}]
+        groups: [{id: main, label: 首夜与房价}, {id: building, label: 家具与工艺}, {id: staff, label: 补货与管事}, {id: account, label: 钱柜及长租}]
         milestones:
         - {event: town.stay_settled, label: 首夜两位客人结账, next: 等两位预订旅客实际入住后再结账。}
-        - {when: world.inn_paid_stays >= 1, label: 柜台接到新散客, next: 备好所选价牌所需的饭水，等客人退房付款。}
+        - {when: world.inn_day_visits >= 1, label: 白天有一笔真实成交, next: 先用一份昼水开柜，也可以上架热茶或简餐。}
+        - {when: world.inn_thermal_tech == 1, label: 旧站保温工艺, next: 昼柜结两单后，用一束柴与 35 分拜访唐真。}
         - {when: world.inn_upgrade == 1, label: 长租屋开门, next: 准备材料，把储物室改成两个长期床位。}
         notes:
-        - {when: world.first_stay == 0, text: 先结清或释放首夜两张床，再把价牌挂到门口招揽新客。}
+        - {when: world.first_stay == 0, text: 两张夜床仍为预订客人留着。17:00 前可开昼柜、备货或添置家具。}
         - {when: world.first_stay >= 1 and world.inn_guest_water == 0, text: 客人就算走到门口也得有水才能入住。补一份水，或让何风用店账采购。}
         - {when: world.first_stay >= 1 and world.inn_offer == 0 and world.inn_guest_food == 0, text: 热饭住宿缺待客饭。可补饭水或换成只供水的歇脚床。}
         - {when: world.first_stay >= 1 and world.inn_beds == 0, text: 旅床已经占满，等住客退房后会释放空位。}
         - {when: world.first_stay >= 1 and (context.day_phase == 'dawn' or context.day_phase == 'workday'), text: 傍晚开始接散客。房费在住客退房后进店账。}
         ledger:
+          town.inn_day_service: {label: 昼柜到账, amount: paid}
+          town.inn_furniture_paid: {label: 采购家具, amount: paid, expense: true}
           town.guest_arrived: {label: 房费入账, amount: paid}
           town.inn_restocked: {label: 补货及工钱, amount: cost, expense: true}
   chronicle_events:
+  - town.inn_day_service
+  - town.inn_furniture_changed
+  - town.inn_craft_learned
+  - town.urn_adopted
+  - town.kitchen_tea_sale
   - route.used
   - town.inn_meal_sale
   - town.inn_meal_order
@@ -1084,6 +1137,11 @@ ui:
     - {place: 南巷驿舍, when: world.inn_open == 1 and world.guest_deposits < 2, text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。}
     - {place: 北棚货场, when: world.gate_status == 0, text: 旧货门待修，去石湾请走陆路。}
     events:
+      town.inn_day_service: 白天驿舍实收
+      town.inn_furniture_changed: 驿舍家具摆放变化
+      town.inn_craft_learned: 旧站工艺学成
+      town.urn_adopted: 炊坊验收保温茶桶
+      town.kitchen_tea_sale: 炊坊的新茶卖出
       route.used: 邻居走了新便道
       town.inn_meal_sale: 何风验收温饭
       town.inn_meal_order: 何风预支下一单
@@ -1123,7 +1181,7 @@ ui:
   spotlights:
     food_start: {}
     freight_start: {}
-    inn_start: {}
+    inn_start: {locations: [south_inn], deadline_clock_minute: 1020, blocker: 两张夜床都已预订。中午前可以打开昼柜接待，或者看看两张预留床的到店情况。}
     town_assembly: {}
     town_agenda: {}
     farm_follow:

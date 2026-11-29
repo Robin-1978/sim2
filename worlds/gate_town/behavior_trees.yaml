@@ -1,336 +1,4 @@
 behavior_trees:
-- id: prepare_waystation
-  version: 1
-  agent_label: 用修具和两卷布搭歇脚棚
-  summary: 给新地点备一处真正能休息的棚。建好后歇 12 分钟可恢复 35 点体力。
-  entry_conditions:
-  - actor.alive
-  - location.safe
-  - context.current_location.definition_source == 'god_proposal'
-  - context.current_location.initial_state.rest_shelter != true
-  - actor.inventory.repair_kit >= 1
-  - actor.inventory.cloth >= 2
-  nodes:
-  - {type: action, action_id: prepare_waystation, parameters: {location_id: context.location_id}}
-  goal_tags: [building]
-- id: rest_at_waystation
-  version: 2
-  agent_label: 进歇脚棚休息
-  summary: 花 12 分钟恢复 35 点体力。
-  entry_conditions:
-  - actor.alive
-  - context.current_location.initial_state.rest_shelter == true
-  - actor.state.stamina < 80
-  nodes:
-  - {type: action, action_id: rest_at_waystation, parameters: {location_id: context.location_id}}
-  goal_tags: [recovery]
-- id: refill_relief_fund
-  version: 2
-  agent_label: 按实际缺口补救济专款
-  summary: 柜台有饭时，镇账保留已承诺的款项和周转底金，再补当前采购差额。
-  entry_conditions:
-  - actor.alive
-  - (actor.role == 'player' or actor.state.profession == 'steward')
-  - world.relief_slot == 1
-  - world.public_cash > world.relief_town_float
-  - world.relief_cash + world.public_cash - world.relief_town_float >= world.meal_price
-  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
-  - world.public_food <= world.relief_alert_stock
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: refill_relief_fund, parameters: {}}
-  goal_tags: [decision]
-- id: donate_coop_relief
-  version: 2
-  agent_label: 从合作社结余补一笔救急口粮
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'farmer'
-  - world.relief_slot == 1
-  - world.public_cash <= world.relief_town_float or world.relief_cash + max(0, world.public_cash - world.relief_town_float) < world.meal_price
-  - world.coop_cash > world.relief_coop_float + max(0, world.floor_water - world.water_stock) * world.water_price
-  - world.relief_cash + world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price >= world.meal_price
-  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
-  - world.public_food <= world.relief_alert_stock
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: donate_coop_relief, parameters: {}}
-  goal_tags: [decision]
-- id: travel
-  version: 1
-  agent_label: 沿路前往
-  summary: 沿路前往
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: context.location_id}}
-  cooldown_minutes: 0
-  goal_tags:
-  - movement
-  agent_parameters:
-    location_id: {type: string, required: true, description: 选择地图上的已知地点。}
-- id: drink
-  version: 1
-  agent_label: 喝一份净水
-  summary: 喝一份净水
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.water >= 1
-  - actor.need.hydration < 65
-  nodes:
-  - {type: action, action_id: drink, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - water
-  - recovery
-- id: eat
-  version: 1
-  agent_label: 吃一份热饭
-  summary: 吃一份热饭
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.meal >= 1
-  - actor.need.satiety < 60
-  nodes:
-  - {type: action, action_id: eat, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - food
-  - recovery
-- id: rest
-  version: 1
-  agent_label: 在此歇息
-  summary: 在此歇息
-  entry_conditions:
-  - actor.alive
-  - location.safe
-  - actor.state.stamina < 65
-  nodes:
-  - {type: action, action_id: rest, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - recovery
-- id: sleep
-  version: 1
-  agent_label: 回家睡觉
-  summary: 回家睡觉
-  entry_conditions:
-  - actor.alive
-  - context.day_phase == 'night'
-  - actor.state.stamina < 96
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: context.home_location}}
-  - {type: action, action_id: sleep, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - recovery
-- id: medicine
-  version: 1
-  agent_label: 用一份疗剂
-  summary: 用一份疗剂
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.medicine >= 1
-  - actor.state.integrity < 90
-  nodes:
-  - {type: action, action_id: medicine, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - recovery
-- id: first_night
-  version: 1
-  agent_label: 使用首夜床票
-  summary: 使用首夜床票
-  entry_conditions:
-  - actor.alive
-  - context.day_phase == 'night'
-  - actor.inventory.bed_ticket >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: first_night, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - recovery
-- id: buy_water
-  version: 1
-  agent_label: 到水庭买一份净水 · 按当前报价
-  summary: 到水庭买一份净水 · 按当前报价
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= world.water_price
-  - world.water_stock >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: buy_water, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - water
-  - recovery
-- id: buy_meal
-  version: 1
-  agent_label: 到河滩买一份饭 · 按当前报价
-  summary: 到河滩买一份饭 · 按当前报价
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= world.meal_price
-  - world.kitchen_meals >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: buy_meal, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - food
-  - recovery
-- id: buy_medicine
-  version: 1
-  agent_label: 到诊所买一份基础疗剂 · 65 分
-  summary: 到诊所买一份基础疗剂 · 65 分
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= 65
-  - world.clinic_medicine >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: buy_medicine, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - recovery
-- id: buy_tool
-  version: 1
-  agent_label: 向唐真的修具台买一件修具 · 145 分
-  summary: 向唐真的修具台买一件修具 · 145 分
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= 145
-  - world.workshop_tools >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: buy_tool, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: buy_cloth
-  version: 1
-  agent_label: 在石湾买布卷 · 30 分
-  summary: 在石湾买布卷 · 30 分
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= 30
-  - world.bay_cloth >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: buy_cloth, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: buy_reed_grain
-  version: 1
-  agent_label: 从芦岸购两袋谷 · 70 分
-  summary: 从芦岸购两袋谷 · 70 分
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= 70
-  - world.reed_grain >= 2
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_bank}}
-  - {type: action, action_id: buy_reed_grain, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: buy_reed_fuel
-  version: 1
-  agent_label: 从芦岸购两束柴 · 40 分
-  summary: 从芦岸购两束柴 · 40 分
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= 40
-  - world.reed_fuel >= 2
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_bank}}
-  - {type: action, action_id: buy_reed_fuel, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: sow_grain
-  version: 1
-  agent_label: 播种并灌溉芦田留种谷
-  summary: 播种并灌溉芦田留种谷
-  entry_conditions:
-  - actor.alive
-  - world.grain_sown + world.grain_slots < 2
-  - world.grain_stock >= 1
-  - world.irrigation >= 2
-  - actor.state.stamina >= 35
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: sow_grain, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - work
-- id: sow_herb
-  version: 1
-  agent_label: 播种并灌溉药畦留种草药
-  summary: 播种并灌溉药畦留种草药
-  entry_conditions:
-  - actor.alive
-  - world.herb_sown + world.herb_slots < 1
-  - world.herb_stock >= 1
-  - world.irrigation >= 1
-  - actor.state.stamina >= 35
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: sow_herb, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - work
-- id: fit_gathering_tools
-  version: 1
-  agent_label: 备好 4 次采集工具
-  summary: 消耗一件修具。砍柴、采矿、收谷或采药每次用掉一次，工班时长减少约三分之一。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.repair_kit >= 1
-  - actor.inventory.tool_charge == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: fit_gathering_tools, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - craft
-- id: ration_water
-  version: 1
-  agent_label: 水庭领取紧急饮水
-  summary: 水庭领取紧急饮水
-  entry_conditions:
-  - actor.alive
-  - actor.need.hydration < 32
-  - actor.inventory.water == 0
-  - actor.inventory.coin < world.water_price
-  - world.water_stock >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: ration_water, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - water
-  - recovery
-- id: ration_meal
-  version: 1
-  agent_label: 到公仓申请应急饭
-  summary: 到公仓申请应急饭
-  entry_conditions:
-  - actor.alive
-  - actor.need.satiety < 28
-  - actor.inventory.meal == 0
-  - actor.inventory.coin < world.meal_price
-  - world.public_food >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: ration_meal, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - food
-  - recovery
 - id: seek_water
   version: 1
   agent_label: 口渴时去买水
@@ -364,27 +32,6 @@ behavior_trees:
   - {type: behavior, behavior_id: buy_medicine}
   cooldown_minutes: 0
   goal_tags: []
-- id: filter_water
-  version: 1
-  agent_label: 为水庭滤出二十四份净水
-  summary: 为水庭滤出二十四份净水
-  entry_conditions:
-  - actor.alive
-  - actor.state.stamina >= 45
-  - actor.need.hydration >= 40
-  - actor.need.satiety >= 40
-  - context.day_phase != 'night'
-  - world.water_stock <= 54
-  - world.coop_cash >= 100
-  - world.raw_water >= 24
-  - world.court_fuel >= 1
-  - world.water_stock <= 72
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: filter_water, parameters: {}}
-  cooldown_minutes: 25
-  goal_tags:
-  - work
 - id: harvest_grain
   version: 1
   agent_label: 给芦田收一块熟谷
@@ -465,535 +112,6 @@ behavior_trees:
   cooldown_minutes: 25
   goal_tags:
   - work
-- id: cook_shift
-  version: 1
-  agent_label: 替炊坊做八份饭
-  summary: 替炊坊做八份饭
-  entry_conditions:
-  - actor.alive
-  - actor.state.stamina >= 45
-  - actor.need.hydration >= 40
-  - actor.need.satiety >= 40
-  - context.day_phase != 'night'
-  - world.kitchen_meals <= 14
-  - world.kitchen_cash >= 100
-  - world.kitchen_grain >= 2
-  - world.kitchen_fuel >= 1
-  - world.kitchen_water >= 2
-  - world.kitchen_meals <= 16
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: cook_shift, parameters: {}}
-  cooldown_minutes: 25
-  goal_tags:
-  - work
-- id: cook_upgraded_shift
-  version: 1
-  agent_label: 在改过的灶上做十份饭
-  summary: 在改过的灶上做十份饭
-  entry_conditions:
-  - actor.alive
-  - actor.state.stamina >= 45
-  - actor.need.hydration >= 40
-  - actor.need.satiety >= 40
-  - context.day_phase != 'night'
-  - world.kiln_upgrade == 1
-  - world.kitchen_meals <= 14
-  - world.kitchen_cash >= 100
-  - world.kitchen_grain >= 2
-  - world.kitchen_fuel >= 1
-  - world.kitchen_water >= 2
-  - world.kitchen_meals <= 14
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: cook_upgraded_shift, parameters: {}}
-  cooldown_minutes: 25
-  goal_tags:
-  - work
-- id: forge_shift
-  version: 1
-  agent_label: 在旧站打两件修具
-  summary: 在旧站打两件修具
-  entry_conditions:
-  - actor.alive
-  - actor.state.stamina >= 45
-  - actor.need.hydration >= 40
-  - actor.need.satiety >= 40
-  - context.day_phase != 'night'
-  - world.workshop_tools <= 4
-  - world.workshop_cash >= 100
-  - world.workshop_ore >= 2
-  - world.workshop_fuel >= 1
-  - world.workshop_tools <= 6
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: forge_shift, parameters: {}}
-  cooldown_minutes: 25
-  goal_tags:
-  - work
-- id: brew_shift
-  version: 1
-  agent_label: 给诊所做四份基础疗剂
-  summary: 给诊所做四份基础疗剂
-  entry_conditions:
-  - actor.alive
-  - actor.state.stamina >= 45
-  - actor.need.hydration >= 40
-  - actor.need.satiety >= 40
-  - context.day_phase != 'night'
-  - world.clinic_medicine <= 5
-  - world.clinic_cash >= 100
-  - world.clinic_herbs >= 2
-  - world.clinic_water >= 1
-  - world.clinic_cloth >= 1
-  - world.clinic_medicine <= 8
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: brew_shift, parameters: {}}
-  cooldown_minutes: 25
-  goal_tags:
-  - work
-- id: carry_grain
-  version: 1
-  agent_label: 给炊坊载两袋谷
-  summary: 给炊坊载两袋谷
-  entry_conditions:
-  - actor.alive
-  - world.grain_stock >= 2
-  - actor.inventory.parcel_kitchen_grain == 0
-  - world.kitchen_cash >= 90
-  - world.kitchen_grain <= 5
-  - world.kitchen_grain <= 16
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: carry_grain_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_grain_resume
-  version: 1
-  agent_label: 给炊坊载两袋谷 · 卸货并结工资
-  summary: 给炊坊载两袋谷 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_grain >= 2
-  - world.kitchen_grain <= 16
-  - world.carry_grain_escrow >= 90
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: carry_grain_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_grain_return
-  version: 1
-  agent_label: 退回在途炊坊用谷
-  summary: 退回在途炊坊用谷
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_grain >= 2
-  - world.carry_grain_escrow >= 90
-  - world.grain_stock <= 34
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: carry_grain_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_kitchen_fuel
-  version: 1
-  agent_label: 给炊坊送三束柴
-  summary: 给炊坊送三束柴
-  entry_conditions:
-  - actor.alive
-  - world.fuel_stock >= 3
-  - actor.inventory.parcel_kitchen_fuel == 0
-  - world.kitchen_cash >= 80
-  - world.kitchen_fuel <= 3
-  - world.kitchen_fuel <= 11
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_kitchen_fuel_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_kitchen_fuel_resume
-  version: 1
-  agent_label: 给炊坊送三束柴 · 卸货并结工资
-  summary: 给炊坊送三束柴 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_fuel >= 3
-  - world.kitchen_fuel <= 11
-  - world.carry_kitchen_fuel_escrow >= 80
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: carry_kitchen_fuel_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_kitchen_fuel_return
-  version: 1
-  agent_label: 退回在途炊坊柴束
-  summary: 退回在途炊坊柴束
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_fuel >= 3
-  - world.carry_kitchen_fuel_escrow >= 80
-  - world.fuel_stock <= 21
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_kitchen_fuel_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_court_fuel
-  version: 1
-  agent_label: 给滤台送三束柴
-  summary: 给滤台送三束柴
-  entry_conditions:
-  - actor.alive
-  - world.fuel_stock >= 3
-  - actor.inventory.parcel_court_fuel == 0
-  - world.coop_cash >= 20
-  - world.court_fuel <= 3
-  - world.court_fuel <= 15
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_court_fuel_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_court_fuel_resume
-  version: 1
-  agent_label: 给滤台送三束柴 · 卸货并结工资
-  summary: 给滤台送三束柴 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_court_fuel >= 3
-  - world.court_fuel <= 15
-  - world.carry_court_fuel_escrow >= 20
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: carry_court_fuel_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_court_fuel_return
-  version: 1
-  agent_label: 退回在途水庭燃料
-  summary: 退回在途水庭燃料
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_court_fuel >= 3
-  - world.carry_court_fuel_escrow >= 20
-  - world.fuel_stock <= 21
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_court_fuel_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_shop_fuel
-  version: 1
-  agent_label: 给旧站送两束柴
-  summary: 给旧站送两束柴
-  entry_conditions:
-  - actor.alive
-  - world.fuel_stock >= 2
-  - actor.inventory.parcel_workshop_fuel == 0
-  - world.workshop_cash >= 60
-  - world.workshop_fuel <= 2
-  - world.workshop_fuel <= 10
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_shop_fuel_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_shop_fuel_resume
-  version: 1
-  agent_label: 给旧站送两束柴 · 卸货并结工资
-  summary: 给旧站送两束柴 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_fuel >= 2
-  - world.workshop_fuel <= 10
-  - world.carry_shop_fuel_escrow >= 60
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: carry_shop_fuel_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_shop_fuel_return
-  version: 1
-  agent_label: 退回在途修具台柴束
-  summary: 退回在途修具台柴束
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_fuel >= 2
-  - world.carry_shop_fuel_escrow >= 60
-  - world.fuel_stock <= 22
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_shop_fuel_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_kitchen_water
-  version: 1
-  agent_label: 把四份水送到炊坊
-  summary: 把四份水送到炊坊
-  entry_conditions:
-  - actor.alive
-  - world.water_stock >= 4
-  - actor.inventory.parcel_kitchen_water == 0
-  - world.kitchen_cash >= 60
-  - world.water_stock >= 20
-  - world.kitchen_water <= 5
-  - world.kitchen_water <= 14
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: carry_kitchen_water_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_kitchen_water_resume
-  version: 1
-  agent_label: 把四份水送到炊坊 · 卸货并结工资
-  summary: 把四份水送到炊坊 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_water >= 4
-  - world.kitchen_water <= 14
-  - world.carry_kitchen_water_escrow >= 60
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: carry_kitchen_water_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_kitchen_water_return
-  version: 1
-  agent_label: 退回在途炊坊净水
-  summary: 退回在途炊坊净水
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_water >= 4
-  - world.carry_kitchen_water_escrow >= 60
-  - world.water_stock <= 92
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: carry_kitchen_water_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_clinic_water
-  version: 1
-  agent_label: 把净水送到诊所
-  summary: 把净水送到诊所
-  entry_conditions:
-  - actor.alive
-  - world.water_stock >= 2
-  - actor.inventory.parcel_clinic_water == 0
-  - world.clinic_cash >= 30
-  - world.water_stock >= 18
-  - world.clinic_water <= 3
-  - world.clinic_water <= 10
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: carry_clinic_water_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_clinic_water_resume
-  version: 1
-  agent_label: 把净水送到诊所 · 卸货并结工资
-  summary: 把净水送到诊所 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_water >= 2
-  - world.clinic_water <= 10
-  - world.carry_clinic_water_escrow >= 30
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: carry_clinic_water_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_clinic_water_return
-  version: 1
-  agent_label: 退回在途诊所净水
-  summary: 退回在途诊所净水
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_water >= 2
-  - world.carry_clinic_water_escrow >= 30
-  - world.water_stock <= 94
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: carry_clinic_water_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_herbs
-  version: 1
-  agent_label: 把两份草药送到诊所
-  summary: 把两份草药送到诊所
-  entry_conditions:
-  - actor.alive
-  - world.herb_stock >= 2
-  - actor.inventory.parcel_clinic_herbs == 0
-  - world.clinic_cash >= 65
-  - world.clinic_herbs <= 3
-  - world.clinic_herbs <= 14
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: carry_herbs_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_herbs_resume
-  version: 1
-  agent_label: 把两份草药送到诊所 · 卸货并结工资
-  summary: 把两份草药送到诊所 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_herbs >= 2
-  - world.clinic_herbs <= 14
-  - world.carry_herbs_escrow >= 65
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: carry_herbs_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_herbs_return
-  version: 1
-  agent_label: 退回在途诊所草药
-  summary: 退回在途诊所草药
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_herbs >= 2
-  - world.carry_herbs_escrow >= 65
-  - world.herb_stock <= 18
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: carry_herbs_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_ore
-  version: 1
-  agent_label: 把四袋矿捎到北棚
-  summary: 把四袋矿捎到北棚
-  entry_conditions:
-  - actor.alive
-  - world.grove_ore >= 4
-  - actor.inventory.parcel_shed_ore == 0
-  - world.freight_cash >= 20
-  - world.shed_ore <= 22
-  - world.shed_ore <= 36
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_ore_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_ore_resume
-  version: 1
-  agent_label: 把四袋矿捎到北棚 · 卸货并结工资
-  summary: 把四袋矿捎到北棚 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_shed_ore >= 4
-  - world.shed_ore <= 36
-  - world.carry_ore_escrow >= 20
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: carry_ore_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_ore_return
-  version: 1
-  agent_label: 退回在途北棚矿料
-  summary: 退回在途北棚矿料
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_shed_ore >= 4
-  - world.carry_ore_escrow >= 20
-  - world.grove_ore <= 20
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: carry_ore_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_shop_ore
-  version: 1
-  agent_label: 给修具台送两袋矿
-  summary: 给修具台送两袋矿
-  entry_conditions:
-  - actor.alive
-  - world.shed_ore >= 2
-  - actor.inventory.parcel_workshop_ore == 0
-  - world.workshop_cash >= 100
-  - world.workshop_ore <= 4
-  - world.workshop_ore <= 18
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: carry_shop_ore_load, parameters: {}}
-  cooldown_minutes: 15
-  goal_tags:
-  - trade
-- id: carry_shop_ore_resume
-  version: 1
-  agent_label: 给修具台送两袋矿 · 卸货并结工资
-  summary: 给修具台送两袋矿 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_ore >= 2
-  - world.workshop_ore <= 18
-  - world.carry_shop_ore_escrow >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: carry_shop_ore_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: carry_shop_ore_return
-  version: 1
-  agent_label: 退回在途修具台矿袋
-  summary: 退回在途修具台矿袋
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_ore >= 2
-  - world.carry_shop_ore_escrow >= 100
-  - world.shed_ore <= 38
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: carry_shop_ore_return, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: lease_stove
-  version: 1
-  agent_label: 租河滩炉位 · 80 分
-  summary: 租河滩炉位 · 80 分
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - world.farm_open == 0
-  - world.stove_slot >= 1
-  - actor.inventory.coin >= 80
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: lease_stove, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - building
 - id: cook_own
   version: 1
   agent_label: 自己开炉备餐
@@ -1014,105 +132,6 @@ behavior_trees:
   cooldown_minutes: 0
   goal_tags:
   - craft
-- id: serve_first
-  version: 1
-  agent_label: 把首批六份温饭交给邻居
-  summary: 把首批六份温饭交给邻居
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - world.first_food == 0
-  - world.opening_meal_funds >= 210
-  - actor.inventory.meal >= 6
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: serve_first, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: start_food
-  version: 1
-  agent_label: 开半日炊坊并供上首班饭
-  summary: 租灶 80 分、材料 110 分。六位邻居已预付 210 分。交货后还留两份饭。
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - world.farm_open == 0
-  - world.stove_slot >= 1
-  - world.first_food == 0
-  - world.opening_meal_funds >= 210
-  - actor.inventory.coin >= 190
-  - world.kitchen_grain >= 2
-  - world.kitchen_fuel >= 1
-  - world.kitchen_water >= 2
-  - actor.inventory.meal < 8
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: cook_and_serve_first, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - craft
-  - trade
-- id: claim_prepaid_meal
-  version: 1
-  agent_label: 领首炉饭
-  summary: 领首炉饭
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.meal_ticket >= 1
-  - world.opening_meals >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: claim_prepaid_meal, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: refund_meal
-  version: 1
-  agent_label: 把预付款退回自己的钱袋
-  summary: 把预付款退回自己的钱袋
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.meal_ticket >= 1
-  - world.opening_expired == 1
-  - world.opening_meal_funds >= 35
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: refund_meal, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: load_own_ore
-  version: 1
-  agent_label: 北棚买四份矿 · 160 分
-  summary: 北棚买四份矿 · 160 分
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.coin >= 160
-  - world.shed_ore >= 4
-  - actor.inventory.ore <= 4
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: load_own_ore, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: unload_first_ore
-  version: 1
-  agent_label: 送到石湾，收首车货款
-  summary: 送到石湾，收首车货款
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.ore >= 4
-  - world.first_freight == 0
-  - world.opening_ore_funds >= 260
-  - world.bay_ore <= 20
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: unload_first_ore, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
 - id: start_freight
   version: 1
   agent_label: 跑一趟石湾矿单
@@ -1134,23 +153,6 @@ behavior_trees:
   cooldown_minutes: 0
   goal_tags:
   - trade
-- id: sell_regular_ore
-  version: 1
-  agent_label: 把这车矿卖到石湾
-  summary: 把这车矿卖到石湾
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.ore >= 4
-  - world.bay_cash >= 260
-  - world.bay_ore <= 20
-  - world.first_freight == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: sell_regular_ore, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
 - id: ship_again
   version: 1
   agent_label: 北棚装货并发往石湾
@@ -1169,81 +171,6 @@ behavior_trees:
   - {type: action, action_id: load_own_ore, parameters: {}}
   - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
   - {type: action, action_id: sell_regular_ore, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: open_inn
-  version: 1
-  agent_label: 接两张旅床的首夜预订
-  summary: 花 180 分租床备餐。乔穗和闻鹭各有 95 分旅床预付，实际入住才结算。
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - world.inn_open == 0
-  - actor.inventory.coin >= 180
-  - world.inn_beds >= 2
-  - world.inn_food >= 2
-  - world.inn_water >= 2
-  - world.reed_guest_funds >= 95
-  - world.bay_guest_funds >= 95
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: open_inn, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - building
-  - trade
-- id: redeem_reed_bed
-  version: 1
-  agent_label: 去南巷入住已经预付的旅床
-  summary: 去南巷入住已经预付的旅床
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'reed_broker'
-  - (context.day_phase == 'night' or context.day_phase == 'dusk')
-  - world.inn_open == 1
-  - world.reed_guest == 0
-  - world.inn_guest_food >= 1
-  - world.inn_guest_water >= 1
-  - world.reed_guest_funds >= 95
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: redeem_reed_bed, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: redeem_bay_bed
-  version: 1
-  agent_label: 去南巷入住已经预付的旅床
-  summary: 去南巷入住已经预付的旅床
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'bay_broker'
-  - (context.day_phase == 'night' or context.day_phase == 'dusk')
-  - world.inn_open == 1
-  - world.bay_guest == 0
-  - world.inn_guest_food >= 1
-  - world.inn_guest_water >= 1
-  - world.bay_guest_funds >= 95
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: redeem_bay_bed, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: close_first_stay
-  version: 1
-  agent_label: 结清两位住客的首夜
-  summary: 结清两位住客的首夜
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - world.guest_deposits == 2
-  - world.first_stay == 0
-  - world.holding_inn_cash >= 190
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: close_first_stay, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1279,6 +206,1123 @@ behavior_trees:
   cooldown_minutes: 0
   goal_tags:
   - work
+- id: restock_inn
+  version: 1
+  agent_label: 替何风安排旅床补货
+  summary: 用驿舍的经营金向水庭或炊坊买货，按办结的份数结工钱。
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'host'
+  - world.inn_open == 1
+  - world.inn_managed == 1
+  nodes:
+  - type: selector
+    children:
+    - type: sequence
+      children:
+      - {type: condition, expression: world.inn_day_open == 1 and world.inn_day_water == 0 and world.holding_inn_cash >= 15 and (context.day_phase == 'dawn' or context.day_phase == 'workday') and world.water_stock >= 17}
+      - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
+      - {type: action, action_id: inn_staff_day_water, parameters: {}}
+    - type: sequence
+      children:
+      - {type: condition, expression: world.inn_day_open == 1 and world.inn_day_meals_enabled == 1 and world.inn_day_meals == 0 and world.holding_inn_cash >= 40 and (context.day_phase == 'dawn' or context.day_phase == 'workday') and world.kitchen_meals >= 5}
+      - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
+      - {type: action, action_id: inn_staff_day_meals, parameters: {}}
+    - type: sequence
+      children:
+      - {type: condition, expression: world.first_stay >= 1 and world.inn_guest_water == 0 and world.holding_inn_cash >= 15 and world.water_stock >= 17}
+      - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
+      - {type: action, action_id: inn_restock_water, parameters: {}}
+    - type: behavior
+      behavior_id: restock_inn_from_counter
+    - type: sequence
+      children:
+      - {type: condition, expression: world.first_stay >= 1 and world.inn_offer == 0 and world.inn_guest_food == 0 and world.holding_inn_cash >= 40 and world.kitchen_meals >= 5}
+      - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
+      - {type: action, action_id: inn_restock_meal, parameters: {}}
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: stay_at_player_inn
+  version: 1
+  agent_label: 住南巷旅床
+  summary: 住南巷旅床
+  entry_conditions:
+  - actor.alive
+  - actor.role != 'player'
+  - world.inn_open == 1
+  - world.first_stay >= 1
+  - world.inn_beds >= 1
+  - world.inn_guest_water >= 1
+  - (context.day_phase == 'dusk' or context.day_phase == 'night')
+  - (world.inn_offer == 0 and actor.inventory.coin >= 95 and world.inn_guest_food >= 1 and (actor.need.satiety < 48 or actor.state.stamina < 55)) or (world.inn_offer == 1 and actor.inventory.coin >= 55 and actor.state.stamina < 72)
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
+  - {type: selector, children: [{type: action, action_id: stay_inn_wash}, {type: action, action_id: stay_at_player_inn}, {type: action, action_id: stay_inn_budget}]}
+  cooldown_minutes: 0
+  goal_tags:
+  - recovery
+- id: haul_wholesale_return
+  version: 1
+  agent_label: 退回在途矿与双方托管金
+  summary: 退回在途矿与双方托管金
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.wholesale_ore >= 8
+  - world.haul_buyer_escrow >= 520
+  - world.haul_pay_escrow >= 100
+  - world.haul_cost_escrow >= 345
+  - world.shed_ore <= 32
+  - ((world.haul_managed == 0 and world.wages_dispute == 0 and actor.state.location_id == 'north_shed') or world.wages_dispute == 2)
+  nodes:
+  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
+  - type: selector
+    children:
+    - {type: action, action_id: haul_return_compensated, parameters: {}}
+    - {type: action, action_id: haul_return, parameters: {}}
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: visit_inn_day
+  version: 1
+  agent_label: 找一处可付得起的白日服务
+  summary: 找一处可付得起的白日服务
+  entry_conditions:
+  - actor.alive
+  - actor.role != 'player'
+  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+  - ((world.inn_day_open == 1 and ((world.inn_day_seats >= 1 and ((world.inn_day_meals >= 1 and actor.inventory.coin >=
+    55 and actor.need.satiety <= 65) or (world.inn_day_tea >= 1 and actor.inventory.coin >= 50 and (actor.need.hydration
+    < 80 or actor.state.stamina <= 82)) or (world.inn_day_water >= 1 and actor.inventory.coin >= 35 and (actor.need.hydration
+    < 86 or actor.state.stamina <= 90)))) or (world.inn_lockers == 1 and actor.inventory.coin >= 30 and actor.inventory.water
+    >= 1 and actor.state.stamina <= 82 and actor.state.profession in ['carrier', 'broker', 'reed_broker', 'bay_broker'])))
+    or (world.kitchen_tea >= 1 and actor.inventory.coin >= 45 and (actor.need.hydration < 86 or actor.state.stamina <= 86)))
+  nodes:
+  - type: selector
+    children:
+    - type: sequence
+      children:
+      - type: condition
+        expression: (world.inn_day_open == 1 and ((world.inn_day_seats >= 1 and ((world.inn_day_meals >= 1 and actor.inventory.coin
+          >= 55 and actor.need.satiety <= 65) or (world.inn_day_tea >= 1 and actor.inventory.coin >= 50 and (actor.need.hydration
+          < 80 or actor.state.stamina <= 82)) or (world.inn_day_water >= 1 and actor.inventory.coin >= 35 and (actor.need.hydration
+          < 86 or actor.state.stamina <= 90)))) or (world.inn_lockers == 1 and actor.inventory.coin >= 30 and actor.inventory.water
+          >= 1 and actor.state.stamina <= 82 and actor.state.profession in ['carrier', 'broker', 'reed_broker', 'bay_broker'])))
+      - type: action
+        action_id: travel_to
+        parameters:
+          location_id: south_inn
+      - type: selector
+        children:
+        - type: action
+          action_id: inn_day_meal
+          parameters: {}
+        - type: action
+          action_id: inn_day_tea
+          parameters: {}
+        - type: action
+          action_id: inn_day_luggage
+          parameters: {}
+        - type: action
+          action_id: inn_day_drink
+          parameters: {}
+    - type: sequence
+      children:
+      - type: condition
+        expression: world.kitchen_tea >= 1 and actor.inventory.coin >= 45 and (actor.need.hydration < 86 or actor.state.stamina
+          <= 86)
+      - type: action
+        action_id: travel_to
+        parameters:
+          location_id: river_kitchen
+      - type: action
+        action_id: drink_kitchen_tea
+        parameters: {}
+  goal_tags:
+  - recovery
+- id: resident_routine
+  version: 1
+  agent_label: 居民日常排班
+  summary: 居民日常排班
+  entry_conditions:
+  - actor.alive
+  nodes:
+  - type: selector
+    children:
+    - type: wait
+      minutes: 50
+  goal_tags: []
+  routine_profiled: true
+  controller_only: true
+  parameter_bindings:
+    shelter_destination: nearest_active_location:rest_shelter:18
+
+binding_travel_action: travel_to
+behavior_bindings:
+- id: prepare_waystation
+  version: 1
+  agent_label: 用修具和两卷布搭歇脚棚
+  summary: 给新地点备一处真正能休息的棚。建好后歇 12 分钟可恢复 35 点体力。
+  entry_conditions:
+  - actor.alive
+  - location.safe
+  - context.current_location.definition_source == 'god_proposal'
+  - context.current_location.initial_state.rest_shelter != true
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  parameters:
+    location_id: context.location_id
+  goal_tags: [building]
+- id: rest_at_waystation
+  version: 2
+  agent_label: 进歇脚棚休息
+  summary: 花 12 分钟恢复 35 点体力。
+  entry_conditions:
+  - actor.alive
+  - context.current_location.initial_state.rest_shelter == true
+  - actor.state.stamina < 80
+  parameters:
+    location_id: context.location_id
+  goal_tags: [recovery]
+- id: refill_relief_fund
+  version: 2
+  agent_label: 按实际缺口补救济专款
+  summary: 柜台有饭时，镇账保留已承诺的款项和周转底金，再补当前采购差额。
+  entry_conditions:
+  - actor.alive
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.relief_slot == 1
+  - world.public_cash > world.relief_town_float
+  - world.relief_cash + world.public_cash - world.relief_town_float >= world.meal_price
+  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
+  - world.public_food <= world.relief_alert_stock
+  at: water_court
+  goal_tags: [decision]
+- id: donate_coop_relief
+  version: 2
+  agent_label: 从合作社结余补一笔救急口粮
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'farmer'
+  - world.relief_slot == 1
+  - world.public_cash <= world.relief_town_float or world.relief_cash + max(0, world.public_cash - world.relief_town_float) < world.meal_price
+  - world.coop_cash > world.relief_coop_float + max(0, world.floor_water - world.water_stock) * world.water_price
+  - world.relief_cash + world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price >= world.meal_price
+  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
+  - world.public_food <= world.relief_alert_stock
+  at: water_court
+  goal_tags: [decision]
+- id: travel
+  version: 1
+  agent_label: 沿路前往
+  summary: 沿路前往
+  entry_conditions:
+  - actor.alive
+  action: travel_to
+  parameters:
+    location_id: context.location_id
+  cooldown_minutes: 0
+  goal_tags:
+  - movement
+  agent_parameters:
+    location_id: {type: string, required: true, description: 选择地图上的已知地点。}
+- id: drink
+  version: 1
+  agent_label: 喝一份净水
+  summary: 喝一份净水
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.water >= 1
+  - actor.need.hydration < 65
+  cooldown_minutes: 0
+  goal_tags:
+  - water
+  - recovery
+- id: eat
+  version: 1
+  agent_label: 吃一份热饭
+  summary: 吃一份热饭
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.meal >= 1
+  - actor.need.satiety < 60
+  cooldown_minutes: 0
+  goal_tags:
+  - food
+  - recovery
+- id: rest
+  version: 1
+  agent_label: 在此歇息
+  summary: 在此歇息
+  entry_conditions:
+  - actor.alive
+  - location.safe
+  - actor.state.stamina < 65
+  cooldown_minutes: 0
+  goal_tags:
+  - recovery
+- id: sleep
+  version: 1
+  agent_label: 回家睡觉
+  summary: 回家睡觉
+  entry_conditions:
+  - actor.alive
+  - context.day_phase == 'night'
+  - actor.state.stamina < 96
+  at: context.home_location
+  cooldown_minutes: 0
+  goal_tags:
+  - recovery
+- id: medicine
+  version: 1
+  agent_label: 用一份疗剂
+  summary: 用一份疗剂
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.medicine >= 1
+  - actor.state.integrity < 90
+  cooldown_minutes: 0
+  goal_tags:
+  - recovery
+- id: first_night
+  version: 1
+  agent_label: 使用首夜床票
+  summary: 使用首夜床票
+  entry_conditions:
+  - actor.alive
+  - context.day_phase == 'night'
+  - actor.inventory.bed_ticket >= 1
+  at: south_inn
+  cooldown_minutes: 0
+  goal_tags:
+  - recovery
+- id: buy_water
+  version: 1
+  agent_label: 到水庭买一份净水 · 按当前报价
+  summary: 到水庭买一份净水 · 按当前报价
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= world.water_price
+  - world.water_stock >= 1
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - water
+  - recovery
+- id: buy_meal
+  version: 1
+  agent_label: 到河滩买一份饭 · 按当前报价
+  summary: 到河滩买一份饭 · 按当前报价
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= world.meal_price
+  - world.kitchen_meals >= 1
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags:
+  - food
+  - recovery
+- id: buy_medicine
+  version: 1
+  agent_label: 到诊所买一份基础疗剂 · 65 分
+  summary: 到诊所买一份基础疗剂 · 65 分
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= 65
+  - world.clinic_medicine >= 1
+  at: south_clinic
+  cooldown_minutes: 0
+  goal_tags:
+  - recovery
+- id: buy_tool
+  version: 1
+  agent_label: 向唐真的修具台买一件修具 · 145 分
+  summary: 向唐真的修具台买一件修具 · 145 分
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= 145
+  - world.workshop_tools >= 1
+  at: old_workshop
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: buy_cloth
+  version: 1
+  agent_label: 在石湾买布卷 · 30 分
+  summary: 在石湾买布卷 · 30 分
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= 30
+  - world.bay_cloth >= 1
+  at: stone_bay
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: buy_reed_grain
+  version: 1
+  agent_label: 从芦岸购两袋谷 · 70 分
+  summary: 从芦岸购两袋谷 · 70 分
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= 70
+  - world.reed_grain >= 2
+  at: reed_bank
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: buy_reed_fuel
+  version: 1
+  agent_label: 从芦岸购两束柴 · 40 分
+  summary: 从芦岸购两束柴 · 40 分
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.coin >= 40
+  - world.reed_fuel >= 2
+  at: reed_bank
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: sow_grain
+  version: 1
+  agent_label: 播种并灌溉芦田留种谷
+  summary: 播种并灌溉芦田留种谷
+  entry_conditions:
+  - actor.alive
+  - world.grain_sown + world.grain_slots < 2
+  - world.grain_stock >= 1
+  - world.irrigation >= 2
+  - actor.state.stamina >= 35
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags:
+  - work
+- id: sow_herb
+  version: 1
+  agent_label: 播种并灌溉药畦留种草药
+  summary: 播种并灌溉药畦留种草药
+  entry_conditions:
+  - actor.alive
+  - world.herb_sown + world.herb_slots < 1
+  - world.herb_stock >= 1
+  - world.irrigation >= 1
+  - actor.state.stamina >= 35
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags:
+  - work
+- id: fit_gathering_tools
+  version: 1
+  agent_label: 备好 4 次采集工具
+  summary: 消耗一件修具。砍柴、采矿、收谷或采药每次用掉一次，工班时长减少约三分之一。
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.tool_charge == 0
+  at: old_workshop
+  cooldown_minutes: 0
+  goal_tags:
+  - craft
+- id: ration_water
+  version: 1
+  agent_label: 水庭领取紧急饮水
+  summary: 水庭领取紧急饮水
+  entry_conditions:
+  - actor.alive
+  - actor.need.hydration < 32
+  - actor.inventory.water == 0
+  - actor.inventory.coin < world.water_price
+  - world.water_stock >= 1
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - water
+  - recovery
+- id: ration_meal
+  version: 1
+  agent_label: 到公仓申请应急饭
+  summary: 到公仓申请应急饭
+  entry_conditions:
+  - actor.alive
+  - actor.need.satiety < 28
+  - actor.inventory.meal == 0
+  - actor.inventory.coin < world.meal_price
+  - world.public_food >= 1
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - food
+  - recovery
+- id: filter_water
+  version: 1
+  agent_label: 为水庭滤出二十四份净水
+  summary: 为水庭滤出二十四份净水
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.water_stock <= 54
+  - world.coop_cash >= 100
+  - world.raw_water >= 24
+  - world.court_fuel >= 1
+  - world.water_stock <= 72
+  at: water_court
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: cook_shift
+  version: 1
+  agent_label: 替炊坊做八份饭
+  summary: 替炊坊做八份饭
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.kitchen_meals <= 14
+  - world.kitchen_cash >= 100
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - world.kitchen_meals <= 16
+  at: river_kitchen
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: cook_upgraded_shift
+  version: 1
+  agent_label: 在改过的灶上做十份饭
+  summary: 在改过的灶上做十份饭
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.kiln_upgrade == 1
+  - world.kitchen_meals <= 14
+  - world.kitchen_cash >= 100
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - world.kitchen_meals <= 14
+  at: river_kitchen
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: forge_shift
+  version: 1
+  agent_label: 在旧站打两件修具
+  summary: 在旧站打两件修具
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.workshop_tools <= 4
+  - world.workshop_cash >= 100
+  - world.workshop_ore >= 2
+  - world.workshop_fuel >= 1
+  - world.workshop_tools <= 6
+  at: old_workshop
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: brew_shift
+  version: 1
+  agent_label: 给诊所做四份基础疗剂
+  summary: 给诊所做四份基础疗剂
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina >= 45
+  - actor.need.hydration >= 40
+  - actor.need.satiety >= 40
+  - context.day_phase != 'night'
+  - world.clinic_medicine <= 5
+  - world.clinic_cash >= 100
+  - world.clinic_herbs >= 2
+  - world.clinic_water >= 1
+  - world.clinic_cloth >= 1
+  - world.clinic_medicine <= 8
+  at: south_clinic
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: carry_grain
+  version: 1
+  agent_label: 给炊坊载两袋谷
+  summary: 给炊坊载两袋谷
+  entry_conditions:
+  - actor.alive
+  - world.grain_stock >= 2
+  - actor.inventory.parcel_kitchen_grain == 0
+  - world.kitchen_cash >= 90
+  - world.kitchen_grain <= 5
+  - world.kitchen_grain <= 16
+  at: reed_fields
+  action: carry_grain_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_grain_resume
+  version: 1
+  agent_label: 给炊坊载两袋谷 · 卸货并结工资
+  summary: 给炊坊载两袋谷 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_kitchen_grain >= 2
+  - world.kitchen_grain <= 16
+  - world.carry_grain_escrow >= 90
+  at: river_kitchen
+  action: carry_grain_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_grain_return
+  version: 1
+  agent_label: 退回在途炊坊用谷
+  summary: 退回在途炊坊用谷
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_kitchen_grain >= 2
+  - world.carry_grain_escrow >= 90
+  - world.grain_stock <= 34
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_kitchen_fuel
+  version: 1
+  agent_label: 给炊坊送三束柴
+  summary: 给炊坊送三束柴
+  entry_conditions:
+  - actor.alive
+  - world.fuel_stock >= 3
+  - actor.inventory.parcel_kitchen_fuel == 0
+  - world.kitchen_cash >= 80
+  - world.kitchen_fuel <= 3
+  - world.kitchen_fuel <= 11
+  at: pine_grove
+  action: carry_kitchen_fuel_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_kitchen_fuel_resume
+  version: 1
+  agent_label: 给炊坊送三束柴 · 卸货并结工资
+  summary: 给炊坊送三束柴 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_kitchen_fuel >= 3
+  - world.kitchen_fuel <= 11
+  - world.carry_kitchen_fuel_escrow >= 80
+  at: river_kitchen
+  action: carry_kitchen_fuel_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_kitchen_fuel_return
+  version: 1
+  agent_label: 退回在途炊坊柴束
+  summary: 退回在途炊坊柴束
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_kitchen_fuel >= 3
+  - world.carry_kitchen_fuel_escrow >= 80
+  - world.fuel_stock <= 21
+  at: pine_grove
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_court_fuel
+  version: 1
+  agent_label: 给滤台送三束柴
+  summary: 给滤台送三束柴
+  entry_conditions:
+  - actor.alive
+  - world.fuel_stock >= 3
+  - actor.inventory.parcel_court_fuel == 0
+  - world.coop_cash >= 20
+  - world.court_fuel <= 3
+  - world.court_fuel <= 15
+  at: pine_grove
+  action: carry_court_fuel_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_court_fuel_resume
+  version: 1
+  agent_label: 给滤台送三束柴 · 卸货并结工资
+  summary: 给滤台送三束柴 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_court_fuel >= 3
+  - world.court_fuel <= 15
+  - world.carry_court_fuel_escrow >= 20
+  at: water_court
+  action: carry_court_fuel_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_court_fuel_return
+  version: 1
+  agent_label: 退回在途水庭燃料
+  summary: 退回在途水庭燃料
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_court_fuel >= 3
+  - world.carry_court_fuel_escrow >= 20
+  - world.fuel_stock <= 21
+  at: pine_grove
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_shop_fuel
+  version: 1
+  agent_label: 给旧站送两束柴
+  summary: 给旧站送两束柴
+  entry_conditions:
+  - actor.alive
+  - world.fuel_stock >= 2
+  - actor.inventory.parcel_workshop_fuel == 0
+  - world.workshop_cash >= 60
+  - world.workshop_fuel <= 2
+  - world.workshop_fuel <= 10
+  at: pine_grove
+  action: carry_shop_fuel_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_shop_fuel_resume
+  version: 1
+  agent_label: 给旧站送两束柴 · 卸货并结工资
+  summary: 给旧站送两束柴 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_workshop_fuel >= 2
+  - world.workshop_fuel <= 10
+  - world.carry_shop_fuel_escrow >= 60
+  at: old_workshop
+  action: carry_shop_fuel_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_shop_fuel_return
+  version: 1
+  agent_label: 退回在途修具台柴束
+  summary: 退回在途修具台柴束
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_workshop_fuel >= 2
+  - world.carry_shop_fuel_escrow >= 60
+  - world.fuel_stock <= 22
+  at: pine_grove
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_kitchen_water
+  version: 1
+  agent_label: 把四份水送到炊坊
+  summary: 把四份水送到炊坊
+  entry_conditions:
+  - actor.alive
+  - world.water_stock >= 4
+  - actor.inventory.parcel_kitchen_water == 0
+  - world.kitchen_cash >= 60
+  - world.water_stock >= 20
+  - world.kitchen_water <= 5
+  - world.kitchen_water <= 14
+  at: water_court
+  action: carry_kitchen_water_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_kitchen_water_resume
+  version: 1
+  agent_label: 把四份水送到炊坊 · 卸货并结工资
+  summary: 把四份水送到炊坊 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_kitchen_water >= 4
+  - world.kitchen_water <= 14
+  - world.carry_kitchen_water_escrow >= 60
+  at: river_kitchen
+  action: carry_kitchen_water_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_kitchen_water_return
+  version: 1
+  agent_label: 退回在途炊坊净水
+  summary: 退回在途炊坊净水
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_kitchen_water >= 4
+  - world.carry_kitchen_water_escrow >= 60
+  - world.water_stock <= 92
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_clinic_water
+  version: 1
+  agent_label: 把净水送到诊所
+  summary: 把净水送到诊所
+  entry_conditions:
+  - actor.alive
+  - world.water_stock >= 2
+  - actor.inventory.parcel_clinic_water == 0
+  - world.clinic_cash >= 30
+  - world.water_stock >= 18
+  - world.clinic_water <= 3
+  - world.clinic_water <= 10
+  at: water_court
+  action: carry_clinic_water_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_clinic_water_resume
+  version: 1
+  agent_label: 把净水送到诊所 · 卸货并结工资
+  summary: 把净水送到诊所 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_clinic_water >= 2
+  - world.clinic_water <= 10
+  - world.carry_clinic_water_escrow >= 30
+  at: south_clinic
+  action: carry_clinic_water_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_clinic_water_return
+  version: 1
+  agent_label: 退回在途诊所净水
+  summary: 退回在途诊所净水
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_clinic_water >= 2
+  - world.carry_clinic_water_escrow >= 30
+  - world.water_stock <= 94
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_herbs
+  version: 1
+  agent_label: 把两份草药送到诊所
+  summary: 把两份草药送到诊所
+  entry_conditions:
+  - actor.alive
+  - world.herb_stock >= 2
+  - actor.inventory.parcel_clinic_herbs == 0
+  - world.clinic_cash >= 65
+  - world.clinic_herbs <= 3
+  - world.clinic_herbs <= 14
+  at: reed_fields
+  action: carry_herbs_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_herbs_resume
+  version: 1
+  agent_label: 把两份草药送到诊所 · 卸货并结工资
+  summary: 把两份草药送到诊所 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_clinic_herbs >= 2
+  - world.clinic_herbs <= 14
+  - world.carry_herbs_escrow >= 65
+  at: south_clinic
+  action: carry_herbs_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_herbs_return
+  version: 1
+  agent_label: 退回在途诊所草药
+  summary: 退回在途诊所草药
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_clinic_herbs >= 2
+  - world.carry_herbs_escrow >= 65
+  - world.herb_stock <= 18
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_ore
+  version: 1
+  agent_label: 把四袋矿捎到北棚
+  summary: 把四袋矿捎到北棚
+  entry_conditions:
+  - actor.alive
+  - world.grove_ore >= 4
+  - actor.inventory.parcel_shed_ore == 0
+  - world.freight_cash >= 20
+  - world.shed_ore <= 22
+  - world.shed_ore <= 36
+  at: pine_grove
+  action: carry_ore_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_ore_resume
+  version: 1
+  agent_label: 把四袋矿捎到北棚 · 卸货并结工资
+  summary: 把四袋矿捎到北棚 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_shed_ore >= 4
+  - world.shed_ore <= 36
+  - world.carry_ore_escrow >= 20
+  at: north_shed
+  action: carry_ore_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_ore_return
+  version: 1
+  agent_label: 退回在途北棚矿料
+  summary: 退回在途北棚矿料
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_shed_ore >= 4
+  - world.carry_ore_escrow >= 20
+  - world.grove_ore <= 20
+  at: pine_grove
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_shop_ore
+  version: 1
+  agent_label: 给修具台送两袋矿
+  summary: 给修具台送两袋矿
+  entry_conditions:
+  - actor.alive
+  - world.shed_ore >= 2
+  - actor.inventory.parcel_workshop_ore == 0
+  - world.workshop_cash >= 100
+  - world.workshop_ore <= 4
+  - world.workshop_ore <= 18
+  at: north_shed
+  action: carry_shop_ore_load
+  cooldown_minutes: 15
+  goal_tags:
+  - trade
+- id: carry_shop_ore_resume
+  version: 1
+  agent_label: 给修具台送两袋矿 · 卸货并结工资
+  summary: 给修具台送两袋矿 · 卸货并结工资
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_workshop_ore >= 2
+  - world.workshop_ore <= 18
+  - world.carry_shop_ore_escrow >= 100
+  at: old_workshop
+  action: carry_shop_ore_receive
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: carry_shop_ore_return
+  version: 1
+  agent_label: 退回在途修具台矿袋
+  summary: 退回在途修具台矿袋
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.parcel_workshop_ore >= 2
+  - world.carry_shop_ore_escrow >= 100
+  - world.shed_ore <= 38
+  at: north_shed
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: lease_stove
+  version: 1
+  agent_label: 租河滩炉位 · 80 分
+  summary: 租河滩炉位 · 80 分
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 0
+  - world.stove_slot >= 1
+  - actor.inventory.coin >= 80
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags:
+  - building
+- id: serve_first
+  version: 1
+  agent_label: 把首批六份温饭交给邻居
+  summary: 把首批六份温饭交给邻居
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.first_food == 0
+  - world.opening_meal_funds >= 210
+  - actor.inventory.meal >= 6
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: start_food
+  version: 1
+  agent_label: 开半日炊坊并供上首班饭
+  summary: 租灶 80 分、材料 110 分。六位邻居已预付 210 分。交货后还留两份饭。
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 0
+  - world.stove_slot >= 1
+  - world.first_food == 0
+  - world.opening_meal_funds >= 210
+  - actor.inventory.coin >= 190
+  - world.kitchen_grain >= 2
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 2
+  - actor.inventory.meal < 8
+  at: river_kitchen
+  action: cook_and_serve_first
+  cooldown_minutes: 0
+  goal_tags:
+  - craft
+  - trade
+- id: claim_prepaid_meal
+  version: 1
+  agent_label: 领首炉饭
+  summary: 领首炉饭
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.meal_ticket >= 1
+  - world.opening_meals >= 1
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags: []
+- id: refund_meal
+  version: 1
+  agent_label: 把预付款退回自己的钱袋
+  summary: 把预付款退回自己的钱袋
+  entry_conditions:
+  - actor.alive
+  - actor.inventory.meal_ticket >= 1
+  - world.opening_expired == 1
+  - world.opening_meal_funds >= 35
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags: []
+- id: load_own_ore
+  version: 1
+  agent_label: 北棚买四份矿 · 160 分
+  summary: 北棚买四份矿 · 160 分
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.inventory.coin >= 160
+  - world.shed_ore >= 4
+  - actor.inventory.ore <= 4
+  at: north_shed
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: unload_first_ore
+  version: 1
+  agent_label: 送到石湾，收首车货款
+  summary: 送到石湾，收首车货款
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.inventory.ore >= 4
+  - world.first_freight == 0
+  - world.opening_ore_funds >= 260
+  - world.bay_ore <= 20
+  at: stone_bay
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: sell_regular_ore
+  version: 1
+  agent_label: 把这车矿卖到石湾
+  summary: 把这车矿卖到石湾
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.inventory.ore >= 4
+  - world.bay_cash >= 260
+  - world.bay_ore <= 20
+  - world.first_freight == 1
+  at: stone_bay
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: open_inn
+  version: 1
+  agent_label: 接两张旅床的首夜预订
+  summary: 花 180 分租床备餐。乔穗和闻鹭各有 95 分旅床预付，实际入住才结算。
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 0
+  - actor.inventory.coin >= 180
+  - world.inn_beds >= 2
+  - world.inn_food >= 2
+  - world.inn_water >= 2
+  - world.reed_guest_funds >= 95
+  - world.bay_guest_funds >= 95
+  at: south_inn
+  cooldown_minutes: 0
+  goal_tags:
+  - building
+  - trade
+- id: redeem_reed_bed
+  version: 1
+  agent_label: 去南巷入住已经预付的旅床
+  summary: 去南巷入住已经预付的旅床
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'reed_broker'
+  - (context.day_phase == 'night' or context.day_phase == 'dusk')
+  - world.inn_open == 1
+  - world.reed_guest == 0
+  - world.inn_guest_food >= 1
+  - world.inn_guest_water >= 1
+  - world.reed_guest_funds >= 95
+  at: south_inn
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: redeem_bay_bed
+  version: 1
+  agent_label: 去南巷入住已经预付的旅床
+  summary: 去南巷入住已经预付的旅床
+  entry_conditions:
+  - actor.alive
+  - actor.state.profession == 'bay_broker'
+  - (context.day_phase == 'night' or context.day_phase == 'dusk')
+  - world.inn_open == 1
+  - world.bay_guest == 0
+  - world.inn_guest_food >= 1
+  - world.inn_guest_water >= 1
+  - world.bay_guest_funds >= 95
+  at: south_inn
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: close_first_stay
+  version: 1
+  agent_label: 结清两位住客的首夜
+  summary: 结清两位住客的首夜
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.guest_deposits == 2
+  - world.first_stay == 0
+  - world.holding_inn_cash >= 190
+  at: south_inn
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
 - id: sell_own_meals
   version: 1
   agent_label: 去水庭卖四份饭 · 140 分
@@ -1290,9 +1334,7 @@ behavior_trees:
   - actor.inventory.meal >= 4
   - world.public_cash >= 140
   - world.public_food <= 12
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: sell_own_meals, parameters: {}}
+  at: water_court
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1306,8 +1348,6 @@ behavior_trees:
   - world.farm_open == 1
   - location.safe
   - actor.inventory.coin >= 470
-  nodes:
-  - {type: action, action_id: fund_farm, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1321,8 +1361,6 @@ behavior_trees:
   - world.farm_open == 1
   - location.safe
   - world.holding_farm_cash >= 100
-  nodes:
-  - {type: action, action_id: draw_farm, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1336,8 +1374,6 @@ behavior_trees:
   - world.inn_open == 1
   - location.safe
   - actor.inventory.coin >= 100
-  nodes:
-  - {type: action, action_id: fund_inn, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1352,8 +1388,6 @@ behavior_trees:
   - world.first_stay >= 1
   - location.safe
   - world.holding_inn_cash >= 100
-  nodes:
-  - {type: action, action_id: draw_inn, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1367,8 +1401,6 @@ behavior_trees:
   - world.freight_open == 1
   - location.safe
   - actor.inventory.coin >= 445
-  nodes:
-  - {type: action, action_id: fund_freight, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1382,8 +1414,6 @@ behavior_trees:
   - world.freight_open == 1
   - location.safe
   - world.holding_freight_cash >= 100
-  nodes:
-  - {type: action, action_id: draw_freight, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1397,9 +1427,7 @@ behavior_trees:
   - world.farm_open == 1
   - world.farm_managed == 0
   - world.holding_farm_cash >= 235
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: hire_manager, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1412,9 +1440,7 @@ behavior_trees:
   - actor.role == 'player'
   - world.farm_open == 1
   - world.farm_managed == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: pause_manager, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1440,9 +1466,7 @@ behavior_trees:
   - actor.need.satiety >= 40
   - actor.state.stamina >= 45
   - context.day_phase != 'night'
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: manage_food, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 60
   goal_tags:
   - work
@@ -1464,9 +1488,7 @@ behavior_trees:
   - world.commission_fuel >= 1
   - world.commission_water >= 2
   - world.commission_food <= 8
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: cook_commission, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 25
   goal_tags:
   - work
@@ -1481,9 +1503,7 @@ behavior_trees:
   - world.public_food <= 16
   - world.farm_buyer_escrow >= 280
   - actor.inventory.commission_parcel == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: carry_commission_food, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1497,9 +1517,7 @@ behavior_trees:
   - actor.inventory.commission_parcel >= 8
   - world.public_food <= 16
   - world.farm_buyer_escrow >= 280
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: deliver_commission, parameters: {}}
+  at: water_court
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1514,9 +1532,7 @@ behavior_trees:
   - world.farm_manager_escrow >= 50
   - world.commission_batches == 0
   - world.commission_food == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: close_commission, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1532,9 +1548,7 @@ behavior_trees:
   - actor.inventory.repair_kit >= 2
   - actor.inventory.fuel >= 2
   - actor.inventory.coin >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: upgrade_kiln, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - building
@@ -1548,9 +1562,7 @@ behavior_trees:
   - world.canal_upgrade == 0
   - actor.inventory.repair_kit >= 1
   - actor.inventory.coin >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: build_canal, parameters: {}}
+  at: water_court
   cooldown_minutes: 0
   goal_tags:
   - building
@@ -1566,9 +1578,7 @@ behavior_trees:
   - actor.inventory.repair_kit >= 2
   - actor.inventory.cloth >= 4
   - actor.inventory.coin >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: build_inn, parameters: {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags:
   - building
@@ -1582,9 +1592,7 @@ behavior_trees:
   - world.clinic_path == 0
   - actor.inventory.repair_kit >= 2
   - actor.inventory.coin >= 200
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: build_clinic_path, parameters: {}}
+  at: reed_fields
   cooldown_minutes: 0
   goal_tags:
   - building
@@ -1598,9 +1606,7 @@ behavior_trees:
   - world.gate_status == 0
   - actor.inventory.repair_kit >= 3
   - actor.inventory.coin >= 200
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: restore_gate, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - building
@@ -1614,9 +1620,7 @@ behavior_trees:
   - world.gate_status <= 9
   - actor.inventory.repair_kit >= 1
   - world.toll_cash >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: repair_gate, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - building
@@ -1629,9 +1633,7 @@ behavior_trees:
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 0
   - (world.first_food == 1 or world.first_freight == 1 or world.first_stay == 1 or world.hall_notice == 1)
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: gate_square}}
-  - {type: action, action_id: call_meeting, parameters: {}}
+  at: gate_square
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1644,9 +1646,7 @@ behavior_trees:
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 1
   - world.public_cash >= 120
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: gate_square}}
-  - {type: action, action_id: charter_commons, parameters: {}}
+  at: gate_square
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1659,9 +1659,7 @@ behavior_trees:
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 1
   - world.public_cash >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: gate_square}}
-  - {type: action, action_id: charter_trade, parameters: {}}
+  at: gate_square
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1674,9 +1672,7 @@ behavior_trees:
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 1
   - world.public_cash >= 160
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: gate_square}}
-  - {type: action, action_id: charter_housing, parameters: {}}
+  at: gate_square
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1691,9 +1687,7 @@ behavior_trees:
   - world.relief_cash >= world.meal_price
   - world.kitchen_meals >= 1
   - world.public_food <= world.relief_alert_stock
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: buy_relief, parameters: {}}
+  at: water_court
   cooldown_minutes: 45
   goal_tags:
   - trade
@@ -1706,9 +1700,7 @@ behavior_trees:
   - actor.role == 'player'
   - actor.inventory.meal >= 1
   - world.public_food <= 22
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-  - {type: action, action_id: share_food, parameters: {}}
+  at: water_court
   cooldown_minutes: 0
   goal_tags:
   - social
@@ -1722,9 +1714,7 @@ behavior_trees:
   - world.apprenticeship == 0
   - actor.inventory.coin >= 100
   - actor.state.skill >= 2
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: apprentice, parameters: {}}
+  at: old_workshop
   cooldown_minutes: 0
   goal_tags:
   - social
@@ -1739,9 +1729,7 @@ behavior_trees:
   - world.apprenticeship == 1
   - actor.inventory.ore >= 2
   - actor.inventory.fuel >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_workshop}}
-  - {type: action, action_id: forge_own, parameters: {}}
+  at: old_workshop
   cooldown_minutes: 0
   goal_tags:
   - craft
@@ -1755,9 +1743,7 @@ behavior_trees:
   - world.migration_beds >= 1
   - actor.inventory.coin >= 120
   - world.resident_moved == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: sponsor_resident, parameters: {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags:
   - social
@@ -1772,9 +1758,7 @@ behavior_trees:
   - world.reed_cash >= 170
   - world.town_charter == 2
   - world.reed_tools <= 3
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_bank}}
-  - {type: action, action_id: export_repair, parameters: {}}
+  at: reed_bank
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1789,9 +1773,7 @@ behavior_trees:
   - world.relief_cash >= 100
   - world.town_charter == 1
   - world.grain_stock <= 7
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: import_emergency_grain, parameters: {}}
+  at: reed_fields
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1805,9 +1787,7 @@ behavior_trees:
   - actor.inventory.cloth >= 2
   - world.clinic_cash >= 78
   - world.clinic_cloth <= 4
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: supply_clinic_cloth, parameters: {}}
+  at: south_clinic
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1821,9 +1801,7 @@ behavior_trees:
   - world.manager_shifts >= 3
   - world.charter_stage == 2
   - world.cook_promotion == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: promote_cook, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1835,9 +1813,7 @@ behavior_trees:
   - actor.alive
   - actor.state.profession == 'cook'
   - world.cook_promotion == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: accept_promotion, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1850,9 +1826,7 @@ behavior_trees:
   - world.gate_status >= 1
   - world.lane_closed == 0
   - actor.inventory.coin >= 25
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: use_gate, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - movement
@@ -1866,9 +1840,7 @@ behavior_trees:
   - world.gate_status >= 1
   - world.lane_closed == 0
   - actor.inventory.coin >= 25
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: return_gate, parameters: {}}
+  at: stone_bay
   cooldown_minutes: 0
   goal_tags:
   - movement
@@ -1883,9 +1855,7 @@ behavior_trees:
   - world.charter_stage == 2
   - world.gate_status >= 1
   - world.lane_closed == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: suspend_gate, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1899,9 +1869,7 @@ behavior_trees:
   - world.charter_stage == 2
   - world.gate_status >= 1
   - world.lane_closed == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: reopen_gate, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -1917,9 +1885,7 @@ behavior_trees:
   - actor.inventory.water >= 1
   - world.inn_guest_food <= 11
   - world.inn_guest_water <= 11
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: stock_inn, parameters: {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -1928,9 +1894,7 @@ behavior_trees:
   agent_label: 采两份野生药草
   summary: 去芦田采药。可带回来配疗剂，或者卖给南巷诊所。
   entry_conditions: [actor.alive, actor.role == 'player', actor.state.stamina >= 30, world.wild_herbs >= 2]
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: gather_wild_herbs, parameters: {}}
+  at: reed_fields
   cooldown_minutes: 0
   goal_tags: [gathering]
 - id: hunt_reed_beast
@@ -1938,9 +1902,7 @@ behavior_trees:
   agent_label: 追猎芦团兽
   summary: 一阶猎物。会用掉 12 点精力，受 4 点伤，得到一份猎肉和 1 点猎技。
   entry_conditions: [actor.alive, actor.role == 'player', actor.state.stamina >= 35, actor.state.integrity >= 40, world.reed_beasts >= 1]
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_fields}}
-  - {type: action, action_id: hunt_reed_beast, parameters: {}}
+  at: reed_fields
   cooldown_minutes: 0
   goal_tags: [gathering]
 - id: hunt_ridge_beast
@@ -1954,9 +1916,7 @@ behavior_trees:
   - actor.state.stamina >= 65
   - actor.state.integrity >= 70
   - world.ridge_beasts >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: pine_grove}}
-  - {type: action, action_id: hunt_ridge_beast, parameters: {}}
+  at: pine_grove
   cooldown_minutes: 0
   goal_tags: [gathering]
 - id: sell_game_meat
@@ -1964,9 +1924,7 @@ behavior_trees:
   agent_label: 把一份猎肉卖给炊坊
   summary: 炊坊从自己的账上付 55 分，把猎肉收进厨房供荀莲做饭。
   entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.game_meat >= 1, world.kitchen_cash >= 55, world.kitchen_game < 5]
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: sell_game_meat, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: sell_wild_herbs
@@ -1974,9 +1932,7 @@ behavior_trees:
   agent_label: 把两份草药卖给诊所
   summary: 诊所用草药做疗剂。药柜缺草药、账上够钱时会付 50 分。
   entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.herb >= 2, world.clinic_cash >= 50, world.clinic_herbs <= 6]
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: sell_wild_herbs, parameters: {}}
+  at: south_clinic
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: brew_field_medicine
@@ -1984,9 +1940,7 @@ behavior_trees:
   agent_label: 自配一份疗剂
   summary: 带两份草药和一份净水去诊所配一份随身疗剂。疗剂留给受伤的时候用。
   entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.herb >= 2, actor.inventory.water >= 1]
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_clinic}}
-  - {type: action, action_id: brew_field_medicine, parameters: {}}
+  at: south_clinic
   cooldown_minutes: 0
   goal_tags: [crafting]
 - id: cook_game_meat
@@ -2003,9 +1957,7 @@ behavior_trees:
   - world.kitchen_water >= 1
   - actor.state.stamina >= 45
   - context.day_phase != 'night'
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: cook_game_meat, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags: [work]
 - id: lease_inn
@@ -2019,9 +1971,7 @@ behavior_trees:
   - world.opening_expired == 1
   - world.inn_beds >= 2
   - actor.inventory.coin >= 90
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: lease_inn, parameters: {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags: [building]
 - id: inn_offer_budget
@@ -2034,9 +1984,10 @@ behavior_trees:
   - world.inn_open == 1
   - world.first_stay >= 1
   - world.inn_offer == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: set_inn_offer, parameters: {offer: 1}}
+  at: south_inn
+  action: set_inn_offer
+  parameters:
+    offer: 1
   cooldown_minutes: 0
   goal_tags: [decision]
 - id: inn_offer_full
@@ -2049,9 +2000,10 @@ behavior_trees:
   - world.inn_open == 1
   - world.first_stay >= 1
   - world.inn_offer == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: set_inn_offer, parameters: {offer: 0}}
+  at: south_inn
+  action: set_inn_offer
+  parameters:
+    offer: 0
   cooldown_minutes: 0
   goal_tags: [decision]
 - id: hire_inn_host
@@ -2063,9 +2015,10 @@ behavior_trees:
   - actor.role == 'player'
   - world.inn_open == 1
   - world.inn_managed == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: set_inn_host, parameters: {managed: 1}}
+  at: south_inn
+  action: set_inn_host
+  parameters:
+    managed: 1
   cooldown_minutes: 0
   goal_tags: [decision]
 - id: pause_inn_host
@@ -2077,9 +2030,10 @@ behavior_trees:
   - actor.role == 'player'
   - world.inn_open == 1
   - world.inn_managed == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: set_inn_host, parameters: {managed: 0}}
+  at: south_inn
+  action: set_inn_host
+  parameters:
+    managed: 0
   cooldown_minutes: 0
   goal_tags: [decision]
 - id: stock_inn_water
@@ -2087,57 +2041,9 @@ behavior_trees:
   agent_label: 给歇脚床备一份饮水
   summary: 把背包的一份净水放进驿舍柜台。
   entry_conditions: [actor.alive, actor.role == 'player', world.inn_open == 1, actor.inventory.water >= 1, world.inn_guest_water <= 11]
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: action, action_id: stock_inn_water, parameters: {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags: [trade]
-- id: restock_inn
-  version: 1
-  agent_label: 替何风安排旅床补货
-  summary: 用驿舍的经营金向水庭或炊坊买货，按办结的份数结工钱。
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'host'
-  - world.inn_open == 1
-  - world.inn_managed == 1
-  - world.first_stay >= 1
-  nodes:
-  - type: selector
-    children:
-    - type: sequence
-      children:
-      - {type: condition, expression: world.inn_guest_water == 0 and world.holding_inn_cash >= 15 and world.water_stock >= 17}
-      - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
-      - {type: action, action_id: inn_restock_water, parameters: {}}
-    - type: behavior
-      behavior_id: restock_inn_from_counter
-    - type: sequence
-      children:
-      - {type: condition, expression: world.inn_offer == 0 and world.inn_guest_food == 0 and world.holding_inn_cash >= 40 and world.kitchen_meals >= 5}
-      - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-      - {type: action, action_id: inn_restock_meal, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags: [trade]
-- id: stay_at_player_inn
-  version: 1
-  agent_label: 住南巷旅床
-  summary: 住南巷旅床
-  entry_conditions:
-  - actor.alive
-  - actor.role != 'player'
-  - world.inn_open == 1
-  - world.first_stay >= 1
-  - world.inn_beds >= 1
-  - world.inn_guest_water >= 1
-  - (context.day_phase == 'dusk' or context.day_phase == 'night')
-  - (world.inn_offer == 0 and actor.inventory.coin >= 95 and world.inn_guest_food >= 1 and (actor.need.satiety < 48 or actor.state.stamina < 55)) or (world.inn_offer == 1 and actor.inventory.coin >= 55 and actor.state.stamina < 72)
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {type: selector, children: [{type: action, action_id: stay_at_player_inn}, {type: action, action_id: stay_inn_budget}]}
-  cooldown_minutes: 0
-  goal_tags:
-  - recovery
 - id: hire_hauler
   version: 1
   agent_label: 委托北棚班组按预算接矿单
@@ -2148,9 +2054,7 @@ behavior_trees:
   - world.freight_open == 1
   - world.haul_managed == 0
   - world.holding_freight_cash >= 115
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: hire_hauler, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -2163,9 +2067,7 @@ behavior_trees:
   - actor.role == 'player'
   - world.freight_open == 1
   - world.haul_managed == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: pause_hauler, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - decision
@@ -2185,9 +2087,8 @@ behavior_trees:
   - actor.inventory.wholesale_ore == 0
   - actor.need.hydration >= 40
   - actor.need.satiety >= 40
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: haul_load, parameters: {}}
+  at: north_shed
+  action: haul_load
   cooldown_minutes: 45
   goal_tags:
   - trade
@@ -2203,30 +2104,8 @@ behavior_trees:
   - world.haul_cost_escrow >= 345
   - world.bay_ore <= 16
   - world.wages_dispute != 2
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: haul_receive, parameters: {}}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-- id: haul_wholesale_return
-  version: 1
-  agent_label: 退回在途矿与双方托管金
-  summary: 退回在途矿与双方托管金
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.wholesale_ore >= 8
-  - world.haul_buyer_escrow >= 520
-  - world.haul_pay_escrow >= 100
-  - world.haul_cost_escrow >= 345
-  - world.shed_ore <= 32
-  - ((world.haul_managed == 0 and world.wages_dispute == 0 and actor.state.location_id == 'north_shed') or world.wages_dispute == 2)
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - type: selector
-    children:
-    - {type: action, action_id: haul_return_compensated, parameters: {}}
-    - {type: action, action_id: haul_return, parameters: {}}
+  at: stone_bay
+  action: haul_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -2239,9 +2118,7 @@ behavior_trees:
   - actor.inventory.wholesale_ore >= 8
   - world.bay_ore > 16
   - world.wages_dispute == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: haul_report_delay, parameters: {}}
+  at: stone_bay
   goal_tags: [trade]
 - id: approve_haul_refund
   version: 1
@@ -2252,9 +2129,7 @@ behavior_trees:
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.wages_dispute == 1
   - world.haul_pay_escrow >= 100
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: approve_haul_refund, parameters: {}}
+  at: north_shed
   goal_tags: [decision]
 - id: open_credit
   version: 1
@@ -2268,9 +2143,9 @@ behavior_trees:
   - world.bay_cash >= 260
   - actor.inventory.credit_ore == 0
   - location.safe
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: open_credit, parameters: {counterparty_id: freight_broker}}
+  at: north_shed
+  parameters:
+    counterparty_id: freight_broker
   cooldown_minutes: 0
   goal_tags:
   - social
@@ -2285,9 +2160,7 @@ behavior_trees:
   - actor.inventory.credit_ore >= 4
   - world.credit_buyer_escrow >= 260
   - world.bay_ore <= 20
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: close_credit, parameters: {}}
+  at: stone_bay
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -2301,9 +2174,7 @@ behavior_trees:
   - actor.inventory.credit_ore >= 4
   - world.credit_buyer_escrow >= 260
   - world.shed_ore <= 36
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: return_credit, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags:
   - trade
@@ -2323,531 +2194,10 @@ behavior_trees:
   - world.kitchen_grain <= 14
   - world.kitchen_fuel <= 12
   - world.kitchen_water <= 14
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
-  - {type: action, action_id: cancel_commission, parameters: {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags:
   - trade
-- id: routine_town_steward
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: refill_relief_fund}, {type: behavior, behavior_id: buy_relief}, {type: behavior, behavior_id: call_meeting},
-      {type: behavior, behavior_id: charter_commons}, {type: behavior, behavior_id: charter_trade}, {type: behavior, behavior_id: charter_housing},
-      {type: behavior, behavior_id: release_cistern_water}, {type: behavior, behavior_id: filter_water}, {type: behavior, behavior_id: store_cistern_water}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_workshop_master
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_shop_fuel_resume},
-      {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_shop_fuel_return}, {type: behavior,
-        behavior_id: forge_shift}, {type: behavior, behavior_id: carry_shop_ore}, {type: behavior, behavior_id: carry_shop_fuel},
-      {type: behavior, behavior_id: repair_gate}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_freight_broker
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: haul_report_delay}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: carry_ore_resume},
-      {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume}, {type: behavior,
-        behavior_id: carry_grain_resume}, {type: behavior, behavior_id: haul_wholesale_return}, {type: behavior, behavior_id: carry_ore_return},
-      {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior,
-        behavior_id: carry_grain_return}, {type: behavior, behavior_id: haul_small_resume}, {type: behavior, behavior_id: haul_small_return},
-      {type: behavior, behavior_id: haul_wholesale}, {type: behavior, behavior_id: haul_small},
-      {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_shop_ore}, {type: behavior, behavior_id: repair_gate},
-      {type: behavior, behavior_id: carry_kitchen_fuel}, {type: behavior, behavior_id: carry_grain}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_innkeeper
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_herbs_resume},
-      {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_herbs_return}, {type: behavior,
-        behavior_id: carry_clinic_water}, {type: behavior, behavior_id: carry_herbs}, {type: behavior, behavior_id: cook_shift},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_farmer_heting
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: donate_coop_relief}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
-      {type: behavior, behavior_id: sow_grain}, {type: behavior, behavior_id: harvest_grain}, {type: behavior, behavior_id: carry_grain},
-      {type: behavior, behavior_id: harvest_herbs}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_grower_xujie
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_herbs_return},
-      {type: behavior, behavior_id: sow_herb}, {type: behavior, behavior_id: harvest_herbs}, {type: behavior, behavior_id: carry_herbs},
-      {type: behavior, behavior_id: harvest_grain}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_water_yequ
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
-      {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior,
-        behavior_id: filter_water}, {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_kitchen_water},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_pump_sutao
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
-      {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
-        behavior_id: filter_water}, {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_clinic_water},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_wood_wuzhi
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume},
-      {type: behavior, behavior_id: carry_shop_fuel_resume}, {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior,
-        behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: carry_shop_fuel_return}, {type: behavior, behavior_id: chop_fuel},
-      {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_kitchen_fuel}, {type: behavior, behavior_id: carry_shop_fuel},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_carrier_ruansheng
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: haul_report_delay}, {type: behavior, behavior_id: haul_wholesale_resume}, {type: behavior, behavior_id: carry_ore_resume},
-      {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume}, {type: behavior,
-        behavior_id: haul_wholesale_return}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_grain_return},
-      {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: haul_small_resume}, {type: behavior, behavior_id: haul_small_return},
-      {type: behavior, behavior_id: haul_wholesale}, {type: behavior, behavior_id: haul_small}, {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_grain}, {type: behavior,
-        behavior_id: carry_kitchen_fuel}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_miner_guyan
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
-      {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: mine_shift},
-      {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: carry_shop_ore}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_miner_guhe
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
-      {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_ore},
-      {type: behavior, behavior_id: mine_shift}, {type: behavior, behavior_id: carry_shop_ore}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_loader_shiqi
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
-      {type: behavior, behavior_id: carry_kitchen_fuel_resume}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior,
-        behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: carry_ore},
-      {type: behavior, behavior_id: carry_shop_ore}, {type: behavior, behavior_id: carry_kitchen_fuel}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_yard_yaoqi
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_ore_resume}, {type: behavior, behavior_id: carry_ore_resume},
-      {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior, behavior_id: carry_shop_ore},
-      {type: behavior, behavior_id: carry_ore}, {type: behavior, behavior_id: forge_shift}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_cook_xunlian
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_grain_return},
-      {type: behavior, behavior_id: accept_promotion}, {type: behavior, behavior_id: close_commission}, {type: behavior, behavior_id: close_commission_small}, {type: behavior, behavior_id: deliver_commission},
-      {type: behavior, behavior_id: carry_commission_food}, {type: behavior, behavior_id: cook_commission}, {type: behavior, behavior_id: manage_food}, {type: behavior, behavior_id: manage_food_small},
-      {type: behavior, behavior_id: cook_game_meat}, {type: behavior, behavior_id: cook_upgraded_shift}, {type: behavior, behavior_id: cook_shift}, {type: behavior, behavior_id: carry_grain},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_server_mizhao
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
-      {type: behavior, behavior_id: carry_grain_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior,
-        behavior_id: cook_commission}, {type: behavior, behavior_id: carry_grain}, {type: behavior, behavior_id: carry_kitchen_water},
-      {type: behavior, behavior_id: cook_shift}, {type: behavior, behavior_id: manage_plot_meal}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_host_hefeng
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_kitchen_water_resume},
-      {type: behavior, behavior_id: carry_court_fuel_resume}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
-        behavior_id: carry_kitchen_water_return}, {type: behavior, behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: restock_inn}, {type: behavior, behavior_id: carry_clinic_water},
-      {type: behavior, behavior_id: carry_kitchen_water}, {type: behavior, behavior_id: carry_court_fuel}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_clerk_xuwen
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
-      {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_herbs_return}, {type: behavior,
-        behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior, behavior_id: carry_herbs},
-      {type: behavior, behavior_id: carry_clinic_water}, {type: behavior, behavior_id: carry_kitchen_water}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_orderly_fenghe
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
-      {type: behavior, behavior_id: carry_herbs_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
-        behavior_id: carry_herbs}, {type: behavior, behavior_id: carry_clinic_water}, {type: behavior, behavior_id: brew_shift},
-      {type: behavior, behavior_id: manage_plot_medicine}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_medic_qinyi
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_herbs_resume}, {type: behavior, behavior_id: carry_clinic_water_resume},
-      {type: behavior, behavior_id: carry_herbs_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior,
-        behavior_id: brew_shift}, {type: behavior, behavior_id: carry_herbs}, {type: behavior, behavior_id: carry_clinic_water},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_grocer_luxian
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_grain_resume}, {type: behavior, behavior_id: carry_kitchen_fuel_resume},
-      {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_grain_return}, {type: behavior,
-        behavior_id: carry_kitchen_fuel_return}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior, behavior_id: carry_grain},
-      {type: behavior, behavior_id: carry_kitchen_fuel}, {type: behavior, behavior_id: carry_kitchen_water}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_carpenter_songqiao
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_shop_fuel_resume}, {type: behavior, behavior_id: carry_shop_ore_resume},
-      {type: behavior, behavior_id: carry_shop_fuel_return}, {type: behavior, behavior_id: carry_shop_ore_return}, {type: behavior,
-        behavior_id: forge_shift}, {type: behavior, behavior_id: carry_shop_fuel}, {type: behavior, behavior_id: carry_shop_ore},
-      {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_accountant_zhengluo
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_kitchen_water_resume}, {type: behavior, behavior_id: carry_grain_resume},
-      {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_kitchen_water_return}, {type: behavior,
-        behavior_id: carry_grain_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_kitchen_water},
-      {type: behavior, behavior_id: carry_grain}, {type: behavior, behavior_id: carry_clinic_water}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_watch_shenmang
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: drink}, {type: behavior, behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn},
-      {type: behavior, behavior_id: ration_water}, {type: behavior, behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water},
-      {type: behavior, behavior_id: claim_prepaid_meal}, {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal},
-      {type: behavior, behavior_id: medicine}, {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: sleep},
-      {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: rest}, {type: behavior, behavior_id: carry_ore_resume}, {type: behavior, behavior_id: carry_court_fuel_resume},
-      {type: behavior, behavior_id: carry_clinic_water_resume}, {type: behavior, behavior_id: carry_ore_return}, {type: behavior,
-        behavior_id: carry_court_fuel_return}, {type: behavior, behavior_id: carry_clinic_water_return}, {type: behavior, behavior_id: carry_ore},
-      {type: behavior, behavior_id: carry_court_fuel}, {type: behavior, behavior_id: carry_clinic_water}, {type: wait, minutes: 50}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_bank_broker_qiaosui
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: redeem_reed_bed}, {type: behavior, behavior_id: drink}, {type: behavior,
-        behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn}, {type: behavior, behavior_id: ration_water}, {type: behavior,
-        behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water}, {type: behavior, behavior_id: claim_prepaid_meal},
-      {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal}, {type: behavior, behavior_id: medicine},
-      {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: sleep}, {type: behavior, behavior_id: rest}, {
-        type: wait, minutes: 35}]}
-  cooldown_minutes: 0
-  goal_tags: []
-- id: routine_bay_broker_wenlu
-  version: 1
-  agent_label: 照顾自己，接适合的活
-  summary: 照顾自己，接适合的活
-  entry_conditions:
-  - actor.alive
-  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
-  nodes:
-  - {type: selector, children: [{type: behavior, behavior_id: redeem_bay_bed}, {type: behavior, behavior_id: drink}, {type: behavior,
-        behavior_id: eat}, {type: behavior, behavior_id: stay_at_player_inn}, {type: behavior, behavior_id: ration_water}, {type: behavior,
-        behavior_id: ration_meal}, {type: behavior, behavior_id: seek_water}, {type: behavior, behavior_id: claim_prepaid_meal},
-      {type: behavior, behavior_id: refund_meal}, {type: behavior, behavior_id: buy_plot_meal},
-      {type: behavior, behavior_id: seek_meal}, {type: behavior, behavior_id: medicine},
-      {type: behavior, behavior_id: buy_plot_medicine},
-      {type: behavior, behavior_id: seek_medicine}, {type: behavior, behavior_id: rest_at_public_shelter}, {type: behavior, behavior_id: sleep}, {type: behavior, behavior_id: rest},
-      {type: behavior, behavior_id: deliver_bay_tools}, {type: behavior, behavior_id: return_bay_tools},
-      {type: behavior, behavior_id: ship_bay_tools}, {type: behavior, behavior_id: forge_bay_tools}, {type: wait, minutes: 35}]}
-  cooldown_minutes: 0
-  goal_tags: []
 - id: forge_bay_tools
   version: 1
   agent_label: 把矿铸成渡口需要的修具
@@ -2858,9 +2208,7 @@ behavior_trees:
   - world.bay_tools <= 2 and world.bay_ore >= 4
   - world.fuel_stock >= 2 and world.bay_cash >= 100
   - world.reed_cash >= 270 and world.reed_tools <= 2
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: forge_bay_tools}
+  at: stone_bay
   goal_tags: [work]
 - id: ship_bay_tools
   version: 1
@@ -2871,9 +2219,8 @@ behavior_trees:
   - actor.inventory.bay_tool_parcel == 0
   - world.bay_tool_lot == 1 and world.bay_tools >= 2
   - world.reed_cash >= 270 and world.reed_tools <= 2
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: load_bay_tools}
+  at: stone_bay
+  action: load_bay_tools
   goal_tags: [trade]
 - id: deliver_bay_tools
   version: 1
@@ -2883,9 +2230,8 @@ behavior_trees:
   - actor.state.profession == 'bay_broker'
   - actor.inventory.bay_tool_parcel >= 2
   - world.bay_tool_escrow == 270 and world.reed_tools <= 6
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: reed_bank}}
-  - {type: action, action_id: unload_bay_tools}
+  at: reed_bank
+  action: unload_bay_tools
   goal_tags: [trade]
 - id: return_bay_tools
   version: 1
@@ -2895,9 +2241,8 @@ behavior_trees:
   - actor.state.profession == 'bay_broker'
   - actor.inventory.bay_tool_parcel >= 2
   - world.bay_tool_escrow == 270 and world.reed_tools > 6
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
-  - {type: action, action_id: return_bay_tool_lot}
+  at: stone_bay
+  action: return_bay_tool_lot
   goal_tags: [trade]
 - id: trial_gate_plot
   version: 1
@@ -2908,13 +2253,7 @@ behavior_trees:
   - actor.role == "player"
   - world.plot_key == 1
   - actor.inventory.coin >= 20
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: trial_gate_plot
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: claim_gate_plot
@@ -2926,13 +2265,7 @@ behavior_trees:
   - actor.role == "player"
   - world.plot_key == 1
   - actor.inventory.coin >= 180
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: claim_gate_plot
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: upgrade_plot_tenure
@@ -2945,13 +2278,7 @@ behavior_trees:
   - world.plot_owner == actor.id
   - world.plot_stage == 1
   - actor.inventory.coin >= 180
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: upgrade_plot_tenure
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: release_trial_plot
@@ -2966,13 +2293,7 @@ behavior_trees:
   - world.plot_funds == 0
   - world.plot_meals + world.plot_medicine == 0
   - world.plot_checkout == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: release_trial_plot
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: build_gate_meal_shop
@@ -2988,15 +2309,9 @@ behavior_trees:
   - actor.inventory.repair_kit >= 1
   - actor.inventory.cloth >= 2
   - actor.inventory.coin >= 60
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: build_gate_meal_shop
-    parameters:
-      shop_name: context.shop_name
+  at: gate_shop_plot
+  parameters:
+    shop_name: context.shop_name
   goal_tags:
   - work
   agent_parameters: &id001
@@ -3016,13 +2331,7 @@ behavior_trees:
   - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3)
   - actor.inventory.meal >= 1
   - world.plot_meals + world.plot_medicine < world.plot_capacity
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: stock_plot_meal
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: buy_plot_meal
@@ -3037,13 +2346,7 @@ behavior_trees:
   - actor.inventory.coin >= world.meal_price
   - (actor.role == "player" or actor.need.satiety < 55)
   - world.plot_checkout == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: buy_plot_meal
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: make_plot_meal
@@ -3060,13 +2363,7 @@ behavior_trees:
   - actor.inventory.grain >= 2
   - actor.inventory.fuel >= 1
   - actor.inventory.water >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: make_plot_meal
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: collect_plot_meal
@@ -3079,13 +2376,7 @@ behavior_trees:
   - world.plot_owner == actor.id
   - world.plot_stage >= 1
   - world.plot_meals >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: collect_plot_meal
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: build_gate_medicine_shop
@@ -3101,15 +2392,9 @@ behavior_trees:
   - actor.inventory.repair_kit >= 1
   - actor.inventory.cloth >= 2
   - actor.inventory.coin >= 60
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: build_gate_medicine_shop
-    parameters:
-      shop_name: context.shop_name
+  at: gate_shop_plot
+  parameters:
+    shop_name: context.shop_name
   goal_tags:
   - work
   agent_parameters: *id001
@@ -3124,13 +2409,7 @@ behavior_trees:
   - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 4)
   - actor.inventory.medicine >= 1
   - world.plot_meals + world.plot_medicine < world.plot_capacity
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: stock_plot_medicine
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: buy_plot_medicine
@@ -3145,13 +2424,7 @@ behavior_trees:
   - actor.inventory.coin >= 65
   - (actor.role == "player" or actor.state.integrity < 72)
   - world.plot_checkout == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: buy_plot_medicine
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: make_plot_medicine
@@ -3168,13 +2441,7 @@ behavior_trees:
   - actor.inventory.herb >= 2
   - actor.inventory.cloth >= 1
   - actor.inventory.water >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: make_plot_medicine
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: collect_plot_medicine
@@ -3187,13 +2454,7 @@ behavior_trees:
   - world.plot_owner == actor.id
   - world.plot_stage >= 1
   - world.plot_medicine >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: collect_plot_medicine
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: fit_plot_shelves
@@ -3207,13 +2468,7 @@ behavior_trees:
   - world.plot_stage >= 3
   - world.plot_has_workbench == 1
   - world.plot_shift_slot == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: fit_plot_shelves
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: fit_plot_workbench
@@ -3228,13 +2483,7 @@ behavior_trees:
   - world.plot_has_workbench == 0
   - world.plot_meals + world.plot_medicine <= 6
   - world.plot_shift_slot == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: fit_plot_workbench
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: draw_plot_funds
@@ -3247,13 +2496,7 @@ behavior_trees:
   - world.plot_owner == actor.id
   - world.plot_stage >= 1
   - world.plot_funds > 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: draw_plot_funds
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: fund_plot
@@ -3265,13 +2508,7 @@ behavior_trees:
   - world.plot_owner == actor.id
   - world.plot_stage >= 3
   - actor.inventory.coin >= 125
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: fund_plot
+  at: gate_shop_plot
   goal_tags:
   - trade
 - id: hire_plot_manager
@@ -3284,13 +2521,7 @@ behavior_trees:
   - world.plot_stage >= 3
   - world.plot_delegated == 0
   - world.plot_has_workbench == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: hire_plot_manager
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: pause_plot_manager
@@ -3302,13 +2533,7 @@ behavior_trees:
   - world.plot_owner == actor.id
   - world.plot_stage >= 3
   - world.plot_delegated == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: pause_plot_manager
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: clear_plot_use
@@ -3324,13 +2549,7 @@ behavior_trees:
   - world.plot_funds == 0
   - world.plot_shift_slot == 1
   - world.plot_checkout == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: clear_plot_use
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: manage_plot_meal
@@ -3354,13 +2573,7 @@ behavior_trees:
   - world.kitchen_fuel >= 1
   - world.kitchen_water >= 1
   - 4 * world.meal_price >= 125
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: manage_plot_meal
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: manage_plot_medicine
@@ -3383,13 +2596,7 @@ behavior_trees:
   - world.clinic_herbs >= 2
   - world.clinic_cloth >= 1
   - world.clinic_water >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gate_shop_plot
-  - type: action
-    action_id: manage_plot_medicine
+  at: gate_shop_plot
   goal_tags:
   - work
 - id: build_cistern
@@ -3404,13 +2611,7 @@ behavior_trees:
   - actor.inventory.repair_kit >= 1
   - actor.inventory.cloth >= 2
   - actor.inventory.coin >= 60
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: water_court
-  - type: action
-    action_id: build_cistern
+  at: water_court
   goal_tags:
   - work
 - id: store_cistern_water
@@ -3424,13 +2625,7 @@ behavior_trees:
   - world.raw_water >= 48
   - world.water_stock >= 48
   - world.cistern_raw <= 24
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: water_court
-  - type: action
-    action_id: store_cistern_water
+  at: water_court
   goal_tags:
   - work
 - id: release_cistern_water
@@ -3443,13 +2638,7 @@ behavior_trees:
   - world.cistern_built == 1
   - world.raw_water < 24
   - world.cistern_raw >= 24
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: water_court
-  - type: action
-    action_id: release_cistern_water
+  at: water_court
   goal_tags:
   - work
 - id: rest_at_public_shelter
@@ -3461,9 +2650,10 @@ behavior_trees:
   - actor.alive
   - actor.state.stamina < 80
   - context.shelter_destination != null
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: context.shelter_destination}}
-  - {type: action, action_id: rest_at_waystation, parameters: {location_id: context.shelter_destination}}
+  at: context.shelter_destination
+  action: rest_at_waystation
+  parameters:
+    location_id: context.shelter_destination
   goal_tags: [recovery]
 - id: haul_small
   version: 1
@@ -3481,14 +2671,8 @@ behavior_trees:
   - world.shed_ore >= 2
   - (world.holding_freight_cash < 445 or world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
   - actor.state.stamina >= 34
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: north_shed
-  - type: action
-    action_id: haul_small_load
-    parameters: {}
+  at: north_shed
+  action: haul_small_load
   goal_tags:
   - trade
 - id: haul_small_resume
@@ -3502,14 +2686,8 @@ behavior_trees:
   - world.haul_small_buyer == 130
   - world.haul_small_cost == 115
   - world.bay_ore <= 22
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: stone_bay
-  - type: action
-    action_id: haul_small_receive
-    parameters: {}
+  at: stone_bay
+  action: haul_small_receive
   goal_tags:
   - trade
 - id: haul_small_return
@@ -3524,14 +2702,7 @@ behavior_trees:
   - world.haul_small_cost == 115
   - world.bay_ore > 22
   - world.shed_ore <= 38
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: north_shed
-  - type: action
-    action_id: haul_small_return
-    parameters: {}
+  at: north_shed
   goal_tags:
   - trade
 - id: sell_inn_meals
@@ -3546,9 +2717,7 @@ behavior_trees:
   - actor.inventory.meal >= 2
   - world.inn_cash >= 80
   - world.inn_food <= 4
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
-  - {"type": "action", "action_id": "sell_inn_meals", "parameters": {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: reserve_inn_meals
@@ -3562,9 +2731,9 @@ behavior_trees:
   - world.farm_inn_order_slot == 1
   - world.inn_cash >= 160
   - world.inn_food <= 6
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
-  - {"type": "action", "action_id": "reserve_inn_meals", "parameters": {"counterparty_id": "host_hefeng"}}
+  at: south_inn
+  parameters:
+    counterparty_id: host_hefeng
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: deliver_inn_meals
@@ -3578,9 +2747,7 @@ behavior_trees:
   - world.farm_inn_remaining == 100
   - actor.inventory.meal >= 4
   - world.inn_food <= 12
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
-  - {"type": "action", "action_id": "deliver_inn_meals", "parameters": {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: refund_inn_meals
@@ -3593,9 +2760,7 @@ behavior_trees:
   - world.farm_inn_order_owner == actor.id
   - world.farm_inn_remaining == 100
   - actor.inventory.coin >= 60
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "south_inn"}}
-  - {"type": "action", "action_id": "refund_inn_meals", "parameters": {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: fund_farm_small
@@ -3607,9 +2772,7 @@ behavior_trees:
   - actor.role == 'player'
   - world.farm_open == 1
   - actor.inventory.coin >= 235
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
-  - {"type": "action", "action_id": "fund_farm_small", "parameters": {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: delegate_farm_small
@@ -3623,9 +2786,7 @@ behavior_trees:
   - world.farm_managed == 0
   - world.holding_farm_cash < 235
   - actor.inventory.coin >= 235
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
-  - {"type": "action", "action_id": "delegate_farm_small", "parameters": {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: manage_food_small
@@ -3650,9 +2811,7 @@ behavior_trees:
   - actor.need.satiety >= 40
   - actor.state.stamina >= 45
   - context.day_phase != 'night'
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
-  - {"type": "action", "action_id": "manage_food_small", "parameters": {}}
+  at: river_kitchen
   cooldown_minutes: 30
   goal_tags: [trade]
 - id: close_commission_small
@@ -3667,9 +2826,7 @@ behavior_trees:
   - world.commission_batches == 0
   - world.commission_food == 0
   - actor.inventory.commission_parcel == 0
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
-  - {"type": "action", "action_id": "close_commission_small", "parameters": {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: cancel_commission_small
@@ -3688,9 +2845,7 @@ behavior_trees:
   - world.kitchen_grain <= 16
   - world.kitchen_fuel <= 13
   - world.kitchen_water <= 16
-  nodes:
-  - {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "river_kitchen"}}
-  - {"type": "action", "action_id": "cancel_commission_small", "parameters": {}}
+  at: river_kitchen
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: restock_inn_from_counter
@@ -3707,9 +2862,7 @@ behavior_trees:
   - world.inn_guest_food == 0
   - world.holding_inn_cash >= 40
   - world.inn_food >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: south_inn}}
-  - {"type": "action", "action_id": "restock_inn_from_counter", "parameters": {}}
+  at: south_inn
   cooldown_minutes: 0
   goal_tags: [trade]
 - id: delegate_freight_small
@@ -3723,8 +2876,89 @@ behavior_trees:
   - world.haul_managed == 0
   - world.holding_freight_cash < 115
   - actor.inventory.coin >= 115
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: delegate_freight_small, parameters: {}}
+  at: north_shed
   cooldown_minutes: 0
   goal_tags: [trade, decision]
+- id: inn_operate
+  version: 1
+  agent_label: 经营昼柜
+  summary: 经营昼柜
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - actor.state.location_id == 'south_inn'
+  parameters:
+    entry_id: context.entry_id
+  goal_tags:
+  - trade
+  catalog: inn_operations
+  catalog_entry_checks: true
+  catalog_hint: 先到南巷，备好柜台实物。可在柜台开门、补货、备茶或收摊。
+  agent_parameters:
+    entry_id:
+      type: string
+      required: true
+      max_length: 100
+      description: 选择一项当前可办理的操作。
+- id: inn_fittings
+  version: 1
+  agent_label: 摆放店内家具
+  summary: 摆放店内家具
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - actor.state.location_id == 'south_inn'
+  parameters:
+    entry_id: context.entry_id
+  goal_tags:
+  - trade
+  catalog: inn_furnishings
+  catalog_entry_checks: true
+  catalog_hint: 到南巷后查看空格、行囊里的成品，或等正在使用的家具空出来。
+  agent_parameters:
+    entry_id:
+      type: string
+      required: true
+      max_length: 100
+      description: 选择一项当前可办理的操作。
+- id: inn_workshop
+  version: 1
+  agent_label: 加工木板、制家具或交货
+  summary: 加工木板、制家具或交货
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  parameters:
+    entry_id: context.entry_id
+  goal_tags:
+  - trade
+  catalog: inn_production
+  catalog_entry_checks: true
+  catalog_hint: 在旧站看材料和配方。烧过茶的炊坊愿按自己账款验收茶桶。
+  agent_parameters:
+    entry_id:
+      type: string
+      required: true
+      max_length: 100
+      description: 选择一项当前可办理的操作。
+- id: study_inn_thermal
+  version: 1
+  agent_label: 请唐真试烧保温茶桶
+  summary: 两张真实昼柜收据后，用 35 分工位费和一束柴学习保温。
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.inn_open == 1
+  - world.inn_day_visits >= 2
+  - world.inn_thermal_tech == 0
+  - actor.inventory.coin >= 35
+  - actor.inventory.fuel >= 1
+  at: old_workshop
+  action: study_thermal_urn
+  parameters:
+    source_id: thermal_urn_notes
+  goal_tags:
+  - learning

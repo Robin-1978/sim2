@@ -128,6 +128,27 @@ world_state:
     inn_food: 4
     inn_water: 4
     inn_beds: 2
+    inn_day_open: 0
+    inn_day_opened: 0
+    inn_day_visits: 0
+    inn_day_gross: 0
+    inn_day_meals_enabled: 0
+    inn_day_water: 0
+    inn_day_tea: 0
+    inn_day_meals: 0
+    inn_day_seats: 1
+    inn_lockers: 0
+    inn_wash_slot: 0
+    inn_bench_offer: 1
+    workshop_boards: 6
+    kitchen_tea: 0
+    inn_thermal_tech: 0
+    kitchen_urn_installed: 0
+    inn_bench_position: ''
+    inn_locker_position: ''
+    inn_wash_position: ''
+    inn_lamp_position: ''
+    inn_urn_position: ''
     migration_beds: 0
     inn_guest_food: 0
     inn_guest_water: 0

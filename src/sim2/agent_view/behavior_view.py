@@ -111,6 +111,8 @@ class BehaviorViewMixin:
         if not bt:
             frame.diagnostics.append({"behavior_id": bt_id, "failed": ["behavior definition is not registered"]})
             return None
+        if bt.get("controller_only"):
+            return None
         gates = self._behavior_gates(frame, bt_id, bt)
         if gates is None:
             return None
@@ -119,6 +121,10 @@ class BehaviorViewMixin:
         if simulation is None:
             return None
         guidance = self._target_guidance(frame, bt)
+        if bt.get("catalog_entry_checks") and not any(guidance.parameter_options.get(key) for key in ("entry_id", "entry")):
+            hint = str(bt.get("catalog_hint") or "Choose an available operation at the current location.")
+            frame.diagnostics.append({"behavior_id": bt_id, "failed": [hint]})
+            return None
         entry = self._behavior_entry(frame, bt_id, bt, simulation, guidance, cooldown_minutes)
         decision = authorization_for_behavior(
             self.store,
@@ -606,20 +612,22 @@ class BehaviorViewMixin:
             location_id = str(frame.location_id or "")
             tier = str(bt.get("tier") or "").strip()
             options: list[dict[str, Any]] = []
+            condition_context = {
+                "current_location": frame.current_location,
+                "location_id": location_id,
+                "inventory": frame.agent.get("inventory", {}) or {},
+                **calendar_context(self.store),
+            }
+            world = self.store.repositories.metadata.world_properties()
             for entry in entries:
                 if entry_location(entry) and entry_location(entry) != location_id:
                     continue
                 if tier and str(entry.get("tier") or "").strip() != tier:
                     continue
-                condition_context = {
-                    "current_location": frame.current_location,
-                    "location_id": location_id,
-                    "inventory": frame.agent.get("inventory", {}) or {},
-                }
                 if any(
                     not self.conditions.evaluate(
                         str(predicate), agent=frame.agent, target={}, context=condition_context,
-                        world=self.store.repositories.metadata.get("world_properties", {}) or {},
+                        world=world,
                     )
                     for predicate in (entry.get("requires") or [])
                 ):

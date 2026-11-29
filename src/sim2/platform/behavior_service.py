@@ -7,6 +7,7 @@ from typing import Any
 from ..actions.capacity import check_action_capacity
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..behavior.plan import compile_behavior_plan
+from ..behavior.routines import routine_nodes
 from ..world.context import calendar_context, configured_context_values, conflict_context
 from ..world.navigation import movement_speed, reachable_locations, route_minutes
 from ..world.execution_recipes import execution_recipe
@@ -87,11 +88,15 @@ class BehaviorExecutionService(PlatformService):
         except KeyError:
             return {}
 
-    def compile_behavior_actions(self, behavior_id: str) -> list[dict[str, Any]]:
+    def compile_behavior_actions(self, behavior_id: str, agent: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Pin every branch's Action definitions at admission."""
 
         definitions = {item["id"]: item for item in self.store.repositories.entities.get_definitions("bt_def")}
         actions = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
+        definition = definitions.get(behavior_id) or {}
+        if definition.get("routine_profiled"):
+            config = self.store.repositories.metadata.rules().get("resident_routines") or {}
+            definitions[behavior_id] = {**definition, "nodes": routine_nodes(config, str((agent or {}).get("id", "")))}
         return compile_behavior_plan(behavior_id, definitions, actions)
 
     @staticmethod

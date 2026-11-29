@@ -13,6 +13,7 @@ from functools import cache, partial
 from typing import Any
 
 from ..actions.pacing import generated_action_unavailable
+from ..actions.catalogs import entry_cost_available, entry_location, entry_resource_available, resolve_catalog_entry
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..behavior.controllers import controller_mode
 from ..behavior.recovery import failure_block_recovered
@@ -29,6 +30,7 @@ from ..world.navigation import (
 )
 from ..world.authorization import behavior_authorization_spec
 from ..world.bindings import iter_behavior_effects
+from ..world.context import calendar_context
 from ..world.time import day_phase_duration
 from .authorization import AuthorizationRejected, withdrawal_effect
 from .contested import ContestedRejected, resource_take_effect
@@ -311,7 +313,7 @@ class BehaviorIntentService(PlatformService):
             if rejection is not None:
                 return rejection
         try:
-            submission.plan = self._context.services["execution"].compile_behavior_actions(submission.behavior_id)
+            submission.plan = self._context.services["execution"].compile_behavior_actions(submission.behavior_id, submission.agent)
         except ValueError as error:
             return {"status": "rejected", "message": str(error), "failed_check": "behavior_plan", "retryable": False}
         # A caller supplying explicit parameters may bypass the catalog. Check
@@ -411,6 +413,9 @@ class BehaviorIntentService(PlatformService):
 
     def _check_available(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
         agent, behavior_id = submission.agent, submission.behavior_id
+        if submission.behavior.get("controller_only") and not submission.configured_routine:
+            return {"status": "rejected", "message": "This routine is selected by the resident controller.",
+                    "failed_check": "capability", "retryable": False}
         allowed = (
             set(agent.get("initial_bt_ids", []))
             | set(agent.get("unlocked_bt_ids", []))
@@ -700,8 +705,37 @@ class BehaviorIntentService(PlatformService):
                 }
         return None
 
+    def _check_catalog_entry(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
+        agent = submission.agent
+        location_id = (agent.get("initial_state") or {}).get("location_id")
+        entry_id = submission.runtime_parameters.get("entry_id") or submission.runtime_parameters.get("entry")
+        entry = resolve_catalog_entry(self.store, submission.behavior.get("catalog", ""),
+                                      entry_id)
+        hint = str(submission.behavior.get("catalog_hint") or "Choose an available operation at the current location.")
+        failure = {"status": "rejected", "message": hint, "failed_check": "catalog_entry", "retryable": True}
+        tier = submission.behavior.get("tier")
+        if (entry is None or entry_location(entry) not in ("", location_id)
+                or (tier and tier != entry.get("tier"))):
+            return failure
+        world = self.store.repositories.metadata.world_properties()
+        context = {**submission.runtime_parameters, **calendar_context(self.store, submission.world_minute),
+                   "location_id": location_id, "inventory": agent.get("inventory") or {}}
+        if any(not self.conditions.evaluate(predicate, agent=agent, world=world, context=context)
+               for predicate in entry.get("requires", [])):
+            return failure
+        quantity = self.view._entity_quantity
+        if not entry_cost_available(self.store, entry, agent, entity_quantity=quantity):
+            return failure
+        if not entry_resource_available(self.store, entry, entity_quantity=quantity):
+            return failure
+        return None
+
     def _check_catalog(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
+        if submission.behavior.get("catalog_entry_checks"):
+            return self._check_catalog_entry(submission)
         if submission.configured_routine:
+            if submission.behavior.get("routine_profiled"):
+                return None
             nodes = submission.behavior.get("nodes") or []
             root = nodes[0] if len(nodes) == 1 and isinstance(nodes[0], dict) else {}
             branches = root.get("children") or []

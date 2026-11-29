@@ -2345,6 +2345,22 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .holdings-grid.holdings-focused { grid-template-columns: minmax(0, 1fr); }
 .holding-note { color: #e9cda2; margin: 8px 0; padding: 6px 9px; border-inline-start: 2px solid #aa835c; font-size: 13px; }
 .holding-desk { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(200px, 1fr); gap: 14px; margin-top: 12px; }
+.holding-workspace { margin-top: 16px; padding: 12px; border: 1px solid #a98b605c; border-radius: 5px; background: #211c17; }
+.holding-workspace-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.holding-workspace-head h3 { margin: 0; color: #f4dfb3; font-size: 16px; }
+.holding-offers, .holding-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 6px; margin: 8px 0; padding: 0; }
+.holding-offers li { display: grid; gap: 2px; padding: 8px; border-top: 1px solid #b79153; background: #f7ddaa0a; }
+.holding-offers li b { color: #ffd688; font-size: 13px; }
+.holding-offers li small, .holding-floor-slot p, .holding-floor-slot > small, .holding-recipes { color: #d0b98d; font-size: 12px; }
+.holding-offers li.sold-out { border-color: #ab9b7c54; }
+.holding-floor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 10px; padding: 9px; border: 1px solid #7d6646; background: repeating-linear-gradient(0deg, #292017 0 14px, #3b2a1d 15px 16px); }
+.holding-floor-slot { display: grid; align-content: start; gap: 5px; min-height: 80px; padding: 8px; border: 1px dashed #b1966c80; background: #1c1712d9; }
+.holding-floor-slot[data-furniture] { border-style: solid; border-color: #bf9858; }
+.holding-floor-slot[data-furniture="lamp"], .scene-object.room-furniture[data-furniture="lamp"] { background: #5b351d; border-color: #dda759; }
+.holding-floor-slot strong { color: #f4dfb3; }
+.holding-floor-slot p { margin: 0; }
+.holding-recipes { margin-top: 8px; }
+.holding-recipes summary { cursor: pointer; }
 .holding-control + .holding-control { margin-top: 14px; }
 .holding-control h3, .holding-register h3 { margin: 0 0 7px; color: #eddab4; font-size: 14px; }
 .holding-control .holding-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }

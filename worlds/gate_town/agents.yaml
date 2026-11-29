@@ -30,8 +30,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_town_steward
-  routine_bt_id: routine_town_steward
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: steward, stamina: 88, integrity: 100,
@@ -70,8 +70,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_workshop_master
-  routine_bt_id: routine_workshop_master
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: workshop, stamina: 88, integrity: 100,
@@ -123,8 +123,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_freight_broker
-  routine_bt_id: routine_freight_broker
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: broker, stamina: 88, integrity: 100,
@@ -162,8 +162,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_innkeeper
-  routine_bt_id: routine_innkeeper
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: innkeeper, stamina: 88, integrity: 100,
@@ -201,8 +201,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_farmer_heting
-  routine_bt_id: routine_farmer_heting
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: farmer, stamina: 88, integrity: 100,
@@ -238,8 +238,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_grower_xujie
-  routine_bt_id: routine_grower_xujie
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: grower, stamina: 88, integrity: 100,
@@ -278,8 +278,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_water_yequ
-  routine_bt_id: routine_water_yequ
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: waterer, stamina: 88, integrity: 100,
@@ -316,8 +316,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_pump_sutao
-  routine_bt_id: routine_pump_sutao
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: pump, stamina: 88, integrity: 100,
@@ -331,6 +331,7 @@ agents:
   controller: bt
   ultimate_goal: 雨季前留一段可用林道，不把木都砍光。
   initial_bt_ids:
+  - visit_inn_day
   - chop_fuel
   - carry_court_fuel
   - carry_kitchen_fuel
@@ -357,8 +358,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_wood_wuzhi
-  routine_bt_id: routine_wood_wuzhi
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: wood, stamina: 88, integrity: 100,
@@ -372,6 +373,7 @@ agents:
   controller: bt
   ultimate_goal: 把承诺的货交清，还能留点力气回家。
   initial_bt_ids:
+  - visit_inn_day
   - haul_wholesale_resume
   - haul_wholesale
   - haul_small_resume
@@ -405,8 +407,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_carrier_ruansheng
-  routine_bt_id: routine_carrier_ruansheng
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: carrier, stamina: 88, integrity: 100,
@@ -443,8 +445,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_miner_guyan
-  routine_bt_id: routine_miner_guyan
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: miner, stamina: 88, integrity: 100,
@@ -481,8 +483,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_miner_guhe
-  routine_bt_id: routine_miner_guhe
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
@@ -521,8 +523,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_loader_shiqi
-  routine_bt_id: routine_loader_shiqi
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
@@ -559,8 +561,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_yard_yaoqi
-  routine_bt_id: routine_yard_yaoqi
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
@@ -604,8 +606,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_cook_xunlian
-  routine_bt_id: routine_cook_xunlian
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: cook, stamina: 88, integrity: 100,
@@ -644,8 +646,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_server_mizhao
-  routine_bt_id: routine_server_mizhao
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: server, stamina: 88, integrity: 100,
@@ -685,8 +687,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_host_hefeng
-  routine_bt_id: routine_host_hefeng
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
@@ -700,6 +702,7 @@ agents:
   controller: bt
   ultimate_goal: 帮同乡过第一夜，和许芥互相照顾。
   initial_bt_ids:
+  - visit_inn_day
   - carry_herbs
   - carry_clinic_water
   - carry_kitchen_water
@@ -725,8 +728,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_clerk_xuwen
-  routine_bt_id: routine_clerk_xuwen
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
@@ -764,8 +767,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_orderly_fenghe
-  routine_bt_id: routine_orderly_fenghe
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
@@ -802,8 +805,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_medic_qinyi
-  routine_bt_id: routine_medic_qinyi
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
@@ -817,6 +820,7 @@ agents:
   controller: bt
   ultimate_goal: 让小铺也能在商会里说得上话。
   initial_bt_ids:
+  - visit_inn_day
   - carry_grain
   - carry_kitchen_fuel
   - carry_kitchen_water
@@ -842,8 +846,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_grocer_luxian
-  routine_bt_id: routine_grocer_luxian
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: grocer, stamina: 88, integrity: 100,
@@ -880,8 +884,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_carpenter_songqiao
-  routine_bt_id: routine_carpenter_songqiao
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: carpenter, stamina: 88, integrity: 100,
@@ -920,8 +924,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_accountant_zhengluo
-  routine_bt_id: routine_accountant_zhengluo
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: accountant, stamina: 88, integrity: 100,
@@ -960,8 +964,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_watch_shenmang
-  routine_bt_id: routine_watch_shenmang
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: watch, stamina: 88, integrity: 100,
@@ -975,6 +979,7 @@ agents:
   controller: bt
   ultimate_goal: 用谷和柴换回芦岸需要的修具与药。
   initial_bt_ids:
+  - visit_inn_day
   - redeem_reed_bed
   - drink
   - eat
@@ -992,8 +997,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_bank_broker_qiaosui
-  routine_bt_id: routine_bank_broker_qiaosui
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: reed_bank, home_location: reed_bank, status: idle, profession: reed_broker, stamina: 88, integrity: 100,
@@ -1006,6 +1011,7 @@ agents:
   controller: bt
   ultimate_goal: 愿为准时交货的货主续签。
   initial_bt_ids:
+  - visit_inn_day
   - forge_bay_tools
   - ship_bay_tools
   - deliver_bay_tools
@@ -1027,8 +1033,8 @@ agents:
   - sleep
   - rest_at_public_shelter
   - rest
-  - routine_bay_broker_wenlu
-  routine_bt_id: routine_bay_broker_wenlu
+  - resident_routine
+  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: stone_bay, home_location: stone_bay, status: idle, profession: bay_broker, stamina: 88, integrity: 100,

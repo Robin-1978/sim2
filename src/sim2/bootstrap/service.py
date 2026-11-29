@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from ..actions.conditions import ConditionEngine
+from ..behavior.bindings import expand_behavior_binding
 from ..behavior.controllers import routine_error
 from ..evolution.config import normalize_evolution_config
 from ..persistence.store import WorldStore, config_hash
@@ -393,6 +394,9 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
         values = (load_yaml(config_dir, filename, {}) or {}).get(key, [])
         counts[key] = len(values) if isinstance(values, list) else 0
     counts["behavior_trees"] += len((load_yaml(config_dir, "core_behavior_trees.yaml", {}) or {}).get("behavior_trees", []) or [])
+    bindings = load_yaml(config_dir, "behavior_trees.yaml", {}).get("behavior_bindings", [])
+    if isinstance(bindings, list) and bindings:
+        counts["behavior_bindings"] = len(bindings)
     locations = load_yaml(config_dir, "locations.yaml", {}) or {}
     counts["resources"] = len(locations.get("resources", []) or [])
     return {
@@ -447,8 +451,7 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
         return [dict(item) for item in value] if isinstance(value, list) else []
 
     prompts = _package_prompts(config_dir)
-    behavior_trees = collection("behavior_trees.yaml", "behavior_trees")
-    behavior_trees = collection("core_behavior_trees.yaml", "behavior_trees") + behavior_trees
+    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir)]
     return {
         "template_version": str(manifest.get("config_version", "draft-1")),
         "world": world,
@@ -477,6 +480,47 @@ def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
     if not path.exists():
         return default
     return yaml.safe_load(path.read_text(encoding="utf-8")) or default
+
+
+def _package_behavior_definitions(config_dir: Path, errors: list[str] | None = None) -> list[dict[str, Any]]:
+    issues = errors if errors is not None else []
+    result = []
+    for filename in ("core_behavior_trees.yaml", "behavior_trees.yaml"):
+        body = load_yaml(config_dir, filename, {})
+        if not isinstance(body, dict):
+            issues.append(f"{filename} must contain an object")
+            continue
+        trees = body.get("behavior_trees", [])
+        if isinstance(trees, list):
+            result.extend(trees)
+        else:
+            issues.append(f"{filename}.behavior_trees must be a list")
+        bindings = body.get("behavior_bindings", [])
+        if not isinstance(bindings, list):
+            issues.append(f"{filename}.behavior_bindings must be a list")
+            continue
+        travel_action = body.get("binding_travel_action")
+        for entry in bindings:
+            if (not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]
+                or "nodes" in entry or "binding" in entry
+                or not isinstance(entry.get("action", entry["id"]), str)
+                or not entry.get("action", entry["id"])
+                or not isinstance(entry.get("parameters", {}), dict)
+                or ("at" in entry and (not isinstance(entry["at"], str) or not entry["at"]
+                    or not isinstance(travel_action, str) or not travel_action))):
+                issues.append(f"{filename}.behavior_bindings has an invalid operation, location or parameters")
+                continue
+            item = dict(entry)
+            binding = {"action_id": item.pop("action", item["id"])}
+            if (parameters := item.pop("parameters", None)):
+                binding["parameters"] = parameters
+            if (location := item.pop("at", None)):
+                binding.update(location=location, travel_action=travel_action)
+            item["binding"] = binding
+            result.append(item)
+    if errors is None and issues:
+        raise ValueError("; ".join(issues))
+    return result
 
 
 def _ids(values: list[dict[str, Any]], label: str, errors: list[str]) -> set[str]:
@@ -654,16 +698,17 @@ def validate_config(config_dir: Path) -> dict[str, Any]:
 
     data: dict[str, list[dict[str, Any]]] = {}
     for filename, key in CONFIG_COLLECTIONS.items():
+        if key == "behavior_trees":
+            continue
         values = load_yaml(config_dir, filename, {}).get(key, [])
         if not isinstance(values, list):
             errors.append(f"{filename}.{key} must be a list")
             values = []
         data[key] = values
-    core_behaviors = load_yaml(config_dir, "core_behavior_trees.yaml", {}).get("behavior_trees", [])
-    if not isinstance(core_behaviors, list):
-        errors.append("core_behavior_trees.yaml.behavior_trees must be a list")
-        core_behaviors = []
-    data["behavior_trees"] = list(core_behaviors) + data["behavior_trees"]
+    data["behavior_trees"] = [
+        expand_behavior_binding(row) if isinstance(row, dict) else row
+        for row in _package_behavior_definitions(config_dir, errors)
+    ]
     for attribute in data["attributes"]:
         if not isinstance(attribute, dict) or not attribute.get("id"):
             continue
@@ -971,9 +1016,8 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                 ("recipe_def", "recipes.yaml", "recipes"),
                 ("capability_def", "capabilities.yaml", "capabilities"),
             ]:
-                definitions = load_yaml(config_dir, filename, {}).get(key, [])
-                if filename == "behavior_trees.yaml":
-                    definitions = list(load_yaml(config_dir, "core_behavior_trees.yaml", {}).get("behavior_trees", []) or []) + list(definitions)
+                definitions = (_package_behavior_definitions(config_dir) if table == "bt_def"
+                               else load_yaml(config_dir, filename, {}).get(key, []))
                 for definition in definitions:
                     store.repositories.entities.put_definition(table, definition["id"], definition)
             for role, prompt in _package_prompts(config_dir).items():
@@ -1225,15 +1269,19 @@ def upgrade_instance(
                 schedule = next_evolution.get("evolution", next_evolution).get("schedule", {})
                 for task_type, key in (("god_local", "god_local_minutes"), ("god_structural", "god_structural_minutes")):
                     store.repositories.evolution.sync_recurring_task(task_type, "god", None, task_type, minute, int(schedule.get(key, 0)))
+            authored_behavior_ids: set[str] = set()
             for filename, key, table in (
                 ("recipes.yaml", "recipes", "recipe_def"),
                 ("actions.yaml", "actions", "action_def"),
                 ("behavior_trees.yaml", "behavior_trees", "bt_def"),
             ):
-                items = load_yaml(config_dir, filename, {}).get(key, [])
+                items = (_package_behavior_definitions(config_dir) if table == "bt_def"
+                         else load_yaml(config_dir, filename, {}).get(key, []))
                 for item in items:
                     if isinstance(item, dict) and item.get("id"):
                         store.repositories.entities.put_definition(table, str(item["id"]), item)
+                        if table == "bt_def":
+                            authored_behavior_ids.add(str(item["id"]))
                 counts[table] = len(items)
             # New authored behaviors must reach existing characters too.  A
             # package upgrade previously upserted the definition tables but
@@ -1241,6 +1289,7 @@ def upgrade_instance(
             # such as "crew can take food and water" never reached a live save.
             configured_agents = load_yaml(config_dir, "agents.yaml", {}).get("agents", [])
             agents_updated = 0
+            retired_routine_ids: set[str] = set()
             controller_keys = ("bt_priority", "routine_bt_id") if preserve_controllers else (
                 "controller", "controller_fallback", "bt_priority", "routine_bt_id",
             )
@@ -1253,6 +1302,12 @@ def upgrade_instance(
                 except KeyError:
                     continue
                 current = [str(value) for value in (existing_agent.get("initial_bt_ids") or [])]
+                previous_routine = existing_agent.get("routine_bt_id")
+                next_routine = item.get("routine_bt_id")
+                if previous_routine and next_routine and previous_routine != next_routine and next_rules.get("resident_routines"):
+                    if previous_routine not in authored_behavior_ids:
+                        retired_routine_ids.add(previous_routine)
+                    current = [value for value in current if value != previous_routine]
                 additions = [str(value) for value in (item.get("initial_bt_ids") or []) if str(value) not in current]
                 controller_config = {
                     key: item[key] for key in controller_keys
@@ -1267,6 +1322,10 @@ def upgrade_instance(
                         str(existing_agent.get("name") or agent_id),
                     )
                     agents_updated += 1
+            if retired_routine_ids:
+                for row in store.repositories.entities.get_definitions("bt_def"):
+                    if row["id"] in retired_routine_ids:
+                        store.repositories.entities.put_definition("bt_def", row["id"], {**row, "controller_only": True})
             if next_evolution is not None:
                 for agent in store.repositories.entities.list_agents():
                     store.repositories.evolution.sync_resident_cadence(agent, minute, schedule)

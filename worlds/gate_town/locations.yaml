@@ -576,3 +576,57 @@ resources:
   name: 担保矿单的实际货款
   location_id: stone_bay
   initial_state: {location_id: stone_bay, quantity: 0}
+- id: inn_day_water
+  name: 昼柜饮水
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 0
+- id: inn_day_tea
+  name: 昼柜热茶
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 0
+- id: inn_day_meals
+  name: 昼柜简餐
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 0
+- id: inn_day_seats
+  name: 可用白日席位
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 1
+- id: inn_lockers
+  name: 可用寄存位
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 0
+- id: inn_wash_slot
+  name: 洗漱台
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 0
+- id: inn_bench_offer
+  name: 宋桥备好的长凳
+  location_id: south_inn
+  initial_state:
+    location_id: south_inn
+    quantity: 1
+- id: workshop_boards
+  name: 旧站木板
+  location_id: old_workshop
+  initial_state:
+    location_id: old_workshop
+    quantity: 6
+- id: kitchen_tea
+  name: 炊坊热茶
+  location_id: river_kitchen
+  initial_state:
+    location_id: river_kitchen
+    quantity: 0

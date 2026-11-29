@@ -49,12 +49,21 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
         moments.append({"event_id": event["event_id"], "actor": actor, "text": str(event["summary"])[:180]})
         if len(moments) == 2:
             break
+    stocks = place.get("stocks", config.get("default_stocks"))
+    if isinstance(stocks, list):
+        stocks = [
+            item["id"] if isinstance(item, dict) else item
+            for item in stocks
+            if not isinstance(item, dict) or platform.conditions.evaluate(
+                item["when"], agent=player, world=world, context=clock,
+            )
+        ]
     return {
         "phase": phase,
         "description": (place.get("at") or {}).get(phase, place.get("description", "")),
         "host": place.get("host", ""),
         "theme": place.get("theme", ""),
-        "stock_ids": place.get("stocks", config.get("default_stocks")),
+        "stock_ids": stocks,
         "highlights": [
             {"label": str(world.get(row.get("name_property")) or row["label"]),
              "detail": row.get("detail", ""), "visual": row.get("visual", "")}

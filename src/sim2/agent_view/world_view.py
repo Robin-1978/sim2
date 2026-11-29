@@ -211,6 +211,8 @@ class WorldViewMixin:
         prompt_protocol, platform_rules = self._prompt_sections(role)
         behavior_catalog = []
         for behavior in bt_defs.values():
+            if behavior.get("controller_only"):
+                continue
             behavior_catalog.append({
                 "name": behavior.get("agent_label") or behavior.get("summary") or label(str(behavior.get("id", "behavior"))),
                 "purpose": behavior.get("description") or behavior.get("summary") or "configured behavior",

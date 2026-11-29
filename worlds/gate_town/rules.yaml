@@ -11,6 +11,15 @@ travel:
 resource_entity_types:
 - resource
 resource_caps:
+  inn_day_water: {min: 0, max: 8}
+  inn_day_tea: {min: 0, max: 8}
+  inn_day_meals: {min: 0, max: 8}
+  inn_day_seats: {min: 0, max: 2}
+  inn_lockers: {min: 0, max: 1}
+  inn_wash_slot: {min: 0, max: 1}
+  inn_bench_offer: {min: 0, max: 1}
+  workshop_boards: {min: 0, max: 12}
+  kitchen_tea: {min: 0, max: 4}
   cistern_raw: {min: 0, max: 48}
   cistern_construction: {min: 0, max: 1}
   plot_key: {min: 0, max: 1}
@@ -133,6 +142,15 @@ resource_property_projections:
   coop_cash: coop_cash
   kitchen_cash: kitchen_cash
   workshop_cash: workshop_cash
+  inn_day_water: inn_day_water
+  inn_day_tea: inn_day_tea
+  inn_day_meals: inn_day_meals
+  inn_day_seats: inn_day_seats
+  inn_lockers: inn_lockers
+  inn_wash_slot: inn_wash_slot
+  inn_bench_offer: inn_bench_offer
+  workshop_boards: workshop_boards
+  kitchen_tea: kitchen_tea
   inn_cash: inn_cash
   freight_cash: freight_cash
   clinic_cash: clinic_cash
@@ -239,6 +257,15 @@ world_property_labels:
   coop_cash: 井田合作社账
   kitchen_cash: 炊坊现款
   workshop_cash: 修具台现款
+  inn_day_water: 昼柜饮水
+  inn_day_tea: 昼柜热茶
+  inn_day_meals: 昼柜简餐
+  inn_day_seats: 可用白日席位
+  inn_lockers: 可用寄存位
+  inn_wash_slot: 洗漱台
+  inn_bench_offer: 宋桥备好的长凳
+  workshop_boards: 旧站木板
+  kitchen_tea: 炊坊热茶
   inn_cash: 驿舍现款
   freight_cash: 商会现款
   clinic_cash: 诊所现款
@@ -339,6 +366,12 @@ world_property_labels:
   meal_price: 饭食报价
   water_price: 净水报价
 item_labels:
+  board: 晾干木板
+  inn_bench: 木长凳
+  inn_locker: 带锁货柜
+  inn_washstand: 布帘洗漱台
+  inn_lantern: 木纹灯牌
+  thermal_urn: 保温茶桶
   game_meat: 猎肉
   coin: 城币（分）
   grain: 谷料
@@ -559,8 +592,11 @@ progression:
   priority: 0.91
   visible_when: world.first_stay == 0 and world.opening_expired == 0 and (world.inn_open == 1 or (world.farm_open == 0 and world.freight_open == 0))
   target_behaviors:
-  - open_inn
   - close_first_stay
+  - inn_operate
+  - inn_fittings
+  - study_inn_thermal
+  - open_inn
   support_behaviors:
   - wait_for_guests
   complete_when:
@@ -625,6 +661,9 @@ progression:
   priority: 1.09
   visible_when: world.inn_open == 1 and (world.first_stay == 1 or world.opening_expired == 1)
   target_behaviors:
+  - inn_operate
+  - inn_fittings
+  - study_inn_thermal
   - close_late_stay
   - inn_offer_budget
   - inn_offer_full
@@ -691,6 +730,7 @@ progression:
   - start_freight
   - open_inn
 player_requirement_hints:
+  world.inn_day_visits >= 2: 先让昼柜完成两次实付服务，才有可验证的试烧需求。
   world.kitchen_fuel >= 1: 炉边缺一束柴。可走松坳的送柴单，把实际柴束带回炊坊。
   world.inn_cash >= 80: 何风的柜台预算不足八十分。
   world.inn_cash >= 160: 何风目前不能留出一百六十分的订餐款。
@@ -741,6 +781,7 @@ player_requirement_hints:
   context.counterparty_trust >= 0.66: 白砾需要先核验两次已结清的矿单。也可以自己垫付矿钱。
   context.day_phase == 'night': 这项行动要等入夜。
 decision_policy:
+  prompt_behavior_limit: 8
   max_model_residents: 5
   resident_model_wakes_only: true
   resident_sessions_per_day: 4
@@ -820,7 +861,8 @@ generated_economy:
     charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds, relief_slot,
     bay_tool_lot, bay_tools, plot_key, plot_stage, plot_name, plot_owner, plot_capacity, plot_has_workbench,
     plot_trial_since, plot_meals, plot_medicine, plot_shift_slot, plot_delegated, plot_customers, plot_checkout, plot_owned_since,
-    cistern_raw, cistern_construction, cistern_built, farm_inn_order_slot, farm_inn_order_owner]
+    cistern_raw, cistern_construction, cistern_built, farm_inn_order_slot, farm_inn_order_owner,
+    inn_day_open, inn_day_opened, inn_day_visits, inn_day_gross, inn_day_meals_enabled, inn_day_water, inn_day_tea, inn_day_meals, inn_day_seats, inn_lockers, inn_wash_slot, inn_bench_offer, workshop_boards, kitchen_tea, inn_thermal_tech, kitchen_urn_installed, inn_bench_position, inn_locker_position, inn_wash_position, inn_lamp_position, inn_urn_position]
 generated_rule_effects:
 - authorization
 - behavior_constraint
@@ -1149,15 +1191,2278 @@ resident_arrivals:
   gate_square:
     reserve: {migration_beds: 1, public_food: 2, water_stock: 4}
     state: {home_location: south_inn, profession: newcomer}
-    routine: routine_grocer_luxian
+    routine: resident_routine
     inventory: {meal: 2, water: 4}
   south_inn:
     reserve: {migration_beds: 1, public_food: 2, water_stock: 4}
     state: {home_location: south_inn, profession: newcomer}
-    routine: routine_grocer_luxian
+    routine: resident_routine
     inventory: {meal: 2, water: 4}
 market_quotes:
   meal_price: {base: 35, stock: kitchen_meals, opening_demand: 25, sales_event: town.retail_meal, every_minutes: 720, reserve: 4,
     history_days: 3, responsiveness: 0.5, minimum_ratio: 0.6, maximum_ratio: 1.5, max_change_ratio: 0.1}
   water_price: {base: 10, stock: water_stock, opening_demand: 50, sales_event: town.retail_water, every_minutes: 720, reserve: 16,
     history_days: 3, responsiveness: 0.5, minimum_ratio: 0.6, maximum_ratio: 1.5, max_change_ratio: 0.1}
+resident_routines:
+  groups:
+    daily_1:
+    - drink
+    - eat
+    - stay_at_player_inn
+    - ration_water
+    - ration_meal
+    - seek_water
+    - claim_prepaid_meal
+    - refund_meal
+    - buy_plot_meal
+    - seek_meal
+    - medicine
+    - buy_plot_medicine
+    - seek_medicine
+    - sleep
+    - rest_at_public_shelter
+    - rest
+    daily_2:
+    - drink
+    - eat
+    - stay_at_player_inn
+    - visit_inn_day
+    - ration_water
+    - ration_meal
+    - seek_water
+    - claim_prepaid_meal
+    - refund_meal
+    - buy_plot_meal
+    - seek_meal
+    - medicine
+    - buy_plot_medicine
+    - seek_medicine
+  profiles:
+    town_steward:
+      activities:
+      - group: daily_1
+      - refill_relief_fund
+      - buy_relief
+      - call_meeting
+      - charter_commons
+      - charter_trade
+      - charter_housing
+      - release_cistern_water
+      - filter_water
+      - store_cistern_water
+      idle_minutes: 50
+    workshop_master:
+      activities:
+      - group: daily_1
+      - carry_shop_ore_resume
+      - carry_shop_fuel_resume
+      - carry_shop_ore_return
+      - carry_shop_fuel_return
+      - forge_shift
+      - carry_shop_ore
+      - carry_shop_fuel
+      - repair_gate
+      idle_minutes: 50
+    freight_broker:
+      activities:
+      - group: daily_1
+      - haul_report_delay
+      - haul_wholesale_resume
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_kitchen_fuel_resume
+      - carry_grain_resume
+      - haul_wholesale_return
+      - carry_ore_return
+      - carry_shop_ore_return
+      - carry_kitchen_fuel_return
+      - carry_grain_return
+      - haul_small_resume
+      - haul_small_return
+      - haul_wholesale
+      - haul_small
+      - carry_ore
+      - carry_shop_ore
+      - repair_gate
+      - carry_kitchen_fuel
+      - carry_grain
+      idle_minutes: 50
+    innkeeper:
+      activities:
+      - group: daily_1
+      - carry_clinic_water_resume
+      - carry_herbs_resume
+      - carry_clinic_water_return
+      - carry_herbs_return
+      - carry_clinic_water
+      - carry_herbs
+      - cook_shift
+      idle_minutes: 50
+    farmer_heting:
+      activities:
+      - group: daily_1
+      - donate_coop_relief
+      - carry_grain_resume
+      - carry_grain_return
+      - sow_grain
+      - harvest_grain
+      - carry_grain
+      - harvest_herbs
+      idle_minutes: 50
+    grower_xujie:
+      activities:
+      - group: daily_1
+      - carry_herbs_resume
+      - carry_herbs_return
+      - sow_herb
+      - harvest_herbs
+      - carry_herbs
+      - harvest_grain
+      idle_minutes: 50
+    water_yequ:
+      activities:
+      - group: daily_1
+      - carry_court_fuel_resume
+      - carry_kitchen_water_resume
+      - carry_court_fuel_return
+      - carry_kitchen_water_return
+      - filter_water
+      - carry_court_fuel
+      - carry_kitchen_water
+      idle_minutes: 50
+    pump_sutao:
+      activities:
+      - group: daily_1
+      - carry_court_fuel_resume
+      - carry_clinic_water_resume
+      - carry_court_fuel_return
+      - carry_clinic_water_return
+      - filter_water
+      - carry_court_fuel
+      - carry_clinic_water
+      idle_minutes: 50
+    wood_wuzhi:
+      activities:
+      - group: daily_2
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - carry_court_fuel_resume
+      - carry_kitchen_fuel_resume
+      - carry_shop_fuel_resume
+      - carry_court_fuel_return
+      - carry_kitchen_fuel_return
+      - carry_shop_fuel_return
+      - chop_fuel
+      - carry_court_fuel
+      - carry_kitchen_fuel
+      - carry_shop_fuel
+      idle_minutes: 50
+    carrier_ruansheng:
+      activities:
+      - group: daily_2
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - haul_report_delay
+      - haul_wholesale_resume
+      - carry_ore_resume
+      - carry_grain_resume
+      - carry_kitchen_fuel_resume
+      - haul_wholesale_return
+      - carry_ore_return
+      - carry_grain_return
+      - carry_kitchen_fuel_return
+      - haul_small_resume
+      - haul_small_return
+      - haul_wholesale
+      - haul_small
+      - carry_ore
+      - carry_grain
+      - carry_kitchen_fuel
+      idle_minutes: 50
+    miner_guyan:
+      activities:
+      - group: daily_1
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_ore_return
+      - carry_shop_ore_return
+      - mine_shift
+      - carry_ore
+      - carry_shop_ore
+      idle_minutes: 50
+    miner_guhe:
+      activities:
+      - group: daily_1
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_ore_return
+      - carry_shop_ore_return
+      - carry_ore
+      - mine_shift
+      - carry_shop_ore
+      idle_minutes: 50
+    loader_shiqi:
+      activities:
+      - group: daily_1
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_kitchen_fuel_resume
+      - carry_ore_return
+      - carry_shop_ore_return
+      - carry_kitchen_fuel_return
+      - carry_ore
+      - carry_shop_ore
+      - carry_kitchen_fuel
+      idle_minutes: 50
+    yard_yaoqi:
+      activities:
+      - group: daily_1
+      - carry_shop_ore_resume
+      - carry_ore_resume
+      - carry_shop_ore_return
+      - carry_ore_return
+      - carry_shop_ore
+      - carry_ore
+      - forge_shift
+      idle_minutes: 50
+    cook_xunlian:
+      activities:
+      - group: daily_1
+      - carry_grain_resume
+      - carry_grain_return
+      - accept_promotion
+      - close_commission
+      - close_commission_small
+      - deliver_commission
+      - carry_commission_food
+      - cook_commission
+      - manage_food
+      - manage_food_small
+      - action: brew_kitchen_tea
+      - cook_game_meat
+      - cook_upgraded_shift
+      - cook_shift
+      - carry_grain
+      idle_minutes: 50
+    server_mizhao:
+      activities:
+      - group: daily_1
+      - carry_grain_resume
+      - carry_kitchen_water_resume
+      - carry_grain_return
+      - carry_kitchen_water_return
+      - cook_commission
+      - carry_grain
+      - carry_kitchen_water
+      - cook_shift
+      - manage_plot_meal
+      idle_minutes: 50
+    host_hefeng:
+      activities:
+      - group: daily_1
+      - carry_clinic_water_resume
+      - carry_kitchen_water_resume
+      - carry_court_fuel_resume
+      - carry_clinic_water_return
+      - carry_kitchen_water_return
+      - carry_court_fuel_return
+      - restock_inn
+      - carry_clinic_water
+      - carry_kitchen_water
+      - carry_court_fuel
+      idle_minutes: 50
+    clerk_xuwen:
+      activities:
+      - group: daily_2
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - carry_herbs_resume
+      - carry_clinic_water_resume
+      - carry_kitchen_water_resume
+      - carry_herbs_return
+      - carry_clinic_water_return
+      - carry_kitchen_water_return
+      - carry_herbs
+      - carry_clinic_water
+      - carry_kitchen_water
+      idle_minutes: 50
+    orderly_fenghe:
+      activities:
+      - group: daily_1
+      - carry_herbs_resume
+      - carry_clinic_water_resume
+      - carry_herbs_return
+      - carry_clinic_water_return
+      - carry_herbs
+      - carry_clinic_water
+      - brew_shift
+      - manage_plot_medicine
+      idle_minutes: 50
+    medic_qinyi:
+      activities:
+      - group: daily_1
+      - carry_herbs_resume
+      - carry_clinic_water_resume
+      - carry_herbs_return
+      - carry_clinic_water_return
+      - brew_shift
+      - carry_herbs
+      - carry_clinic_water
+      idle_minutes: 50
+    grocer_luxian:
+      activities:
+      - group: daily_2
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - carry_grain_resume
+      - carry_kitchen_fuel_resume
+      - carry_kitchen_water_resume
+      - carry_grain_return
+      - carry_kitchen_fuel_return
+      - carry_kitchen_water_return
+      - carry_grain
+      - carry_kitchen_fuel
+      - carry_kitchen_water
+      idle_minutes: 50
+    carpenter_songqiao:
+      activities:
+      - group: daily_1
+      - carry_shop_fuel_resume
+      - carry_shop_ore_resume
+      - carry_shop_fuel_return
+      - carry_shop_ore_return
+      - forge_shift
+      - carry_shop_fuel
+      - carry_shop_ore
+      idle_minutes: 50
+    accountant_zhengluo:
+      activities:
+      - group: daily_1
+      - carry_kitchen_water_resume
+      - carry_grain_resume
+      - carry_clinic_water_resume
+      - carry_kitchen_water_return
+      - carry_grain_return
+      - carry_clinic_water_return
+      - carry_kitchen_water
+      - carry_grain
+      - carry_clinic_water
+      idle_minutes: 50
+    watch_shenmang:
+      activities:
+      - group: daily_1
+      - carry_ore_resume
+      - carry_court_fuel_resume
+      - carry_clinic_water_resume
+      - carry_ore_return
+      - carry_court_fuel_return
+      - carry_clinic_water_return
+      - carry_ore
+      - carry_court_fuel
+      - carry_clinic_water
+      idle_minutes: 50
+    bank_broker_qiaosui:
+      activities:
+      - redeem_reed_bed
+      - group: daily_2
+      - rest_at_public_shelter
+      - sleep
+      - rest
+      idle_minutes: 35
+    bay_broker_wenlu:
+      activities:
+      - redeem_bay_bed
+      - group: daily_2
+      - rest_at_public_shelter
+      - sleep
+      - rest
+      - deliver_bay_tools
+      - return_bay_tools
+      - ship_bay_tools
+      - forge_bay_tools
+      idle_minutes: 35
+    default:
+      activities:
+      - group: daily_1
+      idle_minutes: 50
+  members:
+    town_steward: town_steward
+    workshop_master: workshop_master
+    freight_broker: freight_broker
+    innkeeper: innkeeper
+    farmer_heting: farmer_heting
+    grower_xujie: grower_xujie
+    water_yequ: water_yequ
+    pump_sutao: pump_sutao
+    wood_wuzhi: wood_wuzhi
+    carrier_ruansheng: carrier_ruansheng
+    miner_guyan: miner_guyan
+    miner_guhe: miner_guhe
+    loader_shiqi: loader_shiqi
+    yard_yaoqi: yard_yaoqi
+    cook_xunlian: cook_xunlian
+    server_mizhao: server_mizhao
+    host_hefeng: host_hefeng
+    clerk_xuwen: clerk_xuwen
+    orderly_fenghe: orderly_fenghe
+    medic_qinyi: medic_qinyi
+    grocer_luxian: grocer_luxian
+    carpenter_songqiao: carpenter_songqiao
+    accountant_zhengluo: accountant_zhengluo
+    watch_shenmang: watch_shenmang
+    bank_broker_qiaosui: bank_broker_qiaosui
+    bay_broker_wenlu: bay_broker_wenlu
+  default: default
+action_catalogs:
+  inn_operations:
+  - id: open_day
+    label: 开昼柜并准备一份饮水 · 10 分
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_day_opened == 0
+    - world.inn_day_open == 0
+    - world.inn_water >= 1
+    - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+    costs:
+      reserve:
+        coin: 10
+        inn_water: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_cash
+      delta: 10
+    - type: world_resource_delta
+      resource_id: inn_day_water
+      delta: 1
+    - type: world_property_set
+      property: inn_day_open
+      value: 1
+    - type: world_property_set
+      property: inn_day_opened
+      value: 1
+    - type: public_event
+      event: town.inn_day_opened
+      summary: 昼柜开门，一份昼水已备。
+      data:
+        location_id: south_inn
+    summary: 先备一份实物水。夜床预留的两份水独立保管。
+  - id: reopen_day
+    label: 重新开昼柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_day_opened == 1
+    - world.inn_day_open == 0
+    - (context.day_phase == 'dawn' or context.day_phase == 'workday')
+    - (world.inn_day_water >= 1 or world.inn_day_meals >= 1 or world.inn_day_tea >= 1 or world.inn_lockers >= 1)
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_day_open
+      value: 1
+    - type: public_event
+      event: town.inn_day_opened
+      summary: 昼柜备好实物后重新开放。
+      data:
+        location_id: south_inn
+  - id: close_day
+    label: 收摊，停止接待新客
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_day_open == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_day_open
+      value: 0
+    - type: public_event
+      event: town.inn_day_closed
+      summary: 柜台已收摊，已经入座的客人照常结账。
+      data:
+        location_id: south_inn
+  - id: personal_day_water
+    label: 从行囊添一份昼水
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_day_water < 8
+    costs:
+      reserve:
+        water: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_day_water
+      delta: 1
+  - id: buy_day_water
+    label: 在本地柜台购一份昼水 · 10 分
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_water >= 1
+    - world.inn_day_water < 8
+    costs:
+      reserve:
+        coin: 10
+        inn_water: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_cash
+      delta: 10
+    - type: world_resource_delta
+      resource_id: inn_day_water
+      delta: 1
+  - id: stock_day_meal
+    label: 从行囊上架一份简餐
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_day_meals < 8
+    costs:
+      reserve:
+        meal: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_day_meals
+      delta: 1
+    - type: world_property_set
+      property: inn_day_meals_enabled
+      value: 1
+  - id: brew_one
+    label: 烧一束柴备一份热茶
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position == ''
+    - world.inn_day_tea <= 7
+    costs:
+      reserve:
+        fuel: 1
+        water: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_day_tea
+      delta: 1
+    - type: public_event
+      event: town.tea_brewed
+      summary: 用一束柴和 1 份净水做出 1 份热茶。
+      data:
+        location_id: south_inn
+        units: 1
+        water: 1
+        fuel: 1
+  - id: brew_two
+    label: 用保温茶桶备两份 · 只烧一束柴
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position != ''
+    - world.inn_day_tea <= 6
+    costs:
+      reserve:
+        fuel: 1
+        water: 2
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_day_tea
+      delta: 2
+    - type: public_event
+      event: town.tea_brewed
+      summary: 用一束柴和 2 份净水做出 2 份热茶。
+      data:
+        location_id: south_inn
+        units: 2
+        water: 2
+        fuel: 1
+  inn_furnishings:
+  - id: buy_bench
+    label: 从店账付 30 分领宋桥的现成长凳
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_offer == 1
+    - world.inn_bench_position == ''
+    - actor.inventory.inn_bench == 0
+    costs:
+      reserve:
+        holding_inn_cash: 30
+        inn_bench_offer: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: workshop_cash
+      delta: 30
+    - type: inventory_add
+      item: inn_bench
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_paid
+      summary: 宋桥结收 30 分，把一件实物长凳送入东家行囊。
+      data:
+        location_id: south_inn
+        paid: 30
+        furniture: bench
+    summary: 柜台一笔歇脚水营业款可以支付长凳。到手后选择空格安装。
+  - id: remove_bench
+    label: 收回木长凳到行囊
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position != ''
+    - world.inn_day_seats == 2
+    costs:
+      reserve:
+        inn_day_seats: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: ''
+    - type: inventory_add
+      item: inn_bench
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳已收回行囊。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: remove
+  - id: place_bench_door
+    label: 把木长凳摆到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position == ''
+    - world.inn_locker_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_lamp_position != 'door'
+    - world.inn_urn_position != 'door'
+    costs:
+      reserve:
+        inn_bench: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: door
+    - type: world_resource_delta
+      resource_id: inn_day_seats
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳已摆到门旁。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: place
+        slot: door
+  - id: move_bench_door
+    label: 把木长凳移到门旁
+    location: south_inn
+    requires:
+    - world.inn_day_seats == 2
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position != ''
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_lamp_position != 'door'
+    - world.inn_urn_position != 'door'
+    - world.inn_day_seats == 2
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳移到了门旁。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: move
+        slot: door
+  - id: place_bench_hall
+    label: 把木长凳摆到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position == ''
+    - world.inn_locker_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    costs:
+      reserve:
+        inn_bench: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: hall
+    - type: world_resource_delta
+      resource_id: inn_day_seats
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳已摆到厅侧。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: place
+        slot: hall
+  - id: move_bench_hall
+    label: 把木长凳移到厅侧
+    location: south_inn
+    requires:
+    - world.inn_day_seats == 2
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position != ''
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    - world.inn_day_seats == 2
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳移到了厅侧。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: move
+        slot: hall
+  - id: place_bench_window
+    label: 把木长凳摆到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position == ''
+    - world.inn_locker_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_lamp_position != 'window'
+    - world.inn_urn_position != 'window'
+    costs:
+      reserve:
+        inn_bench: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: window
+    - type: world_resource_delta
+      resource_id: inn_day_seats
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳已摆到窗边。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: place
+        slot: window
+  - id: move_bench_window
+    label: 把木长凳移到窗边
+    location: south_inn
+    requires:
+    - world.inn_day_seats == 2
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position != ''
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_lamp_position != 'window'
+    - world.inn_urn_position != 'window'
+    - world.inn_day_seats == 2
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳移到了窗边。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: move
+        slot: window
+  - id: place_bench_counter
+    label: 把木长凳摆到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position == ''
+    - world.inn_locker_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    costs:
+      reserve:
+        inn_bench: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: counter
+    - type: world_resource_delta
+      resource_id: inn_day_seats
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳已摆到内柜。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: place
+        slot: counter
+  - id: move_bench_counter
+    label: 把木长凳移到内柜
+    location: south_inn
+    requires:
+    - world.inn_day_seats == 2
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_position != ''
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    - world.inn_day_seats == 2
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_bench_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木长凳移到了内柜。
+      data:
+        location_id: south_inn
+        furniture: bench
+        operation: move
+        slot: counter
+  - id: remove_locker
+    label: 收回带锁货柜到行囊
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position != ''
+    - world.inn_lockers == 1
+    costs:
+      reserve:
+        inn_lockers: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: ''
+    - type: inventory_add
+      item: inn_locker
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜已收回行囊。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: remove
+  - id: place_locker_door
+    label: 把带锁货柜摆到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position == ''
+    - world.inn_bench_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_lamp_position != 'door'
+    - world.inn_urn_position != 'door'
+    costs:
+      reserve:
+        inn_locker: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: door
+    - type: world_resource_delta
+      resource_id: inn_lockers
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜已摆到门旁。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: place
+        slot: door
+  - id: move_locker_door
+    label: 把带锁货柜移到门旁
+    location: south_inn
+    requires:
+    - world.inn_lockers == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position != ''
+    - world.inn_locker_position != 'door'
+    - world.inn_bench_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_lamp_position != 'door'
+    - world.inn_urn_position != 'door'
+    - world.inn_lockers == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜移到了门旁。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: move
+        slot: door
+  - id: place_locker_hall
+    label: 把带锁货柜摆到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position == ''
+    - world.inn_bench_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    costs:
+      reserve:
+        inn_locker: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: hall
+    - type: world_resource_delta
+      resource_id: inn_lockers
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜已摆到厅侧。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: place
+        slot: hall
+  - id: move_locker_hall
+    label: 把带锁货柜移到厅侧
+    location: south_inn
+    requires:
+    - world.inn_lockers == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position != ''
+    - world.inn_locker_position != 'hall'
+    - world.inn_bench_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    - world.inn_lockers == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜移到了厅侧。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: move
+        slot: hall
+  - id: place_locker_window
+    label: 把带锁货柜摆到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position == ''
+    - world.inn_bench_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_lamp_position != 'window'
+    - world.inn_urn_position != 'window'
+    costs:
+      reserve:
+        inn_locker: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: window
+    - type: world_resource_delta
+      resource_id: inn_lockers
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜已摆到窗边。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: place
+        slot: window
+  - id: move_locker_window
+    label: 把带锁货柜移到窗边
+    location: south_inn
+    requires:
+    - world.inn_lockers == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position != ''
+    - world.inn_locker_position != 'window'
+    - world.inn_bench_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_lamp_position != 'window'
+    - world.inn_urn_position != 'window'
+    - world.inn_lockers == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜移到了窗边。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: move
+        slot: window
+  - id: place_locker_counter
+    label: 把带锁货柜摆到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position == ''
+    - world.inn_bench_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    costs:
+      reserve:
+        inn_locker: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: counter
+    - type: world_resource_delta
+      resource_id: inn_lockers
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜已摆到内柜。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: place
+        slot: counter
+  - id: move_locker_counter
+    label: 把带锁货柜移到内柜
+    location: south_inn
+    requires:
+    - world.inn_lockers == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_locker_position != ''
+    - world.inn_locker_position != 'counter'
+    - world.inn_bench_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    - world.inn_lockers == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_locker_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 带锁货柜移到了内柜。
+      data:
+        location_id: south_inn
+        furniture: locker
+        operation: move
+        slot: counter
+  - id: remove_wash
+    label: 收回布帘洗漱台到行囊
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position != ''
+    - world.inn_wash_slot == 1
+    costs:
+      reserve:
+        inn_wash_slot: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: ''
+    - type: inventory_add
+      item: inn_washstand
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台已收回行囊。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: remove
+  - id: place_wash_door
+    label: 把布帘洗漱台摆到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position == ''
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_lamp_position != 'door'
+    - world.inn_urn_position != 'door'
+    costs:
+      reserve:
+        inn_washstand: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: door
+    - type: world_resource_delta
+      resource_id: inn_wash_slot
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台已摆到门旁。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: place
+        slot: door
+  - id: move_wash_door
+    label: 把布帘洗漱台移到门旁
+    location: south_inn
+    requires:
+    - world.inn_wash_slot == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position != ''
+    - world.inn_wash_position != 'door'
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_lamp_position != 'door'
+    - world.inn_urn_position != 'door'
+    - world.inn_wash_slot == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台移到了门旁。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: move
+        slot: door
+  - id: place_wash_hall
+    label: 把布帘洗漱台摆到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position == ''
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    costs:
+      reserve:
+        inn_washstand: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: hall
+    - type: world_resource_delta
+      resource_id: inn_wash_slot
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台已摆到厅侧。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: place
+        slot: hall
+  - id: move_wash_hall
+    label: 把布帘洗漱台移到厅侧
+    location: south_inn
+    requires:
+    - world.inn_wash_slot == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position != ''
+    - world.inn_wash_position != 'hall'
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    - world.inn_wash_slot == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台移到了厅侧。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: move
+        slot: hall
+  - id: place_wash_window
+    label: 把布帘洗漱台摆到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position == ''
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_lamp_position != 'window'
+    - world.inn_urn_position != 'window'
+    costs:
+      reserve:
+        inn_washstand: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: window
+    - type: world_resource_delta
+      resource_id: inn_wash_slot
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台已摆到窗边。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: place
+        slot: window
+  - id: move_wash_window
+    label: 把布帘洗漱台移到窗边
+    location: south_inn
+    requires:
+    - world.inn_wash_slot == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position != ''
+    - world.inn_wash_position != 'window'
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_lamp_position != 'window'
+    - world.inn_urn_position != 'window'
+    - world.inn_wash_slot == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台移到了窗边。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: move
+        slot: window
+  - id: place_wash_counter
+    label: 把布帘洗漱台摆到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position == ''
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    costs:
+      reserve:
+        inn_washstand: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: counter
+    - type: world_resource_delta
+      resource_id: inn_wash_slot
+      delta: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台已摆到内柜。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: place
+        slot: counter
+  - id: move_wash_counter
+    label: 把布帘洗漱台移到内柜
+    location: south_inn
+    requires:
+    - world.inn_wash_slot == 1
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_wash_position != ''
+    - world.inn_wash_position != 'counter'
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    - world.inn_wash_slot == 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_wash_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 布帘洗漱台移到了内柜。
+      data:
+        location_id: south_inn
+        furniture: wash
+        operation: move
+        slot: counter
+  - id: remove_lamp
+    label: 收回木纹灯牌到行囊
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position != ''
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: ''
+    - type: inventory_add
+      item: inn_lantern
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌已收回行囊。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: remove
+  - id: place_lamp_door
+    label: 把木纹灯牌摆到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position == ''
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_urn_position != 'door'
+    costs:
+      reserve:
+        inn_lantern: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌已摆到门旁。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: place
+        slot: door
+  - id: move_lamp_door
+    label: 把木纹灯牌移到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position != ''
+    - world.inn_lamp_position != 'door'
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_urn_position != 'door'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌移到了门旁。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: move
+        slot: door
+  - id: place_lamp_hall
+    label: 把木纹灯牌摆到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position == ''
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    costs:
+      reserve:
+        inn_lantern: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌已摆到厅侧。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: place
+        slot: hall
+  - id: move_lamp_hall
+    label: 把木纹灯牌移到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position != ''
+    - world.inn_lamp_position != 'hall'
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_urn_position != 'hall'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌移到了厅侧。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: move
+        slot: hall
+  - id: place_lamp_window
+    label: 把木纹灯牌摆到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position == ''
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_urn_position != 'window'
+    costs:
+      reserve:
+        inn_lantern: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌已摆到窗边。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: place
+        slot: window
+  - id: move_lamp_window
+    label: 把木纹灯牌移到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position != ''
+    - world.inn_lamp_position != 'window'
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_urn_position != 'window'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌移到了窗边。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: move
+        slot: window
+  - id: place_lamp_counter
+    label: 把木纹灯牌摆到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position == ''
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    costs:
+      reserve:
+        inn_lantern: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌已摆到内柜。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: place
+        slot: counter
+  - id: move_lamp_counter
+    label: 把木纹灯牌移到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_lamp_position != ''
+    - world.inn_lamp_position != 'counter'
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_urn_position != 'counter'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_lamp_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 木纹灯牌移到了内柜。
+      data:
+        location_id: south_inn
+        furniture: lamp
+        operation: move
+        slot: counter
+  - id: remove_urn
+    label: 收回保温茶桶到行囊
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position != ''
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: ''
+    - type: inventory_add
+      item: thermal_urn
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶已收回行囊。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: remove
+  - id: place_urn_door
+    label: 把保温茶桶摆到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position == ''
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_lamp_position != 'door'
+    costs:
+      reserve:
+        thermal_urn: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶已摆到门旁。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: place
+        slot: door
+  - id: move_urn_door
+    label: 把保温茶桶移到门旁
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position != ''
+    - world.inn_urn_position != 'door'
+    - world.inn_bench_position != 'door'
+    - world.inn_locker_position != 'door'
+    - world.inn_wash_position != 'door'
+    - world.inn_lamp_position != 'door'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: door
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶移到了门旁。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: move
+        slot: door
+  - id: place_urn_hall
+    label: 把保温茶桶摆到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position == ''
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    costs:
+      reserve:
+        thermal_urn: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶已摆到厅侧。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: place
+        slot: hall
+  - id: move_urn_hall
+    label: 把保温茶桶移到厅侧
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position != ''
+    - world.inn_urn_position != 'hall'
+    - world.inn_bench_position != 'hall'
+    - world.inn_locker_position != 'hall'
+    - world.inn_wash_position != 'hall'
+    - world.inn_lamp_position != 'hall'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: hall
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶移到了厅侧。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: move
+        slot: hall
+  - id: place_urn_window
+    label: 把保温茶桶摆到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position == ''
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_lamp_position != 'window'
+    costs:
+      reserve:
+        thermal_urn: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶已摆到窗边。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: place
+        slot: window
+  - id: move_urn_window
+    label: 把保温茶桶移到窗边
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position != ''
+    - world.inn_urn_position != 'window'
+    - world.inn_bench_position != 'window'
+    - world.inn_locker_position != 'window'
+    - world.inn_wash_position != 'window'
+    - world.inn_lamp_position != 'window'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: window
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶移到了窗边。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: move
+        slot: window
+  - id: place_urn_counter
+    label: 把保温茶桶摆到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position == ''
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    costs:
+      reserve:
+        thermal_urn: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶已摆到内柜。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: place
+        slot: counter
+  - id: move_urn_counter
+    label: 把保温茶桶移到内柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_urn_position != ''
+    - world.inn_urn_position != 'counter'
+    - world.inn_bench_position != 'counter'
+    - world.inn_locker_position != 'counter'
+    - world.inn_wash_position != 'counter'
+    - world.inn_lamp_position != 'counter'
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_property_set
+      property: inn_urn_position
+      value: counter
+    - type: public_event
+      event: town.inn_furniture_changed
+      summary: 保温茶桶移到了内柜。
+      data:
+        location_id: south_inn
+        furniture: urn
+        operation: move
+        slot: counter
+  inn_production:
+  - id: make_bench
+    label: 制作木长凳
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        board: 2
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: inn_bench
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_crafted
+      summary: 木长凳已完成并计入行囊。
+      data:
+        location_id: old_workshop
+        furniture: bench
+        item: inn_bench
+        units: 1
+  - id: make_locker
+    label: 制作带锁货柜
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        board: 2
+        repair_kit: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: inn_locker
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_crafted
+      summary: 带锁货柜已完成并计入行囊。
+      data:
+        location_id: old_workshop
+        furniture: locker
+        item: inn_locker
+        units: 1
+  - id: make_wash
+    label: 制作布帘洗漱台
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        board: 1
+        cloth: 1
+        repair_kit: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: inn_washstand
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_crafted
+      summary: 布帘洗漱台已完成并计入行囊。
+      data:
+        location_id: old_workshop
+        furniture: wash
+        item: inn_washstand
+        units: 1
+  - id: make_lamp
+    label: 制作木纹灯牌
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        board: 1
+        cloth: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: inn_lantern
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_crafted
+      summary: 木纹灯牌已完成并计入行囊。
+      data:
+        location_id: old_workshop
+        furniture: lamp
+        item: inn_lantern
+        units: 1
+  - id: make_urn
+    label: 制作保温茶桶
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_thermal_tech == 1
+    costs:
+      reserve:
+        board: 1
+        cloth: 1
+        repair_kit: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: thermal_urn
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_crafted
+      summary: 保温茶桶已完成并计入行囊。
+      data:
+        location_id: old_workshop
+        furniture: urn
+        item: thermal_urn
+        units: 1
+  - id: buy_board
+    label: 买一块晾干的木板 · 20 分
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        coin: 20
+        workshop_boards: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: workshop_cash
+      delta: 20
+    - type: inventory_add
+      item: board
+      quantity: 1
+  - id: saw_boards
+    label: 锯一份干木，制两块板
+    location: old_workshop
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        fuel: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: board
+      quantity: 2
+    - type: public_event
+      event: town.inn_furniture_crafted
+      summary: 一份干木已经锯成两块木板。
+      data:
+        location_id: old_workshop
+        item: board
+        units: 2
+  - id: sell_urn_kitchen
+    label: 给炊坊交一件保温茶桶 · 收 230 分
+    location: river_kitchen
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_thermal_tech == 1
+    - world.kitchen_urn_installed == 0
+    - world.kitchen_water >= 2
+    - world.kitchen_fuel >= 1
+    costs:
+      reserve:
+        thermal_urn: 1
+        kitchen_cash: 230
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: coin
+      quantity: 230
+    - type: world_property_set
+      property: kitchen_urn_installed
+      value: 1
+    - type: public_event
+      event: town.urn_adopted
+      summary: 炊坊实付 230 分，把做好的茶桶架上柜台。
+      data:
+        location_id: river_kitchen
+        paid: 230
+        buyer_id: cook_xunlian
+        units: 1

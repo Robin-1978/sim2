@@ -96,7 +96,7 @@ export function renderScene() {
     const properties = view.world_properties || {};
     const holding = view.ui?.holdings?.plots?.find(plot => plot.location === location.id && properties[plot.opened]
         && (!plot.owner_property || properties[plot.owner_property] === state.playerId));
-    if (holding && (reaction.textContent || milestone.childElementCount)) {
+    if (holding && (holding.room || reaction.textContent || milestone.childElementCount)) {
       const link = el("button", "scene-holding-link", "查看这门生意 →");
       link.type = "button";
       link.addEventListener("click", () => {
@@ -168,6 +168,14 @@ export function renderScene() {
       const label = properties[plot.name_property] || plot.name;
       sign.append(el("i"), el("span", "", owned ? `${label} · 你的产业` : label));
       objects.prepend(sign);
+      for (const item of plot.room?.furnishings || []) {
+        const slot = plot.room.slots.find(row => row.id === properties[item.property]);
+        if (!slot) continue;
+        const chip = el("div", "scene-object room-furniture");
+        chip.dataset.furniture = item.id;
+        chip.append(el("i"), el("span", "", `${slot.label} · ${item.label}`));
+        objects.append(chip);
+      }
     }
 
     const people = $("scene-people");

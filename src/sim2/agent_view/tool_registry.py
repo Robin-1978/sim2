@@ -206,6 +206,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
             "properties": {
                 "query": {"type": "string", "description": "Words to match in a behavior name or summary; empty lists offered options."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 12, "description": "Maximum matches; defaults to 8."},
+                "offset": {"type": "integer", "minimum": 0, "description": "Start after this many matches; use the previous result's next_offset."},
             },
             "required": [],
             "additionalProperties": False,

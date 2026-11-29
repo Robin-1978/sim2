@@ -1,4 +1,4 @@
-import { advanceTask, beginAction, showGameScreen, waitFor } from "./actions.js";
+import { advanceTask, beginAction, showGameScreen, submitAction, waitFor } from "./actions.js";
 import { $, el, formatMinute, formatWorldProperty, state, translateTime } from "./core.js";
 
 
@@ -104,6 +104,120 @@ function selectHolding(config, view, active) {
 }
 
 
+function catalogAction(view, ref) {
+    return (view.actions || []).find(row => row.ref === `behavior:${ref}`);
+}
+
+
+function catalogChoice(action, option, active) {
+    const button = el("button", "holding-choice", option.name);
+    button.type = "button";
+    button.disabled = active || state.busy;
+    button.addEventListener("click", () => submitAction(
+        { ...action, choice: option.name }, { parameters: { entry_id: option.value } }, button,
+    ).finally(renderHoldings));
+    return button;
+}
+
+
+function renderCounter(plot, view, active, unit) {
+    const config = plot.counter;
+    const props = view.world_properties || {};
+    const panel = el("section", "holding-workspace");
+    const clock = minute => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    const now = view.world_time?.minute_of_day;
+    const afterHours = now < config.from_minute || now >= config.until_minute;
+    const status = afterHours ? "夜间接待" : props[config.open] ? "营业中" : "待开柜";
+    const header = el("header", "holding-workspace-head");
+    header.append(el("h3", "", "楼下昼柜"), el("span", "holding-status", status));
+    panel.append(header, el("p", "holding-note",
+        `${clock(config.from_minute)}–${clock(config.until_minute)} · 已成交 ${props[config.receipt_count] || 0} 单`));
+    const offers = el("ul", "holding-offers");
+    for (const offer of config.offers || []) {
+        if (offer.when && !props[offer.when]) continue;
+        const stock = Number(props[offer.stock] || 0);
+        const item = el("li", stock > 0 ? "" : "sold-out");
+        item.append(el("strong", "", offer.label), el("b", "", `${offer.price} ${unit}`),
+            el("small", "", `可用 ${stock} ${offer.unit}`));
+        offers.append(item);
+    }
+    panel.append(offers);
+    const booking = config.reservation;
+    if (booking && !props[booking.complete]) {
+        panel.append(el("p", "holding-note", `晚间预订 · ${props[booking.count] || 0}/${booking.total} 位已入住 · 饭水单独预留`));
+    }
+    const action = catalogAction(view, config.ref);
+    if (action?.parameter_options?.entry_id?.length) {
+        const choices = el("div", "holding-menu");
+        for (const option of action.parameter_options.entry_id) choices.append(catalogChoice(action, option, active));
+        panel.append(choices);
+    } else if (!active && view.location?.id !== plot.location) {
+        panel.append(el("p", "holding-note", "回到驿舍可管理昼柜与陈设。"));
+    }
+    return panel;
+}
+
+
+function renderRoom(plot, view, active) {
+    const { slots, furnishings, recipes, ref } = plot.room;
+    const props = view.world_properties || {};
+    const panel = el("section", "holding-workspace");
+    const header = el("header", "holding-workspace-head");
+    header.append(el("h3", "", "驿舍平面图"), el("span", "holding-status",
+        `${furnishings.filter(item => props[item.property]).length}/${slots.length} 处已布置`));
+    const floor = el("div", "holding-floor");
+    const action = catalogAction(view, ref);
+    const options = new Map((action?.parameter_options?.entry_id || []).map(option => [option.value, option]));
+    const displayed = new Set();
+    for (const slot of slots) {
+        const item = furnishings.find(row => props[row.property] === slot.id);
+        const cell = el("article", "holding-floor-slot");
+        if (item) cell.dataset.furniture = item.id;
+        cell.append(el("small", "", slot.label), el("strong", "", item?.label || "空位"));
+        if (item) cell.append(el("p", "", item.purpose));
+        const occupied = item?.occupied;
+        if (occupied && Number(props[occupied.stock]) < occupied.capacity) {
+            cell.append(el("p", "holding-blocked", `${occupied.label} 等用完再挪动或收回。`));
+        }
+        const ids = item ? [`remove_${item.id}`] : furnishings.flatMap(row => [
+            `place_${row.id}_${slot.id}`, `move_${row.id}_${slot.id}`,
+        ]);
+        for (const id of ids) {
+            const option = options.get(id);
+            if (!option) continue;
+            cell.append(catalogChoice(action, option, active));
+            displayed.add(id);
+        }
+        floor.append(cell);
+    }
+    panel.append(header, floor);
+    const remaining = [...options.values()].filter(option => !displayed.has(option.value));
+    if (remaining.length) {
+        const choices = el("div", "holding-menu");
+        for (const option of remaining) choices.append(catalogChoice(action, option, active));
+        panel.append(choices);
+    }
+    if (recipes?.length) {
+        const details = el("details", "holding-recipes");
+        details.append(el("summary", "", "在旧站制作家具"));
+        const list = el("ul", "");
+        for (const recipe of recipes) list.append(el("li", "",
+            `${recipe.label} · ${recipe.materials}${recipe.requires ? ` · 需掌握${recipe.requires}` : ""}`));
+        details.append(list);
+        const travel = (view.actions || []).find(row => row.kind === "travel" && row.destination_id === plot.room.workshop);
+        if (travel && view.location?.id !== plot.room.workshop) {
+            const button = el("button", "holding-choice", travel.choice || travel.name);
+            button.type = "button";
+            button.disabled = active || state.busy;
+            button.addEventListener("click", () => beginAction(travel, button).finally(renderHoldings));
+            details.append(button);
+        }
+        panel.append(details);
+    }
+    return panel;
+}
+
+
 function renderHoldingDesk(card, plot, view, active, unit) {
     const report = view.holding_reports?.[plot.id] || {};
     for (const text of report.notes || []) card.append(el("p", "holding-note", text));
@@ -199,6 +313,8 @@ export function renderHoldings() {
             for (const module of modules) room.append(el("li", "", module));
             card.append(room);
         }
+        if (isOpen && plot.counter) card.append(renderCounter(plot, view, active, config.currency_unit || "枚"));
+        if (isOpen && plot.room) card.append(renderRoom(plot, view, active));
         if (isOpen && plot.desk) renderHoldingDesk(card, plot, view, active, config.currency_unit || "枚");
         else card.append(actionList(isOpen ? plot.actions : [plot.build, ...(plot.alternatives || [])], view, active, config.focused));
         grid.append(card);

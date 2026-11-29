@@ -1,5 +1,10 @@
 roles: {director: true, god: true, story: true}
 cadence: {reflection: 2d, innovation: 7d}
+stagnation:
+  window: 2d
+  max_interval: 8d
+  max_characters: 8
+  growth: structural
 director:
   policy: llm
   cadence: 8h
@@ -32,7 +37,7 @@ director:
     targets: [place, social, verb, rule]
   - id: local_market
     label: 柜台有真实客人或药材实际交割，可补齐工班、分货或供给入口
-    events: [town.plot_sale, town.wild_goods_sold, town.game_cooked, town.inn_meal_sale, town.management_settled]
+    events: [town.plot_sale, town.wild_goods_sold, town.game_cooked, town.inn_meal_sale, town.management_settled, town.inn_day_service, town.kitchen_tea_sale]
     count: 2
     distinct_by: actor_id
     within: 2d
@@ -73,6 +78,11 @@ director:
   replan_on:
   - town.season_closed
   context_events:
+  - research.completed
+  - town.inn_day_service
+  - town.inn_craft_learned
+  - town.urn_adopted
+  - town.kitchen_tea_sale
   - town.food_delivered
   - town.ore_delivered
   - town.bay_tools_settled
@@ -154,8 +164,19 @@ contracts:
     purpose: 查看新规则如何影响当班人的实际准入与交割。
     result: 查明谁受规则影响、可以去哪里、会支付什么。给有动机的人绑定一道现有可执行行为，让规则在正常请求和履约中被验证。
 wakes:
+- id: town_stagnation
+  'on': world.stagnation
+  for: god
+  tools: [query_history, query_world_index, inspect_definition, propose_definition, propose_entity, wait]
+  purpose: 小镇持续周转但没有长出新选择时，先查缺少哪项可达的服务或工作。
+  result: 引用停滞证据，尽量复用现有行动与岗位，补一项居民能实际使用的机会。证据不足时等待。
 - id: town_story
   'on':
+  - research.completed
+  - town.inn_day_service
+  - town.inn_craft_learned
+  - town.urn_adopted
+  - town.kitchen_tea_sale
   - town.charter_signed
   - town.delegation
   - town.freight_delay
