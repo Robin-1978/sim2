@@ -47,6 +47,17 @@ def entry_location(entry: dict[str, Any]) -> str:
     return str(entry.get("location") or "").strip()
 
 
+def entry_requirements(entry: dict[str, Any]) -> list[str]:
+    requirements = list(entry.get("requires") or [])
+    if quote := entry.get("quote"):
+        requirements.extend([
+            f"context.minute_of_day >= {quote['from_minute']}",
+            f"context.minute_of_day < {quote['until_minute']}",
+            f"world.{quote['stock']} <= {quote['stock_limit']}",
+        ])
+    return requirements
+
+
 def entry_withdrawal_requirement(entry: dict[str, Any]) -> tuple[str, float]:
     """Return the bound stock and quantity one catalog entry withdraws."""
 

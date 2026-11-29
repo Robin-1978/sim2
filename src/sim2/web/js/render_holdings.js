@@ -77,7 +77,6 @@ function selectHolding(config, view, active) {
         || plots.find(plot => properties[plot.opened])
         || plots[0];
     if (!selected) return [];
-    state.holdingSelection = selected.id;
     for (const plot of plots) {
         const button = el("button", "holding-tab");
         button.type = "button";
@@ -119,19 +118,83 @@ function catalogChoice(action, option, active) {
     return button;
 }
 
+function clockAt(minute) {
+    return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+
+function marketRoute(view, locationId, label, active, knownRoute) {
+    const travel = (view.actions || []).find(row => row.kind === "travel"
+        && (row.destination_id || row.parameters?.location_id) === locationId) || knownRoute;
+    if (!travel) return null;
+    const button = el("button", "holding-choice", label);
+    button.type = "button";
+    button.disabled = active || state.busy;
+    button.addEventListener("click", () => beginAction({ ...travel, choice: label }, button).finally(renderHoldings));
+    return button;
+}
+
+
+function renderMarket(plot, view, active, unit, map) {
+    const report = view.holding_reports?.[plot.id] || {};
+    const quotes = report.market || [];
+    if (!quotes.length) return null;
+    const panel = el("section", "holding-workspace holding-market");
+    panel.append(el("h3", "", "当班报价"));
+    const prepare = plot.market.prepare;
+    if (prepare && quotes.some(quote => quote.status === "need_goods")) {
+        const action = catalogAction(view, prepare.ref);
+        const option = action?.parameter_options?.entry_id?.find(row => row.value === prepare.entry);
+        const button = option ? catalogChoice(action, option, active)
+            : marketRoute(view, prepare.location, prepare.label, active, report.market_prepare_travel);
+        panel.append(button || el("p", "holding-note", prepare.label));
+    }
+    const action = catalogAction(view, plot.market.ref);
+    const items = el("div", "holding-quotes");
+    for (const quote of quotes) {
+        const place = map.get(quote.location_id);
+        const stock = view.item_labels?.[quote.item] || quote.item;
+        const entry = el("article", "holding-quote");
+        const title = el("header", "holding-workspace-head");
+        title.append(el("strong", "", quote.label), el("b", "", `${quote.paid} ${unit}`));
+        entry.append(title, el("small", "", [quote.buyer, place].filter(Boolean).join(" · ")));
+        entry.append(el("p", "", quote.purpose), el("small", "",
+            `${stock} × ${quote.units} · 行囊 ${quote.carried} · ${clockAt(quote.until_minute)} 截止`));
+        const option = action?.parameter_options?.entry_id?.find(row => row.value === quote.id);
+        const travelTime = quote.travel_minutes ? `走 ${quote.travel_minutes} 分钟 · ` : "";
+        const when = `${travelTime}验货 ${quote.settlement_minutes} 分钟`;
+        const button = quote.status === "ready" && option
+            ? catalogChoice(action, { ...option, name: `交货并收 ${quote.paid} ${unit}` }, active)
+            : quote.status === "travel" ? marketRoute(view, quote.location_id, `去${place}交货`, active, quote.travel_action) : null;
+        const reason = {
+            pending: `${clockAt(quote.from_minute)} 开始收货`,
+            closed: "本班已收柜，或剩余时间赶不到",
+            stocked: "买家存货充足，等本地用掉再补",
+            no_budget: "买家现款不足，暂时收不了货",
+            need_goods: `还缺 ${quote.units - quote.carried} 份${stock}`,
+            unreachable: "目前没有可走的路线",
+            busy: "买家正在履行已有安排",
+        }[quote.status];
+        entry.append(el("small", reason ? "holding-blocked" : "", reason || when));
+        if (button) entry.append(button);
+        items.append(entry);
+    }
+    panel.append(items);
+    return panel;
+}
+
 
 function renderCounter(plot, view, active, unit) {
     const config = plot.counter;
     const props = view.world_properties || {};
     const panel = el("section", "holding-workspace");
-    const clock = minute => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
     const now = view.world_time?.minute_of_day;
     const afterHours = now < config.from_minute || now >= config.until_minute;
     const status = afterHours ? "夜间接待" : props[config.open] ? "营业中" : "待开柜";
     const header = el("header", "holding-workspace-head");
     header.append(el("h3", "", "楼下昼柜"), el("span", "holding-status", status));
     panel.append(header, el("p", "holding-note",
-        `${clock(config.from_minute)}–${clock(config.until_minute)} · 已成交 ${props[config.receipt_count] || 0} 单`));
+        `${clockAt(config.from_minute)}–${clockAt(config.until_minute)} · 已成交 ${props[config.receipt_count] || 0} 单`));
     const offers = el("ul", "holding-offers");
     for (const offer of config.offers || []) {
         if (offer.when && !props[offer.when]) continue;
@@ -314,6 +377,8 @@ export function renderHoldings() {
             card.append(room);
         }
         if (isOpen && plot.counter) card.append(renderCounter(plot, view, active, config.currency_unit || "枚"));
+        const market = isOpen && plot.market && renderMarket(plot, view, active, config.currency_unit || "枚", map);
+        if (market) card.append(market);
         if (isOpen && plot.room) card.append(renderRoom(plot, view, active));
         if (isOpen && plot.desk) renderHoldingDesk(card, plot, view, active, config.currency_unit || "枚");
         else card.append(actionList(isOpen ? plot.actions : [plot.build, ...(plot.alternatives || [])], view, active, config.focused));

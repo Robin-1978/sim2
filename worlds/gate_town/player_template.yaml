@@ -4,6 +4,7 @@ controller: manual
 inventory: {coin: 600, meal: 1, water: 2, bed_ticket: 1}
 initial_state: {home_location: south_inn, profession: proprietor}
 initial_bt_ids:
+- town_market_trade
 - inn_operate
 - inn_fittings
 - inn_workshop

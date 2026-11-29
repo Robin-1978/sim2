@@ -2348,6 +2348,13 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .holding-workspace { margin-top: 16px; padding: 12px; border: 1px solid #a98b605c; border-radius: 5px; background: #211c17; }
 .holding-workspace-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .holding-workspace-head h3 { margin: 0; color: #f4dfb3; font-size: 16px; }
+.holding-market h3 { margin: 0 0 8px; color: #f4dfb3; font-size: 16px; }
+.holding-quotes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; margin-top: 8px; }
+.holding-quote { display: grid; align-content: start; gap: 6px; padding: 10px; border: 1px solid #9e7b4d80; background: #30251a; }
+.holding-quote b { color: #ffd688; }
+.holding-quote p { margin: 0; color: #ede1c8; font-size: 13px; }
+.holding-quote small { color: #dcc8a3; font-size: 12px; }
+.holding-quote .holding-blocked { color: #f0ba9a; }
 .holding-offers, .holding-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 6px; margin: 8px 0; padding: 0; }
 .holding-offers li { display: grid; gap: 2px; padding: 8px; border-top: 1px solid #b79153; background: #f7ddaa0a; }
 .holding-offers li b { color: #ffd688; font-size: 13px; }

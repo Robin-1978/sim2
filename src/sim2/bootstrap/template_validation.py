@@ -68,6 +68,7 @@ class _TemplateChecks:
         self.check_location_connectivity()
         self.check_actions()
         self.check_action_catalogs()
+        self.check_holding_markets()
         self.check_behaviors()
         self.check_agents()
         self.check_recipes()
@@ -553,6 +554,44 @@ class _TemplateChecks:
             world_properties=set(self.world_properties),
             item_labels=self.rules.get("item_labels") if isinstance(self.rules.get("item_labels"), dict) else {},
         ))
+
+    def check_holding_markets(self) -> None:
+        world = self.world if isinstance(self.world, dict) else {}
+        ui = world.get("ui")
+        holdings = ui.get("holdings") if isinstance(ui, dict) else None
+        plots = holdings.get("plots") if isinstance(holdings, dict) else None
+        catalogs = self.rules.get("action_catalogs")
+        catalogs = catalogs if isinstance(catalogs, dict) else {}
+        resources = {row["id"] for row in self.collections["resources"]}
+        items = self.rules.get("item_labels") or {}
+        currency = self.rules.get("currency")
+        accounts = (currency.get("accounts") or []) if isinstance(currency, dict) else []
+        for plot in plots if isinstance(plots, list) else ():
+            if not isinstance(plot, dict) or "market" not in plot:
+                continue
+            market = plot["market"]
+            owner = f"holding {plot.get('id')} market"
+            if (not isinstance(market, dict) or not isinstance(market.get("catalog"), str)
+                or not isinstance(market.get("ref"), str) or market["ref"] not in self.behavior_ids
+                or not isinstance(market.get("entries"), list) or not market["entries"]
+                or not all(isinstance(entry, str) for entry in market["entries"])
+                or type(market.get("settlement_minutes")) is not int or market["settlement_minutes"] <= 0):
+                self.errors.append(f"{owner} needs a known behavior, catalog, entry list and settlement time")
+                continue
+            rows = catalogs.get(market["catalog"])
+            entries = {entry["id"]: entry for entry in rows if isinstance(entry, dict) and isinstance(entry.get("id"), str)} if isinstance(rows, list) else {}
+            for ref in market["entries"]:
+                entry = entries.get(ref, {})
+                quote = entry.get("quote")
+                reserve = (entry.get("costs") or {}).get("reserve") if isinstance(entry.get("costs"), dict) else None
+                if (not isinstance(quote, dict) or not isinstance(reserve, dict)
+                    or not all(isinstance(quote.get(key), str) and quote[key] for key in ("buyer", "item", "stock", "account", "purpose"))
+                    or quote["buyer"] not in self.agent_ids or quote["stock"] not in resources
+                    or quote["account"] not in accounts or quote["account"] not in resources or quote["item"] not in items
+                    or not all(type(quote.get(key)) is int for key in ("from_minute", "until_minute", "stock_limit"))
+                    or not 0 <= quote["from_minute"] < quote["until_minute"] <= 1440 or quote["stock_limit"] < 0
+                    or not all(type(reserve.get(quote[key])) is int and reserve[quote[key]] > 0 for key in ("item", "account"))):
+                    self.errors.append(f"{owner} quote {ref} needs a known buyer, real stock, reserved goods and budget, and valid hours")
 
     def _check_action_costs(self, action: dict[str, Any]) -> None:
         errors = self.errors

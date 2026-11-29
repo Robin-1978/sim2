@@ -718,6 +718,9 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     holding_choices = list(holdings.get("treasury_actions") or [])
     for plot in holdings.get("plots") or []:
         holding_choices.extend([plot.get("build") or {}, *(plot.get("alternatives") or []), *(plot.get("actions") or [])])
+        market = plot.get("market") or {}
+        if market:
+            holding_choices.append({"id": market["ref"]})
     holding_refs = {f"behavior:{choice['id']}" for choice in holding_choices if choice.get("id")}
     action_guide = build_action_guide(
         platform, guide_config, agent, world_properties, item_labels, rules.get("currency") or {}, nodes,

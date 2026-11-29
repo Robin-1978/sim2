@@ -630,3 +630,17 @@ resources:
   initial_state:
     location_id: river_kitchen
     quantity: 0
+- id: shed_staff_tea
+  type: resource
+  name: 北棚班组茶箱
+  location_id: north_shed
+  amount: 0
+  initial_state:
+    quantity: 0
+- id: workshop_staff_tea
+  type: resource
+  name: 旧站班组茶箱
+  location_id: old_workshop
+  amount: 0
+  initial_state:
+    quantity: 0

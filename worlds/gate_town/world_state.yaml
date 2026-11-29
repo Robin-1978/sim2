@@ -141,6 +141,8 @@ world_state:
     inn_wash_slot: 0
     inn_bench_offer: 1
     workshop_boards: 6
+    shed_staff_tea: 0
+    workshop_staff_tea: 0
     kitchen_tea: 0
     inn_thermal_tech: 0
     kitchen_urn_installed: 0

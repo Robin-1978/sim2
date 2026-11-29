@@ -20,6 +20,8 @@ resource_caps:
   inn_bench_offer: {min: 0, max: 1}
   workshop_boards: {min: 0, max: 12}
   kitchen_tea: {min: 0, max: 4}
+  shed_staff_tea: {min: 0, max: 2}
+  workshop_staff_tea: {min: 0, max: 2}
   cistern_raw: {min: 0, max: 48}
   cistern_construction: {min: 0, max: 1}
   plot_key: {min: 0, max: 1}
@@ -151,6 +153,8 @@ resource_property_projections:
   inn_bench_offer: inn_bench_offer
   workshop_boards: workshop_boards
   kitchen_tea: kitchen_tea
+  shed_staff_tea: shed_staff_tea
+  workshop_staff_tea: workshop_staff_tea
   inn_cash: inn_cash
   freight_cash: freight_cash
   clinic_cash: clinic_cash
@@ -266,6 +270,8 @@ world_property_labels:
   inn_bench_offer: 宋桥备好的长凳
   workshop_boards: 旧站木板
   kitchen_tea: 炊坊热茶
+  shed_staff_tea: 北棚班组茶箱
+  workshop_staff_tea: 旧站班组茶箱
   inn_cash: 驿舍现款
   freight_cash: 商会现款
   clinic_cash: 诊所现款
@@ -372,6 +378,7 @@ item_labels:
   inn_washstand: 布帘洗漱台
   inn_lantern: 木纹灯牌
   thermal_urn: 保温茶桶
+  hot_tea: 随身热茶
   game_meat: 猎肉
   coin: 城币（分）
   grain: 谷料
@@ -587,8 +594,8 @@ progression:
     event_type: town.ore_delivered
     count: 1
 - id: inn_start
-  label: 接住南巷的两位预付客人
-  summary: 客人晚班以后从两个外埠来，实际入住才结款。
+  label: 开昼柜，经营南巷驿舍
+  summary: 先开柜做白天生意。傍晚用另外预留的饭水接两位订床客人。
   priority: 0.91
   visible_when: world.first_stay == 0 and world.opening_expired == 0 and (world.inn_open == 1 or (world.farm_open == 0 and world.freight_open == 0))
   target_behaviors:
@@ -1253,6 +1260,7 @@ resident_routines:
       idle_minutes: 50
     workshop_master:
       activities:
+      - drink_workshop_tea
       - group: daily_1
       - carry_shop_ore_resume
       - carry_shop_fuel_resume
@@ -1360,6 +1368,7 @@ resident_routines:
       idle_minutes: 50
     carrier_ruansheng:
       activities:
+      - drink_shed_tea
       - group: daily_2
       - sleep
       - rest_at_public_shelter
@@ -1405,6 +1414,7 @@ resident_routines:
       idle_minutes: 50
     loader_shiqi:
       activities:
+      - drink_shed_tea
       - group: daily_1
       - carry_ore_resume
       - carry_shop_ore_resume
@@ -1418,6 +1428,7 @@ resident_routines:
       idle_minutes: 50
     yard_yaoqi:
       activities:
+      - drink_shed_tea
       - group: daily_1
       - carry_shop_ore_resume
       - carry_ore_resume
@@ -1530,6 +1541,7 @@ resident_routines:
       idle_minutes: 50
     carpenter_songqiao:
       activities:
+      - drink_workshop_tea
       - group: daily_1
       - carry_shop_fuel_resume
       - carry_shop_ore_resume
@@ -1618,7 +1630,431 @@ resident_routines:
     bay_broker_wenlu: bay_broker_wenlu
   default: default
 action_catalogs:
+  town_market:
+  - id: meals_to_court
+    label: 给水庭公仓交两份饭
+    location: water_court
+    quote:
+      group: farm
+      buyer: town_steward
+      account: public_cash
+      item: meal
+      stock: public_food
+      stock_limit: 10
+      from_minute: 360
+      until_minute: 660
+      purpose: 饭进入公仓，供缺粮的居民领取。
+    requires:
+    - actor.role == 'player'
+    - world.farm_open == 1
+    costs:
+      reserve:
+        meal: 2
+        public_cash: 70
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: public_food
+      delta: 2
+    - type: inventory_add
+      item: coin
+      quantity: 70
+    - type: world_property_delta
+      property: farm_gross
+      delta: 70
+    - type: world_property_delta
+      property: food_season
+      delta: 1
+    - type: relationship_delta
+      target_id: town_steward
+      direction: incoming
+      relation: trust
+      delta: 0.12
+    - type: public_event
+      event: town.market_delivery
+      summary: 给水庭公仓交两份饭。饭进入公仓，供缺粮的居民领取。
+      data:
+        location_id: water_court
+        order: meals_to_court
+        holding: farm
+        buyer_id: town_steward
+        item: meal
+        units: 2
+        paid: 70
+  - id: meals_to_inn
+    label: 给何风交两份饭
+    location: south_inn
+    quote:
+      group: farm
+      buyer: host_hefeng
+      account: inn_cash
+      item: meal
+      stock: inn_food
+      stock_limit: 4
+      from_minute: 360
+      until_minute: 900
+      purpose: 饭进入南巷柜台，交割信用可打开何风的预支单。
+    requires:
+    - actor.role == 'player'
+    - world.farm_open == 1
+    - world.farm_inn_order_slot == 1
+    costs:
+      reserve:
+        meal: 2
+        inn_cash: 80
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_food
+      delta: 2
+    - type: inventory_add
+      item: coin
+      quantity: 80
+    - type: world_property_delta
+      property: farm_gross
+      delta: 80
+    - type: world_property_delta
+      property: food_season
+      delta: 1
+    - type: relationship_delta
+      target_id: host_hefeng
+      direction: incoming
+      relation: trust
+      delta: 0.25
+    - type: public_event
+      event: town.market_delivery
+      summary: 给何风交两份饭。饭进入南巷柜台，交割信用可打开何风的预支单。
+      data:
+        location_id: south_inn
+        order: meals_to_inn
+        holding: farm
+        buyer_id: host_hefeng
+        item: meal
+        units: 2
+        paid: 80
+  - id: ore_to_bay
+    label: 给石湾货栈交两份矿
+    location: stone_bay
+    quote:
+      group: freight
+      buyer: bay_broker_wenlu
+      account: bay_cash
+      item: ore
+      stock: bay_ore
+      stock_limit: 20
+      from_minute: 360
+      until_minute: 690
+      purpose: 石湾用矿做修具，按已验货量结算。
+    requires:
+    - actor.role == 'player'
+    - world.freight_open == 1
+    costs:
+      reserve:
+        ore: 2
+        bay_cash: 130
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: bay_ore
+      delta: 2
+    - type: inventory_add
+      item: coin
+      quantity: 130
+    - type: world_property_delta
+      property: freight_gross
+      delta: 130
+    - type: world_property_delta
+      property: freight_season
+      delta: 1
+    - type: relationship_delta
+      target_id: bay_broker_wenlu
+      direction: incoming
+      relation: trust
+      delta: 0.15
+    - type: public_event
+      event: town.market_delivery
+      summary: 给石湾货栈交两份矿。石湾用矿做修具，按已验货量结算。
+      data:
+        location_id: stone_bay
+        order: ore_to_bay
+        holding: freight
+        buyer_id: bay_broker_wenlu
+        item: ore
+        units: 2
+        paid: 130
+  - id: ore_to_workshop
+    label: 给旧站修具台交两份矿
+    location: old_workshop
+    quote:
+      group: freight
+      buyer: workshop_master
+      account: workshop_cash
+      item: ore
+      stock: workshop_ore
+      stock_limit: 6
+      from_minute: 360
+      until_minute: 960
+      purpose: 矿留在唐真的工台，下一班能用这批原料做修具。
+    requires:
+    - actor.role == 'player'
+    - world.freight_open == 1
+    costs:
+      reserve:
+        ore: 2
+        workshop_cash: 100
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: workshop_ore
+      delta: 2
+    - type: inventory_add
+      item: coin
+      quantity: 100
+    - type: world_property_delta
+      property: freight_gross
+      delta: 100
+    - type: world_property_delta
+      property: freight_season
+      delta: 1
+    - type: relationship_delta
+      target_id: workshop_master
+      direction: incoming
+      relation: trust
+      delta: 0.15
+    - type: public_event
+      event: town.market_delivery
+      summary: 给旧站修具台交两份矿。矿留在唐真的工台，下一班能用这批原料做修具。
+      data:
+        location_id: old_workshop
+        order: ore_to_workshop
+        holding: freight
+        buyer_id: workshop_master
+        item: ore
+        units: 2
+        paid: 100
+  - id: tea_to_shed
+    label: 给北棚班组送两杯热茶
+    location: north_shed
+    quote:
+      group: inn
+      buyer: carrier_ruansheng
+      account: freight_cash
+      item: hot_tea
+      stock: shed_staff_tea
+      stock_limit: 0
+      from_minute: 360
+      until_minute: 780
+      purpose: 货棚班组从茶箱补水和歇脚。
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        hot_tea: 2
+        freight_cash: 80
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: shed_staff_tea
+      delta: 2
+    - type: world_resource_delta
+      resource_id: holding_inn_cash
+      delta: 80
+    - type: world_property_delta
+      property: inn_day_gross
+      delta: 80
+    - type: public_event
+      event: town.market_delivery
+      summary: 给北棚班组送两杯热茶。货棚班组从茶箱补水和歇脚。
+      data:
+        location_id: north_shed
+        order: tea_to_shed
+        holding: inn
+        buyer_id: carrier_ruansheng
+        item: hot_tea
+        units: 2
+        paid: 80
+  - id: tea_to_workshop
+    label: 给旧站工台送两杯热茶
+    location: old_workshop
+    quote:
+      group: inn
+      buyer: workshop_master
+      account: workshop_cash
+      item: hot_tea
+      stock: workshop_staff_tea
+      stock_limit: 0
+      from_minute: 360
+      until_minute: 960
+      purpose: 工作坊的工人从茶箱补水和歇脚。
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    costs:
+      reserve:
+        hot_tea: 2
+        workshop_cash: 90
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: workshop_staff_tea
+      delta: 2
+    - type: world_resource_delta
+      resource_id: holding_inn_cash
+      delta: 90
+    - type: world_property_delta
+      property: inn_day_gross
+      delta: 90
+    - type: public_event
+      event: town.market_delivery
+      summary: 给旧站工台送两杯热茶。工作坊的工人从茶箱补水和歇脚。
+      data:
+        location_id: old_workshop
+        order: tea_to_workshop
+        holding: inn
+        buyer_id: workshop_master
+        item: hot_tea
+        units: 2
+        paid: 90
+  - id: buy_small_ore
+    label: 北棚进两份矿 · 80 分
+    location: north_shed
+    requires:
+    - actor.role == 'player'
+    - world.freight_open == 1
+    - actor.inventory.ore <= 2
+    costs:
+      reserve:
+        coin: 80
+        shed_ore: 2
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: freight_cash
+      delta: 80
+    - type: inventory_add
+      item: ore
+      quantity: 2
+    - type: public_event
+      event: town.market_purchase
+      summary: 北棚交出两份矿，收八十分。
+      data:
+        location_id: north_shed
+        paid: 80
+        units: 2
+  shift_tea:
+  - id: drink_shed_tea
+    label: 在北棚喝班组热茶
+    location: north_shed
+    requires:
+    - actor.role != 'player'
+    - actor.need.hydration < 86 or actor.state.stamina <= 85
+    costs:
+      reserve:
+        shed_staff_tea: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: need_delta
+      need: hydration
+      delta: 38
+    - type: attribute_delta
+      attribute: stamina
+      delta: 12
+    - type: public_event
+      event: town.market_supply_used
+      summary: 北棚有工人喝了驿舍实送的热茶。
+      data:
+        location_id: north_shed
+        item: hot_tea
+        units: 1
+  - id: drink_workshop_tea
+    label: 在旧站喝班组热茶
+    location: old_workshop
+    requires:
+    - actor.role != 'player'
+    - actor.need.hydration < 86 or actor.state.stamina <= 85
+    costs:
+      reserve:
+        workshop_staff_tea: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: need_delta
+      need: hydration
+      delta: 38
+    - type: attribute_delta
+      attribute: stamina
+      delta: 12
+    - type: public_event
+      event: town.market_supply_used
+      summary: 旧站有工人喝了驿舍实送的热茶。
+      data:
+        location_id: old_workshop
+        item: hot_tea
+        units: 1
   inn_operations:
+  - id: pack_market_tea
+    label: 从昼柜装两杯热茶，带去交货
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - actor.inventory.hot_tea == 0
+    costs:
+      reserve:
+        inn_day_tea: 2
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: inventory_add
+      item: hot_tea
+      quantity: 2
+  - id: unpack_market_tea
+    label: 把两杯随身热茶放回昼柜
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_day_tea <= 6
+    costs:
+      reserve:
+        hot_tea: 2
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: inn_day_tea
+      delta: 2
   - id: open_day
     label: 开昼柜并准备一份饮水 · 10 分
     location: south_inn

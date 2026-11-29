@@ -13,7 +13,7 @@ from functools import cache, partial
 from typing import Any
 
 from ..actions.pacing import generated_action_unavailable
-from ..actions.catalogs import entry_cost_available, entry_location, entry_resource_available, resolve_catalog_entry
+from ..actions.catalogs import entry_cost_available, entry_location, entry_requirements, entry_resource_available, resolve_catalog_entry
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..behavior.controllers import controller_mode
 from ..behavior.recovery import failure_block_recovered
@@ -721,7 +721,7 @@ class BehaviorIntentService(PlatformService):
         context = {**submission.runtime_parameters, **calendar_context(self.store, submission.world_minute),
                    "location_id": location_id, "inventory": agent.get("inventory") or {}}
         if any(not self.conditions.evaluate(predicate, agent=agent, world=world, context=context)
-               for predicate in entry.get("requires", [])):
+               for predicate in entry_requirements(entry)):
             return failure
         quantity = self.view._entity_quantity
         if not entry_cost_available(self.store, entry, agent, entity_quantity=quantity):

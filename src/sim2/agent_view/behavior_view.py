@@ -23,7 +23,7 @@ from ..world.navigation import (
     resource_is_at_location,
 )
 from ..world.authorization import authorization_for_behavior
-from ..actions.catalogs import catalog_entries, entry_cost_available, entry_location, entry_resource_available
+from ..actions.catalogs import catalog_entries, entry_cost_available, entry_location, entry_requirements, entry_resource_available
 from ..world.bindings import iter_behavior_actions, resolve_behavior_effect
 from ..world.contested import resource_take_effect
 from ..world.context import action_condition_context, calendar_context, configured_context_values
@@ -629,7 +629,7 @@ class BehaviorViewMixin:
                         str(predicate), agent=frame.agent, target={}, context=condition_context,
                         world=world,
                     )
-                    for predicate in (entry.get("requires") or [])
+                    for predicate in entry_requirements(entry)
                 ):
                     continue
                 if not entry_cost_available(self.store, entry, frame.agent, entity_quantity=self._entity_quantity):

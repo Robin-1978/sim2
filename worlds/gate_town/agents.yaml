@@ -46,6 +46,7 @@ agents:
   controller: llm
   ultimate_goal: 做耐用工具并培养能单独交工的学徒。
   initial_bt_ids:
+  - drink_workshop_tea
   - forge_shift
   - carry_shop_ore
   - carry_shop_fuel
@@ -373,6 +374,7 @@ agents:
   controller: bt
   ultimate_goal: 把承诺的货交清，还能留点力气回家。
   initial_bt_ids:
+  - drink_shed_tea
   - visit_inn_day
   - haul_wholesale_resume
   - haul_wholesale
@@ -498,6 +500,7 @@ agents:
   controller: bt
   ultimate_goal: 在与姚齐竞争时确保计件工资有据可查。
   initial_bt_ids:
+  - drink_shed_tea
   - carry_ore
   - carry_shop_ore
   - carry_kitchen_fuel
@@ -538,6 +541,7 @@ agents:
   controller: bt
   ultimate_goal: 找一份工时稳定的活。
   initial_bt_ids:
+  - drink_shed_tea
   - carry_shop_ore
   - carry_ore
   - forge_shift
@@ -861,6 +865,7 @@ agents:
   controller: bt
   ultimate_goal: 自己不被欠工钱，也能有人代班。
   initial_bt_ids:
+  - drink_workshop_tea
   - forge_shift
   - carry_shop_fuel
   - carry_shop_ore

@@ -6897,3 +6897,63 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
+- id: town_market_trade
+  version: 1
+  verb: trade
+  description: 验货和交割当班报价
+  parameters:
+    entry_id: string
+  preconditions:
+  - actor.alive
+  duration:
+    minutes: 5
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: catalog_action
+    catalog: town_market
+    entry: context.entry_id
+  success:
+    condition: actor.alive
+    result: town_market_trade
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: drink_shift_tea
+  version: 1
+  verb: rest
+  description: 用班组实收的一杯热茶休息
+  parameters:
+    entry_id: string
+  preconditions:
+  - actor.alive
+  duration:
+    minutes: 8
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: catalog_action
+    catalog: shift_tea
+    entry: context.entry_id
+  success:
+    condition: actor.alive
+    result: drink_shift_tea
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow

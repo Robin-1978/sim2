@@ -90,6 +90,17 @@ def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_pa
             pw.expect(page.get_by_role("list", name="经营进展")).to_contain_text("已完成")
             pw.expect(page.locator("#holdings-tabs button[aria-pressed='true']")).to_contain_text("河滩炊坊")
             pw.expect(page.locator("#holdings-grid")).not_to_contain_text("world.first_food == 0")
+            board = page.locator(".holding-market")
+            pw.expect(board.locator(".holding-quote")).to_have_count(2)
+            court = board.locator(".holding-quote").filter(has_text="给水庭公仓交两份饭")
+            pw.expect(court).to_contain_text("70 分")
+            pw.expect(court).to_contain_text("11:00 截止")
+            inn = board.locator(".holding-quote").filter(has_text="给何风交两份饭")
+            pw.expect(inn).to_contain_text("80 分")
+            court.get_by_role("button", name="去", exact=False).click(timeout=20000)
+            court.get_by_role("button", name="交货并收 70 分", exact=True).click(timeout=35000)
+            pw.expect(inn).to_contain_text("还缺 1", timeout=35000)
+            pw.expect(page.locator(".holding-register")).to_contain_text("+70")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors
         finally:

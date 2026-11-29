@@ -4,6 +4,69 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..actions.catalogs import catalog_entries, entry_location
+from ..world.navigation import generic_player_travel_enabled, route_minutes
+
+
+def market_travel(destination: str, minutes: int) -> dict[str, Any] | None:
+    if minutes <= 0:
+        return None
+    return {
+        "ref": "behavior:travel", "kind": "travel",
+        "parameters": {"location_id": destination},
+    }
+
+
+def market_report(
+    platform: Any, spec: dict[str, Any], player: dict[str, Any], world: dict[str, Any],
+    clock: dict[str, Any], visible_places: dict[str, Any],
+) -> list[dict[str, Any]]:
+    results = []
+    origin = (player.get("initial_state") or {}).get("location_id")
+    inventory = player.get("inventory") or {}
+    minute = int(clock.get("minute_of_day", 0))
+    context = {**clock, "calendar_day": clock.get("day"), "location_id": origin, "inventory": inventory}
+    wanted = set(spec.get("entries") or [])
+    travel_enabled = generic_player_travel_enabled(platform.store)
+    for entry in catalog_entries(platform.store, spec["catalog"]):
+        if entry["id"] not in wanted:
+            continue
+        place = entry_location(entry)
+        if place not in visible_places:
+            continue
+        quote = entry["quote"]
+        reserves = entry["costs"]["reserve"]
+        units = reserves[quote["item"]]
+        paid = reserves[quote["account"]]
+        carried = inventory.get(quote["item"], 0)
+        travel = route_minutes(platform.store, origin, place, agent=player)
+        if minute < quote["from_minute"]:
+            status = "pending"
+        elif minute + travel + spec["settlement_minutes"] >= quote["until_minute"]:
+            status = "closed"
+        elif world.get(quote["stock"], 0) > quote["stock_limit"]:
+            status = "stocked"
+        elif world.get(quote["account"], 0) < paid:
+            status = "no_budget"
+        elif carried < units:
+            status = "need_goods"
+        elif place != origin and travel <= 0:
+            status = "unreachable"
+        elif any(not platform.conditions.evaluate(requirement, agent=player, world=world, context=context)
+                 for requirement in entry.get("requires", [])):
+            status = "busy"
+        else:
+            status = "ready" if place == origin else "travel"
+        results.append({
+            "id": entry["id"], "label": entry["label"], "item": quote["item"], "purpose": quote["purpose"],
+            "location_id": place, "units": units, "paid": paid, "carried": carried, "status": status,
+            "buyer": platform.store.repositories.entities.get_entity(quote["buyer"])["name"],
+            "travel_minutes": travel, "settlement_minutes": spec["settlement_minutes"],
+            "travel_action": market_travel(place, travel) if travel_enabled and status == "travel" else None,
+            "from_minute": quote["from_minute"], "until_minute": quote["until_minute"],
+        })
+    return results
+
 
 def holding_reports(
     platform: Any, holdings: dict[str, Any], player: dict[str, Any],
@@ -27,6 +90,8 @@ def holding_reports(
         for event in repositories.events.recent_events_by_types(list(ledger), limit=16, since_minute=since):
             spec = ledger[event["event_type"]]
             if spec.get("actions") and event.get("action_id") not in spec["actions"]:
+                continue
+            if any(event.get(key) != value for key, value in (spec.get("match") or {}).items()):
                 continue
             audience = event.get("audience") or []
             if audience and player["id"] not in audience and "player" not in audience:
@@ -57,4 +122,11 @@ def holding_reports(
                 done = platform.conditions.evaluate(step["when"], agent=player, world=world, context=clock)
             milestones.append({"label": step["label"], "done": done, "next": step.get("next", "")})
         reports[plot["id"]] = {"notes": notes[:3], "receipts": receipts, "milestones": milestones}
+        if market := plot.get("market"):
+            report = reports[plot["id"]]
+            report["market"] = market_report(platform, market, player, world, clock, visible_places)
+            prepare = (market.get("prepare") or {}).get("location")
+            if prepare in visible_places and generic_player_travel_enabled(platform.store):
+                origin = (player.get("initial_state") or {}).get("location_id")
+                report["market_prepare_travel"] = market_travel(prepare, route_minutes(platform.store, origin, prepare, agent=player))
     return reports

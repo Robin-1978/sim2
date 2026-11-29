@@ -65,3 +65,7 @@ objects:
   research_discoveries:
   - id: researched:thermal_urn_notes:insulation
     fact: 旧站试烧后确认，木桶的夹层能留热。同一束柴可服务两份净水，耗水仍为两份。
+- id: hot_tea
+  name: 随身热茶
+  type: item
+  initial_state: {}

@@ -22,7 +22,7 @@ ui:
   street_scene:
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
     default_stocks: []
-    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted]
+    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used]
     places:
       gate_square:
         host: grocer_luxian
@@ -153,7 +153,7 @@ ui:
         message: 肯绕趟驮道的话，矿一过秤，我们当面结钱。
       behavior:open_inn:
         author: 何风夹在门缝里的便条
-        message: 傍晚有客人来，请留两张床和两碗热饭。
+        message: 白天可以先开昼柜，卖歇脚水或备茶。晚班的两位客人另有预留饭水。
       behavior:call_meeting:
         author: 广场告示板
         message: 晚班要床，水庭要公粮，北棚要修门。到广场一起听听邻居怎么选。
@@ -901,6 +901,7 @@ ui:
       opened: farm_open
       cost: 80
       description: 炉上做好温饭，可以送水庭公仓或南巷柜台。留下周转金，荀莲能照公仓缺口接班。
+      market: {catalog: town_market, ref: town_market_trade, entries: [meals_to_court, meals_to_inn], settlement_minutes: 5}
       metrics:
       - {label: 已到账, property: farm_gross, suffix: ' 分'}
       - {label: 经营现金, property: holding_farm_cash, suffix: ' 分'}
@@ -942,6 +943,7 @@ ui:
         - {when: world.manager_shifts >= 1, label: 荀莲独立交单, next: 留 235 分并授权，等荀莲把饭送进水庭。}
         - {when: world.kiln_upgrade == 1, label: 新灶扩为十份, next: 准备修具、柴和工钱扩炉。}
         ledger:
+          town.market_delivery: {label: 当班温饭交割, amount: paid, buyer: buyer_id, match: {holding: farm}}
           town.food_delivered: {label: 饭食交割, amount: paid, actions: [serve_first, cook_and_serve_first, sell_own_meals]}
           town.inn_meal_sale: {label: 南巷柜台到账, amount: balance, buyer: buyer_id}
           town.inn_meal_order: {label: 收到预支，待交货, amount: advance, buyer: buyer_id}
@@ -953,6 +955,12 @@ ui:
       opened: freight_open
       cost: 160
       description: 用旧驮路和石湾形成往来。每笔交割以验过的矿料为准。
+      market:
+        catalog: town_market
+        ref: town_market_trade
+        entries: [ore_to_bay, ore_to_workshop]
+        settlement_minutes: 5
+        prepare: {ref: town_market_trade, entry: buy_small_ore, location: north_shed, label: 回北棚进两份矿}
       metrics:
       - {label: 已到账, property: freight_gross, suffix: ' 分'}
       - {label: 经营现金, property: holding_freight_cash, suffix: ' 分'}
@@ -993,6 +1001,8 @@ ui:
         - {when: world.bay_cash >= 130 and world.bay_cash < 520, text: 石湾还有钱付两份矿。已授权且资金够时，北棚可用小车接这一批。}
         - {when: world.haul_buyer_escrow > 0, text: 石湾已锁款，班组正在办这张整车单。验收后才结运费。}
         ledger:
+          town.market_delivery: {label: 当班矿料交割, amount: paid, buyer: buyer_id, match: {holding: freight}}
+          town.market_purchase: {label: 北棚进矿, amount: paid, expense: true}
           town.ore_delivered: {label: 石湾验收, amount: paid}
     - id: inn
       name: 南巷驿舍
@@ -1002,6 +1012,12 @@ ui:
       late_when: opening_expired
       late_cost: 90
       description: 白天开柜接歇脚、茶饭或寄存，17:00 起用独立的饭水接夜客。
+      market:
+        catalog: town_market
+        ref: town_market_trade
+        entries: [tea_to_shed, tea_to_workshop]
+        settlement_minutes: 5
+        prepare: {ref: inn_operate, entry: pack_market_tea, location: south_inn, label: 先备两杯柜台热茶，再装箱交货。}
       room:
         ref: inn_fittings
         workshop: old_workshop
@@ -1080,11 +1096,14 @@ ui:
         - {when: world.first_stay >= 1 and world.inn_beds == 0, text: 旅床已经占满，等住客退房后会释放空位。}
         - {when: world.first_stay >= 1 and (context.day_phase == 'dawn' or context.day_phase == 'workday'), text: 傍晚开始接散客。房费在住客退房后进店账。}
         ledger:
+          town.market_delivery: {label: 班组热茶采购, amount: paid, buyer: buyer_id, match: {holding: inn}}
           town.inn_day_service: {label: 昼柜到账, amount: paid}
           town.inn_furniture_paid: {label: 采购家具, amount: paid, expense: true}
           town.guest_arrived: {label: 房费入账, amount: paid}
           town.inn_restocked: {label: 补货及工钱, amount: cost, expense: true}
   chronicle_events:
+  - town.market_delivery
+  - town.market_supply_used
   - town.inn_day_service
   - town.inn_furniture_changed
   - town.inn_craft_learned
@@ -1137,6 +1156,8 @@ ui:
     - {place: 南巷驿舍, when: world.inn_open == 1 and world.guest_deposits < 2, text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。}
     - {place: 北棚货场, when: world.gate_status == 0, text: 旧货门待修，去石湾请走陆路。}
     events:
+      town.market_delivery: 当班报价已交割
+      town.market_supply_used: 班组用掉了送来的热茶
       town.inn_day_service: 白天驿舍实收
       town.inn_furniture_changed: 驿舍家具摆放变化
       town.inn_craft_learned: 旧站工艺学成
@@ -1181,7 +1202,7 @@ ui:
   spotlights:
     food_start: {}
     freight_start: {}
-    inn_start: {locations: [south_inn], deadline_clock_minute: 1020, blocker: 两张夜床都已预订。中午前可以打开昼柜接待，或者看看两张预留床的到店情况。}
+    inn_start: {locations: [south_inn], deadline_clock_minute: 1020, blocker: 昼柜在傍晚前接客，两份夜床用料另有预留。}
     town_assembly: {}
     town_agenda: {}
     farm_follow:

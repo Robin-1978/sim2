@@ -1,4 +1,6 @@
 emergent_source_event_types:
+- town.market_delivery
+- town.market_supply_used
 - research.completed
 - town.inn_day_service
 - town.inn_craft_learned

@@ -2962,3 +2962,48 @@ behavior_bindings:
     source_id: thermal_urn_notes
   goal_tags:
   - learning
+- id: town_market_trade
+  version: 1
+  agent_label: 办理当班交割
+  summary: 亲自到报价地点验货并结款。
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  catalog: town_market
+  catalog_entry_checks: true
+  catalog_hint: 请在经营页查看当班报价、实际存货和交割地点。
+  agent_parameters:
+    entry_id:
+      type: string
+      required: true
+      description: 选择这一处仍可履行的报价。
+  goal_tags:
+  - trade
+  parameters:
+    entry_id: context.entry_id
+- id: drink_shed_tea
+  version: 1
+  agent_label: 喝北棚班组的实收热茶
+  action: drink_shift_tea
+  entry_conditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - world.shed_staff_tea >= 1
+  - actor.need.hydration < 86 or actor.state.stamina <= 85
+  goal_tags:
+  - recovery
+  parameters:
+    entry_id: drink_shed_tea
+- id: drink_workshop_tea
+  version: 1
+  agent_label: 喝旧站班组的实收热茶
+  action: drink_shift_tea
+  entry_conditions:
+  - actor.alive
+  - actor.state.location_id == 'old_workshop'
+  - world.workshop_staff_tea >= 1
+  - actor.need.hydration < 86 or actor.state.stamina <= 85
+  goal_tags:
+  - recovery
+  parameters:
+    entry_id: drink_workshop_tea

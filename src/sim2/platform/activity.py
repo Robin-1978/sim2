@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any
 from uuid import uuid4
 
-from ..actions.catalogs import resolve_catalog_entry
+from ..actions.catalogs import entry_requirements, resolve_catalog_entry
 from ..actions.institutions import allocation_preflight
 from ..actions.pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
 from ..behavior.controllers import controller_mode
@@ -821,7 +821,7 @@ class ActivityRuntimeMixin:
                     if entry_location and entry_location != location_id:
                         errors.append(f"catalog entry requires location {entry_location}")
                     condition_context = self._action_condition_context(agent, action, parameters, target, minute)
-                    for predicate in entry.get("requires") or []:
+                    for predicate in entry_requirements(entry):
                         if not self.conditions.evaluate(
                             str(predicate),
                             agent=agent,

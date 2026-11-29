@@ -42,6 +42,13 @@ director:
     distinct_by: actor_id
     within: 2d
     targets: [social, verb]
+  - id: town_connected_market
+    label: 已有不同买家实际收货，核对哪条供给仍不稳定。
+    events: [town.market_delivery]
+    count: 2
+    distinct_by: buyer_id
+    within: 2d
+    targets: [social, verb]
   - id: public_commitment
     label: 镇上刚形成有会计回执的公共议约，需要让当事人有落实的办法
     events: [town.charter_signed]
@@ -78,6 +85,8 @@ director:
   replan_on:
   - town.season_closed
   context_events:
+  - town.market_delivery
+  - town.market_supply_used
   - research.completed
   - town.inn_day_service
   - town.inn_craft_learned
@@ -172,6 +181,7 @@ wakes:
   result: 引用停滞证据，尽量复用现有行动与岗位，补一项居民能实际使用的机会。证据不足时等待。
 - id: town_story
   'on':
+  - town.market_delivery
   - research.completed
   - town.inn_day_service
   - town.inn_craft_learned
