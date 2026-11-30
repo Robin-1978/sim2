@@ -778,7 +778,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
         "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
         "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
     ).fetchone()
-    assert (explicit, bindings) == (17, 208)
+    assert (explicit, bindings) == (18, 207)
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
         context = town.platform.decision_view(agent)
         prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)
@@ -1356,6 +1356,57 @@ def test_relief_buys_affordable_stock_and_keeps_the_locked_price(town):
     assert view["relief_slot"] == 1
     receipt, *_ = store.repositories.events.recent_events_by_types(["town.relief_fulfilled"])
     assert (receipt["units"], receipt["paid"]) == (1, 35)
+
+
+def test_charter_feeds_a_poor_resident_from_the_actual_available_counter(town):
+    store = town.platform.store
+    repo = store.repositories
+    tick = town.platform._services["tick"]
+    actor = "miner_guhe"
+    with store.transaction():
+        person = repo.entities.get_agent(actor)
+        person["initial_state"]["location_id"] = "water_court"
+        funds = person["inventory"].pop("coin")
+        person["inventory"]["meal"] = 0
+        person["needs"]["satiety"] = 22
+        repo.entities.update_agent(actor, person)
+        world = repo.metadata.world_properties()
+        tick.set_world_property("inn_cash", world["inn_cash"] + funds + world["relief_cash"])
+        for key, value in {"town_charter": 1, "public_food": 0, "kitchen_meals": 9, "relief_cash": 0}.items():
+            tick.set_world_property(key, value)
+    intent = BehaviorIntent.from_json({"behavior_ref": "ration_meal"}, actor_id=actor)
+    for key, blocked, restored in [
+        ("town_charter", 2, 1), ("kitchen_meals", 8, 9),
+        ("kitchen_cash", 329, world["kitchen_cash"]), ("relief_cash", world["meal_price"], 0),
+    ]:
+        with store.transaction():
+            tick.set_world_property(key, blocked)
+        assert town.platform.submit_behavior(intent)["status"] == "rejected", key
+        with store.transaction():
+            tick.set_world_property(key, restored)
+    start(town, "ration_meal", actor)
+    state = finish(town, actor)["world_properties"]
+    person = repo.entities.get_agent(actor)
+    assert person["initial_state"]["location_id"] == "river_kitchen"
+    assert person["inventory"]["meal"] == 1
+    assert (state["public_food"], state["kitchen_meals"]) == (0, 8)
+    assert state["kitchen_cash"] == world["kitchen_cash"]
+    receipt, = repo.events.recent_events_by_types(["town.charter_meal_claimed"])
+    assert (receipt["actor_id"], receipt["location_id"], receipt["units"]) == (actor, "river_kitchen", 1)
+    start(town, "eat", actor)
+    finish(town, actor)
+    person = repo.entities.get_agent(actor)
+    assert person["inventory"].get("meal", 0) == 0 and person["needs"]["satiety"] >= 90
+    with store.transaction():
+        person["needs"]["satiety"] = 22
+        repo.entities.update_agent(actor, person)
+        tick.set_world_property("public_food", 1)
+        tick.set_world_property("kitchen_meals", 9)
+    start(town, "ration_meal", actor)
+    state = finish(town, actor)["world_properties"]
+    assert repo.entities.get_agent(actor)["initial_state"]["location_id"] == "water_court"
+    assert (state["public_food"], state["kitchen_meals"]) == (0, 9)
+    assert len(repo.events.recent_events_by_types(["town.charter_meal_claimed"])) == 1
 
 
 def test_small_market_prices_can_move_inside_the_configured_band():

@@ -759,7 +759,7 @@ ui:
     sow_herb: 播种并灌溉药畦留种草药
     fit_gathering_tools: 用一件修具整理出采集工具
     ration_water: 领取紧急净水
-    ration_meal: 领取公仓应急饭
+    ration_meal: 按库存和口粮约领取应急饭
     filter_water: 为水庭滤出二十四份净水
     harvest_grain: 给芦田收一块熟谷
     harvest_grain_with_tool: 给芦田收一块熟谷 · 使用工具
@@ -893,7 +893,7 @@ ui:
     sow_herb: 播种并灌溉药畦留种草药
     fit_gathering_tools: 用一件修具整理出采集工具
     ration_water: 领取紧急净水
-    ration_meal: 领取公仓应急饭
+    ration_meal: 按库存和口粮约领取应急饭
     filter_water: 为水庭滤出二十四份净水
     harvest_grain: 给芦田收一块熟谷
     harvest_grain_with_tool: 给芦田收一块熟谷 · 使用工具

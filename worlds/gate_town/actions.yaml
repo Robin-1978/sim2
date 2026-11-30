@@ -642,6 +642,30 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
+- id: claim_kitchen_surplus
+  version: 1
+  verb: allocate
+  description: 按口粮议约，到河滩炊坊领一份现饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.need.satiety < 28
+  - actor.inventory.meal == 0
+  - actor.inventory.coin < world.meal_price
+  - world.town_charter == 1 and world.public_food == 0 and world.relief_cash < world.meal_price
+  - world.kitchen_meals > 8 and world.kitchen_cash >= 330
+  duration: {minutes: 3}
+  costs: {reserve: {kitchen_meals: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: meal, quantity: 1}
+  - {type: public_event, event: town.charter_meal_claimed, summary: 荀莲联署的口粮约生效，领饭人从河滩炊坊带走一份现饭。, data: {units: 1, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: claim_kitchen_surplus}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
 - id: issue_court_shift_meal
   version: 1
   verb: allocate
@@ -2806,7 +2830,7 @@ actions:
   - {type: world_property_set, property: town_charter, value: 1}
   - {type: world_property_set, property: charter_stage, value: 2}
   - {type: world_property_delta, property: public_contracts, delta: 1}
-  - {type: public_event, event: town.charter_signed, summary: 公仓保留口粮，镇账支持配给。生效款项已经从镇账拨到执行账户。, data: {policy: 1, paid: 120, location_id: gate_square}}
+  - {type: public_event, event: town.charter_signed, summary: 镇账已拨 120 分买公粮。公仓空、专款买不起一份时，荀莲答应让买不起饭的人到河滩领现饭，炊坊留八份饭和一炉周转金。, data: {policy: 1, paid: 120, location_id: gate_square}}
   success: {condition: actor.alive, result: charter_commons}
   failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.public_food <= 16), result: charter_unpaid}
   kind: atomic

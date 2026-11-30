@@ -340,6 +340,29 @@ behavior_trees:
         parameters: {}
   goal_tags:
   - recovery
+- id: ration_meal
+  version: 2
+  agent_label: 领一份应急饭
+  summary: 去水庭领公粮。口粮约生效、公仓空且专款买不起一份时，可到有余粮和周转金的河滩炊坊领取。
+  entry_conditions:
+  - actor.alive
+  - actor.need.satiety < 28 and actor.inventory.meal == 0 and actor.inventory.coin < world.meal_price
+  - world.public_food >= 1 or (world.town_charter == 1 and world.public_food == 0 and world.relief_cash < world.meal_price and world.kitchen_meals > 8 and world.kitchen_cash >= 330)
+  nodes:
+  - type: selector
+    children:
+    - type: sequence
+      children:
+      - {type: condition, expression: world.public_food >= 1}
+      - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
+      - {type: action, action_id: ration_meal}
+    - type: sequence
+      children:
+      - {type: condition, expression: world.town_charter == 1 and world.public_food == 0 and world.relief_cash < world.meal_price and world.kitchen_meals > 8 and world.kitchen_cash >= 330}
+      - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
+      - {type: action, action_id: claim_kitchen_surplus}
+  cooldown_minutes: 0
+  goal_tags: [food, recovery]
 - id: resident_routine
   version: 1
   agent_label: 居民日常排班
@@ -882,21 +905,6 @@ behavior_bindings:
   cooldown_minutes: 0
   goal_tags:
   - water
-  - recovery
-- id: ration_meal
-  version: 1
-  agent_label: 到公仓申请应急饭
-  summary: 到公仓申请应急饭
-  entry_conditions:
-  - actor.alive
-  - actor.need.satiety < 28
-  - actor.inventory.meal == 0
-  - actor.inventory.coin < world.meal_price
-  - world.public_food >= 1
-  at: water_court
-  cooldown_minutes: 0
-  goal_tags:
-  - food
   - recovery
 - id: filter_water
   version: 1
