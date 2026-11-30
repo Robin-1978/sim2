@@ -620,6 +620,35 @@ def test_one_decision_reuses_its_public_event_history_then_reads_new_events(tmp_
         assert len(observations) == 2 and "port.bell" not in observations[0] and "port.bell" in observations[1]
 
 
+def test_route_previews_share_each_origin_and_observe_a_new_closure(tmp_path, monkeypatch):
+    from sim2.agent_view import behavior_view
+    from sim2.world import context
+
+    with closing(Platform(create_instance(WORLD, "view-routes", tmp_path))) as platform:
+        platform.enter_player("hero", "mechanic", name="领航员")
+        scans = {}
+        read_routes = behavior_view.reachable_locations
+
+        def record(store, origin):
+            reachable = read_routes(store, origin)
+            assert origin not in scans
+            scans[origin] = reachable
+            return reachable
+
+        monkeypatch.setattr(behavior_view, "reachable_locations", record)
+        monkeypatch.setattr(context, "reachable_locations", record)
+        platform.decision_view("hero")
+        assert "windworn_woods" in scans["lantern_cape"]
+        entities = platform.store.repositories.entities
+        with platform.store.transaction():
+            woods = entities.get_entity("windworn_woods")
+            woods.setdefault("initial_state", {})["closed"] = True
+            entities.put_entity("windworn_woods", "location", woods["name"], woods)
+        scans.clear()
+        platform.decision_view("hero")
+        assert "windworn_woods" not in scans["lantern_cape"]
+
+
 def test_recent_event_kinds_follow_visible_receipt_order_through_rollback(tmp_path):
     with closing(Platform(create_instance(WORLD, "visible-receipts", tmp_path))) as platform:
         store = platform.store

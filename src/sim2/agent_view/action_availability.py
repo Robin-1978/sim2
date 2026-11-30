@@ -9,6 +9,7 @@ from ..actions.institutions import allocation_preflight
 from ..actions.pacing import generated_action_unavailable
 from ..world.context import action_condition_context
 from ..world.stock_location import stock_location_error
+from .decision_frame import DecisionFrame
 
 
 class ActionAvailabilityMixin:
@@ -39,7 +40,7 @@ class ActionAvailabilityMixin:
     def _action_available(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None) -> bool:
         return self._action_unavailable_reason(agent, action, parameters, location, duration_minutes) is None
 
-    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None, recent_event_types: list[str] | None = None) -> str | None:
+    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None, frame: DecisionFrame | None = None) -> str | None:
         """Return why one Action cannot start for this actor, or ``None`` when it can.
 
         The reason names the failing check in the Action's own terms so a
@@ -52,7 +53,7 @@ class ActionAvailabilityMixin:
         resource_parameters = (action.get("parameter_defaults", {}) or {})
         resource_key = next((key for key, value in resource_parameters.items() if value == "first_available_resource"), None)
         if resource_key and parameters.get(resource_key) in {None, "", "context.resource_tag"}:
-            rules = self.store.repositories.metadata.get("rules", {}) or {}
+            rules = frame.rules if frame is not None else self.store.repositories.metadata.rules()
             entity_types = {str(item) for item in (rules.get("resource_entity_types", ["resource", "material"]) or [])}
             protected_key = str(rules.get("resource_protected_state", "protected"))
             source = next((item for item in self.entities_repo.entities_at_location((agent.get("initial_state") or {}).get("location_id")) if item.get("entity_type") in entity_types and not (item.get("initial_state") or {}).get(protected_key) and self._entity_quantity(item) > 0), None)
@@ -65,7 +66,8 @@ class ActionAvailabilityMixin:
         target = {**parameters, **(resolved_target or {})}
         context = action_condition_context(
             self.store, agent, parameters, resolved_target, canonical_id=self.targets.canonical_id,
-            recent_event_types=self._recent_event_types() if recent_event_types is None else recent_event_types, location=location,
+            recent_event_types=frame.recent_event_types if frame is not None else self._recent_event_types(), location=location,
+            known_destinations=frame.routes_from((agent.get("initial_state") or {}).get("location_id")) if frame is not None else None,
         )
         for effect in action.get("effects", []) or []:
             if not isinstance(effect, dict) or str(effect.get("type") or effect.get("op") or "") != "institution_allocation":
@@ -114,22 +116,23 @@ class ActionAvailabilityMixin:
         actor_location = str((agent.get("initial_state") or {}).get("location_id") or "")
         if error := stock_location_error(action, parameters, actor_location, self.store.repositories, self.targets):
             return error
+        world = frame.world if frame is not None else self.store.repositories.metadata.world_properties()
         if self.rule_compiler.denial(
             action=action,
             agent=agent,
             target=target,
             context=context,
-            world=self.store.repositories.metadata.get("world_properties", {}) or {},
+            world=world,
         ):
             return "an active rule denies it"
         for predicate in action.get("preconditions", []) or []:
-            if not self.conditions.evaluate(str(predicate), agent=agent, target=target, context=context, world=self.store.repositories.metadata.get("world_properties", {}) or {}):
+            if not self.conditions.evaluate(str(predicate), agent=agent, target=target, context=context, world=world):
                 return f"precondition not met: {predicate}"
         capacity_ok, capacity_detail = check_action_capacity(
             agent,
             action,
             max(1, int(duration_minutes or 1)),
-            self.store.repositories.metadata.get("attributes", []) or [],
+            frame.attribute_schema.definitions if frame is not None else self.store.repositories.metadata.attributes(),
         )
         if not capacity_ok:
             return str(capacity_detail or "the actor lacks the capacity for its duration")

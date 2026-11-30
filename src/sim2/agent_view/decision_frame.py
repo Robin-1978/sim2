@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 from ..behavior.estimator import BehaviorDurationEstimator
+from ..world.schema import AttributeSchema
 
 
 @dataclass
@@ -30,7 +31,8 @@ class DecisionFrame:
     safe_location_id: Any
     resource_node: dict[str, str] | None
     health_location_id: Any
-    known_route_destinations: Any
+    routes_from: Callable[[str | None], set[str]]
+    attribute_schema: AttributeSchema
     mapped_areas: Any
     researched_sources: Any
     known_fact_keys: list[Any]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import re
-from functools import partial
+from functools import cache, partial
 from typing import Any
 
 from ..behavior.estimator import BehaviorDurationEstimator
@@ -28,6 +28,7 @@ from ..world.bindings import iter_behavior_actions, resolve_behavior_effect
 from ..world.contested import resource_take_effect
 from ..world.context import action_condition_context, calendar_context, configured_context_values
 from ..world.definition_compiler import bind_legacy_inventory_effect
+from ..world.schema import AttributeSchema
 from ..world.time import day_phase_duration
 from .action_text import action_view, label, predicate_text
 from .decision_frame import DecisionFrame, Guidance, Simulation
@@ -45,7 +46,7 @@ class BehaviorViewMixin:
             action_defs,
             bt_defs,
             recipe_defs,
-            self._route_distance,
+            cache(self._route_distance),
             capability_modifiers=rules.get("capability_modifiers", {}),
             travel_speed=lambda values: movement_speed(self.store, agent, values),
             phase_duration=partial(day_phase_duration, self.store),
@@ -61,7 +62,7 @@ class BehaviorViewMixin:
         safe_location_id = nearest_safe_location(self.store, location_id)
         resource_node = nearest_resource_node(self.store, location_id)
         health_location_id = nearest_location_with_tag(self.store, location_id, configured_location_tags(self.store, "health_service"))
-        known_route_destinations = reachable_locations(self.store, location_id)
+        routes_from = cache(partial(reachable_locations, self.store))
         mapped_areas = self.memory_repo.explored_areas(agent_id)
         researched_sources = self.memory_repo.researched_sources(agent_id)
         known_fact_keys = [item.get("fact_key") for item in self.memory_repo.list_knowledge_facts(agent_id, limit=1000) if item.get("fact_key")]
@@ -98,7 +99,8 @@ class BehaviorViewMixin:
             bt_defs=bt_defs, action_defs=action_defs, recipe_defs=recipe_defs, estimator=estimator,
             catalog_ids=catalog_ids, state=state, location_id=location_id, safe_location_id=safe_location_id,
             resource_node=resource_node, health_location_id=health_location_id,
-            known_route_destinations=known_route_destinations, mapped_areas=mapped_areas,
+            routes_from=routes_from, attribute_schema=AttributeSchema(self.store.repositories.metadata.attributes(), rules),
+            mapped_areas=mapped_areas,
             researched_sources=researched_sources, known_fact_keys=known_fact_keys,
             research_sources=research_sources, current_location=current_location,
             participants=participants, validation_target=validation_target,
@@ -184,7 +186,7 @@ class BehaviorViewMixin:
         research_sources = frame.research_sources
         current_location, location_id = frame.current_location, frame.location_id
         safe_location_id, resource_node, health_location_id = frame.safe_location_id, frame.resource_node, frame.health_location_id
-        known_route_destinations, mapped_areas, researched_sources = frame.known_route_destinations, frame.mapped_areas, frame.researched_sources
+        known_route_destinations, mapped_areas, researched_sources = frame.routes_from(location_id), frame.mapped_areas, frame.researched_sources
         known_fact_keys = frame.known_fact_keys
         validation_target = frame.validation_target
         blocked = (state.get("blocked_behaviors") or {}).get(str(bt_id)) if isinstance(state, dict) else None
@@ -347,7 +349,7 @@ class BehaviorViewMixin:
                         continue
                     state = entity.get("initial_state") if isinstance(entity.get("initial_state"), dict) else {}
                     location_id = str(state.get("location_id") or entity.get("location_id") or "")
-                    rank = 0 if location_id == frame.location_id else 1 if location_id in frame.known_route_destinations else 2
+                    rank = 0 if location_id == frame.location_id else 1 if location_id in frame.routes_from(frame.location_id) else 2
                     candidates.append((rank, str(entity.get("id") or row["id"]), location_id))
             if candidates:
                 candidates.sort(key=lambda item: (item[0], item[1]))
@@ -436,6 +438,7 @@ class BehaviorViewMixin:
         context = action_condition_context(
             self.store, sim.agent, parameters, target, canonical_id=self.targets.canonical_id,
             recent_event_types=frame.recent_event_types, location=sim.location,
+            known_destinations=frame.routes_from(sim.agent["initial_state"].get("location_id")),
         )
         context.update(frame.interaction_context)
         return bool(expression) and self.conditions.evaluate(
@@ -472,7 +475,7 @@ class BehaviorViewMixin:
         reservations: list[dict[str, Any]] = []
         unavailable_reason = self._action_unavailable_reason(
             simulated_agent, action, parameters, simulated_location, action_minutes, reservations=reservations,
-            recent_event_types=frame.recent_event_types,
+            frame=frame,
         )
         if unavailable_reason is not None:
             sim.unavailable = True
@@ -525,7 +528,7 @@ class BehaviorViewMixin:
         impacts.extend(view["impact"][:3])
         action_successes.extend(view["success"])
         action_failures.extend(view["failure"])
-        schema = self._attribute_schema()
+        schema = frame.attribute_schema
         for cost_key, rate in (action.get("costs", {}).get("per_minute", {}) or {}).items():
             if cost_key == "time" or not isinstance(rate, (int, float)) or rate <= 0:
                 continue
@@ -720,7 +723,7 @@ class BehaviorViewMixin:
         location_keys = {"location_id", "location", "destination", "destination_id"}
         if location_keys & set(params):
             locations = []
-            for location_id in frame.known_route_destinations or []:
+            for location_id in frame.routes_from(frame.location_id) or []:
                 # A destination choice must actually move the actor.  Offering
                 # the current location turns travel into a permanent no-op
                 # loop for background controllers and a pointless dialog

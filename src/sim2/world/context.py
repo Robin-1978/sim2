@@ -41,7 +41,7 @@ def action_condition_context(
     store: Any, agent: dict[str, Any], parameters: dict[str, Any],
     target: dict[str, Any] | None, *, canonical_id: Callable[[str], str | None],
     recent_event_types: list[str], minute: int | None = None,
-    location: dict[str, Any] | None = None,
+    location: dict[str, Any] | None = None, known_destinations: set[str] | None = None,
 ) -> dict[str, Any]:
     """Project the same declared operands for action preview, start and settlement."""
 
@@ -84,7 +84,7 @@ def action_condition_context(
         "danger": {"detected": "danger" in (state.get("conditions") or [])},
         "hostile_contact": "hostile_contact" in (state.get("conditions") or []),
         "target.refused": "target_refused" in (state.get("conditions") or []),
-        "known_route_destinations": reachable_locations(store, location_id),
+        "known_route_destinations": reachable_locations(store, location_id) if known_destinations is None else known_destinations,
         "recent_event_types": recent_event_types,
     }
     counterparty_id = parameters.get("counterparty_id")
