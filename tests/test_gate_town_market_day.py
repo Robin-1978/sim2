@@ -113,6 +113,8 @@ def test_fair_has_two_real_lots_and_reopens_next_day(town):
     before = town.player_view(PLAYER)
     assert before["street_scene"]["gathering"]["status"] == "open"
     start(town, "trade_fair_herbs")
+    town.platform.step()
+    assert town.platform.decision_view(PLAYER)["active_task"]["action"] == "把随身两份药交给午集药摊"
     first = finish(town)
     assert first["inventory"]["coin"] == before["inventory"]["coin"] + 50
     assert first["world_properties"]["clinic_herbs"] == before["world_properties"]["clinic_herbs"] + 2
@@ -319,3 +321,87 @@ def test_steward_can_finish_an_abandoned_player_agenda_after_a_day(town):
     assert view["world_properties"]["migration_beds"] == 2
     receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.charter_signed"])
     assert receipt["actor_id"] == actor and receipt["paid"] == 160
+
+
+@pytest.mark.parametrize(("policy", "stock", "needed", "sufficient", "account", "amount"), [
+    ("commons", "public_food", 16, 17, "relief_cash", 120),
+    ("trade", "gate_status", 1, 2, "toll_cash", 100),
+    ("housing", "migration_beds", 1, 2, "mutual_cash", 160),
+])
+def test_signed_appropriation_rechecks_need_and_refunds(town, policy, stock, needed, sufficient, account, amount):
+    from test_gate_town import endorse
+
+    for ref in ("start_food", "call_meeting"):
+        start(town, ref)
+        finish(town)
+    platform = town.platform
+    repo = platform.store.repositories
+
+    def set_stock(value):
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property(stock, value)
+
+    set_stock(needed)
+    endorse(town, policy)
+    ref = f"charter_{policy}"
+    before = repo.metadata.world_properties()
+    set_stock(sufficient)
+    assert town.player_act({"player_id": PLAYER, "behavior_ref": ref})["status"] == "rejected"
+    set_stock(needed)
+    start(town, ref)
+    for _ in range(4):
+        if repo.metadata.world_properties()["public_cash"] == before["public_cash"] - amount:
+            break
+        platform.step()
+    assert repo.metadata.world_properties()["public_cash"] == before["public_cash"] - amount
+    set_stock(sufficient)
+    for _ in range(9):
+        platform.step()
+    after = repo.metadata.world_properties()
+    assert (after["public_cash"], after[account]) == (before["public_cash"], before[account])
+    assert after[stock] == sufficient and after["charter_stage"] == 1
+    assert not repo.events.recent_events_by_types(["town.charter_signed"])
+    assert cash_total(town) == 20000
+    assert repo.entities.get_agent(PLAYER)["initial_state"]["last_platform_result"]["result"] == "charter_unpaid"
+
+    # A new need must arise through play, including its persisted resource events.
+    if policy == "commons":
+        resident = "bank_broker_qiaosui"
+        stage_inn_actor(town, resident, "water_court", {"meal": 0})
+        with platform.store.transaction():
+            person = repo.entities.get_agent(resident)
+            person["needs"]["satiety"] = 20
+            repo.entities.update_agent(resident, person)
+        start(town, "ration_meal", resident)
+        finish(town, resident)
+    else:
+        start(town, "start_freight" if policy == "trade" else "sponsor_resident")
+        finish(town)
+    start(town, ref)
+    finish(town)
+    receipt, = repo.events.recent_events_by_types(["town.charter_signed"])
+    assert receipt["paid"] == amount
+
+
+def test_freight_work_shows_cargo_and_stage_after_reopen(town):
+    from contextlib import closing
+    from sim2.api.service import ControlService
+
+    actor = "freight_broker"
+    platform = town.platform
+    for person in (actor, PLAYER):
+        stage_inn_actor(town, person, "reed_fields", rested=True)
+    with platform.store.transaction():
+        platform._services["tick"].set_world_property("kitchen_grain", 2)
+    start(town, "carry_grain", actor)
+    for _ in range(4):
+        if platform.store.repositories.entities.get_agent(actor)["initial_state"]["active_action"] == "freight_load":
+            break
+        platform.step()
+    expected = "给炊坊载两袋谷 · 预留一笔运单"
+    with closing(ControlService(platform.store.db_path)) as reopened:
+        view = reopened.player_view(PLAYER)
+        neighbor = next(p for p in view["nearby_participants"] if p["id"] == actor)
+        assert neighbor["active_behavior_label"] == expected
+        assert any(row["activity"] == f"{neighbor['name']} · {expected}" for row in view["city_watch"]["districts"])
+        assert reopened.platform.decision_view(actor)["active_task"]["action"] == expected

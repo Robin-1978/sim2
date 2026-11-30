@@ -1838,46 +1838,28 @@ behavior_bindings:
   goal_tags:
   - decision
 - id: charter_commons
-  version: 1
+  version: 2
   agent_label: 公仓保留口粮，镇账支持配给
   summary: 公仓保留口粮，镇账支持配给
-  entry_conditions:
-  - actor.alive
-  - (actor.role == 'player' or actor.state.profession == 'steward')
-  - world.charter_stage == 1
-  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
-  - world.charter_support_commons == 1
-  - world.public_cash >= 120
+  inherit_action_conditions: true
   at: gate_square
   cooldown_minutes: 0
   goal_tags:
   - decision
 - id: charter_trade
-  version: 1
+  version: 2
   agent_label: 开放货运，先给维修专项出资
   summary: 开放货运，先给维修专项出资
-  entry_conditions:
-  - actor.alive
-  - (actor.role == 'player' or actor.state.profession == 'steward')
-  - world.charter_stage == 1
-  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
-  - world.charter_support_trade == 1
-  - world.public_cash >= 100
+  inherit_action_conditions: true
   at: gate_square
   cooldown_minutes: 0
   goal_tags:
   - decision
 - id: charter_housing
-  version: 1
+  version: 2
   agent_label: 给夜班和新住户补两张长租床
   summary: 给夜班和新住户补两张长租床
-  entry_conditions:
-  - actor.alive
-  - (actor.role == 'player' or actor.state.profession == 'steward')
-  - world.charter_stage == 1
-  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
-  - world.charter_support_housing == 1
-  - world.public_cash >= 160
+  inherit_action_conditions: true
   at: gate_square
   cooldown_minutes: 0
   goal_tags:

@@ -691,6 +691,7 @@ ui:
   - satiety
   - hydration
   result_labels:
+    charter_unpaid: 这次拨款未生效，预留款已退回镇账。
     plant_herb_bed: 田埂上种下了一床母药，许芥可以接着照管
     gather_wild_herbs: 两把带根的野药已经放进行囊
     sell_wild_herbs: 秦医付了五十分，两份草药进了诊所
@@ -831,6 +832,10 @@ ui:
     return_credit: 按原担保退矿并退买家资金
     cancel_commission: 撤回尚未开工的委托并退回材料
   resident_actions:
+    bring_fair_herbs: 替合作社向午集药摊交两份药
+    trade_fair_herbs: 把随身两份药交给午集药摊
+    bring_fair_tools: 为北棚用两袋矿换一件修具
+    trade_fair_tools: 用随身两袋矿换一件修具
     issue_court_shift_meal: 到水庭领班饭
     buy_inn_counter_meal: 在南巷买班饭
     travel_to: 沿小镇的路前往目的地

@@ -9,6 +9,7 @@ from ..platform.resident_conversations import resident_conversation
 from ..world.context import calendar_context
 from ..world.lifecycle import is_inactive
 from ..world.navigation import generic_player_travel_enabled, route_minutes
+from ..world.ui_text import resident_action_label
 from .holding_reports import market_travel
 
 _LIVING_TYPES = {"agent", "player"}
@@ -185,12 +186,11 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
         actor = repo.entities.get_agent(actor_id)
         state = actor.get("initial_state") or {}
         status = str(state.get("status") or "")
-        action = actions.get(state.get("active_action"), {})
+        action = state.get("active_action_definition") or actions.get(state.get("active_action"), {})
         active = status in {"executing", "paused"}
         label = ""
         if active:
-            action_id = state.get("active_action")
-            label = labels.get(action_id) or action.get("description", "")
+            label = resident_action_label(state, labels) or action.get("description", "")
             parameters = state.get("active_action_parameters") or {}
             destination = parameters.get("location_id") or parameters.get("destination_id")
             if destination in nodes and action.get("verb") in {"move", "travel"} and labels:
@@ -253,7 +253,7 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
                 continue
             district["count"] += 1
             if not district["activity"] and state.get("status") == "executing":
-                action = labels.get(state.get("active_action"))
+                action = resident_action_label(state, labels)
                 if action:
                     district["activity"] = f"{resident['name']} · {action}"
     milestones = []

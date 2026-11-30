@@ -2723,7 +2723,7 @@ actions:
       requires:
       - actor.id == 'cook_xunlian'
       - world.charter_support_commons == 0
-      - world.public_food <= 16
+      - &commons_need world.public_food <= 16
       interrupt_if: not (world.public_food <= 16)
       effects:
       - {property: charter_support_commons, type: world_property_set, value: 1}
@@ -2732,7 +2732,7 @@ actions:
       requires:
       - actor.id == 'freight_broker'
       - world.charter_support_trade == 0
-      - world.gate_status < 2 or world.first_freight == 1
+      - &trade_need world.gate_status < 2 or world.first_freight == 1
       interrupt_if: not (world.gate_status < 2 or world.first_freight == 1)
       effects:
       - {property: charter_support_trade, type: world_property_set, value: 1}
@@ -2741,7 +2741,7 @@ actions:
       requires:
       - actor.id == 'orderly_fenghe'
       - world.charter_support_housing == 0
-      - world.migration_beds < 2
+      - &housing_need world.migration_beds < 2
       interrupt_if: not (world.migration_beds < 2)
       effects:
       - {property: charter_support_housing, type: world_property_set, value: 1}
@@ -2780,7 +2780,7 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
 - id: charter_commons
-  version: 1
+  version: 2
   verb: negotiate
   description: 公仓保留口粮，镇账支持配给
   parameters: {}
@@ -2791,6 +2791,7 @@ actions:
   - world.charter_stage == 1
   - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
   - world.charter_support_commons == 1
+  - *commons_need
   - world.public_cash >= 120
   duration: {minutes: 8}
   costs:
@@ -2806,13 +2807,13 @@ actions:
   - {type: world_property_delta, property: public_contracts, delta: 1}
   - {type: public_event, event: town.charter_signed, summary: 公仓保留口粮，镇账支持配给。生效款项已经从镇账拨到执行账户。, data: {policy: 1, paid: 120, location_id: gate_square}}
   success: {condition: actor.alive, result: charter_commons}
-  failure: {condition: actor.incapacitated or (world.charter_stage != 1), result: interrupted}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.public_food <= 16), result: charter_unpaid}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
 - id: charter_trade
-  version: 1
+  version: 2
   verb: negotiate
   description: 开放货运，先给维修专项出资
   parameters: {}
@@ -2823,6 +2824,7 @@ actions:
   - world.charter_stage == 1
   - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
   - world.charter_support_trade == 1
+  - *trade_need
   - world.public_cash >= 100
   duration: {minutes: 8}
   costs:
@@ -2838,13 +2840,13 @@ actions:
   - {type: world_property_delta, property: public_contracts, delta: 1}
   - {type: public_event, event: town.charter_signed, summary: 开放货运，先给维修专项出资。生效款项已经从镇账拨到执行账户。, data: {policy: 2, paid: 100, location_id: gate_square}}
   success: {condition: actor.alive, result: charter_trade}
-  failure: {condition: actor.incapacitated or (world.charter_stage != 1), result: interrupted}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.gate_status < 2 or world.first_freight == 1), result: charter_unpaid}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
 - id: charter_housing
-  version: 1
+  version: 2
   verb: negotiate
   description: 给夜班和新住户补两张长租床
   parameters: {}
@@ -2855,6 +2857,7 @@ actions:
   - world.charter_stage == 1
   - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
   - world.charter_support_housing == 1
+  - *housing_need
   - world.public_cash >= 160
   duration: {minutes: 8}
   costs:
@@ -2871,7 +2874,7 @@ actions:
   - {type: world_resource_delta, resource_id: migration_beds, delta: 2}
   - {type: public_event, event: town.charter_signed, summary: 给夜班和新住户补两张长租床。生效款项已经从镇账拨到执行账户。, data: {policy: 3, paid: 160, location_id: gate_square}}
   success: {condition: actor.alive, result: charter_housing}
-  failure: {condition: actor.incapacitated or (world.charter_stage != 1), result: interrupted}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.migration_beds < 2), result: charter_unpaid}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel

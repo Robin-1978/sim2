@@ -15,6 +15,7 @@ from ..world.navigation import route_minutes
 from ..world.rules import RuleCompiler
 from ..world.schema import AttributeSchema
 from ..world.time import world_time_view
+from ..world.ui_text import resident_action_label
 from .action_availability import ActionAvailabilityMixin
 from .action_text import label
 from .behavior_view import BehaviorViewMixin
@@ -247,8 +248,13 @@ class AgentViewCompiler(
                 known_routes.append(str(route_id))
         active_behavior_id = state.get("active_behavior_id")
         active_action_id = state.get("active_action")
-        active_behavior = next((item for item in bt_defs.values() if item.get("id") == active_behavior_id), {})
-        active_action = next((item for item in action_defs.values() if item.get("id") == active_action_id), {})
+        active_behavior = bt_defs.get(active_behavior_id, {})
+        active_action = state.get("active_action_definition") or action_defs.get(active_action_id, {})
+        action_description = active_action.get("description") or (label(str(active_action_id)) if active_action_id else None)
+        if (state.get("active_action_parameters") or {}).get("kind"):
+            setting = self.store.repositories.metadata.setting()
+            labels = (setting.get("ui") or {}).get("resident_actions") or {}
+            action_description = resident_action_label(state, labels) or action_description
         available_actions = [
             {"choice": action.get("agent_label") or label(str(action.get("id", "action"))), "name": action.get("agent_label") or label(str(action.get("id", "action"))), "summary": action.get("agent_summary") or label(str(action.get("id", "action")))}
             for action in action_defs.values()
@@ -332,7 +338,7 @@ class AgentViewCompiler(
             "active_delegations": active_delegations,
             "active_task": {
                 "bt": active_behavior.get("summary") or ("in progress" if active_behavior_id else None),
-                "action": active_action.get("description") or (label(str(active_action_id)) if active_action_id else None),
+                "action": action_description,
                 "remaining_minutes": active_remaining,
                 "total_minutes": active_duration,
                 "progress": round(active_progress, 4),

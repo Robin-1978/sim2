@@ -32,6 +32,16 @@ UI_TEXT_KEYS: dict[str, tuple[str, frozenset[str]]] = {
 }
 
 
+def resident_action_label(state: dict[str, Any], labels: dict[str, str]) -> str:
+    """A bound kind may have its own ongoing-work label under its result key."""
+    if (state.get("active_action_parameters") or {}).get("kind"):
+        definition = state.get("active_action_definition") or {}
+        result_key = (definition.get("success") or {}).get("result")
+        if isinstance(result_key, str) and result_key in labels:
+            return labels[result_key]
+    return labels.get(state.get("active_action"), "")
+
+
 def _phrase_errors(key: str, value: Any) -> list[str]:
     """Authoring errors of one declared phrase (empty when it can be used)."""
 

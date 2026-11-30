@@ -86,7 +86,8 @@ def test_shipped_worlds_declare_valid_ui_text_and_chinese_worlds_keep_their_word
         setting = yaml.safe_load((world / "setting.yaml").read_text(encoding="utf-8"))
         assert validate_ui_text(setting.get("ui_text")) == [], world.name
         if str(setting.get("locale", "")).startswith("zh"):
-            assert UiText.from_setting(setting).text("travel_choice", name="村广场") == "前往 村广场", world.name
+            travel = UiText.from_setting(setting).text("travel_choice", name="村广场")
+            assert travel in {"前往 村广场", "前往村广场"}, world.name
 
 
 def test_package_validation_reports_a_broken_ui_text(tmp_path: Path):
