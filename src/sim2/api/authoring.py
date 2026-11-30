@@ -34,7 +34,7 @@ class AuthoringService:
         self.authoring_root = authoring_root.resolve() if authoring_root is not None else None
         self.runtime_root = runtime_root.resolve() if runtime_root is not None else (Path.home() / ".sim2").resolve()
 
-    def list_packages(self) -> dict[str, Any]:
+    def list_packages(self, *, validate: bool = True) -> dict[str, Any]:
         """List selectable declarative packages under the configured root."""
 
         if self.authoring_root is None:
@@ -47,14 +47,21 @@ class AuthoringService:
                 continue
             try:
                 manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
-                validation = validate_config(path)
+                if not isinstance(manifest, dict):
+                    raise ValueError("manifest.yaml must contain an object")
+                status = "unchecked"
+                errors = []
+                if validate:
+                    validation = validate_config(path)
+                    status = "passed" if validation.get("valid") else "rejected"
+                    errors = list(validation.get("errors") or [])
                 packages.append({
                     "id": str(manifest.get("world_id") or path.name),
                     "name": str(manifest.get("name") or manifest.get("world_id") or path.name),
                     "path": str(path),
                     "config_version": str(manifest.get("config_version") or "unknown"),
-                    "status": "passed" if validation.get("valid") else "rejected",
-                    "errors": list(validation.get("errors") or []),
+                    "status": status,
+                    "errors": errors,
                 })
             except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
                 packages.append({"id": path.name, "name": path.name, "path": str(path), "status": "rejected", "errors": [str(exc)]})
@@ -63,12 +70,12 @@ class AuthoringService:
     def create_instance(self, package_id: str, instance_id: str, *, runtime_root: Path | None = None) -> dict[str, Any]:
         """Create an independent SQLite instance from a catalog package."""
 
-        catalog = self.list_packages()
+        catalog = self.list_packages(validate=False)
         wanted = str(package_id or "").strip()
         package = next((item for item in catalog.get("packages", []) if item.get("id") == wanted), None)
         if package is None:
             return {"status": "rejected", "errors": [f"unknown world package: {wanted}"], "packages": catalog.get("packages", [])}
-        if package.get("status") != "passed":
+        if package.get("status") == "rejected":
             return {"status": "rejected", "errors": list(package.get("errors") or ["selected package is invalid"]), "package": package}
         normalized_instance = str(instance_id or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", normalized_instance):

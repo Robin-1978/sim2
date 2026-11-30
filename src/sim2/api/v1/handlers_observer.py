@@ -96,12 +96,14 @@ def stream(ctx: RequestContext) -> StreamResponse:
         except (TypeError, ValueError):
             after = 0
     after = ctx.query_int("after", after, minimum=0)
+    role = str(ctx.session.get("role") or "observer")
     return StreamResponse(
         after=after,
         ticks=ctx.query_bool("ticks"),
-        role=str(ctx.session.get("role") or "observer"),
+        role=role,
         player_id=str(ctx.session.get("player_id") or ""),
         compact=ctx.query_bool("compact"),
+        instance_id=str(ctx.session.get("instance_id") or "") if role == "player" else None,
     )
 
 

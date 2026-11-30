@@ -5,14 +5,17 @@ import logging
 import threading
 import time
 from pathlib import Path
+from queue import Queue
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
 import yaml
 
-from sim2.api.http import ControlHTTPServer
+from sim2.api.http import ControlHTTPServer, _Handler
 from sim2.api.authoring import AuthoringService
+from sim2.api.v1.context import ApiError, JsonResponse
 from sim2.bootstrap.service import create_instance
 
 
@@ -106,6 +109,65 @@ def test_web_launcher_starts_without_an_instance_and_creates_the_first_world(tmp
     finally:
         server.close()
         thread.join(timeout=2)
+
+
+def test_world_listing_skips_validation_and_the_live_instance_lock(tmp_path, monkeypatch):
+    package = tmp_path / "draft"
+    package.mkdir()
+    (package / "manifest.yaml").write_text(
+        "world_id: incomplete\nname: Incomplete\nconfig_version: draft-1\nfiles: [missing.yaml]\n",
+        encoding="utf-8",
+    )
+
+    def unexpected_validation(path):
+        pytest.fail(f"the launcher tried to validate {path}")
+
+    monkeypatch.setattr("sim2.api.authoring.validate_config", unexpected_validation)
+    server = ControlHTTPServer(
+        ("127.0.0.1", 0), None, authoring_root=tmp_path, runtime_root=tmp_path / "runtime",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with server._control_lock:
+            with urlopen(f"http://127.0.0.1:{server.server_port}/api/v1/worlds", timeout=3) as response:
+                authored, = json.loads(response.read())["authored"]
+        assert authored["id"] == "incomplete" and authored["status"] == "unchecked"
+        rejected = server.init_instance({"package_id": "incomplete", "instance_id": "draft-play"})
+        assert rejected["status"] == "rejected"
+        assert "missing.yaml" in " ".join(rejected["errors"])
+    finally:
+        server.close()
+        thread.join(timeout=3)
+
+
+@pytest.mark.parametrize("status", [200, 403])
+@pytest.mark.parametrize("write_at", ["headers", "body"])
+def test_http_disconnect_does_not_attempt_a_second_response(status, write_at, caplog):
+    def dispatch(*args, **kwargs):
+        if status == 403:
+            raise ApiError(403, "forbidden", "the player session belongs to a different world instance")
+        return JsonResponse(200, {"status": "ok"})
+
+    def disconnect(*args):
+        raise BrokenPipeError
+
+    sent = []
+    handler = object.__new__(_Handler)
+    handler.server = SimpleNamespace(router=SimpleNamespace(dispatch=dispatch))
+    handler.path = "/api/v1/worlds?session_token=stale-test-token"
+    handler.command = "GET"
+    handler.headers = {}
+    handler.send_response = sent.append
+    handler.send_header = lambda *args: None
+    handler.end_headers = disconnect if write_at == "headers" else lambda: None
+    handler.wfile = SimpleNamespace(write=disconnect)
+    with caplog.at_level(logging.INFO, logger="sim2.http"):
+        handler.do_GET()
+    assert sent == [status]
+    assert handler.close_connection
+    assert "client disconnected" in caplog.text
+    assert "stale-test-token" not in caplog.text and "unhandled GET error" not in caplog.text
 
 
 def test_player_entry_offers_the_existing_character_for_resume(tmp_path: Path):
@@ -861,11 +923,13 @@ def test_http_request_log_names_session_state_without_tokens(tmp_path: Path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_port}"
-    messages: list[str] = []
+    messages: Queue[str] = Queue()
 
     class _Capture(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
-            messages.append(record.getMessage())
+            message = record.getMessage()
+            if "POST /api/v1/runtime/start" in message:
+                messages.put(message)
 
     handler = _Capture()
     logger = logging.getLogger("sim2.http")
@@ -880,13 +944,12 @@ def test_http_request_log_names_session_state_without_tokens(tmp_path: Path):
                 assert error.code == 403
             else:
                 raise AssertionError("runtime start without an operator session must be rejected")
-            rejected = [message for message in messages if "POST /api/v1/runtime/start" in message]
-            assert rejected, messages
-            assert "-> 403" in rejected[-1]
-            assert expected in rejected[-1]
-            assert "error=" in rejected[-1]
-            assert "log-test-token" not in "\n".join(messages)
-            assert "stale-token" not in "\n".join(messages)
+            rejected = messages.get(timeout=3)
+            assert "-> 403" in rejected
+            assert expected in rejected
+            assert "error=" in rejected
+            assert "log-test-token" not in rejected
+            assert "stale-token" not in rejected
     finally:
         logger.removeHandler(handler)
         logger.setLevel(old_level)

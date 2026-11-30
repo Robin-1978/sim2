@@ -27,11 +27,12 @@ _PLAYER_TYPES = {
 
 
 class Subscription:
-    def __init__(self, role: str, player_id: str, ticks: bool, *, compact: bool = False):
+    def __init__(self, role: str, player_id: str, ticks: bool, *, compact: bool = False, instance_id: str | None = None):
         self.role = role
         self.player_id = player_id
         self.ticks = ticks
         self.compact = compact and role == "player"
+        self.instance_id = instance_id
         self.queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1000)
         self.closed = False
 
@@ -88,6 +89,7 @@ class StreamHub:
         self._last_runtime = ""
         self._last_dialogue = 0
         self._last_decision = 0
+        self._instance_id = server.instance_id
         self._stop = threading.Event()
         try:
             self._prime()
@@ -120,19 +122,33 @@ class StreamHub:
             }
             if audience:
                 envelope["audience"] = audience
+            instance_id = self.server.instance_id
+            if instance_id != self._instance_id:
+                return envelope
             self._history.append(envelope)
-            targets = [sub for sub in self._subs if sub.accepts(envelope)]
+            targets = [
+                sub for sub in self._subs
+                if (sub.instance_id is None or sub.instance_id == instance_id) and sub.accepts(envelope)
+            ]
         for sub in targets:
             sub.put(envelope)
         return envelope
 
-    def subscribe(self, role: str, player_id: str, after: int, ticks: bool = False, *, compact: bool = False) -> Subscription:
+    def _is_current(self, sub: Subscription) -> bool:
+        return sub.instance_id is None or sub.instance_id == self.server.instance_id
+
+    def subscribe(
+        self, role: str, player_id: str, after: int, ticks: bool = False, *,
+        compact: bool = False, instance_id: str | None = None,
+    ) -> Subscription:
         role = role if role in {"operator", "player"} else "observer"
-        sub = Subscription(role, player_id, ticks, compact=compact)
+        sub = Subscription(role, player_id, ticks, compact=compact, instance_id=instance_id)
         with self._lock:
             self._subs.add(sub)
             latest = self._seq
-            replay = [item for item in self._history if int(item["cursor"]) > max(0, int(after))]
+            replay = []
+            if self._is_current(sub) and self._instance_id == self.server.instance_id:
+                replay = [item for item in self._history if int(item["cursor"]) > max(0, int(after))]
             seq = latest
         sub.put({
             "cursor": seq,
@@ -155,19 +171,27 @@ class StreamHub:
     # ---- SSE transport ------------------------------------------------------
 
     def serve(self, handler: Any, sub: Subscription) -> None:
-        handler.send_response(200)
-        handler.send_header("content-type", "text/event-stream; charset=utf-8")
-        handler.send_header("cache-control", "no-cache")
-        handler.send_header("connection", "keep-alive")
-        handler.send_header("x-accel-buffering", "no")
-        handler.end_headers()
-        last_beat = time.monotonic()
         try:
+            handler.send_response(200)
+            handler.send_header("content-type", "text/event-stream; charset=utf-8")
+            handler.send_header("cache-control", "no-cache")
+            handler.send_header("connection", "keep-alive")
+            handler.send_header("x-accel-buffering", "no")
+            handler.end_headers()
+            last_beat = time.monotonic()
             while not self._stop.is_set():
+                if not self._is_current(sub):
+                    _emit(handler, {
+                        "cursor": self._seq, "type": "instance.changed",
+                        "data": {"instance_id": self.server.instance_id},
+                    })
+                    return
                 try:
                     envelope = sub.queue.get(timeout=1.0)
                 except queue.Empty:
                     envelope = None
+                if not self._is_current(sub):
+                    continue
                 if envelope is not None:
                     if not _emit(handler, envelope):
                         return
@@ -176,9 +200,12 @@ class StreamHub:
                     try:
                         handler.wfile.write(b": ping\n\n")
                         handler.wfile.flush()
-                    except (BrokenPipeError, ConnectionResetError, ValueError):
+                    except ValueError:
                         return
+        except ConnectionError:
+            return
         finally:
+            handler.close_connection = True
             self.unsubscribe(sub)
 
     # ---- poll loop ----------------------------------------------------------
@@ -193,10 +220,18 @@ class StreamHub:
 
     def _poll_once(self) -> None:
         with self._lock:
-            if not self._subs:
+            instance_id = self.server.instance_id
+            if instance_id != self._instance_id:
+                self._instance_id = instance_id
+                self._history.clear()
+                self._primed = False
+                self._last_runtime = ""
+                self._last_dialogue = self._last_decision = 0
+            subs = [sub for sub in self._subs if self._is_current(sub)]
+            if not subs:
                 return
-            standard = any(not sub.compact for sub in self._subs)
-            players = tuple(sorted({sub.player_id for sub in self._subs if sub.compact and sub.player_id}))
+            standard = any(not sub.compact for sub in subs)
+            players = tuple(sorted({sub.player_id for sub in subs if sub.compact and sub.player_id}))
         if not self.server.has_world:
             self._runtime_changed()
             return
@@ -347,5 +382,5 @@ def _emit(handler: Any, envelope: dict[str, Any]) -> bool:
         )
         handler.wfile.flush()
         return True
-    except (BrokenPipeError, ConnectionResetError, ValueError):
+    except (ConnectionError, ValueError):
         return False

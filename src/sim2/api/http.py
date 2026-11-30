@@ -47,11 +47,16 @@ class _Handler(BaseHTTPRequestHandler):
         role = str(session.get("role") or "")
         return f"session={role}" if role else "session=invalid"
 
-    def _log_request(self, status: int, value: dict[str, Any] | None = None, request_id: str = "") -> None:
+    def _log_request(
+        self, status: int, value: dict[str, Any] | None = None, request_id: str = "", *, disconnected: bool = False,
+    ) -> None:
         started = getattr(self, "_request_started", None)
         elapsed = (time.monotonic() - started) * 1000 if started is not None else 0.0
         prefix = f"[{request_id}] " if request_id else ""
         safe_path = str(getattr(self, "path", "?"))
+        if disconnected:
+            _LOGGER.info("%s%s %s client disconnected %.1fms", prefix, self.command, urlparse(safe_path).path, elapsed)
+            return
         if "session_token=" in safe_path:
             safe_path = safe_path.split("?", 1)[0] + "?<redacted>"
         message = f"{prefix}{getattr(self, 'command', '?')} {safe_path} -> {status} {elapsed:.1f}ms {self._session_label()}"
@@ -71,7 +76,6 @@ class _Handler(BaseHTTPRequestHandler):
         payload = dict(value)
         payload.setdefault("schema_version", "v1")
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self._log_request(status, payload, request_id)
         self.send_response(status)
         self.send_header("content-type", "application/json; charset=utf-8")
         self.send_header("content-length", str(len(body)))
@@ -79,8 +83,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("x-request-id", request_id)
         for key, value in (headers or {}).items():
             self.send_header(str(key), str(value))
-        self.end_headers()
-        self.wfile.write(body)
+        self._finish_response(status, body, request_id, payload)
 
     def _write_bytes(
         self,
@@ -92,7 +95,6 @@ class _Handler(BaseHTTPRequestHandler):
         request_id: str = "",
         cache_control: str = "no-cache",
     ) -> None:
-        self._log_request(status, request_id=request_id)
         self.send_response(status)
         self.send_header("content-type", content_type)
         self.send_header("content-length", str(len(body)))
@@ -102,8 +104,17 @@ class _Handler(BaseHTTPRequestHandler):
         if filename:
             safe = "".join(item if item.isalnum() or item in {"-", "_", "."} else "_" for item in filename)
             self.send_header("content-disposition", f'attachment; filename="{safe}"')
-        self.end_headers()
-        self.wfile.write(body)
+        self._finish_response(status, body, request_id)
+
+    def _finish_response(self, status: int, body: bytes, request_id: str, payload: dict[str, Any] | None = None) -> None:
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:
+            self.close_connection = True
+            self._log_request(status, request_id=request_id, disconnected=True)
+        else:
+            self._log_request(status, payload, request_id)
 
     def _write_artwork(self, artwork: bytes | None) -> None:
         if artwork is None:
@@ -195,7 +206,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _write_result(self, result: Any, request_id: str) -> None:
         if isinstance(result, StreamResponse):
-            subscription = self.server.stream.subscribe(result.role, result.player_id, result.after, result.ticks, compact=result.compact)
+            subscription = self.server.stream.subscribe(
+                result.role, result.player_id, result.after, result.ticks,
+                compact=result.compact, instance_id=result.instance_id,
+            )
             return self.server.stream.serve(self, subscription)
         if isinstance(result, RawResponse):
             return self._write_bytes(
@@ -384,23 +398,14 @@ class ControlHTTPServer(ThreadingHTTPServer):
 
     def world_catalog(self) -> dict[str, Any]:
         bundled = bundled_world_catalog()
-        authored: list[dict[str, Any]] = []
-        with self._control_lock:
-            if self.control is not None:
-                try:
-                    authored = list(self.control.authoring.list_packages().get("packages") or [])
-                except (OSError, ValueError, TypeError):
-                    authored = []
-            elif self.authoring_root is not None:
-                try:
-                    authored = list(
-                        AuthoringService(self.authoring_root, runtime_root=self.runtime_root)
-                        .list_packages()
-                        .get("packages")
-                        or []
-                    )
-                except (OSError, ValueError, TypeError):
-                    authored = []
+        control = self.control
+        authoring = control.authoring if control is not None else AuthoringService(
+            self.authoring_root, runtime_root=self.runtime_root,
+        )
+        try:
+            authored = authoring.list_packages(validate=False)["packages"]
+        except (OSError, ValueError, TypeError):
+            authored = []
         for item in authored:
             item.setdefault("source", "authored")
         return {

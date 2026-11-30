@@ -3,21 +3,20 @@ import { renderAll } from "./app.js";
 import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
 import { openActionDialog, renderActions, renderMobileActionBar, renderTask } from "./render_actions.js";
 import { maybeCelebrateEvents } from "./celebration.js";
-import { openCreatePanel, renderEntry, renderEntryInstances } from "./render_entry.js";
+import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
 import { renderHoldings } from "./render_holdings.js";
 import { SKIP_EVENTS, bundleText, closeCharacter, closePlayerSheet, nearbyParticipants, parseBundle, personName, renderFeed, renderMap, showMapDialog, updateCharacterSheet } from "./render_panels.js";
 import { renderGoals } from "./render_world.js";
 
 
 export async function loadEntryContext() {
-    const results = await Promise.allSettled([
+    const catalog = request("/api/v1/worlds").catch(() => null);
+    const [world, entry, instances, runtime] = await Promise.allSettled([
       request("/api/v1/world"),
       request("/api/v1/player/entry"),
       request("/api/v1/instances"),
       request("/api/v1/runtime"),
-      request("/api/v1/worlds"),
     ]);
-    const [world, entry, instances, runtime, worlds] = results;
     if (world.status === "fulfilled") state.world = world.value;
     if (entry.status === "fulfilled") state.entry = entry.value;
     if (instances.status === "fulfilled") {
@@ -25,11 +24,15 @@ export async function loadEntryContext() {
       state.activeDb = instances.value.active_db || "";
     }
     if (runtime.status === "fulfilled") state.runtime = runtime.value;
-    if (worlds.status === "fulfilled") {
-      state.worlds = Array.isArray(worlds.value.worlds) ? worlds.value.worlds : [];
-    }
     renderEntry();
     renderRuntimeStatus();
+    const updateCatalog = catalog.then(result => {
+      if (!result) return;
+      state.worlds = Array.isArray(result.worlds) ? result.worlds : [];
+      if (worldIsOpen()) renderWorldTemplates();
+      else renderEntry();
+    });
+    if (!worldIsOpen()) await updateCatalog;
   }
 
 
@@ -46,10 +49,11 @@ export function openWorldHub(message = "") {
 
 
 export function showEntry(message = "") {
+    if (storageGet(PLAYER_KEY, null)?.token === state.playerToken) storageSet(PLAYER_KEY, null);
+    stopStream();
     state.playerId = null;
     state.playerToken = null;
     state.view = null;
-    storageSet(PLAYER_KEY, null);
     openWorldHub(message);
   }
 
@@ -232,7 +236,7 @@ export async function restorePlayer() {
       if (entry?.session_generation && saved.sessionGeneration !== entry.session_generation) {
         if (!await recoverPlayerSession()) throw new Error("无法恢复角色会话。");
       }
-      await loadView();
+      if (!await loadView()) return false;
       enterGame();
       await Promise.allSettled([loadFeed(), loadDialogue(), loadTrades(), loadRuntime()]);
       return true;
@@ -258,13 +262,17 @@ export function recoverPlayerSession() {
     const saved = storageGet(PLAYER_KEY, null);
     if (!saved?.id || state.playerId !== saved.id) return Promise.resolve(false);
     if (pendingPlayerRenewal) return pendingPlayerRenewal;
+    const token = state.playerToken;
+    const instanceId = saved.instanceId || state.entry?.instance_id;
     pendingPlayerRenewal = (async () => {
       try {
         const entry = await request("/api/v1/player/entry");
-        if (entry.instance_id && saved.instanceId && entry.instance_id !== saved.instanceId) return false;
+        if (instanceId && entry.instance_id !== instanceId) return false;
         if (!entry.players?.some((person) => person.id === saved.id)) return false;
+        if (state.playerId !== saved.id || state.playerToken !== token) return false;
         const result = await write("/api/v1/player/enter", { player_id: saved.id });
-        if (result.status !== "accepted" || !result.session_token || state.playerId !== saved.id) return false;
+        if (result.status !== "accepted" || !result.session_token || state.playerId !== saved.id || state.playerToken !== token
+            || (instanceId && result.instance_id !== instanceId)) return false;
         usePlayerSession(result, saved.id, saved.name);
         return true;
       } catch (error) {
@@ -278,11 +286,8 @@ export function recoverPlayerSession() {
 
 
 function expirePlayerSession() {
-    state.playerId = null;
-    state.playerToken = null;
-    state.view = null;
-    storageSet(PLAYER_KEY, null);
     showEntry("角色会话已失效，请重新进入。");
+    loadEntryContext().catch(() => {});
   }
 
 
@@ -333,8 +338,16 @@ export function startStream() {
       scheduleViewRefresh();
     };
     source.addEventListener("ready", () => {
+      if (state.stream !== source) return;
       state.streamConnected = true;
       state.streamFailures = 0;
+    });
+    source.addEventListener("instance.changed", () => {
+      if (state.stream !== source) return;
+      state.world = null;
+      state.entry = null;
+      showEntry("当前世界已切换，请选择角色继续。");
+      loadEntryContext().catch(() => {});
     });
     source.addEventListener("player.view.changed", requestViewRefresh);
     source.addEventListener("task.progress", (event) => {
@@ -399,10 +412,11 @@ export function startStream() {
       } catch (error) { /* polling fallback */ }
     });
     source.addEventListener("trade.changed", () => {
-      if (!document.hidden) loadTrades().catch(() => {});
+      if (state.stream === source && !document.hidden) loadTrades().catch(() => {});
     });
     source.addEventListener("chapter.changed", requestViewRefresh);
     source.onerror = () => {
+      if (state.stream !== source) return;
       state.streamConnected = false;
       state.streamFailures = (state.streamFailures || 0) + 1;
       if (state.streamFailures >= 3 && state.stream) {
@@ -413,30 +427,50 @@ export function startStream() {
   }
 
 
-export function restartStream() {
+function stopStream() {
     if (state.stream) {
       try { state.stream.close(); } catch (error) { /* ignore */ }
       state.stream = null;
     }
     state.streamConnected = false;
     state.streamFailures = 0;
+}
+
+
+export function restartStream() {
+    stopStream();
     startStream();
   }
 
 
-export async function loadView() {
-    if (!state.playerId) return null;
-    let view;
+async function readPlayer(suffix) {
+    const playerId = state.playerId;
+    if (!playerId) return null;
+    const instanceId = state.entry?.instance_id;
+    const samePlayer = () => state.playerId === playerId && state.entry?.instance_id === instanceId;
+    const path = `/api/v1/player/${encodeURIComponent(playerId)}/${suffix}`;
+    let token = state.playerToken;
+    let result;
     try {
-      view = await request(`/api/v1/player/${encodeURIComponent(state.playerId)}/view`);
+      result = await request(path);
     } catch (error) {
+      if (!samePlayer()) return null;
       if (!isSessionError(error)) throw error;
-      if (!await recoverPlayerSession()) {
-        expirePlayerSession();
+      if (token === state.playerToken && !await recoverPlayerSession()) {
+        if (samePlayer() && token === state.playerToken) expirePlayerSession();
         throw error;
       }
-      view = await request(`/api/v1/player/${encodeURIComponent(state.playerId)}/view`);
+      if (!samePlayer()) return null;
+      token = state.playerToken;
+      result = await request(path);
     }
+    return samePlayer() && token === state.playerToken ? result : null;
+}
+
+
+export async function loadView() {
+    const view = await readPlayer("view");
+    if (!view) return null;
     if (view.status !== "ok") throw new Error(view.message || "无法读取角色状态");
     state.view = view;
     if (view.world_time) {
@@ -775,7 +809,8 @@ export async function loadTrades() {
     const root = $("trade-list");
     if (!root || !state.playerId) return;
     try {
-      const response = await request(`/api/v1/player/${encodeURIComponent(state.playerId)}/trades?include_closed=0`);
+      const response = await readPlayer("trades?include_closed=0");
+      if (!response) return;
       const offers = (response.offers || []).filter((item) => item.status === "open").slice(0, 12);
       root.replaceChildren();
       if (!offers.length) {
@@ -805,7 +840,7 @@ export async function loadTrades() {
         root.append(card);
       }
     } catch (error) {
-      root.replaceChildren(el("p", "trade-empty", "交易列表暂不可用。"));
+      if (state.playerId) root.replaceChildren(el("p", "trade-empty", "交易列表暂不可用。"));
     }
   }
 

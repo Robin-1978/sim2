@@ -67,6 +67,7 @@ class StreamResponse:
     role: str = "observer"
     player_id: str = ""
     compact: bool = False
+    instance_id: str | None = None
 
 
 @dataclass(frozen=True)

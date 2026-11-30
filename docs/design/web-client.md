@@ -381,6 +381,8 @@ SSE 通过两类事件通知客户端：
 玩家记住 ID。`GET /api/v1/worlds` 返回可创建的内置世界与受
 `--authoring-root` 约束的自建包摘要；内置包带 `kind` 与 `order`，创建页先列
 `world`（按 `order`），`probe` / `test` 包排在后面并标注“测试”。
+列表只读取展示元数据，自建包的 `unchecked` 表示尚未完整校验。创建实例时
+完整校验选中的包。已有实例的角色入口与续玩可以先于模板列表完成。
 
 ## 启动与首次游玩
 
@@ -392,6 +394,9 @@ SSE 通过两类事件通知客户端：
 - 一个实例都不存在时，服务器进入 launcher 状态，`/` 仍然可用，页面直接显示
   世界模板；首次 `POST /instances/init` 可无 Operator session 执行，创建后
   自动激活。此后创建或切换实例继续要求 Operator session。
+- 玩家事件流绑定当前会话的实例。活动实例切换时，旧玩家流收到
+  `instance.changed` 后关闭，旧标签页回到角色入口。事件流不可用时，角色视图
+  或交易报价读取触发会话恢复。只有原实例仍激活且角色仍存在时才重新签发会话。
 - 没有 `~/.sim2/llm.json` 时，`/api/v1/runtime` 返回
   `llm_configured: false`；时钟、需求、长行动和 `bt` 控制器角色仍推进，
   LLM 驱动的 NPC 决策与 Story/God 暂停等待配置。

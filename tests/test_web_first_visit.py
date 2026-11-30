@@ -538,6 +538,56 @@ def test_saved_player_renews_before_protected_reads_after_server_restart(tmp_pat
         page.close()
 
 
+@pytest.mark.parametrize("use_stream", [True, False], ids=["stream", "polling"])
+def test_slow_catalog_does_not_block_entry_and_world_switch_stops_old_tab(tmp_path, browser, use_stream):
+    first = create_instance(WORLDS / "starter_village", "old-world", tmp_path)
+    create_instance(WORLDS / "starter_village", "new-world", tmp_path)
+    with ControlHTTPServer(("127.0.0.1", 0), first, runtime_root=tmp_path) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        page = browser.new_page()
+        pending_catalog = []
+        stale_reads = []
+        try:
+            if not use_stream:
+                page.add_init_script("delete window.EventSource")
+            page.route("**/api/v1/worlds?**", lambda route: pending_catalog.append(route))
+            page.goto(f"http://127.0.0.1:{server.server_port}", wait_until="domcontentloaded")
+            page.locator("#entry-name").fill("林晚", timeout=10000)
+            assert pending_catalog
+            page.locator("#entry-submit").click()
+            pw.expect(page.locator("#summary-name")).to_have_text("林晚", timeout=15000)
+            pw.expect(page.locator("#trade-list")).to_contain_text("暂无待处理的交易报价。")
+            if use_stream:
+                page.wait_for_function("""async () => {
+                    const {state} = await import('/js/core.js');
+                    return state.streamConnected;
+                }""")
+            player_id = page.evaluate("JSON.parse(localStorage.getItem('sim2.game.player')).id")
+            page.on("request", lambda request: stale_reads.append(request.url)
+                    if f"/api/v1/player/{player_id}/" in request.url else None)
+            assert server.activate_instance({"instance_id": "new-world"})["status"] == "accepted"
+            notice = "当前世界已切换，请选择角色继续。"
+            if not use_stream:
+                with page.expect_response(f"**/api/v1/player/{player_id}/trades?**") as response:
+                    page.evaluate("async () => (await import('/js/actions.js')).loadTrades()")
+                assert response.value.status == 403
+                assert len(stale_reads) == 1
+                stale_reads.clear()
+                notice = "角色会话已失效，请重新进入。"
+            pw.expect(page.locator("#entry-error")).to_have_text(notice, timeout=8000)
+            pw.expect(page.locator("#entry-instance")).to_have_text("new-world")
+            page.evaluate("""async () => {
+                const {loadTrades, loadView} = await import('/js/actions.js');
+                await Promise.all([loadTrades(), loadView()]);
+            }""")
+            assert not stale_reads
+        finally:
+            page.close()
+            server.shutdown()
+            thread.join()
+
+
 def test_holdings_open_from_normal_nav_and_appear_on_the_map(tmp_path, browser):
     database = create_instance(WORLDS / "gate_cities_sandbox", "web-holdings", tmp_path)
     with closing(ControlService(database)) as service:
