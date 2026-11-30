@@ -8,6 +8,8 @@ from ..behavior.controllers import controller_mode
 from ..platform.resident_conversations import resident_conversation
 from ..world.context import calendar_context
 from ..world.lifecycle import is_inactive
+from ..world.navigation import generic_player_travel_enabled, route_minutes
+from .holding_reports import market_travel
 
 _LIVING_TYPES = {"agent", "player"}
 
@@ -19,6 +21,27 @@ def _person_name(repositories: Any, actor_id: str | None) -> str:
         except KeyError:
             pass
     return ""
+
+
+def player_pursuits(platform: Any, config: dict[str, Any], player: dict[str, Any],
+                    world: dict[str, Any]) -> list[dict[str, Any]]:
+    if not config:
+        return []
+    context = calendar_context(platform.store)
+
+    def matches(condition: str) -> bool:
+        return platform.conditions.evaluate(condition, agent=player, world=world, context=context)
+
+    rows = []
+    for key, pursuit in config.items():
+        stage = next(row for row in pursuit["stages"] if not row.get("when") or matches(row["when"]))
+        rows.append({
+            "id": key, "label": pursuit["label"], "title": stage["title"], "text": stage["text"],
+            "preview": stage.get("preview", ""),
+            "refs": [f"behavior:{action}" for action in stage["actions"]],
+            "preferred": bool(pursuit.get("prefer_when") and matches(pursuit["prefer_when"])),
+        })
+    return rows
 
 
 def _personal_request(platform: Any, spec: dict[str, Any], player: dict[str, Any], can_talk: bool) -> dict[str, Any]:
@@ -35,8 +58,49 @@ def _personal_request(platform: Any, spec: dict[str, Any], player: dict[str, Any
     return {}
 
 
+def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any], clock: dict[str, Any],
+                     world: dict[str, Any], visible_places: dict[str, Any]) -> dict[str, Any]:
+    destination = spec.get("location")
+    if destination not in visible_places:
+        return {}
+    now = clock["minute_of_day"]
+    start, end = world[spec["start_property"]], world[spec["end_property"]]
+    today_start = clock["minute"] - now + start
+    status = "upcoming" if now < start else "open" if now < end else "closed"
+    stalls = []
+    for stall in spec["stalls"]:
+        wanted = platform.conditions.evaluate(stall["want"], agent=player, world=world, context=clock)
+        settled = now >= start and world[stall["last_property"]] >= today_start
+        stalls.append({
+            "label": stall["label"], "offer": stall["offer"], "ref": f"behavior:{stall['ref']}",
+            "source": f"behavior:{stall['source']}", "closed": stall["closed"],
+            "status": "settled" if settled else "wanted" if wanted else "stocked",
+        })
+    repo = platform.store.repositories
+    receipts = []
+    if now >= start:
+        for event in repo.events.recent_events_by_types(
+            spec["receipts"], location_id=destination, since_minute=today_start, limit=8,
+        ):
+            audience = event.get("audience") or []
+            if audience and player["id"] not in audience and "player" not in audience:
+                continue
+            receipts.append({"text": event["summary"], "actor": _person_name(repo, event.get("actor_id"))})
+            if len(receipts) == 3:
+                break
+    origin = player["initial_state"]["location_id"]
+    travel = None
+    if origin != destination and generic_player_travel_enabled(platform.store):
+        travel = market_travel(destination, route_minutes(platform.store, origin, destination, agent=player))
+    return {
+        "title": spec["title"], "location": destination, "place": visible_places[destination]["name"],
+        "start": start, "end": end, "status": status, "count": world[spec["count_property"]] if now >= start else 0,
+        "stalls": stalls, "receipts": receipts, "travel": travel,
+    }
+
+
 def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock: dict[str, Any],
-                 world: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+                 world: dict[str, Any], config: dict[str, Any], visible_places: dict[str, Any]) -> dict[str, Any]:
     if not config:
         return {}
     player_id = player["id"]
@@ -92,6 +156,7 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
         "local_moments": moments,
         "offers": config.get("offers") or {},
         "wallet": config.get("wallet") or {},
+        "gathering": gathering_report(platform, config.get("gathering", {}), player, clock, world, visible_places),
     }
 
 

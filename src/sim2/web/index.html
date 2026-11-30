@@ -6,7 +6,7 @@
   <meta name="description" content="sim2 游戏客户端">
   <title>sim2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2310181c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23c6a06b'/%3E%3Cpath d='M32 8Q34 30 52 32Q34 34 32 56Q30 34 12 32Q30 30 32 8Z' fill='%23f1d6a7'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/app.css?v=35">
+  <link rel="stylesheet" href="/app.css?v=36">
 </head>
 <body>
   <a class="skip-link" href="#game">跳到主要画面</a>
@@ -35,9 +35,14 @@
     <nav class="game-nav" aria-label="游戏画面">
       <button type="button" data-screen="scene" aria-controls="center-stage" aria-pressed="true">探索</button>
       <button id="holdings-nav" class="hidden" type="button" data-screen="holdings" aria-controls="holdings-screen" aria-pressed="false">产业</button>
+      <button id="handbook-nav" class="hidden" type="button" data-screen="handbook" aria-controls="handbook-screen" aria-pressed="false">行动手册</button>
       <button type="button" data-screen="character" aria-controls="character-screen" aria-pressed="false">角色</button>
       <button type="button" data-screen="journal" aria-controls="journal-screen" aria-pressed="false">纪事</button>
     </nav>
+    <section id="handbook-screen" aria-labelledby="handbook-title">
+      <header class="handbook-header"><h1 id="handbook-title">行动手册</h1><button id="handbook-back" class="text-button" type="button">回到现场</button></header>
+      <div id="handbook-feedback" class="action-feedback"></div>
+    </section>
     <section id="holdings-screen" class="holdings-screen" aria-labelledby="holdings-title">
       <header class="holdings-header panel">
         <div><h1 id="holdings-title"></h1><p id="holdings-summary"></p></div>
@@ -168,19 +173,31 @@
           <div id="scene-objects" class="scene-objects"></div>
         </div>
         <section id="opportunity-panel" class="opportunity-panel hidden" aria-labelledby="opportunity-title">
-          <p id="opportunity-stage" class="opportunity-stage hidden"></p>
-          <div class="opportunity-heading">
-            <h2 id="opportunity-title"></h2>
-            <span id="opportunity-deadline" class="opportunity-deadline"></span>
+          <div id="scene-feedback" class="action-feedback"></div>
+          <div id="pursuit-picker" class="hidden">
+            <h2 id="pursuit-question" tabindex="-1">今天想做什么？</h2>
+            <p>先挑个方向看看。选好具体行动，才会花时间。</p>
+            <div id="pursuit-switch" class="pursuit-switch" role="group" aria-label="今天想做什么"></div>
           </div>
-          <p id="opportunity-brief"></p>
-          <dl id="opportunity-metrics" class="venture-metrics opportunity-metrics hidden"></dl>
-          <div id="opportunity-choices" class="opportunity-choices"></div>
-          <p id="opportunity-blocker" class="opportunity-blocker hidden"></p>
-          <details id="opportunity-comparison" class="opportunity-comparison hidden">
-            <summary>比较买家与代班</summary>
-            <ul id="opportunity-comparison-list"></ul>
-          </details>
+          <div id="pursuit-trail" class="pursuit-trail hidden">
+            <strong id="pursuit-label"></strong>
+            <button id="change-pursuit" type="button">换个打算</button>
+          </div>
+          <div id="opportunity-decision">
+            <p id="opportunity-stage" class="opportunity-stage hidden"></p>
+            <div class="opportunity-heading">
+              <h2 id="opportunity-title" tabindex="-1"></h2>
+              <span id="opportunity-deadline" class="opportunity-deadline"></span>
+            </div>
+            <p id="opportunity-brief"></p>
+            <dl id="opportunity-metrics" class="venture-metrics opportunity-metrics hidden"></dl>
+            <div id="opportunity-choices" class="opportunity-choices"></div>
+            <div id="opportunity-blocker" class="opportunity-blocker hidden"></div>
+            <details id="opportunity-comparison" class="opportunity-comparison hidden">
+              <summary>比较买家与代班</summary>
+              <ul id="opportunity-comparison-list"></ul>
+            </details>
+          </div>
         </section>
         <div class="scene-footer">
           <section id="scene-moments" class="scene-moments hidden" aria-label="刚才这里发生的事"></section>
@@ -196,6 +213,8 @@
       </section>
 
 
+      <section id="neighborhood" class="panel neighborhood hidden" aria-label="铺面与集市"></section>
+
       <section id="task-panel" class="panel task-panel hidden" aria-live="polite">
         <div class="task-copy">
           <span class="eyebrow">正在执行</span>
@@ -209,11 +228,11 @@
         </div>
       </section>
 
-      <section id="result-beat" class="panel result-beat hidden" aria-live="polite">
+      <section id="result-beat" class="panel result-beat hidden" aria-live="polite" aria-labelledby="result-title" tabindex="-1">
         <div class="result-beat-mark" aria-hidden="true">✓</div>
         <div class="result-beat-copy">
           <div class="result-beat-heading">
-            <span class="eyebrow">上一拍</span>
+            <span class="eyebrow">上次行动结果</span>
             <span id="result-time" class="hint">—</span>
           </div>
           <strong id="result-title">—</strong>
@@ -233,7 +252,7 @@
         <button id="onboarding-action" class="button primary" type="button">去做</button>
       </section>
 
-      <section class="panel actions-panel">
+      <section id="action-catalog" class="panel actions-panel">
         <section id="action-guide" class="action-guide hidden" aria-labelledby="action-guide-title" tabindex="-1">
           <h2 id="action-guide-title">你想做什么？</h2>
           <div id="action-guide-groups" class="segmented" aria-label="按目的查看"></div>
@@ -341,7 +360,7 @@
   </main>
 
   <footer class="footer">
-    <span>sim2 · <span id="js-build">web-game-v35</span></span>
+    <span>sim2 · <span id="js-build">web-game-v36</span></span>
     <span id="last-update">尚未同步</span>
   </footer>
 
@@ -612,6 +631,6 @@
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <!-- bump ?v= whenever app.js/app.css changes so stale tabs refetch -->
-  <script type="module" src="/app.js?v=35"></script>
+  <script type="module" src="/app.js?v=36"></script>
 </body>
 </html>

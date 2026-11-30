@@ -1,5 +1,5 @@
 import { beginAction, selectedProvider, showGameScreen } from "./actions.js";
-import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
+import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, storageGet, storageSet, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
 
 
 export function renderTask() {
@@ -104,7 +104,8 @@ function guideLink(ref) {
     button.addEventListener("click", () => {
       state.guideGroup = entry.group;
       state.guideExpanded = true;
-      renderActionGuide();
+      if (state.view?.pursuits?.length && $("game").dataset.screen !== "handbook") showGameScreen("handbook");
+      else renderActionGuide();
       const row = $(`guide-${ref}`);
       row?.focus({ preventScroll: true });
       row?.scrollIntoView({ block: "center" });
@@ -119,10 +120,12 @@ function renderActionGuide() {
     const entries = guide.entries || [];
     const groups = [...new Set(entries.map(entry => entry.group))].map(key => [key, guide.groups[key]]);
     root.classList.toggle("hidden", !groups.length);
-    $("scene-guide").classList.toggle("hidden", !groups.length);
+    $("scene-guide").classList.toggle("hidden", !groups.length || Boolean(state.view?.pursuits?.length));
     if (!groups.length) return;
+    const actions = new Map((state.view?.actions || []).map(action => [action.ref, action]));
     if (!groups.some(([key]) => key === state.guideGroup)) {
-      state.guideGroup = groups[0][0];
+      const firstReady = entries.find(entry => !entry.done && actions.has(entry.ref));
+      state.guideGroup = firstReady?.group || groups[0][0];
       state.guideExpanded = false;
     }
     const groupRoot = $("action-guide-groups");
@@ -141,7 +144,6 @@ function renderActionGuide() {
       groupRoot.append(button);
     }
     const visible = entries.filter(entry => entry.group === state.guideGroup);
-    const actions = new Map((state.view?.actions || []).map(action => [action.ref, action]));
     const task = state.view?.active_task;
     const list = $("action-guide-list");
     list.replaceChildren();
@@ -225,6 +227,77 @@ function portfolioPlots(view) {
     return (ui.holdings?.plots || []).filter(plot => view?.holding_reports?.[plot.id]);
 }
 
+function pursuitKey() {
+    return JSON.stringify(["sim2.pursuit", state.entry?.instance_id, state.playerId]);
+}
+
+function currentPursuitId(view) {
+    const key = pursuitKey();
+    const saved = state.pursuit?.key === key ? state.pursuit.id : storageGet(key);
+    const pursuits = view?.pursuits || [];
+    if (saved === "" || pursuits.some(row => row.id === saved)) return saved;
+    return pursuits.find(row => row.preferred)?.id ?? (portfolioPlots(view).length ? "" : null);
+}
+
+export function openPursuitPicker() {
+    state.pursuitPicker = pursuitKey();
+    renderActions();
+    $("pursuit-question").focus({preventScroll: true});
+}
+
+export function placeActionFeedback() {
+    const scoped = Boolean(state.view?.pursuits?.length);
+    const handbook = $("game").dataset.screen === "handbook";
+    const destination = scoped ? $(handbook ? "handbook-feedback" : "scene-feedback") : $("center-stage");
+    const task = $("task-panel");
+    if (task.parentElement === destination) return;
+    if (scoped) destination.append(task, $("result-beat"));
+    else $("onboarding-card").before(task, $("result-beat"));
+}
+
+function renderPursuitSwitch(view, opportunity) {
+    const scoped = Boolean(view?.pursuits?.length);
+    const key = pursuitKey();
+    const active = scoped ? currentPursuitId(view) : null;
+    const choosing = scoped && opportunity && (state.pursuitPicker === key || active === null);
+    $("pursuit-picker").classList.toggle("hidden", !choosing);
+    $("pursuit-trail").classList.toggle("hidden", !scoped || !opportunity || choosing);
+    $("opportunity-decision").classList.toggle("hidden", !opportunity || choosing);
+    $("opportunity-panel").setAttribute("aria-labelledby",
+      choosing ? "pursuit-question" : opportunity ? "opportunity-title" : "task-name");
+    if (!scoped || !opportunity) return;
+    const business = uiConfig().venture?.pursuit_label || "镇上机会";
+    $("pursuit-label").textContent = view.pursuits.find(row => row.id === active)?.label || business;
+    if (!choosing) return;
+    const root = $("pursuit-switch");
+    const lead = view.goals?.find(goal => Object.hasOwn(uiConfig().spotlights || {}, goal.id));
+    const businessHint = portfolioPlots(view).map(plot => plot.name).join("、") || lead?.summary || uiConfig().venture?.purpose;
+    const directions = [{id: "", label: business, title: businessHint}, ...view.pursuits];
+    const available = new Map(view.actions.map(action => [action.ref, action.choice || action.name]));
+    const focusedId = root.contains(document.activeElement) ? document.activeElement.dataset.pursuit : null;
+    root.replaceChildren();
+    for (const row of directions) {
+      const button = el("button", "pursuit-option");
+      button.type = "button";
+      button.dataset.pursuit = row.id;
+      button.append(el("strong", "", row.label));
+      const nextAction = row.refs?.map(ref => available.get(ref)).find(Boolean);
+      const preview = nextAction ? row.preview || nextAction : row.title;
+      if (preview) button.append(el("small", "", resolveWorldTemplate(preview, view)));
+      const arrow = el("span", "pursuit-chevron", "›");
+      arrow.setAttribute("aria-hidden", "true");
+      button.append(arrow);
+      button.addEventListener("click", () => {
+        state.pursuit = {key, id: row.id};
+        state.pursuitPicker = null;
+        storageSet(key, row.id);
+        renderActions();
+        $("opportunity-title").focus({preventScroll: true});
+      });
+      root.append(button);
+      if (row.id === focusedId) button.focus({preventScroll: true});
+    }
+}
 
 export function activeOpportunity() {
     const view = state.view;
@@ -232,6 +305,16 @@ export function activeOpportunity() {
     const spotlights = uiConfig().spotlights || {};
     const venture = uiConfig().venture;
     const actions = new Map((view?.actions || []).map((action) => [action.ref, action]));
+    const pursuitId = view?.pursuits?.length ? currentPursuitId(view) : null;
+    const pursuit = view?.pursuits?.find(row => row.id === pursuitId);
+    if (pursuit) {
+      const choices = pursuit.refs.map(ref => actions.get(ref)).filter(Boolean);
+      const blocked = (view.unavailable_actions || []).filter(row => pursuit.refs.includes(row.ref) && !actions.has(row.ref));
+      return {
+        goal: {id: pursuit.id, label: pursuit.title, summary: resolveWorldTemplate(pursuit.text, view)},
+        choices, presentation: {pursuit: true, blocked},
+      };
+    }
     const here = view?.location?.id;
     const plots = portfolioPlots(view);
     const goals = [...(view?.goals || [])];
@@ -253,6 +336,9 @@ export function activeOpportunity() {
         presentation.locations?.includes(plot.location) && view.holding_reports[plot.id]?.notes?.length);
       if (!report && presentation.locations && presentation.blocker) return { goal, choices, presentation };
       if (!report && venture && presentation.blocker && !blocked) blocked = { goal, choices, presentation };
+    }
+    if (!blocked && view?.pursuits?.length) {
+      return {goal: {label: venture?.portfolio_title || "镇上机会", summary: venture?.purpose || ""}, choices: [], presentation: {}};
     }
     return blocked;
 }
@@ -371,7 +457,8 @@ function renderOpportunity(opportunity) {
       const footer = $("scene-resources").closest(".scene-footer");
       if (panel.parentElement !== footer.parentElement) footer.before(panel);
     }
-    panel.classList.toggle("hidden", !opportunity);
+    panel.classList.toggle("hidden", !opportunity && !state.view?.pursuits?.length);
+    renderPursuitSwitch(state.view, opportunity);
     const list = $("opportunity-choices");
     const blocker = $("opportunity-blocker");
     const comparison = $("opportunity-comparison");
@@ -391,7 +478,22 @@ function renderOpportunity(opportunity) {
     const offers = state.view.street_scene?.offers || {};
     const brief = $("opportunity-brief");
     brief.textContent = goal.summary;
-    brief.classList.toggle("hidden", choices.length > 0 && choices.every(action => offers[action.ref]?.message));
+    brief.classList.toggle("hidden", !presentation.pursuit && choices.length > 0 && choices.every(action => offers[action.ref]?.message));
+    if (presentation.pursuit) {
+      const reasons = presentation.blocked.map(row => {
+        const reason = (row.reasons || []).map(humanizeReason).find(Boolean);
+        return reason ? `${row.label} · ${reason}` : "";
+      }).filter(Boolean);
+      if (reasons.length) {
+        const details = el("details", "pursuit-limits");
+        details.open = !choices.length || (blocker.dataset.goal === goal.label && Boolean(blocker.querySelector("details")?.open));
+        blocker.dataset.goal = goal.label;
+        details.append(el("summary", "", "还需要准备的事"));
+        for (const reason of reasons) details.append(el("p", "", reason));
+        blocker.replaceChildren(details);
+        blocker.classList.remove("hidden");
+      }
+    }
     if (!choices.length && presentation.blocker) {
       blocker.textContent = goal.missing_requirements?.[0] || presentation.blocker;
       blocker.classList.remove("hidden");
@@ -428,7 +530,7 @@ function renderOpportunity(opportunity) {
       }
       const head = el("span", "opportunity-choice-head");
       head.append(el("strong", "", title));
-      head.append(el("span", "opportunity-arrow", "→"));
+      head.append(el("span", "opportunity-arrow", state.view.pursuits?.length ? "开始" : "→"));
       head.lastChild.setAttribute("aria-hidden", "true");
       button.append(head);
       if (offer?.message) button.append(el("span", "street-offer-message", offer.message));
@@ -444,9 +546,22 @@ function renderOpportunity(opportunity) {
 
 export function renderActions() {
     const view = state.view;
+    const scoped = Boolean(view?.pursuits?.length);
+    $("game").classList.toggle("pursuit-world", scoped);
+    $("handbook-nav").classList.toggle("hidden", !scoped);
+    if (!scoped && $("game").dataset.screen === "handbook") showGameScreen("scene");
+    const catalog = $("action-catalog");
+    if (scoped && catalog.parentElement !== $("handbook-screen")) $("handbook-screen").append(catalog);
+    if (!scoped && catalog.parentElement !== $("center-stage")) $("intention-panel").before(catalog);
+    $("action-guide-title").textContent = scoped ? "按目的查找" : "你想做什么？";
+    placeActionFeedback();
     const actions = Array.isArray(view?.actions) ? view.actions : [];
     const opportunity = activeOpportunity();
     renderOpportunity(opportunity);
+    if (scoped && $("game").dataset.screen !== "handbook") {
+      $("scene-guide").classList.add("hidden");
+      return;
+    }
     renderActionGuide();
     const filterRoot = $("action-filters");
     const present = new Set(actions.map(actionCategory));
@@ -483,7 +598,7 @@ export function renderActions() {
 
     const grid = $("action-grid");
     grid.replaceChildren();
-    const rest = filtered.filter((action) => action !== featured && !opportunity?.choices.includes(action));
+    const rest = filtered.filter((action) => action !== featured && (scoped || !opportunity?.choices.includes(action)));
     if (!actions.length) {
       grid.append(el("div", "inventory-empty", "现在没有平台认可的行动；可以在地图上换一个地点。"));
     } else if (!rest.length && !featured) {
@@ -652,7 +767,8 @@ export function renderResultBeat() {
     panel.querySelector(".result-beat-mark").textContent = failed ? "!" : "✓";
     $("result-time").textContent = formatMinute(outcome.world_minute);
     const expectedSummary = String(outcome.outcome?.expected?.summary || "");
-    $("result-title").textContent = (expectedSummary && expectedSummary.length <= 24 ? expectedSummary : "")
+    $("result-title").textContent = (state.view.pursuits?.length && outcome.behavior_choice)
+      || (expectedSummary && expectedSummary.length <= 24 ? expectedSummary : "")
       || outcome.behavior_choice
       || expectedSummary
       || outcome.behavior_id
@@ -701,6 +817,10 @@ export function renderResultBeat() {
 export function renderMobileActionBar() {
     const bar = $("mobile-action-bar");
     if (!bar) return;
+    if (state.view?.pursuits?.length) {
+      bar.classList.add("hidden");
+      return;
+    }
     const task = state.view?.active_task || {};
     const taskActive = Boolean(task.bt || task.action);
     const opportunity = activeOpportunity();

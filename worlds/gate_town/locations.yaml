@@ -189,6 +189,18 @@ resources:
   name: 铺面备货班席位
   location_id: gate_shop_plot
   initial_state: {location_id: gate_shop_plot, quantity: 1}
+- id: hefeng_deposit
+  name: 何风包饭托款
+  location_id: gate_shop_plot
+  initial_state: {location_id: gate_shop_plot, quantity: 0}
+- id: fair_counter
+  name: 赶集交割席位
+  location_id: gate_square
+  initial_state: {location_id: gate_square, quantity: 1}
+- id: shed_tools
+  name: 北棚修具柜
+  location_id: north_shed
+  initial_state: {location_id: north_shed, quantity: 0}
 - id: plot_checkout
   name: 门前铺面收银位
   location_id: gate_shop_plot

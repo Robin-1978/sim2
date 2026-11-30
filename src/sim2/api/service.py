@@ -16,7 +16,7 @@ from .action_guide import build_action_guide
 from .authoring import AuthoringService
 from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
-from .scene_life import city_watch, scene_people, street_scene
+from .scene_life import city_watch, player_pursuits, scene_people, street_scene
 from .timeline import build_timeline, chronicle_event_types
 
 
@@ -585,8 +585,9 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     rules = platform.store.repositories.metadata.get("rules", {}) or {}
     world_properties = platform.store.repositories.metadata.get("world_properties", {}) or {}
     ui_settings = dict(setting.get("ui") or {})
+    pursuits = player_pursuits(platform, ui_settings.pop("pursuits", {}), agent, world_properties)
     street_config = ui_settings.pop("street_scene", {})
-    street_view = street_scene(platform, agent, current_id, decision.get("world_time") or {}, world_properties, street_config)
+    street_view = street_scene(platform, agent, current_id, decision.get("world_time") or {}, world_properties, street_config, nodes)
     guide_config = ui_settings.pop("action_guide", {})
     if ui_settings.get("city_watch") and current_id:
         nearby = platform.store.repositories.entities.entities_at_location(current_id)
@@ -736,10 +737,14 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         ref for goal in goals for key in ("ready_behavior_refs", "support_behavior_refs")
         for ref in goal.get(key, [])
     }
-    visible_refs = holding_refs | goal_refs | guide_refs | request_refs
+    pursuit_refs = {ref for pursuit in pursuits for ref in pursuit["refs"]}
+    stalls = street_view.get("gathering", {}).get("stalls", [])
+    fair_refs = {stall[key] for stall in stalls for key in ("ref", "source")}
+    diagnostic_refs = holding_refs | pursuit_refs | fair_refs
+    visible_refs = diagnostic_refs | goal_refs | guide_refs | request_refs
     visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in visible_refs]
     visible_unavailable = unavailable_actions[:24] + [
-        row for row in unavailable_actions[24:] if row["ref"] in holding_refs
+        row for row in unavailable_actions[24:] if row["ref"] in diagnostic_refs
     ]
     return {
         "status": "ok",
@@ -754,6 +759,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "needs": decision.get("needs", {}),
         "capabilities": capabilities,
         "goals": goals,
+        "pursuits": pursuits,
         "chapter": _player_chapter(platform, player_id),
         "onboarding": _onboarding_step(platform, agent),
         "onboarding_checklist": _onboarding_checklist(platform, agent),

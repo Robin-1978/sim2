@@ -719,7 +719,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
         "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
         "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
     ).fetchone()
-    assert (explicit, bindings) == (17, 186)
+    assert (explicit, bindings) == (17, 203)
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
         context = town.platform.decision_view(agent)
         prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)

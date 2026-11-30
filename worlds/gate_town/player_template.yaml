@@ -4,6 +4,12 @@ controller: manual
 inventory: {coin: 600, meal: 1, water: 2, bed_ticket: 1}
 initial_state: {home_location: south_inn, profession: proprietor}
 initial_bt_ids:
+- shop_book
+- trade_fair_herbs
+- trade_fair_tools
+- fill_counter_pledge
+- return_counter_pledge
+- buy_fair_tool
 - town_market_trade
 - inn_operate
 - inn_fittings
@@ -35,6 +41,7 @@ initial_bt_ids:
 - collect_plot_medicine
 - prepare_waystation
 - rest_at_waystation
+- plant_herb_bed
 - gather_wild_herbs
 - hunt_reed_beast
 - hunt_ridge_beast

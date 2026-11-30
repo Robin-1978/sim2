@@ -1,4 +1,11 @@
 emergent_source_event_types:
+- town.fair_sale
+- town.supper_served
+- town.counter_pledged
+- town.counter_order_paid
+- town.supplier_changed
+- town.supply_review
+- town.herb_bed_planted
 - town.market_delivery
 - town.market_supply_used
 - research.completed
@@ -42,6 +49,14 @@ emergent_source_event_types:
 - definition.registered
 - story.beat.completed
 context_events:
+- town.fair_sale
+- town.supper_served
+- town.counter_pledged
+- town.counter_order_paid
+- town.supplier_changed
+- town.supply_review
+- town.herb_bed_planted
+- town.herb_bed_harvested
 - research.completed
 - town.inn_day_service
 - town.inn_craft_learned

@@ -349,3 +349,39 @@ def test_world_template_validates_action_catalog_resource_bindings():
     assert any("collect_coolant" in error and "docking_ring" in error and "reactor_bay" in error for error in errors)
     template["rules"]["action_catalogs"]["gather"][0]["location"] = "reactor_bay"
     assert validate_world_template(template) == {"valid": True, "errors": []}
+
+
+def test_pursuit_stage_checks_the_world_dsl_and_behavior_catalog():
+    template = orbital_template()
+    stage = {"title": "Inspect the relay", "text": "Follow up on the radiation storm.", "actions": ["stabilize_reactor"]}
+    pursuit = {"label": "Repair the station", "stages": [dict(stage, when="world.solar_flux > 0.5"), stage]}
+    template["world"].setdefault("ui", {})["pursuits"] = {"repair": pursuit}
+    assert validate_world_template(template)["valid"]
+    pursuit["stages"] = [dict(stage, when="world.missing_flux > 0", actions=["missing_behavior"], preview=123)]
+    errors = validate_world_template(template)["errors"]
+    assert any("fallback" in error for error in errors)
+    assert any("stage needs known behaviors" in error for error in errors)
+    assert any("stage preview must be text" in error for error in errors)
+    assert any("undeclared world property missing_flux" in error for error in errors)
+
+
+def test_gathering_and_shop_stations_validate_the_same_catalog_as_the_world():
+    template = orbital_template()
+    template["world"]["properties"].update(opens=100, closes=160, trades=0, last_sale=-1)
+    ui = template["world"].setdefault("ui", {})
+    stall = {"label": "Coolant", "offer": "1 crate", "ref": "stabilize_reactor", "source": "stabilize_reactor",
+             "closed": "Stored", "want": "world.solar_flux > 0", "last_property": "last_sale"}
+    ui["street_scene"] = {"places": {}, "gathering": {
+        "location": "reactor_bay", "title": "Shift exchange", "receipts": ["delivery.done"],
+        "start_property": "opens", "end_property": "closes", "count_property": "trades", "stalls": [stall],
+    }}
+    station = {"label": "Pump", "actions": ["stabilize_reactor"]}
+    ui["holdings"] = {"plots": [{"id": "bay", "stations": [station]}]}
+    assert validate_world_template(template)["valid"]
+    station["actions"] = ["missing"]
+    stall["want"] = "world.no_such_stock > 1"
+    template["world"]["properties"]["closes"] = 80
+    errors = validate_world_template(template)["errors"]
+    assert any("opening hours" in row for row in errors)
+    assert any("no_such_stock" in row for row in errors)
+    assert any("stations need" in row for row in errors)

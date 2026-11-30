@@ -3,7 +3,7 @@ import { unlockFromOwnerLink } from "./api.js";
 import { armSoundOnGesture, renderSoundButton, toggleSound } from "./audio.js";
 import { shareChapter } from "./celebration.js";
 import { $, OPERATOR_KEY, SOUND_KEY, icon, state, storageGet, toast } from "./core.js";
-import { renderActions, renderMobileActionBar, renderResultBeat, renderTask, renderTaskHint, renderVenture } from "./render_actions.js";
+import { openPursuitPicker, renderActions, renderMobileActionBar, renderResultBeat, renderTask, renderTaskHint, renderVenture } from "./render_actions.js";
 import { renderCharacter, renderClock } from "./render_character.js";
 import { closeLedger, openLedger, renderLedger } from "./render_ledger.js";
 import { openCreatePanel } from "./render_entry.js";
@@ -54,6 +54,11 @@ export function wireUi() {
     }
 
     $("open-holdings").addEventListener("click", () => showGameScreen("holdings"));
+    $("change-pursuit").addEventListener("click", openPursuitPicker);
+    $("handbook-back").addEventListener("click", () => {
+      showGameScreen("scene");
+      $("handbook-nav").focus({preventScroll: true});
+    });
     $("venture-world-mode").addEventListener("click", () => {
       openSettings();
       $("settings-provider").focus();

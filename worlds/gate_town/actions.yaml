@@ -3651,6 +3651,55 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
+- id: plant_herb_bed
+  version: 1
+  verb: work
+  description: 把两把野药分根，浇一壶水，在田埂上留一床母株
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - actor.state.location_id == 'reed_fields'
+  - world.herb_bed_planted == 0
+  duration: {minutes: 12}
+  costs: {reserve: {herb: 2, water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_property_set, property: herb_bed_planted, value: 1}
+  - {type: world_property_set, property: herb_bed_last_tended, value: clock.minute}
+  - {type: public_event, event: town.herb_bed_planted, summary: 两把野药在田埂扎下了根。许芥往后能在这里剪药。, data: {location_id: reed_fields}}
+  success: {condition: actor.alive, result: plant_herb_bed}
+  failure: {condition: actor.incapacitated or world.herb_bed_planted != 0, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: tend_herb_bed
+  version: 1
+  verb: work
+  description: 许芥剪下母株新叶，晒成两份公用药草
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == 'grower_xujie'
+  - actor.state.location_id == 'reed_fields'
+  - context.day_phase != 'night'
+  - world.herb_bed_planted == 1
+  - (world.herb_bed_harvests == 0 and context.world_minute >= world.herb_bed_last_tended + world.herb_bed_first_minutes) or (world.herb_bed_harvests > 0 and context.world_minute >= world.herb_bed_last_tended + world.herb_bed_regrow_minutes)
+  - world.herb_stock <= 18
+  duration: {minutes: 12}
+  costs: {reserve: {irrigation: 1, coop_cash: 20}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 20}
+  - {type: world_resource_delta, resource_id: herb_stock, delta: 2}
+  - {type: world_property_delta, property: herb_bed_harvests, delta: 1}
+  - {type: world_property_set, property: herb_bed_last_tended, value: clock.minute}
+  - {type: public_event, event: town.herb_bed_harvested, summary: 许芥在新药畦剪了一茬。两份草药已经晾好，合作社付了她二十分工钱。, data: {location_id: reed_fields, units: 2, paid: 20}}
+  success: {condition: actor.alive, result: tend_herb_bed}
+  failure: {condition: actor.incapacitated or world.herb_stock > 18, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
 - id: hunt_reed_beast
   version: 1
   verb: hunt
@@ -3767,6 +3816,7 @@ actions:
   costs: {reserve: {herb: 2, water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
   effects:
   - {type: inventory_add, item: medicine, quantity: 1}
+  - {type: public_event, event: town.field_medicine_brewed, summary: 两把药草配成一瓶随身疗剂。, data: {location_id: actor.state.location_id}}
   success: {condition: actor.alive, result: brew_field_medicine}
   failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
@@ -4822,7 +4872,7 @@ actions:
   - actor.state.location_id == "gate_shop_plot"
   - actor.id != world.plot_owner
   - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3)
-  - world.plot_meals >= 1
+  - world.plot_meals > world.plot_meal_floor
   - actor.inventory.coin >= world.meal_price
   - world.plot_checkout == 1
   duration:
@@ -5215,6 +5265,8 @@ actions:
     on_failure: {}
     refund: {}
   effects:
+  - {type: world_property_set, property: plot_communal_table, value: 0}
+  - {type: world_property_set, property: plot_meal_floor, value: 0}
   - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
   - type: world_property_set
     property: plot_capacity
@@ -5372,7 +5424,7 @@ actions:
 - id: hire_plot_manager
   version: 1
   verb: assign
-  description: 委托管事备货 · 每班 25 分工资
+  description: 委托管事备货 · 按实际班次结工钱
   parameters: {}
   preconditions:
   - actor.alive
@@ -5461,6 +5513,7 @@ actions:
   - world.plot_delegated == 0
   - world.plot_meals + world.plot_medicine == 0
   - world.plot_funds == 0
+  - world.hefeng_deposit == 0
   - world.plot_shift_slot == 1
   - actor.state.location_id == "gate_shop_plot"
   - world.plot_checkout == 1
@@ -5475,6 +5528,10 @@ actions:
     on_failure: {}
     refund: {}
   effects:
+  - {type: world_property_set, property: plot_staff_spent, value: 0}
+  - {type: world_property_set, property: plot_staff_limit, value: -1}
+  - {type: world_property_set, property: plot_communal_table, value: 0}
+  - {type: world_property_set, property: plot_meal_floor, value: 0}
   - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
   - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
   - type: world_property_set
@@ -5501,19 +5558,20 @@ actions:
 - id: manage_plot_meal
   version: 1
   verb: craft
-  description: 米照用铺面周转金备下一班
+  description: 厨工用铺面周转金备下一班
   parameters: {}
   preconditions:
   - actor.alive
-  - actor.id == "server_mizhao"
+  - actor.id == "server_mizhao" or actor.id == "cook_xunlian"
   - actor.state.stamina >= 40
   - actor.need.satiety >= 35
   - actor.need.hydration >= 35
   - world.plot_delegated == 1
   - world.plot_has_workbench == 1
   - world.plot_stage == 3
+  - world.plot_staff_limit < 0 or world.plot_staff_spent + 125 <= world.plot_staff_limit
   - world.plot_shift_slot == 1
-  - world.plot_customers > 0
+  - world.plot_customers > 0 or world.hefeng_deposit > 0 or world.plot_meal_floor > 0
   - world.plot_meals <= 1
   - world.plot_meals + 4 <= world.plot_capacity
   - world.plot_funds >= 125
@@ -5536,6 +5594,7 @@ actions:
     on_failure: {}
     refund: {}
   effects:
+  - {type: world_property_delta, property: plot_staff_spent, delta: 125}
   - type: world_resource_delta
     resource_id: kitchen_cash
     delta: 100
@@ -5553,7 +5612,7 @@ actions:
     delta: -12
   - type: public_event
     event: town.plot_shift_settled
-    summary: 米照备货验收，店账已经支付原料和工钱。
+    summary: 当班厨工交了四份饭，店账付清原料和工钱。
     data:
       location_id: gate_shop_plot
       goods: meal
@@ -5565,6 +5624,81 @@ actions:
     result: manage_plot_meal
   failure:
     condition: actor.incapacitated or world.plot_stage != 3 or world.plot_meals + 4 > world.plot_capacity
+    result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: manage_table_pot
+  version: 1
+  verb: craft
+  description: 给共食桌补一小锅温饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == "server_mizhao" or actor.id == "cook_xunlian"
+  - actor.state.stamina >= 40
+  - actor.need.satiety >= 35
+  - actor.need.hydration >= 35
+  - world.plot_delegated == 1
+  - world.plot_has_workbench == 1
+  - world.plot_stage == 3
+  - world.plot_staff_limit < 0 or world.plot_staff_spent + 65 <= world.plot_staff_limit
+  - world.plot_shift_slot == 1
+  - world.plot_customers > 0 or world.hefeng_deposit > 0 or world.plot_meal_floor > 0
+  - world.plot_communal_table == 1
+  - world.plot_meals >= 1 and world.plot_meals <= 2
+  - world.plot_meals + world.plot_medicine + 2 <= world.plot_capacity
+  - world.plot_funds >= 65
+  - world.kitchen_grain >= 1
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 1
+  - 2 * world.meal_price >= 65
+  - actor.state.location_id == "gate_shop_plot"
+  duration:
+    minutes: 16
+  costs:
+    reserve:
+      plot_shift_slot: 1
+      plot_funds: 65
+      kitchen_grain: 1
+      kitchen_fuel: 1
+      kitchen_water: 1
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_delta, property: plot_staff_spent, delta: 65}
+  - type: world_resource_delta
+    resource_id: kitchen_cash
+    delta: 45
+  - type: inventory_add
+    item: coin
+    quantity: 20
+  - type: world_resource_delta
+    resource_id: plot_meals
+    delta: 2
+  - type: world_resource_delta
+    resource_id: plot_shift_slot
+    delta: 1
+  - type: attribute_delta
+    attribute: stamina
+    delta: -8
+  - type: public_event
+    event: town.plot_shift_settled
+    summary: 当班厨工添了两份新饭，四十五分付给炊坊，二十分是工钱。
+    data:
+      location_id: gate_shop_plot
+      goods: meal
+      units: 2
+      paid: 65
+      wages: 20
+  success:
+    condition: actor.alive
+    result: manage_table_pot
+  failure:
+    condition: actor.incapacitated or world.plot_stage != 3 or world.plot_meals + world.plot_medicine + 2 > world.plot_capacity
     result: interrupted
   kind: atomic
   executor: effect_pipeline
@@ -5584,6 +5718,7 @@ actions:
   - world.plot_delegated == 1
   - world.plot_has_workbench == 1
   - world.plot_stage == 4
+  - world.plot_staff_limit < 0 or world.plot_staff_spent + 115 <= world.plot_staff_limit
   - world.plot_shift_slot == 1
   - world.plot_customers > 0
   - world.plot_medicine <= 1
@@ -5607,6 +5742,7 @@ actions:
     on_failure: {}
     refund: {}
   effects:
+  - {type: world_property_delta, property: plot_staff_spent, delta: 115}
   - type: world_resource_delta
     resource_id: clinic_cash
     delta: 90
@@ -7083,6 +7219,420 @@ actions:
   failure:
     condition: actor.incapacitated
     result: interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+
+- id: shop_book
+  version: 1
+  verb: trade
+  description: 在店里布置或写店规
+  parameters: {entry_id: string}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - actor.role == 'player'
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  duration: {minutes: 3}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: catalog_action, catalog: shop_book, entry: context.entry_id}
+  success: {condition: actor.alive, result: shop_book}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: bring_fair_herbs
+  version: 1
+  verb: trade
+  description: 许芥替合作社赶药集
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - actor.id == 'grower_xujie'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.clinic_herbs <= 6
+  - world.clinic_cash >= 50
+  - world.herb_bed_harvests > 0
+  - world.herb_stock >= 2
+  duration: {minutes: 5}
+  costs: {reserve: {fair_counter: 1, clinic_cash: 50, herb_stock: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: fair_counter, delta: 1}
+  - {type: world_resource_delta, resource_id: clinic_herbs, delta: 2}
+  - {type: world_resource_delta, resource_id: coop_cash, delta: 50}
+  - {type: world_property_set, property: fair_herbs_last, value: clock.minute}
+  - {type: world_property_delta, property: fair_today, delta: 1}
+  - {type: world_property_delta, property: fair_sales, delta: 1}
+  - {type: public_event, event: town.fair_sale, summary: 许芥把药仓的两份草药交给诊所，五十分记入合作社。, data: {location_id: gate_square, stall: herbs, units: 2}}
+  success: {condition: actor.alive, result: bring_fair_herbs}
+  failure: {condition: actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start or world.clinic_herbs > 6, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: trade_fair_herbs
+  version: 1
+  verb: trade
+  description: 给午集药摊两份野药 · 收 50 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - actor.role == 'player'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.clinic_herbs <= 6
+  - world.clinic_cash >= 50
+  - actor.inventory.herb >= 2
+  duration: {minutes: 5}
+  costs: {reserve: {fair_counter: 1, clinic_cash: 50, herb: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: fair_counter, delta: 1}
+  - {type: world_resource_delta, resource_id: clinic_herbs, delta: 2}
+  - {type: inventory_add, item: coin, quantity: 50}
+  - {type: world_property_set, property: fair_herbs_last, value: clock.minute}
+  - {type: world_property_delta, property: fair_today, delta: 1}
+  - {type: world_property_delta, property: fair_sales, delta: 1}
+  - {type: public_event, event: town.fair_sale, summary: 两份随身草药进了诊所药柜，药摊实付五十分。, data: {location_id: gate_square, stall: herbs, units: 2}}
+  success: {condition: actor.alive, result: trade_fair_herbs}
+  failure: {condition: actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start or world.clinic_herbs > 6, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: bring_fair_tools
+  version: 1
+  verb: trade
+  description: 唐真拿修具换北棚两袋矿
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - actor.id == 'workshop_master'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.workshop_tools >= 1
+  - world.workshop_ore <= 6
+  - world.shed_ore >= 2
+  - world.shed_tools < 4
+  duration: {minutes: 5}
+  costs: {reserve: {fair_counter: 1, workshop_tools: 1, shed_ore: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: fair_counter, delta: 1}
+  - {type: world_resource_delta, resource_id: workshop_ore, delta: 2}
+  - {type: world_resource_delta, resource_id: shed_tools, delta: 1}
+  - {type: world_property_set, property: fair_tools_last, value: clock.minute}
+  - {type: world_property_delta, property: fair_today, delta: 1}
+  - {type: world_property_delta, property: fair_sales, delta: 1}
+  - {type: public_event, event: town.fair_sale, summary: 唐真的修具送进北棚工具柜，两袋矿归旧站下一炉。, data: {location_id: gate_square, stall: tools, units: 2}}
+  success: {condition: actor.alive, result: bring_fair_tools}
+  failure: {condition: actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start or world.workshop_ore > 6 or world.shed_tools >= 4, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: trade_fair_tools
+  version: 1
+  verb: trade
+  description: 给唐真两袋矿 · 换一件修具
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - actor.role == 'player'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.workshop_tools >= 1
+  - world.workshop_ore <= 6
+  - actor.inventory.ore >= 2
+  duration: {minutes: 5}
+  costs: {reserve: {fair_counter: 1, workshop_tools: 1, ore: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: fair_counter, delta: 1}
+  - {type: world_resource_delta, resource_id: workshop_ore, delta: 2}
+  - {type: inventory_add, item: repair_kit, quantity: 1}
+  - {type: world_property_set, property: fair_tools_last, value: clock.minute}
+  - {type: world_property_delta, property: fair_today, delta: 1}
+  - {type: world_property_delta, property: fair_sales, delta: 1}
+  - {type: public_event, event: town.fair_sale, summary: 两袋随身矿料留给旧站，换来的一件修具收进行囊。, data: {location_id: gate_square, stall: tools, units: 2}}
+  success: {condition: actor.alive, result: trade_fair_tools}
+  failure: {condition: actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start or world.workshop_ore > 6, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: eat_at_plot_table
+  version: 1
+  verb: trade
+  description: 冯禾下夜班前坐下来吃一顿
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - actor.id == 'orderly_fenghe'
+  - actor.need.hydration >= 35 and actor.state.stamina >= 25
+  - world.plot_stage == 3
+  - world.plot_communal_table == 1
+  - world.plot_meals >= 1
+  - world.plot_checkout == 1
+  - actor.inventory.coin >= world.meal_price
+  - actor.need.satiety < 95
+  - context.minute_of_day >= 1020
+  - context.minute_of_day < 1260
+  - world.plot_evening_last < context.world_minute - context.minute_of_day + 1020
+  duration: {minutes: 8}
+  costs: {reserve: {plot_checkout: 1, plot_meals: 1, coin: world.meal_price}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+  - {type: resource_transfer, resource_id: plot_funds, source_item: coin, quantity: reserved}
+  - {type: need_delta, need: satiety, delta: 28}
+  - {type: world_property_delta, property: plot_customers, delta: 1}
+  - {type: world_property_set, property: plot_evening_last, value: clock.minute}
+  - {type: public_event, event: town.supper_served, summary: 冯禾在共食桌边吃了一份温饭，把当晚饭钱放进柜里。, data: {location_id: gate_shop_plot, paid: reserved.coin}}
+  success: {condition: actor.alive, result: eat_at_plot_table}
+  failure: {condition: actor.incapacitated or context.minute_of_day >= 1260 or world.plot_communal_table != 1, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: visit_empty_counter
+  version: 1
+  verb: trade
+  description: 何风上门问两份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - actor.id == 'host_hefeng'
+  - world.plot_stage == 3
+  - world.inn_food <= 4
+  - world.hefeng_deposit == 0
+  - context.minute_of_day >= 480
+  - context.minute_of_day < 1080
+  - world.hefeng_visit_last < context.world_minute - context.minute_of_day + 480
+  - world.plot_checkout == 1
+  - world.plot_meals < world.plot_meal_floor + 2
+  - world.hefeng_misses < 2
+  duration: {minutes: 3}
+  costs: {reserve: {plot_checkout: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+  - {type: world_property_delta, property: hefeng_misses, delta: 1}
+  - {type: world_property_set, property: hefeng_visit_last, value: clock.minute}
+  - {type: public_event, event: town.counter_missed, summary: 何风在柜台问两份饭，能卖的份数不够。他空手回南巷。, data: {location_id: gate_shop_plot}}
+  success: {condition: actor.alive, result: visit_empty_counter}
+  failure: {condition: actor.incapacitated or world.plot_meals >= world.plot_meal_floor + 2, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: take_counter_meals
+  version: 1
+  verb: trade
+  description: 何风从柜台买两份现饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - actor.id == 'host_hefeng'
+  - world.plot_stage == 3
+  - world.inn_food <= 4
+  - world.hefeng_deposit == 0
+  - context.minute_of_day >= 480
+  - context.minute_of_day < 1080
+  - world.hefeng_visit_last < context.world_minute - context.minute_of_day + 480
+  - world.plot_checkout == 1
+  - world.plot_meals >= world.plot_meal_floor + 2
+  - world.inn_cash >= 80
+  duration: {minutes: 4}
+  costs: {reserve: {plot_checkout: 1, plot_meals: 2, inn_cash: 80}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+  - {type: world_resource_delta, resource_id: plot_funds, delta: 80}
+  - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+  - {type: world_property_delta, property: plot_customers, delta: 1}
+  - {type: world_property_set, property: hefeng_misses, value: 0}
+  - {type: world_property_set, property: hefeng_visit_last, value: clock.minute}
+  - {type: world_property_set, property: hefeng_last_supplier, value: plot}
+  - {type: public_event, event: town.counter_order_paid, summary: 何风带两份温饭回南巷，八十分已进铺面钱柜。, data: {location_id: gate_shop_plot, buyer_id: host_hefeng, paid: 80}}
+  success: {condition: actor.alive, result: take_counter_meals}
+  failure: {condition: actor.incapacitated or world.inn_food > 4, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: review_supper_supply
+  version: 1
+  verb: trade
+  description: 何风接下南巷的议价差事
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - actor.id == 'host_hefeng'
+  - world.hefeng_misses >= 2
+  - world.hefeng_buyer == 0
+  duration: {minutes: 2}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: resident_controller_set, controller: llm}
+  - {type: world_property_set, property: hefeng_buyer, value: 1}
+  - {type: public_event, event: town.supply_review, summary: 两次空跑后，何风接下南巷的采购，预订还是另找货源由他拿主意。, data: {location_id: gate_shop_plot, resident: host_hefeng}}
+  success: {condition: actor.alive, result: review_supper_supply}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: pledge_counter_meals
+  version: 1
+  verb: trade
+  description: 何风押 80 分订下两份饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - actor.id == 'host_hefeng'
+  - world.hefeng_buyer == 1
+  - world.hefeng_misses >= 2
+  - world.hefeng_deposit == 0
+  - world.inn_food <= 4
+  - world.plot_stage == 3
+  - world.inn_cash >= 80
+  - world.plot_checkout == 1
+  duration: {minutes: 4}
+  costs: {reserve: {inn_cash: 80, plot_checkout: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+  - {type: world_resource_delta, resource_id: hefeng_deposit, delta: 80}
+  - {type: world_property_set, property: hefeng_misses, value: 0}
+  - {type: public_event, event: town.counter_pledged, summary: 何风留下八十分托款。两份饭交进南巷柜台后，货款才归店主。, data: {location_id: gate_shop_plot, paid: 80}}
+  success: {condition: actor.alive, result: pledge_counter_meals}
+  failure: {condition: actor.incapacitated or world.inn_food > 4, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: change_supper_supplier
+  version: 1
+  verb: trade
+  description: 何风换到河滩买现饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.id == 'host_hefeng'
+  - world.hefeng_buyer == 1
+  - world.hefeng_misses >= 2
+  - world.hefeng_deposit == 0
+  - world.inn_food <= 4
+  - world.kitchen_meals >= 2
+  - world.inn_cash >= 70
+  duration: {minutes: 5}
+  costs: {reserve: {inn_cash: 70, kitchen_meals: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: kitchen_cash, delta: 70}
+  - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+  - {type: world_property_set, property: hefeng_misses, value: 0}
+  - {type: world_property_set, property: hefeng_last_supplier, value: river}
+  - {type: public_event, event: town.supplier_changed, summary: 何风改从河滩拿走两份现饭，七十分付给了炊坊。, data: {location_id: river_kitchen, paid: 70}}
+  success: {condition: actor.alive, result: change_supper_supplier}
+  failure: {condition: actor.incapacitated or world.inn_food > 4, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: fill_counter_pledge
+  version: 1
+  verb: trade
+  description: 把何风预订的两份饭装进南巷柜台
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - world.plot_stage == 3
+  - world.hefeng_deposit == 80
+  - world.plot_checkout == 1
+  - (actor.role == 'player' and world.plot_owner == actor.id) or (actor.id == 'cook_xunlian' and world.plot_delegated == 1)
+  - world.plot_meals >= world.plot_meal_floor + 2
+  - world.inn_food <= 10
+  duration: {minutes: 5}
+  costs: {reserve: {hefeng_deposit: 80, plot_checkout: 1, plot_meals: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+  - {type: world_resource_delta, resource_id: plot_funds, delta: 80}
+  - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+  - {type: world_property_delta, property: plot_customers, delta: 1}
+  - {type: world_property_set, property: hefeng_misses, value: 0}
+  - {type: world_property_set, property: hefeng_last_supplier, value: plot}
+  - {type: relationship_delta, target_id: host_hefeng, direction: incoming, relation: trust, delta: 0.2, description: 何风拿到托款订下的两份饭，记得交给他的是谁。}
+  - {type: public_event, event: town.counter_order_paid, summary: 两份订饭归南巷，何风押下的八十分转进铺面钱柜。, data: {location_id: gate_shop_plot, buyer_id: host_hefeng, paid: 80}}
+  success: {condition: actor.alive, result: fill_counter_pledge}
+  failure: {condition: actor.incapacitated or world.inn_food > 10, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: return_counter_pledge
+  version: 1
+  verb: trade
+  description: 原款退回何风，保留柜上的饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_shop_plot'
+  - world.plot_stage == 3
+  - world.hefeng_deposit == 80
+  - world.plot_checkout == 1
+  - actor.role == 'player'
+  - world.plot_owner == actor.id
+  duration: {minutes: 3}
+  costs: {reserve: {hefeng_deposit: 80, plot_checkout: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+  - {type: world_resource_delta, resource_id: inn_cash, delta: 80}
+  - {type: world_property_set, property: hefeng_misses, value: 0}
+  - {type: world_property_set, property: hefeng_last_supplier, value: refunded}
+  - {type: public_event, event: town.counter_refunded, summary: 店主把八十分托款退回南巷，柜上的饭另作安排。, data: {location_id: gate_shop_plot, paid: 80}}
+  success: {condition: actor.alive, result: return_counter_pledge}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: buy_fair_tool
+  version: 1
+  verb: trade
+  description: 从北棚买赶集换回的修具 · 120 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - world.shed_tools >= 1
+  - actor.inventory.coin >= 120
+  duration: {minutes: 4}
+  costs: {reserve: {shed_tools: 1, coin: 120}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_resource_delta, resource_id: freight_cash, delta: 120}
+  - {type: inventory_add, item: repair_kit, quantity: 1}
+  - {type: public_event, event: town.fair_tool_used, summary: 北棚换来的修具卖给了需要它的街坊。, data: {location_id: north_shed, paid: 120}}
+  success: {condition: actor.alive, result: buy_fair_tool}
+  failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel

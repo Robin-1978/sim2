@@ -157,7 +157,9 @@ export function renderSceneWorldCover(theme = "harbor", locationId = "", useIllu
     if (!root) return;
     const worldId = state.world?.world_id || state.world?.title || "sim2";
     const location = state.view?.location;
-    const source = artPath(state.view?.ui?.scene_art?.[locationId])
+    const features = state.view?.ui?.feature_art || {};
+    const highlight = location?.id === locationId && state.view?.street_scene?.highlights?.find(row => features[row.visual]);
+    const source = artPath(features[highlight?.visual]) || artPath(state.view?.ui?.scene_art?.[locationId])
       || (location?.id === locationId ? artPath(location.artwork) : "");
     const cacheKey = `${worldId}|${theme}|${source}`;
     if (useIllustration && root.dataset.world === cacheKey) return;

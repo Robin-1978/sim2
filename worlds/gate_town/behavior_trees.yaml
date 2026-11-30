@@ -358,6 +358,222 @@ behavior_trees:
 
 binding_travel_action: travel_to
 behavior_bindings:
+- id: shop_book
+  version: 1
+  agent_label: 在店里布置或写店规
+  summary: 在店里布置或写店规
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.plot_owner == actor.id
+  - world.plot_stage >= 3
+  goal_tags: [trade]
+  catalog: shop_book
+  catalog_entry_checks: true
+  catalog_hint: 回自家铺子可摆桌、留饭或核准备货开支。
+  parameters: {entry_id: context.entry_id}
+  agent_parameters: {entry_id: {type: string, required: true, description: 选择当前可用的店内安排。}}
+- id: bring_fair_herbs
+  version: 1
+  agent_label: 许芥替合作社赶药集
+  summary: 许芥替合作社赶药集
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'grower_xujie'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.clinic_herbs <= 6
+  - world.clinic_cash >= 50
+  - world.herb_bed_harvests > 0
+  - world.herb_stock >= 2
+  at: gate_square
+  goal_tags: [trade]
+- id: trade_fair_herbs
+  version: 1
+  agent_label: 给午集药摊两份野药 · 收 50 分
+  summary: 给午集药摊两份野药 · 收 50 分
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.clinic_herbs <= 6
+  - world.clinic_cash >= 50
+  - actor.inventory.herb >= 2
+  at: gate_square
+  goal_tags: [trade]
+- id: bring_fair_tools
+  version: 1
+  agent_label: 唐真拿修具换北棚两袋矿
+  summary: 唐真拿修具换北棚两袋矿
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'workshop_master'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.workshop_tools >= 1
+  - world.workshop_ore <= 6
+  - world.shed_ore >= 2
+  - world.shed_tools < 4
+  at: gate_square
+  goal_tags: [trade]
+- id: trade_fair_tools
+  version: 1
+  agent_label: 给唐真两袋矿 · 换一件修具
+  summary: 给唐真两袋矿 · 换一件修具
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - context.minute_of_day >= world.fair_start
+  - context.minute_of_day < world.fair_end
+  - world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start
+  - world.fair_counter == 1
+  - world.workshop_tools >= 1
+  - world.workshop_ore <= 6
+  - actor.inventory.ore >= 2
+  at: gate_square
+  goal_tags: [trade]
+- id: eat_at_plot_table
+  version: 1
+  agent_label: 冯禾下夜班前坐下来吃一顿
+  summary: 冯禾下夜班前坐下来吃一顿
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'orderly_fenghe'
+  - actor.need.hydration >= 35 and actor.state.stamina >= 25
+  - world.plot_stage == 3
+  - world.plot_communal_table == 1
+  - world.plot_meals >= 1
+  - world.plot_checkout == 1
+  - actor.inventory.coin >= world.meal_price
+  - actor.need.satiety < 95
+  - context.minute_of_day >= 1020
+  - context.minute_of_day < 1260
+  - world.plot_evening_last < context.world_minute - context.minute_of_day + 1020
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: visit_empty_counter
+  version: 1
+  agent_label: 何风上门问两份饭
+  summary: 何风上门问两份饭
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.plot_stage == 3
+  - world.inn_food <= 4
+  - world.hefeng_deposit == 0
+  - context.minute_of_day >= 480
+  - context.minute_of_day < 1080
+  - world.hefeng_visit_last < context.world_minute - context.minute_of_day + 480
+  - world.plot_checkout == 1
+  - world.plot_meals < world.plot_meal_floor + 2
+  - world.hefeng_misses < 2
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: take_counter_meals
+  version: 1
+  agent_label: 何风从柜台买两份现饭
+  summary: 何风从柜台买两份现饭
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.plot_stage == 3
+  - world.inn_food <= 4
+  - world.hefeng_deposit == 0
+  - context.minute_of_day >= 480
+  - context.minute_of_day < 1080
+  - world.hefeng_visit_last < context.world_minute - context.minute_of_day + 480
+  - world.plot_checkout == 1
+  - world.plot_meals >= world.plot_meal_floor + 2
+  - world.inn_cash >= 80
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: review_supper_supply
+  version: 1
+  agent_label: 何风接下南巷的议价差事
+  summary: 何风接下南巷的议价差事
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.hefeng_misses >= 2
+  - world.hefeng_buyer == 0
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: pledge_counter_meals
+  version: 1
+  agent_label: 何风押 80 分订下两份饭
+  summary: 何风押 80 分订下两份饭
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.hefeng_buyer == 1
+  - world.hefeng_misses >= 2
+  - world.hefeng_deposit == 0
+  - world.inn_food <= 4
+  - world.plot_stage == 3
+  - world.inn_cash >= 80
+  - world.plot_checkout == 1
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: change_supper_supplier
+  version: 1
+  agent_label: 何风换到河滩买现饭
+  summary: 何风换到河滩买现饭
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'host_hefeng'
+  - world.hefeng_buyer == 1
+  - world.hefeng_misses >= 2
+  - world.hefeng_deposit == 0
+  - world.inn_food <= 4
+  - world.kitchen_meals >= 2
+  - world.inn_cash >= 70
+  at: river_kitchen
+  goal_tags: [trade]
+- id: fill_counter_pledge
+  version: 1
+  agent_label: 把何风预订的两份饭装进南巷柜台
+  summary: 把何风预订的两份饭装进南巷柜台
+  entry_conditions:
+  - actor.alive
+  - world.plot_stage == 3
+  - world.hefeng_deposit == 80
+  - world.plot_checkout == 1
+  - (actor.role == 'player' and world.plot_owner == actor.id) or (actor.id == 'cook_xunlian' and world.plot_delegated == 1)
+  - world.plot_meals >= world.plot_meal_floor + 2
+  - world.inn_food <= 10
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: return_counter_pledge
+  version: 1
+  agent_label: 原款退回何风，保留柜上的饭
+  summary: 原款退回何风，保留柜上的饭
+  entry_conditions:
+  - actor.alive
+  - world.plot_stage == 3
+  - world.hefeng_deposit == 80
+  - world.plot_checkout == 1
+  - actor.role == 'player'
+  - world.plot_owner == actor.id
+  at: gate_shop_plot
+  goal_tags: [trade]
+- id: buy_fair_tool
+  version: 1
+  agent_label: 从北棚买赶集换回的修具 · 120 分
+  summary: 从北棚买赶集换回的修具 · 120 分
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.shed_tools >= 1
+  - actor.inventory.coin >= 120
+  at: north_shed
+  goal_tags: [trade]
 - id: give_fenghe_supper
   version: 1
   agent_label: 把一份温饭递给冯禾
@@ -1949,6 +2165,26 @@ behavior_bindings:
   cooldown_minutes: 0
   goal_tags:
   - trade
+- id: plant_herb_bed
+  version: 1
+  agent_label: 给许芥留一床药根
+  summary: 在芦田种下随身两份药草，浇一份净水。以后许芥可以剪叶入仓。
+  entry_conditions: [actor.alive, actor.role == 'player', world.herb_bed_planted == 0, actor.inventory.herb >= 2, actor.inventory.water >= 1]
+  at: reed_fields
+  goal_tags: [building]
+- id: tend_herb_bed
+  version: 1
+  agent_label: 剪药叶，把母根留在土里
+  summary: 用一份灌溉水，剪两份草药入仓，由合作社付二十分工钱。
+  entry_conditions:
+  - actor.alive
+  - actor.id == 'grower_xujie'
+  - context.day_phase != 'night'
+  - world.herb_bed_planted == 1
+  - (world.herb_bed_harvests == 0 and context.world_minute >= world.herb_bed_last_tended + world.herb_bed_first_minutes) or (world.herb_bed_harvests > 0 and context.world_minute >= world.herb_bed_last_tended + world.herb_bed_regrow_minutes)
+  - world.irrigation >= 1 and world.coop_cash >= 20 and world.herb_stock <= 18
+  at: reed_fields
+  goal_tags: [gathering]
 - id: gather_wild_herbs
   version: 1
   agent_label: 采两份野生药草
@@ -2402,7 +2638,7 @@ behavior_bindings:
   - actor.alive
   - actor.id != world.plot_owner
   - ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3)
-  - world.plot_meals >= 1
+  - world.plot_meals > world.plot_meal_floor
   - actor.inventory.coin >= world.meal_price
   - (actor.role == "player" or actor.need.satiety < 55)
   - world.plot_checkout == 1
@@ -2573,7 +2809,7 @@ behavior_bindings:
   - trade
 - id: hire_plot_manager
   version: 1
-  agent_label: 委托管事备货 · 每班 25 分工资
+  agent_label: 委托管事备货 · 按实际班次结工钱
   entry_conditions:
   - actor.alive
   - actor.role == "player"
@@ -2607,6 +2843,7 @@ behavior_bindings:
   - world.plot_delegated == 0
   - world.plot_meals + world.plot_medicine == 0
   - world.plot_funds == 0
+  - world.hefeng_deposit == 0
   - world.plot_shift_slot == 1
   - world.plot_checkout == 1
   at: gate_shop_plot
@@ -2614,18 +2851,19 @@ behavior_bindings:
   - work
 - id: manage_plot_meal
   version: 1
-  agent_label: 米照用铺面周转金备下一班
+  agent_label: 厨工用铺面周转金备下一班
   entry_conditions:
   - actor.alive
-  - actor.id == "server_mizhao"
+  - actor.id == "server_mizhao" or actor.id == "cook_xunlian"
   - actor.state.stamina >= 40
   - actor.need.satiety >= 35
   - actor.need.hydration >= 35
   - world.plot_delegated == 1
   - world.plot_has_workbench == 1
   - world.plot_stage == 3
+  - world.plot_staff_limit < 0 or world.plot_staff_spent + 125 <= world.plot_staff_limit
   - world.plot_shift_slot == 1
-  - world.plot_customers > 0
+  - world.plot_customers > 0 or world.hefeng_deposit > 0 or world.plot_meal_floor > 0
   - world.plot_meals <= 1
   - world.plot_meals + 4 <= world.plot_capacity
   - world.plot_funds >= 125
@@ -2633,6 +2871,32 @@ behavior_bindings:
   - world.kitchen_fuel >= 1
   - world.kitchen_water >= 1
   - 4 * world.meal_price >= 125
+  at: gate_shop_plot
+  goal_tags:
+  - work
+- id: manage_table_pot
+  version: 1
+  agent_label: 给共食桌补一小锅温饭
+  entry_conditions:
+  - actor.alive
+  - actor.id == "server_mizhao" or actor.id == "cook_xunlian"
+  - actor.state.stamina >= 40
+  - actor.need.satiety >= 35
+  - actor.need.hydration >= 35
+  - world.plot_delegated == 1
+  - world.plot_has_workbench == 1
+  - world.plot_stage == 3
+  - world.plot_staff_limit < 0 or world.plot_staff_spent + 65 <= world.plot_staff_limit
+  - world.plot_shift_slot == 1
+  - world.plot_customers > 0 or world.hefeng_deposit > 0 or world.plot_meal_floor > 0
+  - world.plot_communal_table == 1
+  - world.plot_meals >= 1 and world.plot_meals <= 2
+  - world.plot_meals + world.plot_medicine + 2 <= world.plot_capacity
+  - world.plot_funds >= 65
+  - world.kitchen_grain >= 1
+  - world.kitchen_fuel >= 1
+  - world.kitchen_water >= 1
+  - 2 * world.meal_price >= 65
   at: gate_shop_plot
   goal_tags:
   - work
@@ -2648,6 +2912,7 @@ behavior_bindings:
   - world.plot_delegated == 1
   - world.plot_has_workbench == 1
   - world.plot_stage == 4
+  - world.plot_staff_limit < 0 or world.plot_staff_spent + 115 <= world.plot_staff_limit
   - world.plot_shift_slot == 1
   - world.plot_customers > 0
   - world.plot_medicine <= 1

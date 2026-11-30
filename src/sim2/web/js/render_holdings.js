@@ -372,7 +372,8 @@ export function renderHoldings() {
         if (plot.layout?.enabled_values.includes(view.world_properties?.[plot.opened])) {
             const room = el("ul", "holding-room");
             room.setAttribute("aria-label", "店铺平面布置");
-            const modules = view.world_properties?.[plot.layout.property] ? plot.layout.with_workbench : plot.layout.stock_only;
+            const modules = view.world_properties?.[plot.layout.alternate_property] ? plot.layout.alternate
+                : view.world_properties?.[plot.layout.property] ? plot.layout.with_workbench : plot.layout.stock_only;
             for (const module of modules) room.append(el("li", "", module));
             card.append(room);
         }

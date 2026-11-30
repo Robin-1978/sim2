@@ -7,7 +7,8 @@ from typing import Any
 
 
 _ACTION_PREFIX = re.compile(r"^Action .+? cannot start:\s*", re.IGNORECASE)
-_CHECK_PREFIX = re.compile(r"^(?:precondition (?:not met|failed)|condition failed):\s*", re.IGNORECASE)
+_CHECK_PREFIX = re.compile(r"^(?:precondition (?:not met|failed)|condition failed|catalog entry requirement not met):\s*", re.IGNORECASE)
+_RECOVERY = re.compile(r"^blocked after the last failed result \((.+)\); wait for a configured recovery event$")
 _LOCATION_TAG = re.compile(r"^location[. ]tag[. ]([\w -]+)$", re.IGNORECASE)
 _LOCATION_ID = re.compile(r"""^actor(?:\.state\.| state )(?:location_id|location id) == ['"]([^'"]+)['"]$""", re.IGNORECASE)
 _RESERVE = re.compile(r"^required (?:carried item|resource) (.+) is unavailable$", re.IGNORECASE)
@@ -33,6 +34,10 @@ def explain_requirement(
     world_properties: dict[str, Any] | None = None,
     world_labels: dict[str, dict[str, Any]] | None = None,
 ) -> str:
+    if blocked := _RECOVERY.fullmatch(reason):
+        detail = explain_requirement(blocked[1], locations, item_labels, hints, inventory=inventory,
+                                     world_properties=world_properties, world_labels=world_labels)
+        return detail if re.search(r"[\u4e00-\u9fff]", detail) else "上次行动中断，补货或设施变化后可重试。"
     unwrapped = _CHECK_PREFIX.sub("", _ACTION_PREFIX.sub("", reason.strip().removeprefix("Configured condition: "))).rstrip(".")
     if hint := hints.get(unwrapped):
         return hint

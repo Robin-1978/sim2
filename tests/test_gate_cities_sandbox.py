@@ -47,6 +47,8 @@ def test_player_sees_the_way_to_unlock_an_action() -> None:
     classified = "Action fit terminal cannot start: precondition not met: world.market_permit == 1"
     hints = {"world.market_permit == 1": "先登记建造许可"}
     assert explain_requirement(classified, places, {}, hints) == "先登记建造许可"
+    blocked = "blocked after the last failed result (required resource till is unavailable); wait for a configured recovery event"
+    assert explain_requirement(blocked, places, {}, {"required resource till is unavailable": "等这位客人结账。"}) == "等这位客人结账。"
 
 
 def test_goal_hints_describe_real_blockers_and_change_with_contract_state(tmp_path: Path) -> None:

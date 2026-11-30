@@ -122,6 +122,11 @@ def holding_reports(
                 done = platform.conditions.evaluate(step["when"], agent=player, world=world, context=clock)
             milestones.append({"label": step["label"], "done": done, "next": step.get("next", "")})
         reports[plot["id"]] = {"notes": notes[:3], "receipts": receipts, "milestones": milestones}
+        if plot.get("stations") and generic_player_travel_enabled(platform.store):
+            origin = player["initial_state"]["location_id"]
+            reports[plot["id"]]["return_travel"] = market_travel(
+                plot["location"], route_minutes(platform.store, origin, plot["location"], agent=player),
+            )
         if market := plot.get("market"):
             report = reports[plot["id"]]
             report["market"] = market_report(platform, market, player, world, clock, visible_places)

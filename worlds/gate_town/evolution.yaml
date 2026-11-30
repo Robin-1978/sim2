@@ -35,6 +35,19 @@ director:
     count: 2
     within: 2d
     targets: [place, social, verb, rule]
+  - id: supper_supply_terms
+    label: 南巷出现真实空跑和改约，查看留饭与预订是否需要新服务
+    events: [town.counter_missed, town.counter_pledged, town.supplier_changed]
+    count: 2
+    within: 2d
+    targets: [social, place, rule]
+  - id: fair_exchange
+    label: 午集已有两类实物交割，观察谁仍缺货或没有摊位
+    events: [town.fair_sale]
+    distinct_by: stall
+    count: 2
+    within: 2d
+    targets: [place, social]
   - id: local_market
     label: 柜台有真实客人或药材实际交割，可补齐工班、分货或供给入口
     events: [town.plot_sale, town.wild_goods_sold, town.game_cooked, town.inn_meal_sale, town.management_settled, town.inn_day_service, town.kitchen_tea_sale]
@@ -85,6 +98,14 @@ director:
   replan_on:
   - town.season_closed
   context_events:
+  - town.fair_sale
+  - town.supper_served
+  - town.counter_pledged
+  - town.counter_order_paid
+  - town.supplier_changed
+  - town.supply_review
+  - town.herb_bed_planted
+  - town.herb_bed_harvested
   - town.market_delivery
   - town.market_supply_used
   - research.completed
@@ -181,6 +202,13 @@ wakes:
   result: 引用停滞证据，尽量复用现有行动与岗位，补一项居民能实际使用的机会。证据不足时等待。
 - id: town_story
   'on':
+  - town.fair_sale
+  - town.supper_served
+  - town.counter_pledged
+  - town.counter_order_paid
+  - town.supplier_changed
+  - town.supply_review
+  - town.herb_bed_planted
   - town.market_delivery
   - research.completed
   - town.inn_day_service

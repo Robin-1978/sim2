@@ -138,3 +138,81 @@ def test_inn_packs_tea_and_a_real_hauler_uses_the_delivery(town):
     assert reopened["world_properties"]["shed_staff_tea"] == 0
     assert quotes(reopened, "inn")["tea_to_shed"]["status"] == "need_goods"
     assert cash_total(town) == 20000
+
+
+@pytest.mark.parametrize("choice", ["sell_wild_herbs", "brew_field_medicine", "plant_herb_bed"])
+def test_two_wild_herbs_can_be_income_medicine_or_a_living_bed(town, choice):
+    start(town, "gather_wild_herbs")
+    picked = finish(town)
+    stage = next(row for row in picked["pursuits"] if row["id"] == "herbs")
+    assert stage["title"] == "两把野药，根上还带着泥"
+    assert set(stage["refs"]) <= {row["ref"] for row in picked["actions"]}
+    assert picked["inventory"]["herb"] == 2
+    start(town, choice)
+    result = finish(town)
+    inventory = result["inventory"]
+    props = result["world_properties"]
+    assert inventory.get("herb", 0) == 0
+    assert inventory["coin"] == picked["inventory"]["coin"] + (50 if choice == "sell_wild_herbs" else 0)
+    assert inventory["water"] == picked["inventory"]["water"] - (choice != "sell_wild_herbs")
+    assert inventory.get("medicine", 0) == int(choice == "brew_field_medicine")
+    assert props["clinic_herbs"] == picked["world_properties"]["clinic_herbs"] + (2 if choice == "sell_wild_herbs" else 0)
+    assert props["herb_bed_planted"] == int(choice == "plant_herb_bed")
+    assert cash_total(town) == 20000
+    if choice != "plant_herb_bed":
+        assert result["street_scene"]["reaction"]["event_id"] > 0
+        return
+    assert any("母药畦" in row["label"] for row in result["street_scene"]["highlights"])
+    repo = town.platform.store.repositories
+    story_sources = {
+        event["event_type"]
+        for task in repo.evolution.ready_evolution_tasks() if task["role"] == "story"
+        for event in task["source_events"]
+    }
+    assert "town.herb_bed_planted" in story_sources
+    who = "grower_xujie"
+    stage_inn_actor(town, who, "reed_fields", rested=True)
+    coins = repo.entities.get_agent(who)["inventory"]["coin"]
+    assert "tend_herb_bed" in repo.entities.get_agent(who)["initial_bt_ids"]
+    # Immediately before maturity, even the named grower cannot take the shift.
+    first_cut = props["herb_bed_last_tended"] + props["herb_bed_first_minutes"]
+    with town.platform.store.transaction():
+        repo.metadata.set("world_minute", first_cut - 1)
+    intent = BehaviorIntent.from_json({"behavior_ref": "tend_herb_bed"}, actor_id=who)
+    assert town.platform.submit_behavior(intent)["status"] == "rejected"
+    for cut in range(1, 3):
+        with town.platform.store.transaction():
+            repo.metadata.set("world_minute", first_cut if cut == 1 else next_cut)
+        routine = BehaviorIntent.from_json({"behavior_ref": "resident_routine"}, actor_id=who)
+        assert town.platform.submit_behavior(routine, configured_routine=True)["status"] == "accepted"
+        harvested = finish(town, who)
+        world = harvested["world_properties"]
+        assert world["herb_bed_harvests"] == cut
+        assert world["herb_stock"] == props["herb_stock"] + 2 * cut
+        assert world["irrigation"] == props["irrigation"] - cut
+        assert world["coop_cash"] == props["coop_cash"] - 20 * cut
+        assert repo.entities.get_agent(who)["inventory"]["coin"] == coins + 20 * cut
+        assert town.platform.submit_behavior(intent)["status"] == "rejected"
+        next_cut = world["herb_bed_last_tended"] + world["herb_bed_regrow_minutes"]
+        assert harvested["street_scene"]["local_moments"][0]["actor"] == "许芥"
+    assert cash_total(town) == 20000
+
+
+def test_planting_returns_the_cuttings_if_the_bed_is_taken_mid_shift(town):
+    start(town, "gather_wild_herbs")
+    before = finish(town)
+    start(town, "plant_herb_bed")
+    store = town.platform.store
+    for _ in range(10):
+        if store.repositories.entities.get_agent(PLAYER)["initial_state"].get("active_action") == "plant_herb_bed":
+            break
+        town.platform.step()
+    reserved = town.player_view(PLAYER)["inventory"]
+    assert reserved.get("herb", 0) == 0 and reserved["water"] == before["inventory"]["water"] - 1
+    with store.transaction():
+        town.platform._services["tick"].set_world_property("herb_bed_planted", 1)
+    for _ in range(15):
+        town.platform.step()
+    after = town.player_view(PLAYER)
+    assert after["inventory"] == before["inventory"]
+    assert not store.repositories.events.recent_events_by_types(["town.herb_bed_planted"])

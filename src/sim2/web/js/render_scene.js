@@ -2,6 +2,7 @@ import { paintAvatar, renderSceneWorldCover } from "./art.js";
 import { applyAmbientProfile } from "./audio.js";
 import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldProperty, humanizeKey, state, toast, uiConfig } from "./core.js";
 import { openCharacter } from "./render_panels.js";
+import { renderNeighborhood } from "./render_neighborhood.js";
 import { showGameScreen } from "./actions.js";
 
 
@@ -71,6 +72,7 @@ export function renderScene() {
     const player = view.player || {};
     const streetScene = view.street_scene || {};
     const hasStreetScene = Boolean(streetScene.phase);
+    renderNeighborhood();
     const art = $("scene-art");
     $("center-stage").classList.toggle("street-scene-layout", hasStreetScene);
     art.dataset.light = hasStreetScene ? streetScene.phase : "";
@@ -78,25 +80,30 @@ export function renderScene() {
     art.dataset.scene = theme;
     renderSceneWorldCover(theme, location.id);
     if (state.soundOn && state.audio) applyAmbientProfile();
-    $("scene-title").textContent = location.name || player.location || "未知地点";
+    const properties = view.world_properties || {};
+    const holding = view.ui?.holdings?.plots?.find(plot => plot.location === location.id && properties[plot.opened]
+        && (!plot.owner_property || properties[plot.owner_property] === state.playerId));
+    const shopName = holding?.stations && properties[holding.name_property];
+    art.classList.toggle("owned-shop", Boolean(holding?.stations));
+    $("scene-title").textContent = shopName || location.name || player.location || "未知地点";
     $("scene-description").textContent = streetScene.description || location.description || "这里没有更多描述。";
     $("scene-eyebrow").textContent = hasStreetScene ? $("hud-time").textContent : (player.location_safe ? "安全地点" : "你在这里");
+    if (shopName) $("scene-eyebrow").textContent += " · " + location.name;
     const reaction = $("scene-reaction");
     reaction.textContent = streetScene.reaction?.text || "";
     reaction.classList.toggle("hidden", !reaction.textContent);
     const milestone = $("scene-milestone");
     milestone.replaceChildren();
     art.dataset.feature = streetScene.highlights?.find(highlight => highlight.visual)?.visual || "";
-    for (const highlight of streetScene.highlights || []) {
+    const highlights = streetScene.highlights || [];
+    const featured = holding?.stations ? highlights.filter(row => row.label !== shopName).slice(0, 1) : highlights;
+    for (const highlight of featured) {
       const item = el("div", "scene-milestone-entry");
       item.append(el("strong", "", highlight.label));
-      if (highlight.detail) item.append(el("span", "", highlight.detail));
+      if (!holding?.stations && highlight.detail) item.append(el("span", "", highlight.detail));
       milestone.append(item);
     }
-    const properties = view.world_properties || {};
-    const holding = view.ui?.holdings?.plots?.find(plot => plot.location === location.id && properties[plot.opened]
-        && (!plot.owner_property || properties[plot.owner_property] === state.playerId));
-    if (holding && (holding.room || reaction.textContent || milestone.childElementCount)) {
+    if (holding && !holding.stations && (holding.room || reaction.textContent || milestone.childElementCount)) {
       const link = el("button", "scene-holding-link", "查看这门生意 →");
       link.type = "button";
       link.addEventListener("click", () => {
@@ -104,6 +111,23 @@ export function renderScene() {
         showGameScreen("holdings");
       });
       milestone.append(link);
+    }
+    if (holding?.stations) {
+      for (const station of holding.stations) {
+        const findDrawer = () => Array.from($("neighborhood").querySelectorAll("details")).find(
+          item => item.dataset.drawer === holding.id + "-" + station.label);
+        if (!findDrawer()) continue;
+        const button = el("button", "scene-holding-link", station.label);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          const drawer = findDrawer();
+          if (!drawer) return;
+          drawer.open = true;
+          drawer.querySelector("summary").focus({preventScroll: true});
+          drawer.scrollIntoView({block: "nearest"});
+        });
+        milestone.append(button);
+      }
     }
     milestone.classList.toggle("hidden", !milestone.childElementCount);
     const peopleNearby = view.nearby_participants || [];
@@ -116,9 +140,8 @@ export function renderScene() {
       const witness = peopleNearby.find(person => person.id === recent.actor_id);
       const name = el("strong", "", recent.actor);
       if (witness?.can_talk) {
-        const button = el("button", "text-button", recent.actor);
+        const button = el("button", "text-button", `找${recent.actor}交谈`);
         button.type = "button";
-        button.setAttribute("aria-label", `找${recent.actor}交谈`);
         button.addEventListener("click", () => openCharacter(witness));
         name.replaceChildren(button);
       }
@@ -138,7 +161,7 @@ export function renderScene() {
         const text = el("span", "scene-person-copy");
         text.append(el("strong", "", resident.name), el("small", "",
           resident.personal_request?.invitation || resident.active_behavior_label || (resident.can_talk ? resident.role || "可以交谈" : "正在忙")));
-        button.append(text);
+        button.append(text, el("span", "scene-person-action", resident.can_talk ? "交谈" : "查看近况"));
         button.addEventListener("click", () => openCharacter(resident));
         encounter.append(button);
       }

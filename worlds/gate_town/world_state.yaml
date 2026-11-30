@@ -14,6 +14,25 @@ world_state:
     plot_delegated: 0
     plot_customers: 0
     plot_shift_slot: 1
+    plot_communal_table: 0
+    plot_meal_floor: 0
+    plot_staff_limit: -1
+    plot_staff_spent: 0
+    plot_evening_last: -1440
+    hefeng_visit_last: -1440
+    hefeng_buyer: 0
+    hefeng_last_supplier: none
+    hefeng_misses: 0
+    hefeng_deposit: 0
+    fair_start: 540
+    fair_end: 780
+    fair_window: 0
+    fair_sessions: 0
+    fair_sales: 0
+    fair_today: 0
+    fair_herbs_last: -1440
+    fair_tools_last: -1440
+    fair_counter: 1
     plot_checkout: 1
     plot_owned_since: 0
     cistern_built: 0
@@ -28,6 +47,11 @@ world_state:
     reed_beasts: 5
     ridge_beasts: 2
     wild_herbs: 6
+    herb_bed_planted: 0
+    herb_bed_last_tended: 0
+    herb_bed_harvests: 0
+    herb_bed_first_minutes: 90
+    herb_bed_regrow_minutes: 1440
     kitchen_game: 0
     freight_open: 0
     first_food: 0
@@ -112,6 +136,7 @@ world_state:
     fuel_stock: 6
     ore_seam: 16
     grove_ore: 0
+    shed_tools: 0
     shed_ore: 12
     kitchen_grain: 4
     kitchen_fuel: 2

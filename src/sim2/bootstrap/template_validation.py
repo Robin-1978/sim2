@@ -256,6 +256,8 @@ class _TemplateChecks:
             self.check_street_scene(ui["street_scene"])
         if isinstance(ui, dict) and "action_guide" in ui:
             self.check_action_guide(ui["action_guide"])
+        if isinstance(ui, dict) and "pursuits" in ui:
+            self.check_pursuits(ui["pursuits"])
         travel = self.rules.get("travel") or {}
         observed_routes = travel.get("observed_routes", []) if isinstance(travel, dict) else []
         if not isinstance(observed_routes, list):
@@ -342,6 +344,33 @@ class _TemplateChecks:
             if not isinstance(related, list) or any(not isinstance(key, str) or key not in entry_ids for key in related):
                 self.errors.append(f"action_guide {entry.get('behavior')} links to an unknown guide entry")
 
+    def check_pursuits(self, pursuits: Any) -> None:
+        if not isinstance(pursuits, dict):
+            self.errors.append("world.ui.pursuits must be a map")
+            return
+        for key, pursuit in pursuits.items():
+            owner = f"world.ui.pursuits.{key}"
+            if not isinstance(pursuit, dict) or not isinstance(pursuit.get("label"), str) or not pursuit["label"].strip():
+                self.errors.append(f"{owner} needs a label")
+                continue
+            self.check_expression(pursuit.get("prefer_when"), owner)
+            stages = pursuit.get("stages")
+            if not isinstance(stages, list) or not stages:
+                self.errors.append(f"{owner} needs stages")
+                continue
+            for index, stage in enumerate(stages):
+                if not isinstance(stage, dict) or not all(isinstance(stage.get(k), str) and stage[k].strip() for k in ("title", "text")):
+                    self.errors.append(f"{owner} stage needs a title and text")
+                    continue
+                if bool(stage.get("when")) != (index < len(stages) - 1):
+                    self.errors.append(f"{owner} needs conditional stages followed by a fallback")
+                if "preview" in stage and not isinstance(stage["preview"], str):
+                    self.errors.append(f"{owner} stage preview must be text")
+                self.check_expression(stage.get("when"), owner)
+                actions = stage.get("actions")
+                if not isinstance(actions, list) or not actions or any(not isinstance(a, str) or a not in self.behavior_ids for a in actions):
+                    self.errors.append(f"{owner} stage needs known behaviors")
+
     def check_personal_requests(self) -> None:
         conversations = self.rules.get("resident_conversations") or {}
         if not isinstance(conversations, dict):
@@ -380,6 +409,8 @@ class _TemplateChecks:
         if not isinstance(value, dict) or not isinstance(value.get("places"), dict):
             self.errors.append("world.ui.street_scene must declare a places object")
             return
+        if "gathering" in value:
+            self.check_gathering(value["gathering"])
         stock_ids = {str(resource.get("id")) for resource in self.collections["resources"]}
         if not isinstance(value.get("default_stocks", []), list) or any(
             not isinstance(stock, str) or stock not in stock_ids for stock in value.get("default_stocks", [])
@@ -456,6 +487,27 @@ class _TemplateChecks:
                     self.errors.append(f"visible location {location.get('id')} must connect to at least one route")
 
     # ------------------------------------------------- expressions and effects
+
+    def check_gathering(self, spec: Any) -> None:
+        label = "street_scene.gathering"
+        if (not isinstance(spec, dict) or not isinstance(spec.get("title"), str)
+            or not isinstance(spec.get("location"), str) or spec["location"] not in self.location_ids
+            or not isinstance(spec.get("receipts"), list) or not spec["receipts"]
+            or not all(isinstance(key, str) and key for key in spec["receipts"])
+            or not isinstance(spec.get("stalls"), list) or not spec["stalls"]):
+            self.errors.append(f"{label} needs a title, visible location, receipt types and stalls")
+            return
+        values = [self.world_properties.get(str(spec.get(key))) for key in ("start_property", "end_property", "count_property")]
+        if not all(type(v) is int for v in values) or not (0 <= values[0] < values[1] <= 1440 and values[2] >= 0):
+            self.errors.append(f"{label} needs valid opening hours and a nonnegative settlement count")
+        for stall in spec["stalls"]:
+            if (not isinstance(stall, dict) or not all(isinstance(stall.get(k), str) and stall[k].strip()
+                for k in ("ref", "source", "label", "offer", "closed", "want", "last_property"))
+                or stall["ref"] not in self.behavior_ids or stall["source"] not in self.behavior_ids
+                or type(self.world_properties.get(stall["last_property"])) is not int):
+                self.errors.append(f"{label} stall needs known behaviors, last settlement time, demand and labels")
+                continue
+            self.check_expression(stall["want"], f"{label} stall demand")
 
     def check_expression(self, expression: Any, owner: str, *, result_contract: bool = False) -> None:
         errors = self.errors
@@ -605,6 +657,14 @@ class _TemplateChecks:
             if not isinstance(plot, dict):
                 continue
             brief = plot.get("brief_actions", [])
+            stations = plot.get("stations", [])
+            if not isinstance(stations, list) or any(
+                not isinstance(row, dict) or not isinstance(row.get("label"), str)
+                or not isinstance(row.get("actions"), list) or not row["actions"]
+                or any(not isinstance(ref, str) or ref not in self.behavior_ids for ref in row["actions"])
+                for row in stations
+            ):
+                self.errors.append(f"holding {plot.get('id')} stations need labels and known behavior IDs")
             if not isinstance(brief, list) or any(not isinstance(ref, str) or ref not in self.behavior_ids for ref in brief):
                 self.errors.append(f"holding {plot.get('id')} brief_actions must list known behavior IDs")
             if "market" not in plot:

@@ -73,8 +73,10 @@ def test_gate_town_resume_shows_owned_businesses_and_an_affordable_next_step(tmp
             top_up = brief.get_by_role("button", name="补足荀莲", exact=False)
             pw.expect(top_up).to_be_enabled()
             pw.expect(top_up).to_contain_text("付 30 分")
-            pw.expect(page.locator("#mobile-primary-label")).to_have_text("手上的生意")
-            assert brief.bounding_box()["y"] < page.locator("#scene-art").bounding_box()["y"]
+            pw.expect(page.locator("#opportunity-title")).to_have_text("宋桥把挂招牌的位置留给了你")
+            pw.expect(page.locator("#change-pursuit")).to_be_visible()
+            pw.expect(page.locator("#mobile-action-bar")).to_be_hidden()
+            assert page.locator("#scene-art").bounding_box()["y"] < brief.bounding_box()["y"]
             brief.get_by_role("button", name="仅规则推进", exact=False).click()
             pw.expect(page.locator("#settings-provider")).to_be_visible()
             page.locator("#settings-close").click()
@@ -82,6 +84,96 @@ def test_gate_town_resume_shows_owned_businesses_and_an_affordable_next_step(tmp
             pw.expect(page.locator("#summary-stats")).to_contain_text("78 分", timeout=25000)
             brief.get_by_role("button", name="查看门前铺地").click()
             pw.expect(page.locator("#holdings-tabs button[aria-pressed='true']")).to_contain_text("门前铺地")
+        finally:
+            page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1366])
+def test_gate_town_can_spend_the_day_in_the_fields_without_opening_a_business(tmp_path, browser, width):
+    database = create_instance(WORLDS / "gate_town", "town-field-day", tmp_path)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=width < 500)
+        try:
+            page.goto(url)
+            page.locator("#entry-name").fill("青禾")
+            page.locator("#entry-submit").click()
+            switch = page.get_by_role("group", name="今天想做什么")
+            pw.expect(switch.get_by_role("button")).to_have_count(4, timeout=20000)
+            pw.expect(switch.get_by_role("button", name="沿田埂找药")).to_contain_text("也能种成药畦")
+            pw.expect(switch.get_by_role("button", name="进山打猎")).to_contain_text("也会受伤")
+            pw.expect(page.locator("#opportunity-choices")).to_be_hidden()
+            pw.expect(page.locator("#mobile-action-bar")).to_be_hidden()
+            clock = page.locator("#hud-time").inner_text()
+            wallet = page.locator("#summary-stats").inner_text()
+            switch.get_by_role("button", name="沿田埂找药").click()
+            pw.expect(page.locator("#hud-time")).to_have_text(clock)
+            assert page.locator("#summary-stats").inner_text() == wallet
+            pw.expect(page.locator("#opportunity-title")).to_be_focused()
+            choices = page.locator("#opportunity-choices")
+            choices.get_by_role("button", name="采两份野生药草", exact=False).click()
+            pw.expect(page.locator("#opportunity-title")).to_have_text("两把野药，根上还带着泥", timeout=30000)
+            pw.expect(choices.get_by_role("button")).to_have_count(3)
+            field_art = page.locator("#scene-world-cover img")
+            pw.expect(field_art).to_be_visible()
+            assert field_art.evaluate("img => img.decode().then(() => img.naturalWidth)") == 1280
+            receipt = page.locator("#scene-feedback #result-beat")
+            pw.expect(receipt).to_be_visible()
+            pw.expect(receipt.locator("#result-deltas")).to_contain_text("+2")
+            page.reload()
+            pw.expect(page.locator("#pursuit-label")).to_have_text("沿田埂找药")
+            pw.expect(switch).to_be_hidden()
+            page.get_by_role("button", name="行动手册", exact=True).click()
+            pw.expect(page.get_by_role("heading", name="行动手册")).to_be_visible()
+            pw.expect(page.locator("#handbook-feedback #result-deltas")).to_contain_text("+2")
+            page.get_by_role("button", name="回到现场").click()
+            pw.expect(receipt).to_be_visible()
+            choices.get_by_role("button", name="给许芥留一床药根", exact=False).click()
+            pw.expect(page.locator("#scene-reaction")).to_contain_text("空壶", timeout=30000)
+            pw.expect(page.locator("#opportunity-title")).to_contain_text("缓苗")
+            page.get_by_role("button", name="换个打算").click()
+            switch.get_by_role("button", name="进山打猎").click()
+            pw.expect(choices.get_by_role("button", name="追猎芦团兽", exact=False)).to_be_enabled()
+            page.get_by_role("button", name="换个打算").click()
+            switch.get_by_role("button", name="照看生意").click()
+            pw.expect(choices.get_by_role("button", name="跑一趟石湾矿单")).to_be_enabled()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        finally:
+            page.close()
+
+
+def test_gate_town_resume_an_interrupted_job_from_the_handbook(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-handbook-job", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "青禾")["status"] == "accepted"
+        store = service.platform.store
+        with store.transaction():
+            actor = store.repositories.entities.get_agent("hero")
+            actor["inventory"]["herb"] = 2
+            actor["initial_state"]["location_id"] = "reed_fields"
+            store.repositories.entities.update_agent("hero", actor)
+        assert service.player_act({"player_id": "hero", "behavior_ref": "behavior:plant_herb_bed"})["status"] == "accepted"
+        for _ in range(10):
+            if store.repositories.entities.get_agent("hero")["initial_state"].get("active_action") == "plant_herb_bed":
+                break
+            service.platform.step()
+        assert service.player_view("hero")["inventory"].get("herb", 0) == 0
+        with store.transaction():
+            service.platform._services["tick"].set_world_property("herb_bed_planted", 1)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 青禾").first.click()
+            pw.expect(page.locator("#scene-feedback #task-panel")).to_be_visible()
+            pw.expect(page.locator("#pursuit-question")).to_be_hidden()
+            page.get_by_role("button", name="行动手册", exact=True).click()
+            panel = page.locator("#handbook-feedback")
+            panel.get_by_role("button", name="推进到完成").click()
+            pw.expect(panel.locator("#result-detail")).to_contain_text("行动未完成", timeout=30000)
+            pw.expect(panel.locator("#task-panel")).to_be_hidden()
+            page.get_by_role("button", name="回到现场").click()
+            pw.expect(page.locator("#pursuit-question")).to_be_visible()
+            pw.expect(page.locator("#scene-feedback .failed")).to_be_visible()
         finally:
             page.close()
 
@@ -165,13 +257,16 @@ def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_pa
             page.locator("#entry-name").fill("林晚")
             page.locator("#entry-submit").click()
             choices = page.locator("#opportunity-choices")
+            page.get_by_role("group", name="今天想做什么").get_by_role("button", name="照看生意").click()
             food = choices.get_by_role("button", name="开半日炊坊并供上首班饭")
             pw.expect(food).to_be_enabled(timeout=20000)
             pw.expect(page.locator("#settings-provider")).to_have_value("offline")
             pw.expect(page.locator("#summary-stats")).to_contain_text("600 分")
             assert page.locator("#scene-art").bounding_box()["y"] < choices.bounding_box()["y"]
             pw.expect(page.locator("#scene-art")).to_have_attribute("data-light", "dawn")
-            page.locator("#scene-encounter").get_by_role("button", name="陆弦", exact=False).click()
+            encounter = page.locator("#scene-encounter").get_by_role("button", name="陆弦", exact=False)
+            pw.expect(encounter).to_contain_text("交谈")
+            encounter.click()
             pw.expect(page.locator("#character-controller")).to_have_text("居民 · 按行为规则行动")
             page.get_by_role("button", name="陆弦，镇上有什么事？").click()
             pw.expect(page.locator("#dialogue-list")).to_contain_text("我摊边夹了三张便条")
@@ -230,11 +325,16 @@ def test_gate_town_phone_explains_trade_and_construction_before_spending(tmp_pat
             page.locator("#entry-name").fill("林晚")
             page.locator("#entry-submit").click()
             guide = page.locator("#action-guide")
-            pw.expect(guide).to_be_visible(timeout=20000)
-            pw.expect(page.get_by_role("link", name="看买卖与工程")).to_be_visible()
+            pw.expect(guide).to_be_hidden()
+            pw.expect(page.locator("#action-guide-list > *")).to_have_count(0)
+            page.get_by_role("button", name="行动手册", exact=True).click(timeout=20000)
+            pw.expect(guide).to_be_visible()
             pw.expect(page.locator("#settings-provider option:checked")).to_contain_text("仅规则推进")
             pw.expect(page.locator("#provider-detail")).to_contain_text("居民仍会按规则生活和工作")
             pw.expect(guide.get_by_text("货差 +100 分（未计路费）")).to_be_visible()
+            guide.get_by_role("button", name="经营选择").click()
+            pw.expect(guide).to_contain_text("把一班生意交给荀莲")
+            pw.expect(guide).to_contain_text("先到北棚装第一车矿")
             guide.get_by_role("button", name="修建小镇").click()
             pw.expect(guide.get_by_text("芦田药圃 → 南巷诊所 · 修路前 17 分钟 → 修好后 8 分钟")).to_be_visible()
             pw.expect(guide.get_by_text("陆路 28 分钟 · 货门 9 分钟（25 分 / 单程）", exact=False)).to_be_visible()
@@ -774,5 +874,47 @@ def test_north_bridge_goal_shows_the_shortage_and_starts_preparation(tmp_path, b
             bridge.get_by_role("button", name="加固北栈桥货路").click()
             pw.expect(bridge).to_have_count(0, timeout=30000)
             assert page.evaluate("async () => (await import('/js/core.js')).state.view.world_properties.bridge_improved") == 1
+        finally:
+            page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1366])
+def test_shopkeeper_returns_from_the_fair_and_sets_a_real_supper_table(tmp_path, browser, width):
+    database = create_instance(WORLDS / "gate_town", "town-market-day", tmp_path)
+    with closing(ControlService(database)) as setup:
+        setup.enter_player("hero", "entrepreneur", "叶枫")
+        store = setup.platform.store
+        with store.transaction():
+            tick = setup.platform._services["tick"]
+            for key, value in {
+                "plot_owner": "hero", "plot_name": "灯下饭铺", "plot_stage": 3,
+                "plot_capacity": 6, "plot_has_workbench": 1,
+            }.items():
+                tick.set_world_property(key, value)
+            store.repositories.metadata.set("world_minute", 180)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=width < 500)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            panel = page.locator("#neighborhood")
+            panel.locator("summary").filter(has_text="门前午集").click()
+            pw.expect(panel).to_contain_text("正在赶集")
+            pw.expect(panel).to_contain_text("两袋矿换一件修具")
+            panel.get_by_role("button", name="回灯下饭铺").click()
+            pw.expect(page.locator("#scene-title")).to_have_text("灯下饭铺", timeout=35000)
+            pw.expect(page.locator("#scene-world-cover img")).to_be_visible()
+            assert page.locator("#scene-world-cover img").evaluate("img => img.complete && img.naturalWidth > 0")
+            before_art = page.locator("#scene-world-cover img").get_attribute("src")
+            page.locator("#scene-art").get_by_role("button", name="门边的店簿").click()
+            panel.get_by_role("button", name="摆共食桌", exact=False).click()
+            pw.expect(page.locator("#scene-milestone")).to_contain_text("靠窗摆了一张共食桌", timeout=30000)
+            pw.expect(page.locator("#scene-world-cover img")).not_to_have_attribute("src", before_art)
+            panel.get_by_role("button", name="为夜班留两份饭").click()
+            pw.expect(panel).to_contain_text("给夜班留 2 份", timeout=30000)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert not errors
         finally:
             page.close()

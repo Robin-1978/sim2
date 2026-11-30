@@ -199,6 +199,8 @@ class PlayerViewV1(ProjectionModel):
     resident_count: int = 0
     city_watch: dict[str, Any] = Field(default_factory=dict)
     action_guide: dict[str, Any] = Field(default_factory=dict)
+    pursuits: list[dict[str, Any]] = Field(default_factory=list)
+    street_scene: dict[str, Any] = Field(default_factory=dict)
     holding_reports: dict[str, Any] = Field(default_factory=dict)
     recent_dialogue: list[dict[str, Any]] = Field(default_factory=list)
 

@@ -1,10 +1,11 @@
 import { request, write } from "./api.js";
 import { renderAll } from "./app.js";
 import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
-import { openActionDialog, renderActions, renderMobileActionBar, renderTask, renderVentureMode } from "./render_actions.js";
+import { openActionDialog, placeActionFeedback, renderActions, renderMobileActionBar, renderTask, renderVentureMode } from "./render_actions.js";
 import { maybeCelebrateEvents } from "./celebration.js";
 import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
 import { renderHoldings } from "./render_holdings.js";
+import { renderNeighborhood } from "./render_neighborhood.js";
 import { SKIP_EVENTS, bundleText, closeCharacter, closePlayerSheet, nearbyParticipants, parseBundle, personName, renderFeed, renderMap, showMapDialog, updateCharacterSheet } from "./render_panels.js";
 import { renderGoals } from "./render_world.js";
 
@@ -76,6 +77,8 @@ export function showGameScreen(name) {
       button.setAttribute("aria-pressed", String(button.dataset.screen === name));
     }
     if (name === "holdings") renderHoldings();
+    if (name === "handbook") renderActions();
+    else placeActionFeedback();
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
@@ -523,7 +526,9 @@ export async function submitAction(action, extra = {}, button = null) {
     if (!state.playerId || state.busy) return;
     state.busy = true;
     const label = action.choice || action.name || "行动";
-    const fromStreet = Boolean(state.view?.street_scene?.phase && button?.closest("#opportunity-panel"));
+    const fromOpportunity = Boolean(button?.closest("#opportunity-panel, #neighborhood"));
+    const screen = $("game").dataset.screen;
+    const inlineFeedback = state.view?.pursuits?.length && (fromOpportunity || screen === "handbook");
     await withPending(button, async () => {
       try {
         const result = await write(`/api/v1/player/${encodeURIComponent(state.playerId)}/actions`, {
@@ -538,12 +543,18 @@ export async function submitAction(action, extra = {}, button = null) {
         state.taskTotal = Math.max(1, Number(result.remaining_minutes || parseMinutes(action.time) || 1));
         toast(`已开始：${label}`, "ok");
         await loadView();
-        if (state.view?.active_task && window.matchMedia("(min-width: 861px)").matches) {
+        if (inlineFeedback && screen === $("game").dataset.screen && !$("task-panel").classList.contains("hidden")) {
+          $("task-panel").scrollIntoView({block: "nearest"});
+        } else if (!state.view?.pursuits?.length && state.view?.active_task && window.matchMedia("(min-width: 861px)").matches) {
           $("task-panel").scrollIntoView({ block: "center", behavior: "smooth" });
         }
         if (!state.runtime?.running) {
           await advanceTask(`${label}：`);
-          if (fromStreet && state.view?.last_action_outcome?.status === "completed"
+          if (inlineFeedback && screen === $("game").dataset.screen && document.activeElement === document.body
+              && !$("result-beat").classList.contains("hidden")) {
+            $("result-beat").focus({preventScroll: true});
+            $("result-beat").scrollIntoView({block: "nearest"});
+          } else if (!inlineFeedback && fromOpportunity && state.view?.street_scene?.phase && state.view?.last_action_outcome?.status === "completed"
               && $("game").dataset.screen === "scene") {
             $("scene-art").scrollIntoView({ block: "nearest" });
           }
@@ -552,6 +563,7 @@ export async function submitAction(action, extra = {}, button = null) {
         toast(describeError(error, "行动未提交"), "error", 6500);
       } finally {
         state.busy = false;
+        if (state.view) renderNeighborhood();
         renderTask();
         renderActions();
         renderGoals();
