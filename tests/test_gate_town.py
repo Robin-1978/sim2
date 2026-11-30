@@ -1510,6 +1510,9 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
     rest_event = events.recent_events_by_types(["town.waystation_used"])[0]
     assert completed["outcome_event_id"] == rest_event["event_id"]
     assert rest_event["actor_id"] == buyer
+    assert completed["registration_event_id"] == created["event_id"]
+    uses = events.events_by_ids(completed["use_event_ids"])
+    assert [(use["actor_id"], use["location_id"]) for use in uses] == [(PLAYER, place), (buyer, place)]
     adoption = events.recent_events_by_types(["director.plan.completed"])[0]
     assert adoption["outcome_event_id"] == rest_event["event_id"]
     assert next_plan["mainline"]["source_event_id"] == adoption["event_id"]

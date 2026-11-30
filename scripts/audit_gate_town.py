@@ -93,7 +93,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         (start, report.end_minute),
     ).fetchall()
     plans = [
-        {key: plan[key] for key in ("plan_id", "target_cell", "status", "outcome_event_id") if key in plan}
+        {key: plan[key] for key in ("plan_id", "target_cell", "status", "registration_event_id", "use_event_ids", "outcome_event_id", "closure_reason") if key in plan}
         for plan in (repo.metadata.get("season_plan_history") or {}).values()
         if plan.get("created_minute", 0) >= start or plan.get("completed_minute", 0) >= start
     ]

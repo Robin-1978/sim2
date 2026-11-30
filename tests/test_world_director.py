@@ -376,3 +376,32 @@ def test_llm_director_writes_the_same_plan_and_structural_task(tmp_path: Path) -
         assert "entity" not in provider.context.casefold()
     finally:
         platform.close()
+
+
+def test_plan_receipts_follow_the_place_that_residents_actually_adopt(tmp_path):
+    from sim2.world.growth_evidence import match_growth_evidence
+
+    platform = _town(tmp_path, "two-places")
+    try:
+        store = platform.store
+        events = store.repositories.events
+        first, second = [a["id"] for a in store.repositories.entities.list_agents()[:2]]
+        spec = [{"registered": [{"event": "site.opened", "key": ["site"], "label": "site"}],
+                 "used": [{"event": "site.used", "key": ["site"]}], "distinct_by": "actor_id", "minimum_uses": 2}]
+        plan = {"event_cursor": events.latest_event_id(), "created_minute": 1, "expires_minute": 30}
+        with store.transaction():
+            events.append_event("site.opened", None, 1, {"site": "旧桥"})
+            gate = events.append_event("site.opened", None, 2, {"site": "南门"})
+            visit = events.append_event("site.used", first, 3, {"site": "南门"})
+            events.append_event("site.used", first, 4, {"site": "南门"})
+        pending = match_growth_evidence(store, plan, spec)
+        assert (pending.subject, pending.registration, pending.first_use, pending.outcome) == ("南门", gate, visit, None)
+        with store.transaction():
+            events.append_event("site.used", second, 5, {"site": "旧桥"})
+            settled = events.append_event("site.used", second, 6, {"site": "南门"})
+        adopted = match_growth_evidence(store, plan, spec)
+        assert (adopted.subject, adopted.registration, adopted.use_event_ids, adopted.outcome) == (
+            "南门", gate, [visit, settled], settled,
+        )
+    finally:
+        platform.close()

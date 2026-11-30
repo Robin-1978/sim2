@@ -80,6 +80,9 @@ class DirectorRuntimeMixin:
                 metadata.set("season_plan", plan)
             if outcome_event:
                 plan.update(status="completed", completed_minute=minute, outcome_event_id=outcome_event)
+                if evidence:
+                    plan.update(registration_event_id=evidence.registration, first_use_event_id=evidence.first_use,
+                                use_event_ids=evidence.use_event_ids)
                 metadata.set("last_completed_season_plan", plan)
                 if plan.get("mainline", {}).get("gap_id"):
                     outcomes = store.repositories.events.events_by_ids([outcome_event])

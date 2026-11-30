@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
@@ -100,6 +100,7 @@ class GrowthEvidence:
     outcome: int | None = None
     first_use: int | None = None
     first_use_minute: int = 0
+    use_event_ids: list[int] = field(default_factory=list)
 
 
 def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
@@ -117,35 +118,42 @@ def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
              AND event_type IN (SELECT value FROM json_each(?)) ORDER BY event_id""",
         (plan.get("event_cursor", 0), plan["created_minute"], plan["expires_minute"], json.dumps(list(selectors))),
     )
-    evidence = GrowthEvidence()
-    registered: set[tuple] = set()
-    uses: dict[tuple, set] = {}
+    registered: dict[tuple, GrowthEvidence] = {}
+    witnesses: dict[tuple, set] = {}
+    first_used = None
     for row in rows:
         data = {**json.loads(row["data_json"]), "actor_id": row["actor_id"]}
-        new = []
+        new = {}
         for phase, index, selector in selectors[row["event_type"]]:
             key = _key(selector, data)
             if key is None:
                 continue
+            unit = (index, key)
             if phase == "registered":
-                new.append((index, key))
-                if evidence.registration is None:
-                    evidence.registration = row["event_id"]
-                    evidence.registered_minute = row["world_minute"]
-                    value = _field(data, selector.get("label", "summary"))
-                    evidence.subject = str(value) if isinstance(value, (str, int, float)) else ""
-            elif row["character_action"] and (index, key) in registered:
-                distinct = rules[index].get("distinct_by")
-                witness = _field(data, distinct) if distinct else row["event_id"]
-                if not isinstance(witness, (str, int, float)):
-                    continue
-                observed = uses.setdefault((index, key), set())
-                observed.add(witness)
-                if evidence.first_use is None:
-                    evidence.first_use = row["event_id"]
-                    evidence.first_use_minute = row["world_minute"]
-                if len(observed) >= rules[index].get("minimum_uses", 1):
-                    evidence.outcome = row["event_id"]
-                    return evidence
+                if unit not in registered and unit not in new:
+                    label = _field(data, selector.get("label", "summary"))
+                    new[unit] = GrowthEvidence(
+                        registration=row["event_id"], registered_minute=row["world_minute"],
+                        subject=str(label) if isinstance(label, (str, int, float)) else "",
+                    )
+                continue
+            if not row["character_action"] or unit not in registered:
+                continue
+            distinct = rules[index].get("distinct_by")
+            witness = _field(data, distinct) if distinct else row["event_id"]
+            observed = witnesses.setdefault(unit, set())
+            if not isinstance(witness, (str, int, float)) or witness in observed:
+                continue
+            observed.add(witness)
+            evidence = registered[unit]
+            evidence.use_event_ids.append(row["event_id"])
+            if evidence.first_use is None:
+                evidence.first_use = row["event_id"]
+                evidence.first_use_minute = row["world_minute"]
+            if first_used is None:
+                first_used = evidence
+            if len(observed) >= rules[index].get("minimum_uses", 1):
+                evidence.outcome = row["event_id"]
+                return evidence
         registered.update(new)
-    return evidence
+    return first_used or next(iter(registered.values()), GrowthEvidence())
