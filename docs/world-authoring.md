@@ -231,6 +231,11 @@ send a bearer token, or omit it for a local unauthenticated service. The
 support `quality` and WebP `output_compression` can receive those optional
 settings from the same file. Omit either option to use the provider's default.
 
+World authors can set `ui.portrait_style` in `setting.yaml` to a string of
+1–500 characters. For a new NPC portrait the worker passes that direction
+to Story and prepends it to the individual brief sent to the image backend.
+Scenes and worlds without a portrait direction use the configured backend style.
+
 While the worker is running, it looks at players' current public locations.
 A God-created site or NPC becomes eligible when a player is present there.
 The Story prompt uses public scene descriptions or the nearby NPC's name and

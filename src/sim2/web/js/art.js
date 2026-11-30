@@ -33,16 +33,17 @@ function artPath(value) {
       && /^\/(world-art|catalog-art\/[a-z][a-z0-9_]*)\/[0-9a-f]{64}\.webp$/.test(value) ? value : "";
 }
 
-const portraitGridSize = 6;
+const portraitCount = 36;
 
 export function paintAvatar(root, person) {
     const identity = person?.id || person?.name || "?";
     const name = person?.name || identity;
     const source = artPath(person?.portrait);
     const assigned = (state.world?.ui?.portrait_slots || state.view?.ui?.portrait_slots)?.[identity];
-    const count = portraitGridSize ** 2;
-    const tile = Number.isInteger(assigned) && assigned >= 0 && assigned < count ? assigned : hashString(identity) % count;
-    const key = JSON.stringify([identity, name, source, tile]);
+    const slot = Number.isInteger(assigned) && assigned >= 0 && assigned < portraitCount
+      ? assigned : hashString(identity) % portraitCount;
+    const defaultPortrait = "/portrait-" + String(slot).padStart(2, "0") + ".webp";
+    const key = JSON.stringify([identity, name, source, defaultPortrait]);
     if (root.dataset.portraitKey === key) return root;
     root.dataset.portraitKey = key;
     root.classList.add("game-avatar");
@@ -51,21 +52,12 @@ export function paintAvatar(root, person) {
     const image = document.createElement("img");
     image.alt = "";
     image.hidden = true;
-    function useDefault() {
-      image.className = "avatar-tile";
-      image.style.setProperty("--tile-zoom", portraitGridSize * 100 + "%");
-      image.style.left = `-${tile % portraitGridSize * 100}%`;
-      image.style.top = `-${Math.floor(tile / portraitGridSize) * 100}%`;
-      image.src = "/portrait-town.webp";
-    }
     image.addEventListener("load", () => { image.hidden = false; }, {once: true});
     root.append(image);
     if (source) {
-      image.addEventListener("error", useDefault, {once: true});
-      image.src = source;
-    } else {
-      useDefault();
+      image.addEventListener("error", () => { image.src = defaultPortrait; }, {once: true});
     }
+    image.src = source || defaultPortrait;
     return root;
 }
 

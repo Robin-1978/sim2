@@ -23,11 +23,24 @@ from sim2.bootstrap.service import create_instance, upgrade_instance, validate_c
 from sim2.llm.image_backend import ArtworkConfig, ImageBackend
 from sim2.persistence.store import WorldStore
 from sim2.platform.artwork import ArtworkWorker
+from sim2.api.web import web_asset
+from sim2.bootstrap.artwork import validate_webp
 
 
 WORLD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
 ART = "assets/dawn.webp"
 CAPE = "assets/lantern-cape.webp"
+
+
+def test_all_default_portraits_are_individually_served():
+    digests = set()
+    for slot in range(36):
+        path = f"/portrait-{slot:02d}.webp"
+        image, content_type = web_asset(path)
+        assert content_type == "image/webp"
+        assert validate_webp(path, image) == image
+        digests.add(hashlib.sha256(image).digest())
+    assert len(digests) == 36
 
 
 def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_path: Path, monkeypatch):
@@ -72,6 +85,11 @@ def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_p
             "initial_bt_ids": ["travel"]}})
         assert resident["status"] == "accepted", resident
         story = Story()
+        with worker_store.transaction():
+            meta = worker_store.repositories.metadata
+            setting = meta.setting()
+            setting.setdefault("ui", {})["portrait_style"] = "Clean anime contours and two cel shadows."
+            meta.set("setting", setting)
         worker = ArtworkWorker(worker_store, story, ImageBackend(ArtworkConfig.load(config_file), client))
         assert worker.process_next() == "idle"
         travel = next(action for action in control.player_view("hero")["actions"]
@@ -94,6 +112,8 @@ def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_p
         assert next(item for item in view["nearby_participants"] if item["id"] == resident["entity_id"])["portrait"] == url
         assert control.world_artwork(digest) == image
         assert len(story.contexts) == 2
+        assert "Clean anime contours" in story.contexts[1] and "Clean anime contours" not in story.contexts[0]
+        assert requests[1]["prompt"] == "Clean anime contours and two cel shadows.\nPortrait of a watchkeeper"
         assert requests[0] == requests[2]
         assert [call["size"] for call in requests] == ["1536x1024", "1024x1024", "1536x1024"]
     upgrade_instance(package, db)

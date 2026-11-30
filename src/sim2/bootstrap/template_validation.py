@@ -248,6 +248,10 @@ class _TemplateChecks:
     def check_locations(self) -> None:
         errors = self.errors
         ui = self.world.get("ui") if isinstance(self.world, dict) else None
+        if isinstance(ui, dict) and "portrait_style" in ui:
+            style = ui["portrait_style"]
+            if not isinstance(style, str) or not 0 < len(style.strip()) <= 500:
+                errors.append("world.ui.portrait_style needs 1 to 500 characters")
         scene_art = ui.get("scene_art") if isinstance(ui, dict) else None
         if isinstance(scene_art, dict):
             for location_id in scene_art:

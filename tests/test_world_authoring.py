@@ -393,12 +393,17 @@ def test_gathering_and_shop_stations_validate_the_same_catalog_as_the_world():
     assert sum("art_point" in row for row in errors) == 2
 
 
-def test_portrait_slots_require_a_resident_and_a_tile_in_the_shared_sheet():
+def test_portrait_settings_require_a_known_resident_slot_and_nonempty_style():
     template = orbital_template()
     ui = template["world"].setdefault("ui", {})
     actor = template["agents"][0]["id"]
     ui["portrait_slots"] = {actor: 35}
+    ui["portrait_style"] = "Japanese animation with two cel shadows."
     assert validate_world_template(template)["valid"]
+    for style in (False, "", "x" * 501):
+        ui["portrait_style"] = style
+        assert any("portrait_style" in msg for msg in validate_world_template(template)["errors"])
+    ui.pop("portrait_style")
     for slots in ({actor: 36}, {actor: True}, {"unknown": 0}):
         ui["portrait_slots"] = slots
         assert any("portrait_slots" in msg for msg in validate_world_template(template)["errors"])

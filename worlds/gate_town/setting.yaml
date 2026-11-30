@@ -11,6 +11,12 @@ calendar:
   - {id: night, start_minute: 1260, end_minute: 360}
 world_clock: {start_day: 1, start_minute: 380, season: 渡口季}
 ui:
+  portrait_style: >-
+    One original Japanese 2D anime life-sim portrait of an ordinary Chinese river-town resident.
+    Build the face around a specific everyday expression, with distinct anime eyes, a simple nose
+    and a clear hair silhouette. Use fine tapered lines, flat local colors and one or two crisp
+    cel shadows. Keep the whole hairstyle and shoulders inside the square on a simple two-tone
+    background. Express the job in a garment or small detail. Avoid realistic skin texture and hatching.
   portrait_slots:
     town_steward: 4
     workshop_master: 5

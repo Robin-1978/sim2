@@ -1022,10 +1022,10 @@ def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
             def portrait(selector):
                 image = page.locator(selector + " img").first
                 pw.expect(image).to_be_visible()
-                return image.evaluate("img => [img.src, img.style.left, img.style.top, img.naturalWidth]")
+                return image.evaluate("img => [new URL(img.src).pathname, img.naturalWidth, img.naturalHeight]")
 
             nearby = portrait("#scene-encounter .game-avatar")
-            assert nearby[3] > 0
+            assert nearby[0].startswith("/portrait-") and nearby[1:] == [448, 448]
             page.locator("#scene-encounter button").first.click()
             assert portrait("#character-avatar") == nearby
             for width in (1366, 390, 320):
