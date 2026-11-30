@@ -122,7 +122,7 @@ def route_distance(store: Any, origin_id: str | None, destination_id: str | None
 
 
 def _configured_travel_rules(store: Any) -> dict[str, Any]:
-    rules = store.repositories.metadata.get("rules", {}) or {}
+    rules = store.repositories.metadata.config_fields("rules", "travel")
     travel = rules.get("travel", {})
     return dict(travel) if isinstance(travel, dict) else {}
 
@@ -206,7 +206,7 @@ def travel_minutes_for_distance(store: Any, distance: float, *, agent: dict[str,
 
     if distance <= 0:
         return 0
-    rules = store.repositories.metadata.get("rules", {}) or {}
+    rules = store.repositories.metadata.config_fields("rules", "travel", "route_minutes_per_hop")
     travel = rules.get("travel")
     travel = travel if isinstance(travel, dict) else {}
     per_distance = travel.get("minutes_per_distance", rules.get("route_minutes_per_hop", 1))

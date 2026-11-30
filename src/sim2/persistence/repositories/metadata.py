@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from copy import deepcopy
+from typing import Any, Literal
 
 from ..store import json_dumps
 
@@ -18,6 +19,25 @@ class MetadataRepository:
 
     def __init__(self, store: Any) -> None:
         self.store = store
+        self._config_documents: dict[str, tuple[bytes, dict]] = {}
+
+    def config_fields(self, key: Literal["rules", "setting"], *names: str) -> dict[str, Any]:
+        """Read selected configuration fields from the current SQLite snapshot."""
+        with self.store._write_lock:
+            row = self.store.connection.execute(
+                "SELECT CAST(value AS BLOB) FROM instance_meta WHERE key=?", (key,)
+            ).fetchone()
+            if row is None:
+                return {}
+            raw = row[0]
+            cached = self._config_documents.get(key)
+            # Compare the persisted bytes on every read, including inside a transaction.
+            # A rollback or an edit through another connection then needs no invalidation.
+            if cached is None or cached[0] != raw:
+                value = json.loads(raw)
+                cached = self._config_documents[key] = (raw, value if isinstance(value, dict) else {})
+            document = cached[1]
+            return {name: deepcopy(document[name]) for name in names if name in document}
 
     def get(self, key: str, default: Any = None) -> Any:
         with self.store._write_lock:

@@ -36,3 +36,35 @@ def test_metadata_write_rolls_back_with_the_unit_of_work(tmp_path):
     finally:
         store.close()
 
+
+
+def test_selected_config_fields_follow_the_transaction_and_are_safe_to_mutate(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    store = WorldStore(tmp_path / "world.sqlite3")
+    try:
+        meta = store.repositories.metadata
+        assert meta.config_fields("rules", "travel") == {}
+        with store.transaction():
+            meta.set("rules", {"travel": {"speed": 1}, "legacy": None})
+        read = meta.config_fields("rules", "travel", "legacy", "missing")
+        assert read == {"travel": {"speed": 1}, "legacy": None}
+        read["travel"]["speed"] = 2
+        assert meta.config_fields("rules", "travel") == {"travel": {"speed": 1}}
+        with pytest.raises(RuntimeError):
+            with store.transaction():
+                meta.set("rules", {"travel": {"speed": 3}})
+                assert meta.config_fields("rules", "travel") == {"travel": {"speed": 3}}
+                raise RuntimeError("rollback")
+        assert meta.config_fields("rules", "travel") == {"travel": {"speed": 1}}
+        other = sqlite3.connect(store.db_path)
+        try:
+            with other:
+                other.execute("UPDATE instance_meta SET value=? WHERE key='rules'", ('{"travel":{"speed":4}}',))
+        finally:
+            other.close()
+        assert meta.config_fields("rules", "travel") == {"travel": {"speed": 4}}
+    finally:
+        store.close()

@@ -6,7 +6,7 @@ from typing import Any
 def world_time_view(store: Any, minute: int | None = None) -> dict[str, Any]:
     """Compile configured calendar time into one model/runtime projection."""
 
-    setting = store.repositories.metadata.get("setting", {}) or {}
+    setting = store.repositories.metadata.config_fields("setting", "calendar", "world_clock", "season")
     calendar = setting.get("calendar", {}) if isinstance(setting, dict) else {}
     day_minutes = max(1, int(calendar.get("minutes_per_day", 1440) or 1440))
     week_minutes = max(day_minutes, int(calendar.get("minutes_per_week", day_minutes * 7) or day_minutes * 7))
@@ -54,7 +54,7 @@ def configured_day_phase(setting: dict[str, Any], minute_of_day: int, *, day_min
 def minutes_until_next_day_phase(store: Any, minute: int | None = None, *, phase: str | None = None) -> int | None:
     """Return the next configured phase boundary in world minutes."""
 
-    setting = store.repositories.metadata.get("setting", {}) or {}
+    setting = store.repositories.metadata.config_fields("setting", "calendar")
     calendar = setting.get("calendar", {}) if isinstance(setting, dict) else {}
     phases = [
         item for item in (calendar.get("day_phases", []) or [])

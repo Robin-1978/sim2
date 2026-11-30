@@ -23,7 +23,7 @@ def calendar_context(store: Any, minute: int | None = None) -> dict[str, Any]:
 
 
 def conflict_context(store: Any, actor_id: str, participants: list[dict[str, Any]]) -> dict[str, Any]:
-    rules = store.repositories.metadata.get("rules", {}) or {}
+    rules = store.repositories.metadata.config_fields("rules", "conflict_relation_types")
     conflict_types = {str(item) for item in (rules.get("conflict_relation_types", ["conflict"]) or [])}
     participant_ids = {str(item.get("id")) for item in participants}
     for relation in store.repositories.entities.get_related_relationships(actor_id, limit=50):
@@ -103,7 +103,8 @@ def action_condition_context(
             "resource.available": amount > 0,
             "resource.here": resource_is_at_location(store, resource_id, location_id),
         })
-    context.update(configured_context_values(store.repositories.metadata.get("rules", {}) or {}, agent))
+    rules = store.repositories.metadata.config_fields("rules", "context_values", "context_resolvers", "item_groups")
+    context.update(configured_context_values(rules, agent))
     context.update(calendar_context(store, minute))
     context["last_action_result"] = state.get("last_action_result")
     for key, value in parameters.items():
