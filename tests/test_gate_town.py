@@ -1486,6 +1486,10 @@ def test_chef_can_deliver_her_own_surplus_or_bring_the_real_basket_back(town, pu
     assert person["initial_state"]["location_id"] == destination
     receipt, = repo.events.recent_events_by_types([event])
     assert (receipt["units"], receipt["actor_id"], receipt["location_id"]) == (4, actor, destination)
+    start(town, "travel", parameters={"location_id": destination})
+    scene = finish(town)["street_scene"]
+    assert any(moment["actor"] == "荀莲" and moment["event_id"] == receipt["event_id"]
+               for moment in scene["local_moments"])
     assert after["town_charter"] == 2 and cash_total(town) == 20000
 
 

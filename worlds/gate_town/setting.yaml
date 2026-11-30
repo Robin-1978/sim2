@@ -155,7 +155,7 @@ ui:
       - {label: 唐真的旧站寄售摊, art_point: [79, 49], offer: 两袋矿换一件修具, ref: trade_fair_tools, last_property: fair_tools_last, want: 'world.workshop_tools >= 1 and world.workshop_ore <= 6', closed: 旧站在等修具出炉，或这轮的矿已经够用。, source: load_own_ore}
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
     default_stocks: []
-    local_events: [town.housing_reserved, town.tenant_rested, town.charter_endorsed, town.fair_sale, town.supper_served, town.counter_missed, town.supply_review, town.counter_pledged, town.counter_order_paid, town.supplier_changed, town.herb_bed_harvested, town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used, town.court_shift_meal_taken, town.inn_counter_meal_taken]
+    local_events: [town.housing_reserved, town.tenant_rested, town.charter_endorsed, town.fair_sale, town.supper_served, town.counter_missed, town.supply_review, town.counter_pledged, town.counter_order_paid, town.supplier_changed, town.herb_bed_harvested, town.guest_arrived, town.relief_fulfilled, town.charter_meal_claimed, town.kitchen_relief_packed, town.kitchen_relief_delivered, town.kitchen_relief_returned, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used, town.court_shift_meal_taken, town.inn_counter_meal_taken]
     places:
       gate_square:
         host: grocer_luxian
@@ -1346,6 +1346,7 @@ ui:
   - town.charter_signed
   - town.shortage
   - town.relief_fulfilled
+  - town.kitchen_relief_delivered
   - town.housing_reserved
   - town.tenant_rested
   - town.apprenticed
@@ -1419,6 +1420,10 @@ ui:
       town.shortage: 水庭补给压力
       town.relief_replenished: 救济账获实拨
       town.relief_fulfilled: 有资金的公共口粮已入仓
+      town.charter_meal_claimed: 河滩有人按口粮约领饭
+      town.kitchen_relief_packed: 荀莲装好四份现饭
+      town.kitchen_relief_delivered: 荀莲把炊坊的饭送到了水庭
+      town.kitchen_relief_returned: 水庭满仓，原饭退回炊坊
       town.housing_reserved: 长租床已取得
       town.tenant_rested: 顾禾晚班后回长租床歇脚
       town.apprenticed: 旧站新学徒完成训练
