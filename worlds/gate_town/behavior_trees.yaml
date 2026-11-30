@@ -363,6 +363,36 @@ behavior_trees:
       - {type: action, action_id: claim_kitchen_surplus}
   cooldown_minutes: 0
   goal_tags: [food, recovery]
+- id: deliver_kitchen_relief
+  version: 1
+  agent_label: 把炊坊的应急饭送到水庭
+  summary: 公仓见底、镇账和合作社都凑不出一份饭款时，荀莲可从店里留足周转后的现饭中带四份去水庭。满仓就把饭带回炊坊。
+  entry_conditions:
+  - actor.alive and actor.state.profession == 'cook'
+  - >-
+    (actor.inventory.parcel_relief_meals >= 4 and (world.public_food <= 20 or world.kitchen_meals <= 20))
+    or (actor.inventory.parcel_relief_meals == 0 and world.town_charter != 1 and world.public_food <= 1 and world.relief_slot == 1 and world.kitchen_meals >= 12 and world.kitchen_cash >= 330
+    and world.relief_cash + max(0, world.public_cash - world.relief_town_float) < world.meal_price
+    and world.relief_cash + max(0, world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price) < world.meal_price)
+  nodes:
+  - type: selector
+    children:
+    - type: sequence
+      children:
+      - {type: condition, expression: actor.inventory.parcel_relief_meals >= 4 and world.public_food <= 20}
+      - {type: action, action_id: travel_to, parameters: {location_id: water_court}}
+      - {type: action, action_id: freight_receive, parameters: {kind: relief_meals}}
+    - type: sequence
+      children:
+      - {type: condition, expression: actor.inventory.parcel_relief_meals >= 4 and world.public_food > 20}
+      - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
+      - {type: action, action_id: freight_return, parameters: {kind: relief_meals}}
+    - type: sequence
+      children:
+      - {type: condition, expression: actor.inventory.parcel_relief_meals == 0}
+      - {type: action, action_id: travel_to, parameters: {location_id: river_kitchen}}
+      - {type: action, action_id: freight_load, parameters: {kind: relief_meals}}
+  goal_tags: [food, trade]
 - id: resident_routine
   version: 1
   agent_label: 居民日常排班

@@ -411,6 +411,7 @@ item_labels:
   meal_ticket: 首炉饭券
   wholesale_ore: 在途托管矿料
   tool_charge: 采集工具可用次数
+  parcel_relief_meals: 送水庭的现饭
   parcel_kitchen_grain: 在途炊坊用谷
   parcel_kitchen_fuel: 在途炊坊柴束
   parcel_court_fuel: 在途水庭燃料
@@ -1582,6 +1583,7 @@ resident_routines:
     cook_xunlian:
       activities:
       - group: daily_1
+      - deliver_kitchen_relief
       - endorse_commons
       - manage_plot_meal
       - manage_table_pot

@@ -1204,6 +1204,18 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
   variants:
+    relief_meals:
+      result: kitchen_relief_packed
+      requires:
+      - actor.state.profession == 'cook' and actor.state.location_id == 'river_kitchen'
+      - actor.inventory.parcel_relief_meals == 0
+      - world.town_charter != 1 and world.public_food <= 1 and world.relief_slot == 1 and world.kitchen_meals >= 12 and world.kitchen_cash >= 330
+      - world.relief_cash + max(0, world.public_cash - world.relief_town_float) < world.meal_price
+      - world.relief_cash + max(0, world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price) < world.meal_price
+      reserve: {kitchen_meals: 4}
+      effects:
+      - {type: inventory_add, item: parcel_relief_meals, quantity: 4}
+      - {type: public_event, event: town.kitchen_relief_packed, summary: 荀莲从自家柜台拿出四份现饭，装篮送水庭。店里仍留八份。, data: {units: 4, location_id: river_kitchen}}
     grain:
       result: carry_grain_load
       requires:
@@ -1330,6 +1342,16 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
   variants:
+    relief_meals:
+      result: kitchen_relief_delivered
+      requires:
+      - actor.state.location_id == 'water_court' and actor.inventory.parcel_relief_meals >= 4
+      - world.public_food <= 20
+      reserve: {parcel_relief_meals: 4}
+      interrupt_if: world.public_food > 20
+      effects:
+      - {type: world_resource_delta, resource_id: public_food, delta: 4}
+      - {type: public_event, event: town.kitchen_relief_delivered, summary: 炊坊的四份现饭送到水庭，缺钱的居民可以来领。, data: {units: 4, location_id: water_court}}
     grain:
       result: carry_grain_receive
       requires:
@@ -1461,6 +1483,16 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
   variants:
+    relief_meals:
+      result: kitchen_relief_returned
+      requires:
+      - actor.state.location_id == 'river_kitchen' and actor.inventory.parcel_relief_meals >= 4
+      - world.public_food > 20 and world.kitchen_meals <= 20
+      reserve: {parcel_relief_meals: 4}
+      interrupt_if: world.kitchen_meals > 20
+      effects:
+      - {type: world_resource_delta, resource_id: kitchen_meals, delta: 4}
+      - {type: public_event, event: town.kitchen_relief_returned, summary: 公仓已装不下整篮现饭，四份原货退回炊坊。, data: {units: 4, location_id: river_kitchen}}
     grain:
       result: carry_grain_return
       requires:

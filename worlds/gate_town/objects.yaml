@@ -20,6 +20,7 @@ objects:
 - {id: repair_bench, name: 旧轨工作台, type: facility, initial_state: {location_id: old_workshop}}
 - {id: clinic_bench, name: 晒药台, type: facility, initial_state: {location_id: south_clinic}}
 - {id: guest_rooms, name: 临街两张床, type: facility, initial_state: {location_id: south_inn}}
+- {id: parcel_relief_meals, name: 送水庭的现饭, type: item, initial_state: {}}
 - {id: parcel_kitchen_grain, name: 在途炊坊用谷, type: item, initial_state: {}}
 - {id: parcel_kitchen_fuel, name: 在途炊坊柴束, type: item, initial_state: {}}
 - {id: parcel_court_fuel, name: 在途水庭燃料, type: item, initial_state: {}}

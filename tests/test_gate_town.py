@@ -790,7 +790,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
         "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
         "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
     ).fetchone()
-    assert (explicit, bindings) == (18, 207)
+    assert (explicit, bindings) == (19, 207)
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
         context = town.platform.decision_view(agent)
         prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)
@@ -1441,6 +1441,52 @@ def test_charter_feeds_a_poor_resident_from_the_actual_available_counter(town):
     assert repo.entities.get_agent(actor)["initial_state"]["location_id"] == "water_court"
     assert (state["public_food"], state["kitchen_meals"]) == (0, 9)
     assert len(repo.events.recent_events_by_types(["town.charter_meal_claimed"])) == 1
+
+
+@pytest.mark.parametrize("public_at_arrival", [0, 21])
+def test_chef_can_deliver_her_own_surplus_or_bring_the_real_basket_back(town, public_at_arrival):
+    store = town.platform.store
+    repo = store.repositories
+    tick = town.platform._services["tick"]
+    actor = "cook_xunlian"
+    with store.transaction():
+        world = repo.metadata.world_properties()
+        balances = {"public_cash": 160, "relief_cash": 0, "coop_cash": 400}
+        freed = sum(world[key] - value for key, value in balances.items())
+        for key, value in {**balances, "inn_cash": world["inn_cash"] + freed,
+                           "public_food": 0, "town_charter": 2, "kitchen_meals": 12}.items():
+            tick.set_world_property(key, value)
+    intent = BehaviorIntent.from_json({"behavior_ref": "deliver_kitchen_relief"}, actor_id=actor)
+    for key, value, original in [
+        ("kitchen_meals", 11, 12), ("kitchen_cash", 329, world["kitchen_cash"]),
+        ("public_cash", 160 + world["meal_price"], 160), ("coop_cash", 400 + world["meal_price"], 400),
+        ("town_charter", 1, 2),
+    ]:
+        with store.transaction():
+            tick.set_world_property(key, value)
+        assert town.platform.submit_behavior(intent)["status"] == "rejected"
+        with store.transaction():
+            tick.set_world_property(key, original)
+    start(town, "deliver_kitchen_relief", actor)
+    packed = finish(town, actor)["world_properties"]
+    assert (packed["kitchen_meals"], packed["public_food"]) == (8, 0)
+    assert repo.entities.get_agent(actor)["inventory"]["parcel_relief_meals"] == 4
+    with store.transaction():
+        tick.set_world_property("public_food", public_at_arrival)
+    start(town, "deliver_kitchen_relief", actor)
+    after = finish(town, actor)["world_properties"]
+    person = repo.entities.get_agent(actor)
+    assert not person["inventory"].get("parcel_relief_meals")
+    if public_at_arrival == 0:
+        assert (after["public_food"], after["kitchen_meals"]) == (4, 8)
+        destination, event = "water_court", "town.kitchen_relief_delivered"
+    else:
+        assert (after["public_food"], after["kitchen_meals"]) == (21, 12)
+        destination, event = "river_kitchen", "town.kitchen_relief_returned"
+    assert person["initial_state"]["location_id"] == destination
+    receipt, = repo.events.recent_events_by_types([event])
+    assert (receipt["units"], receipt["actor_id"], receipt["location_id"]) == (4, actor, destination)
+    assert after["town_charter"] == 2 and cash_total(town) == 20000
 
 
 def test_small_market_prices_can_move_inside_the_configured_band():

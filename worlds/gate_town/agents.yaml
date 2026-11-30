@@ -586,6 +586,7 @@ agents:
   controller: bt
   ultimate_goal: 给夜班做得起热饭，愿接有现金保障的委托。
   initial_bt_ids:
+  - deliver_kitchen_relief
   - endorse_commons
   - manage_plot_meal
   - manage_table_pot
