@@ -1,3 +1,4 @@
+import { arrangeMap } from "./map_layout.js";
 import { beginAction, loadDialogue, loadTrades, sendDialogue, travelToNode } from "./actions.js";
 import { paintAvatar } from "./art.js";
 import { $, el, formatMinute, itemLabel, state, toast, translateNarrative, uiConfig } from "./core.js";
@@ -424,7 +425,8 @@ export function renderNpcIntentions() {
       const card = el("article", "intention-card");
       card.tabIndex = 0;
       const head = el("div", "intention-head");
-      head.append(el("span", "intention-avatar", item.actor.slice(0, 1)));
+      const person = nearbyParticipants().find(candidate => candidate.id === item.actorId);
+      head.append(paintAvatar(el("span", "intention-avatar"), person || {id: item.actorId, name: item.actor}));
       const who = el("div", "intention-who");
       who.append(el("strong", "", item.actor));
       who.append(el("small", "", item.behavior));
@@ -433,7 +435,6 @@ export function renderNpcIntentions() {
       card.append(el("blockquote", "", translateNarrative(item.reason)));
       card.append(el("time", "", formatMinute(item.minute)));
       const open = () => {
-        const person = nearbyParticipants().find((candidate) => candidate.id === item.actorId);
         if (person) openCharacter(person);
         else toast(`${item.actor}现在不在附近。`, "ok");
       };
@@ -538,37 +539,33 @@ export function renderMiniMap() {
       root.replaceChildren(el("p", "mini-map-empty", "这个世界还没有可见的地点。"));
       return;
     }
-    root.replaceChildren();
-    renderTopology(root, map, { width: 940, height: 210, padX: 132, padY: 48, compact: true });
+    renderTopology(root, map, { compact: true });
+    if ($("map-dialog").open) renderMap();
   }
 
 
 export function renderMap() {
     $("map-world-title").textContent = state.world?.title || "世界";
     const canvas = $("map-canvas");
-    canvas.replaceChildren();
     const map = state.map || state.view?.map;
     if (!map || !Array.isArray(map.nodes) || !map.nodes.length) {
-      canvas.append(el("p", "hint", "没有可见地点。"));
+      canvas.replaceChildren(el("p", "hint", "没有可见地点。"));
       return;
     }
-    renderTopology(canvas, map, { width: 640, height: 380, pad: 84, compact: false });
+    renderTopology(canvas, map);
     const legend = $("map-legend");
     legend.textContent = "金色边框是当前位置，亮色节点可以直接前往；虚线表示已知路线。";
   }
 
 
 export function renderTopology(canvas, map, options = {}) {
+    const focusedId = canvas.contains(document.activeElement) ? document.activeElement.dataset.locationId : null;
     const nodes = Array.isArray(map?.nodes) ? map.nodes : [];
     if (!nodes.length) {
       canvas.append(el("p", "hint", "没有可见地点。"));
       return;
     }
     const compact = Boolean(options.compact);
-    const width = Number(options.width || 640);
-    const height = Number(options.height || 380);
-    const padX = Number(options.padX || options.pad || 80);
-    const padY = Number(options.padY || options.pad || 80);
     const positions = nodes.map((node, index) => {
       const position = node.position || {};
       const x = Number(position.x);
@@ -579,14 +576,6 @@ export function renderTopology(canvas, map, options = {}) {
         y: Number.isFinite(y) ? y : Math.floor(index / 3),
       };
     });
-    const xs = positions.map((item) => item.x);
-    const ys = positions.map((item) => item.y);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    const px = (x) => padX + ((x - minX) / Math.max(1, maxX - minX)) * (width - padX * 2);
-    const py = (y) => padY + ((y - minY) / Math.max(1, maxY - minY)) * (height - padY * 2);
     const routes = new Map((state.view?.actions || [])
       .filter((action) => action.kind === "travel")
       .map((action) => [action.destination_id || action.parameters?.location_id, action]));
@@ -596,19 +585,16 @@ export function renderTopology(canvas, map, options = {}) {
       .map((plot) => [plot.location, plot.name]));
 
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.setAttribute("preserveAspectRatio", "none");
     svg.setAttribute("class", "map-lines");
     svg.setAttribute("aria-hidden", "true");
+    const roads = [];
+    const placeIds = new Set(nodes.map(node => node.id));
     for (const edge of map?.edges || []) {
-      const from = positions.find((item) => item.node.id === edge.from);
-      const to = positions.find((item) => item.node.id === edge.to);
-      if (!from || !to) continue;
+      if (!placeIds.has(edge.from) || !placeIds.has(edge.to)) continue;
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      line.setAttribute("x1", px(from.x));
-      line.setAttribute("y1", py(from.y));
-      line.setAttribute("x2", px(to.x));
-      line.setAttribute("y2", py(to.y));
+      line.setAttribute("vector-effect", "non-scaling-stroke");
+      roads.push({edge, line});
       line.setAttribute("stroke", edge.kind === "gate" ? "rgba(231,191,118,.9)" : "rgba(139,204,192,.22)");
       line.setAttribute("stroke-width", compact ? "1.4" : "1");
       if (edge.kind !== "gate") line.setAttribute("stroke-dasharray", compact ? "5 6" : "4 5");
@@ -623,11 +609,11 @@ export function renderTopology(canvas, map, options = {}) {
       const closed = node.open === false;
       const button = el("button", `map-node${node.id === current ? " current" : ""}${reachable && !closed ? " reachable" : ""}${closed ? " closed" : ""}`);
       button.type = "button";
-      button.style.left = `${(px(item.x) / width) * 100}%`;
-      button.style.top = `${(py(item.y) / height) * 100}%`;
+      button.dataset.locationId = node.id;
+      item.button = button;
       button.append(el("strong", "", node.name || node.id));
       const occupants = Array.isArray(node.occupants) ? node.occupants.length : 0;
-      const tagNames = { resource: "资源", research: "研究", craft: "工坊", social: "社交", market: "集市", defense: "防线", home: "住屋", exploration: "探索", infrastructure: "设施", public: "公共", safe: "安全" };
+      const tagNames = { resource: "资源", research: "研究", craft: "工坊", social: "社交", market: "集市", defense: "防线", home: "住屋", exploration: "探索", infrastructure: "设施", public: "公共", safe: "安全", ferry: "渡口", freight: "货运", farm: "农田", forest: "林地", mine: "矿场", clinic: "诊所" };
       const nodeTags = (node.tags || []).map((tag) => tagNames[tag] || tag);
       const detail = closed
         ? (node.closed_reason || "暂时封闭")
@@ -637,7 +623,7 @@ export function renderTopology(canvas, map, options = {}) {
             ? "可前往"
             : compact
               ? (occupants ? `${occupants} 人` : nodeTags.slice(0, 1).join(" · "))
-              : nodeTags.join(" · ");
+              : nodeTags.slice(0, 2).join(" · ");
       const property = holdings.get(node.id);
       if (property && !closed) {
         button.classList.add("map-owned");
@@ -653,7 +639,9 @@ export function renderTopology(canvas, map, options = {}) {
       }
       wrap.append(button);
     }
-    canvas.append(wrap);
+    canvas.replaceChildren(wrap);
+    arrangeMap(canvas, wrap, svg, positions, roads, compact);
+    if (focusedId) positions.find(item => item.node.id === focusedId)?.button.focus({preventScroll: true});
   }
 
 

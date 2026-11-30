@@ -1,4 +1,4 @@
-import { paintLocationHeader } from "./art.js";
+import { paintAvatar, paintLocationHeader } from "./art.js";
 import { $, clamp, el, formatClock, humanizeKey, itemLabel, state, uiConfig } from "./core.js";
 
 
@@ -24,14 +24,14 @@ export function renderCharacter() {
     paintLocationHeader($("character-location-header"), view, view.location?.id);
     const name = player.name || state.playerName || state.playerId || "?";
     $("player-name").textContent = name;
-    $("player-portrait").textContent = String(name).slice(0, 1);
+    paintAvatar($("player-portrait"), player);
     const role = player.origin_name || (player.role && player.role !== "player" ? player.role : "玩家");
     const location = player.location || view.location?.name || "未知地点";
     $("player-role").textContent = role;
     $("player-location").textContent = location;
     $("player-goal").textContent = player.goal || "在这个世界里找到自己的位置。";
     $("player-sheet-name").textContent = name;
-    $("player-sheet-avatar").textContent = String(name).slice(0, 1);
+    paintAvatar($("player-sheet-avatar"), player);
     $("player-sheet-role").textContent = role;
     $("player-sheet-location").textContent = location;
 
@@ -46,7 +46,7 @@ export function renderCharacter() {
 
     const attributes = Array.isArray(player.attributes) ? player.attributes : [];
     $("summary-name").textContent = name;
-    $("summary-avatar").textContent = Array.from(name)[0];
+    paintAvatar($("summary-avatar"), player);
     $("summary-origin").textContent = `${role} · ${location}`;
     $("summary-goal").textContent = uiConfig().venture ? "" : player.goal || "";
     const preferred = uiConfig().player_summary_attributes;

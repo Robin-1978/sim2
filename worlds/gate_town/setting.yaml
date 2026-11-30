@@ -11,6 +11,33 @@ calendar:
   - {id: night, start_minute: 1260, end_minute: 360}
 world_clock: {start_day: 1, start_minute: 380, season: 渡口季}
 ui:
+  portrait_slots:
+    town_steward: 4
+    workshop_master: 5
+    freight_broker: 6
+    innkeeper: 7
+    farmer_heting: 8
+    grower_xujie: 9
+    water_yequ: 10
+    pump_sutao: 11
+    wood_wuzhi: 12
+    carrier_ruansheng: 13
+    miner_guyan: 14
+    miner_guhe: 15
+    loader_shiqi: 16
+    yard_yaoqi: 17
+    cook_xunlian: 18
+    server_mizhao: 19
+    host_hefeng: 20
+    clerk_xuwen: 21
+    orderly_fenghe: 22
+    medic_qinyi: 2
+    grocer_luxian: 24
+    carpenter_songqiao: 1
+    accountant_zhengluo: 25
+    watch_shenmang: 26
+    bank_broker_qiaosui: 27
+    bay_broker_wenlu: 28
   tagline: 货有去处，人有打算。
   entry_action: 走进门前广场
   cover_art: assets/gate-square.webp

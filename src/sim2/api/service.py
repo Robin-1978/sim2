@@ -16,7 +16,7 @@ from .action_guide import build_action_guide
 from .authoring import AuthoringService
 from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
-from .scene_life import city_watch, player_pursuits, scene_people, street_scene
+from .scene_life import city_watch, player_pursuits, portrait_url, scene_people, street_scene
 from .timeline import build_timeline, chronicle_event_types
 
 
@@ -572,6 +572,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
             (origin["name"] for origin in template.get("origins", [])
              if origin.get("id") == origin_id and origin.get("name")), ""
         )
+    player_projection["portrait"] = portrait_url(platform.store.repositories, player_id)
     player_projection["location_id"] = current_id
     player_projection["location_safe"] = bool(current.get("safe", False))
     player_projection["location_tags"] = list(current.get("tags") or [])
@@ -877,6 +878,7 @@ class ControlService:
                 {
                     "id": str(agent.get("id") or ""),
                     "name": str(agent.get("name") or agent.get("id") or ""),
+                    "portrait": portrait_url(self.platform.store.repositories, agent["id"]),
                     "role": str(agent.get("role") or ""),
                 }
                 for agent in agents

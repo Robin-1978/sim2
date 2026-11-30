@@ -165,3 +165,11 @@
 - `shop-supper.webp` — Edit the provided finished game background. Put one sturdy narrow communal wooden dining table with two wooden benches, a little oil lamp and two empty ceramic bowls in the vacant window nook at centre-right. Keep the foreground door-side accounts book, central stove, rightmost serving counter, river outside, camera position, palette, aspect ratio and painted woodblock style. The composition should match the original exactly so the player sees a before/after renovation. No people, no lettering, no UI.
 
 </details>
+
+## 0.13.1 镇上的脸与去处
+
+街上遇见、人物名册、对话抽屉和居民打算都引用同一个人物 ID。小镇配置给 26 位常驻居民分别指定图集中的一席。秦医有银发和发簪，宋桥系围裙与头带，陆弦戴布帽。认人之后仍以实际位置、工作和已发生的收据判断对方能做什么。后来迁入或新生成的人、玩家和早期存档按角色 ID 稳定选取默认头像。已有专属肖像优先，读取失败时恢复默认头像。人物姓名保留在头像旁，屏幕阅读器读姓名一次。
+
+图集中 36 张半身像以六列六行排列，每格 192 像素。正面和侧面、长短下颌、发髻、发辫、白发、斗笠、布帽、围裙和披肩用来区分人物。近景的灶工可以笑，夜班照护员可以神色沉静；关系和心情仍由档中事实表达。图集为项目原创的矢量绘制作品，运行时使用同一构图的 WebP。世界作者可以在 `ui.portrait_slots` 以居民 ID 指定 0 至 35 的整数，第一格是 0。
+
+路线图保留全部已知地点。小地图和展开地图按当前容器宽度给地点留出独立位置，优先靠近世界作者提供的方位。路线两端连接实际显示的节点。手指可以点整张目的地标签，可通行、封路、自有产业和当前所在用文字显示。改变屏宽后，继续使用同一份真实行走行动。

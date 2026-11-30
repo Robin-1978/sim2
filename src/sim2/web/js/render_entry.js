@@ -1,5 +1,5 @@
 import { activateWorldInstance, deleteWorldInstance, returnToGame, submitEntry } from "./actions.js";
-import { paintWorldCard, renderEntryCover } from "./art.js";
+import { paintAvatar, paintWorldCard, renderEntryCover } from "./art.js";
 import { $, crisisMetrics, el, formatClock, humanizeKey, resolveWorldTemplate, state, worldIsOpen } from "./core.js";
 
 
@@ -79,7 +79,7 @@ export function renderEntryCast(noWorld = false) {
     section.classList.toggle("hidden", !cast.length);
     for (const person of cast) {
       const chip = el("div", "entry-cast-chip");
-      chip.append(el("span", "entry-cast-avatar", String(person.name || person.id || "?").slice(0, 1)));
+      chip.append(paintAvatar(el("span", "entry-cast-avatar"), person));
       const copy = el("div", "entry-cast-copy");
       copy.append(el("strong", "", person.name || person.id || "角色"));
       if (person.role) copy.append(el("small", "", humanizeKey(person.role)));

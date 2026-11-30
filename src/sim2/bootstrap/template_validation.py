@@ -253,6 +253,13 @@ class _TemplateChecks:
             for location_id in scene_art:
                 if location_id not in self.location_ids:
                     errors.append(f"world.ui.scene_art references unknown location {location_id}")
+        if isinstance(ui, dict) and "portrait_slots" in ui:
+            slots = ui["portrait_slots"]
+            if not isinstance(slots, dict) or any(
+                actor not in self.agent_ids or type(slot) is not int or not 0 <= slot < 36
+                for actor, slot in slots.items()
+            ):
+                errors.append("world.ui.portrait_slots needs known residents and integer slots from 0 to 35")
         if isinstance(ui, dict) and "street_scene" in ui:
             self.check_street_scene(ui["street_scene"])
         if isinstance(ui, dict) and "action_guide" in ui:

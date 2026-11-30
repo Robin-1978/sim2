@@ -15,6 +15,11 @@ from .holding_reports import market_travel
 _LIVING_TYPES = {"agent", "player"}
 
 
+def portrait_url(repositories: Any, actor_id: str) -> str:
+    digest = repositories.artwork.generated_for(actor_id)
+    return f"/world-art/{digest}.webp" if digest else ""
+
+
 def _person_name(repositories: Any, actor_id: str | None) -> str:
     if actor_id:
         try:
@@ -201,7 +206,6 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
         has_topics = controller == "bt" or (conversations.get("llm_offline_topics") and actor_id in profiles)
         profile = resident_conversation(rules, actor_id) if has_topics else {}
         request = (profiles.get(actor_id) or {}).get("personal_request") or {}
-        portrait = repo.artwork.generated_for(actor_id)
         people.append({
             "id": actor_id,
             "name": item["name"],
@@ -214,7 +218,7 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
             "can_talk": can_talk,
             "active_behavior_label": label or "",
             "initial_state": {key: state[key] for key in ("remaining_minutes", "action_progress") if key in state},
-            "portrait": f"/world-art/{portrait}.webp" if portrait else "",
+            "portrait": portrait_url(repo, actor_id),
             "profile": profile.get("intro", ""),
             "topics": [
                 {"id": key, "question": entry["question"]}

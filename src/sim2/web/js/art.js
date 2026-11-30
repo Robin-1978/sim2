@@ -33,21 +33,39 @@ function artPath(value) {
       && /^\/(world-art|catalog-art\/[a-z][a-z0-9_]*)\/[0-9a-f]{64}\.webp$/.test(value) ? value : "";
 }
 
+const portraitGridSize = 6;
+
 export function paintAvatar(root, person) {
-    root.textContent = String(person?.name || person?.id || "?").slice(0, 1);
+    const identity = person?.id || person?.name || "?";
+    const name = person?.name || identity;
     const source = artPath(person?.portrait);
-    if (!source) return root;
+    const assigned = (state.world?.ui?.portrait_slots || state.view?.ui?.portrait_slots)?.[identity];
+    const count = portraitGridSize ** 2;
+    const tile = Number.isInteger(assigned) && assigned >= 0 && assigned < count ? assigned : hashString(identity) % count;
+    const key = JSON.stringify([identity, name, source, tile]);
+    if (root.dataset.portraitKey === key) return root;
+    root.dataset.portraitKey = key;
+    root.classList.add("game-avatar");
+    root.setAttribute("aria-hidden", "true");
+    root.textContent = Array.from(name)[0];
     const image = document.createElement("img");
     image.alt = "";
     image.hidden = true;
-    image.addEventListener("load", () => {
-      if (image.parentElement !== root) return;
-      root.replaceChildren(image);
-      image.hidden = false;
-    }, { once: true });
-    image.addEventListener("error", () => image.remove(), { once: true });
+    function useDefault() {
+      image.className = "avatar-tile";
+      image.style.setProperty("--tile-zoom", portraitGridSize * 100 + "%");
+      image.style.left = `-${tile % portraitGridSize * 100}%`;
+      image.style.top = `-${Math.floor(tile / portraitGridSize) * 100}%`;
+      image.src = "/portrait-town.webp";
+    }
+    image.addEventListener("load", () => { image.hidden = false; }, {once: true});
     root.append(image);
-    image.src = source;
+    if (source) {
+      image.addEventListener("error", useDefault, {once: true});
+      image.src = source;
+    } else {
+      useDefault();
+    }
     return root;
 }
 

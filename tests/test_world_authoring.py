@@ -391,3 +391,14 @@ def test_gathering_and_shop_stations_validate_the_same_catalog_as_the_world():
     assert any("no_such_stock" in row for row in errors)
     assert any("stations need" in row for row in errors)
     assert sum("art_point" in row for row in errors) == 2
+
+
+def test_portrait_slots_require_a_resident_and_a_tile_in_the_shared_sheet():
+    template = orbital_template()
+    ui = template["world"].setdefault("ui", {})
+    actor = template["agents"][0]["id"]
+    ui["portrait_slots"] = {actor: 35}
+    assert validate_world_template(template)["valid"]
+    for slots in ({actor: 36}, {actor: True}, {"unknown": 0}):
+        ui["portrait_slots"] = slots
+        assert any("portrait_slots" in msg for msg in validate_world_template(template)["errors"])

@@ -975,3 +975,79 @@ def test_late_player_view_cannot_rewind_the_scene(tmp_path, browser):
             assert result == 21
         finally:
             page.close()
+
+
+def test_gate_town_map_labels_fit_on_resize_and_still_travel(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "readable-map", tmp_path)
+    with closing(ControlService(database)) as service:
+        service.enter_player("hero", "entrepreneur", "青禾")
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 1366, "height": 844})
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 青禾").first.click()
+            with page.expect_response(lambda response: "/api/v1/map?" in response.url):
+                page.locator("#open-map").click()
+            for width in (1366, 375, 768):
+                page.set_viewport_size({"width": width, "height": 844})
+                for selector in ("#mini-map", "#map-canvas"):
+                    pw.expect(page.locator(selector + " .map-node")).to_have_count(12)
+                    page.wait_for_function("""selector => {
+                        const stage = document.querySelector(selector + " .map-stage").getBoundingClientRect();
+                        const boxes = [...document.querySelectorAll(selector + " .map-node")]
+                            .map(node => node.getBoundingClientRect());
+                        return boxes.every((a,i) => a.width > 0 && a.left >= stage.left && a.right <= stage.right
+                            && a.top >= stage.top && a.bottom <= stage.bottom
+                            && boxes.slice(i+1).every(b => a.right <= b.left || b.right <= a.left
+                                || a.bottom <= b.top || b.bottom <= a.top));
+                    }""", arg=selector)
+            target = page.locator("#map-canvas .map-node.reachable").first
+            destination = target.locator("strong").inner_text()
+            target.click()
+            pw.expect(page.locator("#map-dialog")).to_be_hidden()
+            pw.expect(page.locator("#scene-title")).to_have_text(destination, timeout=30000)
+        finally:
+            page.close()
+
+
+def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "portraits", tmp_path)
+    with closing(ControlService(database)) as service:
+        service.enter_player("hero", "entrepreneur", "青禾")
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page()
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 青禾").first.click()
+            def portrait(selector):
+                image = page.locator(selector + " img").first
+                pw.expect(image).to_be_visible()
+                return image.evaluate("img => [img.src, img.style.left, img.style.top, img.naturalWidth]")
+
+            nearby = portrait("#scene-encounter .game-avatar")
+            assert nearby[3] > 0
+            page.locator("#scene-encounter button").first.click()
+            assert portrait("#character-avatar") == nearby
+            page.keyboard.press("Escape")
+            player = portrait("#summary-avatar")
+            page.locator("#scene-player-bag").click()
+            assert portrait("#player-sheet-avatar") == player
+            page.keyboard.press("Escape")
+            page.reload()
+            assert portrait("#summary-avatar") == player
+            avatar = page.locator("#summary-avatar")
+            page.evaluate("""async () => {
+                const {paintAvatar} = await import('/js/art.js');
+                const {state} = await import('/js/core.js');
+                paintAvatar(document.querySelector('#summary-avatar'), {...state.view.player, portrait: state.view.ui.cover_art});
+            }""")
+            pw.expect(avatar.locator("img")).to_be_visible()
+            assert "/world-art/" in avatar.locator("img").get_attribute("src")
+            page.evaluate("""async () => {
+                const {paintAvatar} = await import('/js/art.js');
+                const {state} = await import('/js/core.js');
+                paintAvatar(document.querySelector('#summary-avatar'), {...state.view.player, portrait: '/world-art/'+'0'.repeat(64)+'.webp'});
+            }""")
+            assert portrait("#summary-avatar") == player
+        finally:
+            page.close()
