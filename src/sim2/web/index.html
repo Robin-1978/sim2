@@ -65,18 +65,26 @@
           </div>
         </div>
         <div id="player-badges" class="badge-row"></div>
-        <div id="need-bars" class="bar-stack"></div>
-        <div id="vital-bars" class="bar-stack compact"></div>
         <div class="goal-card">
           <span class="eyebrow">当前目标</span>
           <p id="player-goal">—</p>
         </div>
         <div class="character-actions">
-          <span id="player-loadout" class="character-loadout">—</span>
           <button id="open-ledger" class="text-button" type="button">账本</button>
-          <button id="player-details" class="text-button" type="button">角色详情</button>
           <button id="player-leave" class="text-button" type="button">世界大厅</button>
         </div>
+        <details class="folio-detail">
+          <summary>身体与状态</summary>
+          <div id="need-bars" class="bar-stack"></div>
+          <div id="vital-bars" class="bar-stack compact"></div>
+        </details>
+      </section>
+      <section class="panel carried-items" aria-labelledby="carried-title">
+        <div class="panel-title">
+          <div><h2 id="carried-title">随身行囊</h2><span id="player-loadout" class="character-loadout">—</span></div>
+          <button id="player-details" class="text-button" type="button" aria-haspopup="dialog">物品与能力</button>
+        </div>
+        <div id="carried-items" class="inventory-grid"></div>
       </section>
       <section id="facility-panel" class="panel facility-panel hidden" aria-label="公共设施">
         <div class="panel-title">
@@ -346,7 +354,10 @@
           <span class="eyebrow">世界脉搏</span>
           <strong>正在读取世界动态…</strong>
         </div>
-        <div id="world-properties" class="world-properties"></div>
+        <details id="public-accounts" class="folio-detail">
+          <summary>查看公共账目</summary>
+          <div id="world-properties" class="world-properties"></div>
+        </details>
         <div class="time-advance" aria-label="推进世界时间">
           <span class="eyebrow">等待</span>
           <button class="button ghost compact" data-wait-minutes="60" type="button">1 小时</button>

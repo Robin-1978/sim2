@@ -97,6 +97,7 @@ export function renderCharacter() {
     $("capability-count").textContent = `${capabilityCount} 项`;
     $("player-loadout").textContent = `${inventoryCount} 种物品 · ${capabilityCount} 项能力`;
     renderInventory();
+    renderInventory($("carried-items"));
     renderCapabilities();
   }
 
@@ -112,8 +113,7 @@ export function barTone(id, value) {
   }
 
 
-export function renderInventory() {
-    const grid = $("inventory-grid");
+export function renderInventory(grid = $("inventory-grid")) {
     grid.replaceChildren();
     const entries = Object.entries(state.view?.inventory || {}).filter(([, value]) => Number(value) > 0);
     if (!entries.length) {

@@ -49,6 +49,7 @@ export function renderAll() {
   /* ---------- Wiring ---------- */
 
 export function wireUi() {
+    $("public-accounts").addEventListener("toggle", renderWorldProperties);
     const screenIcons = {scene: "compass", holdings: "shop", handbook: "book", character: "person", journal: "pen"};
     for (const button of document.querySelectorAll(".game-nav button")) {
       button.insertAdjacentHTML("afterbegin", icon(screenIcons[button.dataset.screen]));

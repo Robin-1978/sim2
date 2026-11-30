@@ -158,6 +158,15 @@ body { background: #182c29; }
   background-size: cover; background-position: center;
 }
 .character-head.illustrated-location :is(h1,p,.eyebrow) { color: #fff2d6; text-shadow: 0 1px 5px #12251f; }
+.folio-detail { border-top: 1px solid var(--rule); margin-top: 12px; }
+.folio-detail summary { padding: 14px 0; color: #eed8aa; cursor: pointer; }
+.world-panel > .folio-detail { margin-inline: 15px; }
+.world-panel .world-properties { padding-inline: 0; }
+.carried-items { padding-bottom: 16px; }
+.carried-items .panel-title { align-items: center; }
+.carried-items .character-loadout { display: block; margin-top: 4px; }
+.carried-items .inventory-item { border-color: var(--rule); background: #192e27; }
+.game-grid .left-rail > * { order: 0; }
 @media (min-width: 861px) {
   .game-grid[data-screen="journal"] .right-rail { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); }
 }

@@ -219,6 +219,7 @@ export function appendWorldProperty(root, key, value, meta) {
 
 
 export function renderWorldProperties() {
+    if (!$("public-accounts").open) return;
     const root = $("world-properties");
     root.replaceChildren();
     const properties = state.view?.world_properties || {};
