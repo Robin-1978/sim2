@@ -282,11 +282,11 @@ class SimulationRunner:
             self._persist_scheduler_state()
         if not model_pending:
             return True
-        if provider is None or self._provider_cooling_down(provider):
+        if provider is None:
             return self.continue_during_cooldown
         for event in model_pending:
             if self._provider_cooling_down(provider):
-                return self.continue_during_cooldown
+                return False
             event_id = int(event.get("event_id", 0))
             if event_id in self._interaction_events_seen:
                 continue
@@ -362,7 +362,7 @@ class SimulationRunner:
                 self._interaction_events_seen.discard(event_id)
                 self.platform.store.repositories.events.release_interaction(event_id)
                 self._persist_scheduler_state()
-                return self.continue_during_cooldown
+                return False
             if turn.result.get("status") == "accepted" and (
                 turn.result.get("interaction_committed")
                 or turn.result.get("trade_committed")
@@ -377,7 +377,7 @@ class SimulationRunner:
         # read. Drain them now at the same world minute. The configured round
         # limit guarantees termination, while a provider error returns above
         # with the triggering event still persisted for the next run.
-        if not self._provider_cooling_down(provider) and any(
+        if any(
             int(event.get("event_id", 0)) not in self._interaction_events_seen
             and event.get("event_type") in {"dialogue.completed", "trade.offer_created", "trade.countered"}
             and event.get("reply_mode") != "offline"

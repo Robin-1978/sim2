@@ -109,7 +109,7 @@ def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str 
         quantity = effect.get("quantity", effect.get("amount", 1))
         if (not str(effect.get("item") or "").strip() or "quantity_parameter" in effect
                 or not (_is_number(quantity) and quantity > 0 or isinstance(quantity, str) and quantity.startswith(("context.", "reserved.")))):
-            return f"{effect_type} requires an item and a positive or bound quantity"
+            return f"{effect_type} requires item and a positive or bound quantity"
     if effect_type == "relationship_delta" and any(key in effect for key in ("from", "to", "relationship_type")):
         return "relationship_delta changes the executing character's relation; use target_id and relation"
     if effect_type == "entity_state_set":
