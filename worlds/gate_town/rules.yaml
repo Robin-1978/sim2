@@ -819,6 +819,9 @@ player_requirement_hints:
   world.charter_support_housing == 1: 等冯禾核对可分床位，到广场为夜班联署。
   world.first_stay >= 1: 先结清或释放首夜预订的床位。
   world.first_freight == 1: 先完成石湾第一车矿单。
+  world.bay_ore < 8 or world.bay_cash >= 230: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
+  world.bay_ore < 8 or world.bay_cash >= 360: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
+  world.bay_ore < 8 or world.bay_cash >= 620: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
   world.bay_cash >= 260: 石湾货栈现钱不够，暂时不收常规矿单。
   world.bay_ore <= 20: 石湾的货仓剩余空间不足，等货栈腾出地方再来。
   world.clinic_cash >= 78: 诊所现钱不够，暂时收不了布。
@@ -1961,6 +1964,7 @@ action_catalogs:
     requires:
     - actor.role == 'player'
     - world.freight_open == 1
+    - world.bay_ore < 8 or world.bay_cash >= 230
     costs:
       reserve:
         ore: 2

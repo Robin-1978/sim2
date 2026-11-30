@@ -164,6 +164,7 @@ behavior_trees:
   - world.shed_ore >= 4
   - actor.inventory.ore <= 4
   - world.bay_cash >= 260
+  - world.bay_ore < 8 or world.bay_cash >= 360
   - world.bay_ore <= 20
   - world.first_freight == 1
   nodes:
@@ -1422,6 +1423,7 @@ behavior_bindings:
   - actor.role == 'player'
   - actor.inventory.ore >= 4
   - world.bay_cash >= 260
+  - world.bay_ore < 8 or world.bay_cash >= 360
   - world.bay_ore <= 20
   - world.first_freight == 1
   at: stone_bay
@@ -2304,6 +2306,7 @@ behavior_bindings:
   - world.haul_managed == 1
   - world.holding_freight_cash >= 445
   - world.bay_cash >= 520
+  - world.bay_ore < 8 or world.bay_cash >= 620
   - world.bay_ore <= 16
   - world.shed_ore >= 8
   - world.freight_slots >= 1
@@ -2364,6 +2367,7 @@ behavior_bindings:
   - world.credit_receipt >= 1
   - world.shed_ore >= 4
   - world.bay_cash >= 260
+  - world.bay_ore < 8 or world.bay_cash >= 360
   - actor.inventory.credit_ore == 0
   - location.safe
   at: north_shed
@@ -2919,9 +2923,10 @@ behavior_bindings:
   - actor.inventory.small_ore_parcel == 0
   - world.holding_freight_cash >= 115
   - world.bay_cash >= 130
+  - world.bay_ore < 8 or world.bay_cash >= 230
   - world.bay_ore <= 22
   - world.shed_ore >= 2
-  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
+  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or (world.bay_ore >= 8 and world.bay_cash < 620) or world.bay_ore > 16 or world.shed_ore < 8)
   - actor.state.stamina >= 34
   at: north_shed
   action: haul_small_load

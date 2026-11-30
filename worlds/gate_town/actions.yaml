@@ -1842,6 +1842,7 @@ actions:
   - actor.role == 'player'
   - actor.inventory.ore >= 4
   - world.bay_cash >= 260
+  - world.bay_ore < 8 or world.bay_cash >= 360
   - world.bay_ore <= 20
   - world.first_freight == 1
   duration: {minutes: 4}
@@ -2772,7 +2773,7 @@ actions:
   - {type: world_property_set, property: charter_support_commons, value: 0}
   - {type: world_property_set, property: charter_support_trade, value: 0}
   - {type: world_property_set, property: charter_support_housing, value: 0}
-  - {type: public_event, event: town.agenda_opened, summary: 水庭、商会和南巷收到议事邀请，荀莲看公仓余粮，白砾查货门，冯禾核床位。联署后可拨款。一天未定，由江遥接办。, data: {location_id: gate_square}}
+  - {type: public_event, event: town.agenda_opened, summary: 水庭、商会和南巷收到议事邀请，荀莲看公仓余粮，白砾查货门，冯禾核床位。江遥召集的议事可在联署后拨款。你召集的议事由你先选，满一天后江遥可接办。, data: {location_id: gate_square}}
   success: {condition: actor.alive, result: call_meeting}
   failure: {condition: actor.incapacitated or world.charter_stage != 0, result: interrupted}
   kind: atomic
@@ -3885,6 +3886,7 @@ actions:
   - world.haul_managed == 1
   - world.holding_freight_cash >= 445
   - world.bay_cash >= 520
+  - world.bay_ore < 8 or world.bay_cash >= 620
   - world.bay_ore <= 16
   - world.shed_ore >= 8
   - world.freight_slots >= 1
@@ -4070,6 +4072,7 @@ actions:
   - world.credit_receipt >= 1
   - world.shed_ore >= 4
   - world.bay_cash >= 260
+  - world.bay_ore < 8 or world.bay_cash >= 360
   - actor.inventory.credit_ore == 0
   - location.safe
   duration: {minutes: 5}
@@ -5728,9 +5731,10 @@ actions:
   - actor.inventory.small_ore_parcel == 0
   - world.holding_freight_cash >= 115
   - world.bay_cash >= 130
+  - world.bay_ore < 8 or world.bay_cash >= 230
   - world.bay_ore <= 22
   - world.shed_ore >= 2
-  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or world.bay_ore > 16 or world.shed_ore < 8)
+  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or (world.bay_ore >= 8 and world.bay_cash < 620) or world.bay_ore > 16 or world.shed_ore < 8)
   - actor.state.stamina >= 34
   duration:
     minutes: 5

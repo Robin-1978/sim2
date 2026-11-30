@@ -1202,8 +1202,10 @@ ui:
         - {event: town.ore_delivered, actions: [haul_receive, haul_small_receive], label: 班组独立运货, next: 给阮生留工钱和货款，等石湾验收。}
         - {when: world.gate_status >= 1, label: 石湾货门修通, next: 修好货门，让班组多一条可用路线。}
         notes:
-        - {when: world.bay_cash < 130, text: 石湾货栈连两份矿的货款都不够。先等修具回款，或安排其他工班。}
-        - {when: world.bay_cash >= 130 and world.bay_cash < 520, text: 石湾还有钱付两份矿。已授权且资金够时，北棚可用小车接这一批。}
+        - {when: world.bay_cash < 130, text: '石湾现有 {bay_cash} 分，两份矿要 130 分。可转看旧站的两份矿单。'}
+        - {when: world.bay_cash >= 130 and world.bay_cash < 520 and (world.bay_ore < 8 or world.bay_cash >= 230), text: 石湾还有钱付两份矿。已授权且资金够时，北棚可用小车接这一批。}
+        - {when: world.bay_ore >= 8 and world.bay_cash < 230, text: '石湾有 {bay_ore} 份矿、{bay_cash} 分钱。两炉矿已备好，买下一车前得留下 100 分开炉。到石湾买布每卷 30 分，钱进货栈。'}
+        - {when: world.bay_ore >= 4 and world.reed_tools <= 2 and world.reed_cash < 270, text: '芦岸有 {reed_cash} 分，两件船台修具要付 270 分。若你正要备料，可去芦岸买两袋谷 70 分或两束柴 40 分，钱进渡口账。'}
         - {when: world.haul_buyer_escrow > 0, text: 石湾已锁款，班组正在办这张整车单。验收后才结运费。}
         ledger:
           town.market_delivery: {label: 当班矿料交割, amount: paid, buyer: buyer_id, match: {holding: freight}}

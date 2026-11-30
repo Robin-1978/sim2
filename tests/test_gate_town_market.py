@@ -216,3 +216,60 @@ def test_planting_returns_the_cuttings_if_the_bed_is_taken_mid_shift(town):
     after = town.player_view(PLAYER)
     assert after["inventory"] == before["inventory"]
     assert not store.repositories.events.recent_events_by_types(["town.herb_bed_planted"])
+
+
+def test_stocked_bay_keeps_forge_cash_before_accepting_new_ore(town):
+    start(town, "start_freight")
+    finish(town)
+    stage_inn_actor(town, PLAYER, "stone_bay", {"ore": 4})
+    store = town.platform.store
+    tick = town.platform._services["tick"]
+    with store.transaction():
+        world = store.repositories.metadata.world_properties()
+        tick.set_world_property("public_cash", world["public_cash"] + world["bay_cash"] - 229)
+        tick.set_world_property("bay_cash", 229)
+        tick.set_world_property("bay_ore", 8)
+    view = town.player_view(PLAYER)
+    assert quotes(view, "freight")["ore_to_bay"]["status"] == "busy"
+    assert any("100 分开炉" in note for note in view["holding_reports"]["freight"]["notes"])
+    rejected = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:town_market_trade",
+                                "parameters": {"entry_id": "ore_to_bay"}})
+    assert rejected["status"] == "rejected"
+    with store.transaction():
+        tick.set_world_property("bay_cash", 230)
+        tick.set_world_property("public_cash", store.repositories.metadata.world_properties()["public_cash"] - 1)
+    assert quotes(town.player_view(PLAYER), "freight")["ore_to_bay"]["status"] == "ready"
+    after = inn_choice(town, "town_market_trade", "ore_to_bay")
+    assert after["world_properties"]["bay_cash"] == 100
+    assert after["world_properties"]["bay_ore"] == 10
+    stage_inn_actor(town, "bay_broker_wenlu", "stone_bay", rested=True)
+    start(town, "forge_bay_tools", "bay_broker_wenlu")
+    forged = finish(town, "bay_broker_wenlu")["world_properties"]
+    assert forged["bay_ore"] == 6 and forged["bay_cash"] == 0
+    assert forged["bay_tools"] == after["world_properties"]["bay_tools"] + 4
+    assert cash_total(town) == 20000
+
+
+def test_haulers_choose_small_batch_when_full_load_would_spend_forge_cash(town):
+    for behavior in ("start_freight", "fund_freight", "hire_hauler"):
+        start(town, behavior)
+        finish(town)
+    store = town.platform.store
+    tick = town.platform._services["tick"]
+    carrier = "carrier_ruansheng"
+    stage_inn_actor(town, carrier, "north_shed", rested=True)
+    with store.transaction():
+        world = store.repositories.metadata.world_properties()
+        tick.set_world_property("public_cash", world["public_cash"] + world["bay_cash"] - 520)
+        tick.set_world_property("bay_cash", 520)
+        tick.set_world_property("bay_ore", 8)
+        tick.set_world_property("shed_ore", 12)
+    large = BehaviorIntent.from_json({"behavior_ref": "haul_wholesale"}, actor_id=carrier)
+    assert town.platform.submit_behavior(large)["status"] == "rejected"
+    start(town, "haul_small", carrier)
+    loaded = finish(town, carrier)["world_properties"]
+    assert loaded["bay_cash"] == 390 and loaded["haul_small_buyer"] == 130
+    start(town, "haul_small_resume", carrier)
+    delivered = finish(town, carrier)["world_properties"]
+    assert delivered["bay_ore"] == 10 and delivered["haul_small_buyer"] == 0
+    assert cash_total(town) == 20000

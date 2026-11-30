@@ -309,6 +309,8 @@ def test_steward_can_finish_an_abandoned_player_agenda_after_a_day(town):
         start(town, ref)
         finish(town)
     opened = town.player_view(PLAYER)["world_properties"]["charter_opened_at"]
+    agenda, = town.platform.store.repositories.events.recent_events_by_types(["town.agenda_opened"])
+    assert "江遥召集的议事可在联署后拨款" in agenda["summary"]
     endorse(town, "housing")
     actor = "town_steward"
     stage_inn_actor(town, actor, "gate_square", rested=True)
