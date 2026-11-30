@@ -2520,7 +2520,6 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
   .pursuit-world .opportunity-panel { padding: 14px; }
 }
 
-#center-stage.street-scene-layout > .neighborhood { order: -1; }
 .neighborhood { padding: 14px 18px; background: #182422; color: #f0e7d3; }
 .neighborhood .shop-floor h3 { margin: 0 0 8px; font-family: var(--font-display, serif); }
 .neighborhood-drawer { border-top: 1px solid #57625a; padding: 8px 0; }

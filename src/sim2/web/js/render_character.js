@@ -1,3 +1,4 @@
+import { paintLocationHeader } from "./art.js";
 import { $, clamp, el, formatClock, humanizeKey, itemLabel, state, uiConfig } from "./core.js";
 
 
@@ -20,6 +21,7 @@ export function renderClock() {
 export function renderCharacter() {
     const view = state.view;
     const player = view.player || {};
+    paintLocationHeader($("character-location-header"), view, view.location?.id);
     const name = player.name || state.playerName || state.playerId || "?";
     $("player-name").textContent = name;
     $("player-portrait").textContent = String(name).slice(0, 1);

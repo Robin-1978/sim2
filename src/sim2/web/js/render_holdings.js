@@ -1,3 +1,4 @@
+import { paintLocationHeader } from "./art.js";
 import { advanceTask, beginAction, showGameScreen, submitAction, waitFor } from "./actions.js";
 import { $, el, formatMinute, formatWorldProperty, resolveWorldTemplate, state, translateTime } from "./core.js";
 
@@ -324,7 +325,7 @@ export function renderHoldings() {
     const config = view?.ui?.holdings;
     $("holdings-nav").classList.toggle("hidden", !config);
     $("open-holdings").classList.toggle("hidden", !config);
-    $("holdings-nav").textContent = config?.nav_label || "产业";
+    $("holdings-nav-label").textContent = config?.nav_label || "产业";
     if (!config) {
         if ($("game").dataset.screen === "holdings") showGameScreen("scene");
         return;
@@ -354,6 +355,7 @@ export function renderHoldings() {
         const card = el("article", "panel holding-plot");
         card.dataset.plot = plot.id;
         const header = el("header", "holding-plot-head");
+        paintLocationHeader(header, view, plot.location);
         header.append(el("span", "holding-place", map.get(plot.location) || ""));
         header.append(el("h2", "", view.world_properties?.[plot.name_property] || plot.name));
         const quote = config.focused && view.world_properties?.[plot.late_when] ? plot.late_cost : plot.cost;

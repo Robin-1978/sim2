@@ -2,7 +2,7 @@ import { paintAvatar, renderSceneWorldCover } from "./art.js";
 import { applyAmbientProfile } from "./audio.js";
 import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldProperty, humanizeKey, state, toast, uiConfig } from "./core.js";
 import { openCharacter } from "./render_panels.js";
-import { renderNeighborhood } from "./render_neighborhood.js";
+import { renderNeighborhood, renderSceneStations } from "./render_neighborhood.js";
 import { showGameScreen } from "./actions.js";
 
 
@@ -112,23 +112,7 @@ export function renderScene() {
       });
       milestone.append(link);
     }
-    if (holding?.stations) {
-      for (const station of holding.stations) {
-        const findDrawer = () => Array.from($("neighborhood").querySelectorAll("details")).find(
-          item => item.dataset.drawer === holding.id + "-" + station.label);
-        if (!findDrawer()) continue;
-        const button = el("button", "scene-holding-link", station.label);
-        button.type = "button";
-        button.addEventListener("click", () => {
-          const drawer = findDrawer();
-          if (!drawer) return;
-          drawer.open = true;
-          drawer.querySelector("summary").focus({preventScroll: true});
-          drawer.scrollIntoView({block: "nearest"});
-        });
-        milestone.append(button);
-      }
-    }
+    renderSceneStations(holding, streetScene.gathering, location.id);
     milestone.classList.toggle("hidden", !milestone.childElementCount);
     const peopleNearby = view.nearby_participants || [];
     const localMoments = streetScene.local_moments || [];

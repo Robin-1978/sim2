@@ -152,15 +152,26 @@ export function artReeds(seed, baseY, color, count = 22) {
   }
 
 
+function locationArtwork(view, locationId) {
+    const current = Boolean(locationId) && view?.location?.id === locationId;
+    const features = view?.ui?.feature_art || {};
+    const highlight = current && view.street_scene?.highlights?.find(row => features[row.visual]);
+    return artPath(features[highlight?.visual]) || artPath(view?.ui?.scene_art?.[locationId])
+      || (current ? artPath(view.location.artwork) : "");
+}
+
+export function paintLocationHeader(header, view, locationId) {
+    const source = locationArtwork(view, locationId);
+    header.classList.toggle("illustrated-location", Boolean(source));
+    header.style.backgroundImage = source
+      ? `linear-gradient(0deg, #142a23f5, #152a2412 90%), url("${source}")` : "";
+}
+
 export function renderSceneWorldCover(theme = "harbor", locationId = "", useIllustration = true) {
     const root = $("scene-world-cover");
     if (!root) return;
     const worldId = state.world?.world_id || state.world?.title || "sim2";
-    const location = state.view?.location;
-    const features = state.view?.ui?.feature_art || {};
-    const highlight = location?.id === locationId && state.view?.street_scene?.highlights?.find(row => features[row.visual]);
-    const source = artPath(features[highlight?.visual]) || artPath(state.view?.ui?.scene_art?.[locationId])
-      || (location?.id === locationId ? artPath(location.artwork) : "");
+    const source = locationArtwork(state.view, locationId);
     const cacheKey = `${worldId}|${theme}|${source}`;
     if (useIllustration && root.dataset.world === cacheKey) return;
     root.dataset.world = cacheKey;

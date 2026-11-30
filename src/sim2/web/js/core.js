@@ -59,6 +59,10 @@ export const state = {
 
 
 export const ICONS = {
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    shop: '<path d="m3 10 2-6h14l2 6M4 10v10h16V10M3 10q2 4 5 0 2.5 4 5 0 3 4 5 0 1.5 3 3 0M9 20v-6h5v6"/>',
+    book: '<path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1Zm0 0v14"/>',
+    person: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-7 14-7 14 0"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.4 5.7"/><path d="M20 4v7h-7"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9S14.5 18.3 12 21c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z"/>',
     pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',

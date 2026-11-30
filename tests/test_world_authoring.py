@@ -378,6 +378,11 @@ def test_gathering_and_shop_stations_validate_the_same_catalog_as_the_world():
     station = {"label": "Pump", "actions": ["stabilize_reactor"]}
     ui["holdings"] = {"plots": [{"id": "bay", "stations": [station]}]}
     assert validate_world_template(template)["valid"]
+    stall["art_point"] = [20, 44]
+    station["art_point"] = [70, 40]
+    assert validate_world_template(template)["valid"]
+    stall["art_point"] = [105, 44]
+    station["art_point"] = [False, 40]
     station["actions"] = ["missing"]
     stall["want"] = "world.no_such_stock > 1"
     template["world"]["properties"]["closes"] = 80
@@ -385,3 +390,4 @@ def test_gathering_and_shop_stations_validate_the_same_catalog_as_the_world():
     assert any("opening hours" in row for row in errors)
     assert any("no_such_stock" in row for row in errors)
     assert any("stations need" in row for row in errors)
+    assert sum("art_point" in row for row in errors) == 2

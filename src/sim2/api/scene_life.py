@@ -76,6 +76,7 @@ def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any]
             "label": stall["label"], "offer": stall["offer"], "ref": f"behavior:{stall['ref']}",
             "source": f"behavior:{stall['source']}", "closed": stall["closed"],
             "status": "settled" if settled else "wanted" if wanted else "stocked",
+            **({"art_point": stall["art_point"]} if "art_point" in stall else {}),
         })
     repo = platform.store.repositories
     receipts = []

@@ -1,0 +1,191 @@
+/* Player shell. A painted location, its local interactions, and a separate folio for decisions. */
+:root {
+  --lacquer: #172c29;
+  --pine: #243e36;
+  --flax: #efe6cc;
+  --bronze: #cba767;
+  --rule: #8e805e70;
+}
+body { background: #182c29; }
+.hud {
+  background: #132522; border-bottom: 1px solid var(--rule);
+  padding-inline: clamp(14px, 2.6vw, 46px);
+}
+.waymark { border-radius: 4px; outline: 0; color: #f3ddab; background: #944b36; border-color: #d4a375; }
+.hud-world .hud-eyebrow { color: #c1ae87; letter-spacing: .22em; }
+.hud-clock { border-radius: 0; font-variant-numeric: tabular-nums; }
+.hud-status .icon-button { border-color: #9b9e8270; background: transparent; }
+.game-grid { max-width: 1800px; margin-inline: auto; }
+.game-nav svg { width: 22px; height: 22px; flex: none; }
+.game-nav button::before { content: none; }
+.game-nav button { color: #e2ddc8; letter-spacing: .04em; }
+.game-nav button[aria-pressed="true"] { color: #f5d496; }
+.game-grid .panel {
+  background: #203631; border-color: var(--rule); border-radius: 6px;
+}
+.game-grid .player-summary { background: #1c332d; border: 0; border-bottom: 1px solid var(--rule); }
+.summary-avatar { background: #9d533b; border-color: #c7a16e; color: #fff2d8; border-radius: 5px; }
+.game-grid .scene-panel { border: 1px solid #a79062; background: #1b302a; border-radius: 8px; }
+.scene-world-cover.illustrated { opacity: 1; }
+#center-stage .scene-art .scene-copy { z-index: 2; }
+.scene-art .scene-copy h2 { font-weight: 650; letter-spacing: .06em; text-shadow: 0 2px 14px #10251f; }
+.scene-copy .eyebrow { color: #f4d49e; font-variant-numeric: tabular-nums; }
+#center-stage.street-scene-layout .scene-world-cover::after {
+  background: linear-gradient(0deg,#0e211cf2 0%,#11241d9e 30%,#11241d12 70%),
+              linear-gradient(var(--street-light),var(--street-light));
+}
+.scene-map-button { border-radius: 40px; background: #142c26e8; border-color: #d1bb8f; }
+.scene-stations { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.scene-copy .scene-encounter { margin: 10px 0 0; }
+.scene-encounter .scene-person, .scene-station {
+  min-height: 44px; border-radius: 4px; border: 1px solid #d0b680; background: #182f29ee; color: #fff0c8;
+}
+.scene-station { padding: 7px 12px; display: inline-flex; align-items: center; gap: 9px; }
+.scene-station::before { content: ""; width: 7px; height: 7px; background: #edc97d; transform: rotate(45deg); }
+.scene-station:hover, .scene-station:focus-visible { background: #365545; }
+.game-grid .scene-panel > .opportunity-panel, .decision-desk .opportunity-panel {
+  color: #302e22; background-color: var(--flax);
+  background-image: linear-gradient(115deg,#fff8e5aa,transparent 62%);
+  border-color: #b49b6b;
+}
+#pursuit-question, .opportunity-heading h2 { font-family: var(--serif); color: #293e33; }
+.pursuit-option, .pursuit-world .opportunity-choice {
+  border-color: #ab9c77; border-radius: 3px; background: #fffdf133;
+}
+.pursuit-option:hover, .pursuit-world .opportunity-choice:hover { background: #fff9e7; border-color: #506954; }
+.pursuit-chevron { color: #526a53; }
+.scene-panel > .neighborhood { grid-column: 1 / -1; grid-row: 4; background: #233d32; border-block: 1px solid var(--rule); }
+.scene-panel > .scene-footer { grid-row: 5; background: #1a302b; }
+.neighborhood .shop-floor h3 { color: #f1d397; font-size: 19px; }
+.fair-stall { padding-block: 8px; border-top: 1px solid var(--rule); }
+.fair-stall:focus { outline: 2px solid #dbbd7c; outline-offset: 3px; }
+#handbook-screen .handbook-header, .holdings-header, .character-head, .right-rail .panel-title {
+  border-bottom: 1px solid var(--rule); padding-bottom: 12px;
+}
+#handbook-screen .handbook-header h1, .holdings-header h1, .character-title h1 { color: #f0dba7; }
+.game-grid .holding-plot, .game-grid .actions-panel, .game-grid .character-panel { border-top: 3px solid #b79a63; }
+.drawer, .dialog { border-color: var(--rule); }
+.entry-screen { background-color: var(--lacquer); }
+.entry-screen > .entry-cover::after {
+  background: linear-gradient(0deg,#10221f 0%,#12282069 44%,transparent 95%),
+              linear-gradient(90deg,#10231fe6,transparent 78%);
+}
+.entry-heading h1 { color: #fff3d0; letter-spacing: .075em; }
+.entry-masthead { border-color: #c7b88a77; }
+.entry-screen .entry-body {
+  background: #162d25f2; border: 1px solid #c3a46b; border-inline-start: 5px solid #ad6040;
+  border-radius: 3px;
+}
+.entry-screen :is(.entry-panel,.continue-card-inner) { border-color: var(--rule); background-color: #192e27ed; }
+.entry-screen .entry-submit, .entry-screen .entry-callout .primary {
+  background: #e8c282; color: #1c2c24; border-color: #f4deaf;
+}
+:where(.entry-screen,.game-grid) :focus-visible { outline: 2px solid #d8ac61; outline-offset: 3px; }
+
+@media (min-width: 861px) {
+  .game-grid:not(.hidden) {
+    display: grid; grid-template-columns: 83px minmax(0,1fr); align-items: start;
+    gap: 0 clamp(16px,2vw,32px); padding: 18px clamp(18px,2.5vw,48px) 56px;
+  }
+  .game-grid > :not(.game-nav) { grid-column: 2; grid-row: 1; min-width: 0; width: 100%; }
+  .game-grid .game-nav {
+    grid-column: 1; grid-row: 1; position: sticky; top: 78px; padding: 8px 4px;
+    flex-direction: column; gap: 5px; border: 1px solid #9e936655; border-radius: 7px;
+    background: #122722; align-self: start;
+  }
+  .game-nav button {
+    min-height: 63px; flex-direction: column; justify-content: center; gap: 5px; padding: 6px 2px;
+    font-size: 13px; border: 1px solid transparent; border-radius: 3px;
+  }
+  .game-nav button[aria-pressed="true"] { background: #334b3c; border-color: #99835a; }
+  .game-grid .scene-panel:has(> .opportunity-panel:not(.hidden)) {
+    grid-template-columns: minmax(0,1.9fr) minmax(295px,.85fr);
+  }
+  #center-stage .scene-panel:has(> .opportunity-panel:not(.hidden)) > .scene-art {
+    grid-column: 1; grid-row: 2; padding: clamp(17px,2.4vw,42px);
+  }
+  #center-stage .scene-panel > .opportunity-panel {
+    grid-column: 2; grid-row: 2; margin: 0; align-self: stretch; align-content: center;
+    padding: clamp(16px,1.85vw,32px); border: 0; border-inline-start: 1px solid var(--rule);
+  }
+  #center-stage .scene-panel .scene-art .scene-copy { max-width: min(100%,45rem); }
+  #center-stage.street-scene-layout .scene-art { min-height: clamp(400px,56svh,620px); }
+  .scene-art .scene-copy h2 { font-size: clamp(42px,4.3vw,72px); }
+  .scene-panel .pursuit-switch { grid-template-columns: 1fr; gap: 4px; }
+  .scene-panel .pursuit-option { padding: 9px 22px 9px 12px; }
+  .game-grid[data-screen="character"] .left-rail, .game-grid[data-screen="journal"] .right-rail { margin-block: 0; }
+  .entry-shell { grid-template-columns: minmax(0,1fr); }
+  .entry-main {
+    display: grid; grid-template-columns: minmax(0,1.25fr) minmax(290px,.65fr);
+    column-gap: clamp(40px,9vw,160px); align-items: end;
+  }
+  .entry-main > * { grid-column: 1; }
+  .entry-main .entry-hero { margin-top: clamp(60px,20vh,220px); margin-bottom: 0; }
+  .entry-main > .entry-body { grid-column: 2; grid-row: 1 / span 4; align-self: end; }
+  .entry-main > .form-error { grid-column: 2; }
+  .entry-main .entry-footer { width: fit-content; background: transparent; }
+  .entry-side { width: min(100%,760px); justify-self: end; }
+}
+@media (max-width: 860px) {
+  .game-grid .game-nav { gap: 0; justify-content: space-evenly; background: #132923; border-bottom: 1px solid var(--rule); }
+  .game-nav button { justify-content: center; min-height: 44px; }
+  .game-nav svg { width: 16px; height: 16px; }
+  .game-grid .scene-panel { border-radius: 5px; }
+  #center-stage.street-scene-layout .scene-art { min-height: clamp(235px,35svh,350px); }
+  .scene-panel > .neighborhood { grid-row: 4; }
+  .scene-panel > .scene-footer { grid-row: 5; }
+  .pursuit-option small { font-size: 12px; }
+  .entry-screen > .entry-cover::after { background: linear-gradient(0deg,#10231ffc 3%,#11231fa6 62%,#10231f23); }
+}
+@media (max-width: 420px) {
+  .game-nav button { font-size: 13px; }
+}
+.holding-plot .illustrated-location {
+  min-height: 145px; align-content: end; margin: -12px -12px 12px; padding: 14px;
+  background-size: cover; background-position: center; border-radius: 3px;
+}
+.holding-plot .illustrated-location .holding-place, .holding-plot .illustrated-location .holding-status { color: #f8e4bc; }
+@media (max-width: 600px) and (max-height: 740px) {
+  .game-grid:not(.pursuit-world) .game-nav button { padding-block: 3px; }
+  .game-grid:not(.pursuit-world) .scene-panel > .opportunity-panel { padding-block: 6px; }
+}
+.entry-side .saved-worlds { background: #192e27e8; padding: 0 16px; }
+.saved-worlds > summary { padding: 14px 0; color: #f0dfba; cursor: pointer; }
+.saved-worlds[open] { padding-bottom: 14px; }
+.saved-worlds .entry-panel-head { justify-content: flex-end; }
+.character-head.illustrated-location {
+  min-height: 154px; padding: 18px; align-items: end; border-radius: 3px;
+  background-size: cover; background-position: center;
+}
+.character-head.illustrated-location :is(h1,p,.eyebrow) { color: #fff2d6; text-shadow: 0 1px 5px #12251f; }
+@media (min-width: 861px) {
+  .game-grid[data-screen="journal"] .right-rail { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); }
+}
+@media (max-width: 860px) {
+  .game-grid.pursuit-world { padding-bottom: calc(75px + env(safe-area-inset-bottom)); }
+  .game-grid.pursuit-world .game-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 12; margin: 0;
+    padding: 3px 5px calc(3px + env(safe-area-inset-bottom)); border-block: 1px solid var(--rule);
+  }
+  .pursuit-world .game-nav button {
+    flex: 1; flex-direction: column; gap: 1px; padding-block: 4px; font-size: 12px;
+  }
+  .pursuit-world .game-nav button[aria-pressed="true"] { background: var(--pine); }
+  html:has(.pursuit-world:not(.hidden)) { scroll-padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+}
+.scene-art > .scene-stations {
+  position: relative; z-index: 2; margin-top: 7px;
+}
+@media (min-width: 1100px) {
+  .scene-art > .scene-stations:not(:has(:not(.mapped))) {
+    position: absolute; inset: 0; pointer-events: none; margin: 0;
+  }
+  .scene-stations:not(:has(:not(.mapped))) > .mapped {
+    position: absolute; top: var(--point-y); left: var(--point-x); transform: translate(-50%,-100%);
+    pointer-events: auto; min-height: 38px; border-radius: 24px;
+    box-shadow: 0 3px 12px #0e1f19a8;
+  }
+  .scene-stations:not(:has(:not(.mapped))) > .mapped::after {
+    content: ""; position: absolute; top: 100%; left: 50%; height: 12px; border-left: 2px solid #f3ce80;
+  }
+}

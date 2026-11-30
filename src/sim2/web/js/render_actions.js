@@ -454,8 +454,8 @@ function renderOpportunity(opportunity) {
     if (asDesk) {
       if (panel.parentElement !== desk) desk.append(panel);
     } else {
-      const footer = $("scene-resources").closest(".scene-footer");
-      if (panel.parentElement !== footer.parentElement) footer.before(panel);
+      const art = $("scene-art");
+      if (panel.parentElement !== art.parentElement) art.after(panel);
     }
     panel.classList.toggle("hidden", !opportunity && !state.view?.pursuits?.length);
     renderPursuitSwitch(state.view, opportunity);

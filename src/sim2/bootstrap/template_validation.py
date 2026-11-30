@@ -495,6 +495,13 @@ class _TemplateChecks:
 
     # ------------------------------------------------- expressions and effects
 
+    def check_art_point(self, row: dict[str, Any], owner: str) -> None:
+        if "art_point" in row:
+            point = row["art_point"]
+            if (not isinstance(point, list) or len(point) != 2
+                    or not all(type(n) in (int, float) and 0 <= n <= 100 for n in point)):
+                self.errors.append(f"{owner}.art_point needs two percentages from 0 to 100")
+
     def check_gathering(self, spec: Any) -> None:
         label = "street_scene.gathering"
         if (not isinstance(spec, dict) or not isinstance(spec.get("title"), str)
@@ -514,6 +521,7 @@ class _TemplateChecks:
                 or type(self.world_properties.get(stall["last_property"])) is not int):
                 self.errors.append(f"{label} stall needs known behaviors, last settlement time, demand and labels")
                 continue
+            self.check_art_point(stall, f"{label} stall")
             self.check_expression(stall["want"], f"{label} stall demand")
 
     def check_expression(self, expression: Any, owner: str, *, result_contract: bool = False) -> None:
@@ -687,6 +695,10 @@ class _TemplateChecks:
                 for row in stations
             ):
                 self.errors.append(f"holding {plot.get('id')} stations need labels and known behavior IDs")
+            if isinstance(stations, list):
+                for station in stations:
+                    if isinstance(station, dict):
+                        self.check_art_point(station, f"holding {plot.get('id')} station")
             if not isinstance(brief, list) or any(not isinstance(ref, str) or ref not in self.behavior_ids for ref in brief):
                 self.errors.append(f"holding {plot.get('id')} brief_actions must list known behavior IDs")
             if "market" not in plot:

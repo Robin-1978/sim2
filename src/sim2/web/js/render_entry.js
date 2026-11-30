@@ -148,8 +148,7 @@ export function renderContinue(players) {
       card.append(button);
       root.append(card);
     }
-    const hint = el("p", "hint", "这个实例已经有一个玩家角色。进入后会恢复它的物品、能力和未完成的行动。");
-    root.append(hint);
+
   }
 
 

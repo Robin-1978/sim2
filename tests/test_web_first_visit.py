@@ -900,7 +900,14 @@ def test_shopkeeper_returns_from_the_fair_and_sets_a_real_supper_table(tmp_path,
             page.goto(url)
             page.get_by_role("button", name="继续 叶枫").first.click()
             panel = page.locator("#neighborhood")
-            panel.locator("summary").filter(has_text="门前午集").click()
+            stall = page.locator("#scene-stations button").first
+            pw.expect(stall).to_be_visible()
+            stall_label = stall.inner_text()
+            stall.click()
+            focused = panel.locator(".fair-stall:focus")
+            pw.expect(focused).to_contain_text(stall_label)
+            page.evaluate("async () => (await import('/js/actions.js')).loadView()")
+            pw.expect(focused).to_contain_text(stall_label)
             pw.expect(panel).to_contain_text("正在赶集")
             pw.expect(panel).to_contain_text("两袋矿换一件修具")
             panel.get_by_role("button", name="回灯下饭铺").click()
@@ -914,7 +921,51 @@ def test_shopkeeper_returns_from_the_fair_and_sets_a_real_supper_table(tmp_path,
             pw.expect(page.locator("#scene-world-cover img")).not_to_have_attribute("src", before_art)
             panel.get_by_role("button", name="为夜班留两份饭").click()
             pw.expect(panel).to_contain_text("给夜班留 2 份", timeout=30000)
+            page.reload()
+            pw.expect(page.locator("#scene-title")).to_have_text("灯下饭铺")
+            pw.expect(panel).to_contain_text("给夜班留 2 份")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors
+        finally:
+            page.close()
+
+
+def test_late_player_view_cannot_rewind_the_scene(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "scene-refresh", tmp_path)
+    with closing(ControlService(database)) as service:
+        service.enter_player("hero", "entrepreneur", "青禾")
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page()
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 青禾").first.click()
+            pw.expect(page.locator("#scene-title")).to_have_text("门前广场")
+            result = page.evaluate("""async () => {
+                const {state} = await import('/js/core.js');
+                const {loadView} = await import('/js/actions.js');
+                const snapshot = structuredClone(state.view);
+                const original = window.fetch;
+                const pending = [];
+                window.fetch = (path, options) => {
+                    if (!path.includes('/hero/view?')) return original(path, options);
+                    return new Promise(resolve => pending.push(resolve));
+                };
+                try {
+                    const older = loadView(), newer = loadView();
+                    function deliver(index, minute) {
+                        const view = structuredClone(snapshot);
+                        view.world_time.minute = minute;
+                        pending[index](Response.json(view));
+                    }
+                    deliver(1, 21);
+                    await newer;
+                    deliver(0, 20);
+                    await older;
+                    return state.view.world_time.minute;
+                } finally {
+                    window.fetch = original;
+                }
+            }""")
+            assert result == 21
         finally:
             page.close()

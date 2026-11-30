@@ -13,8 +13,11 @@ function actionButton(action, label) {
 function drawer(title, key, opened) {
   const details = el("details", "neighborhood-drawer");
   details.dataset.drawer = key;
+  details.id = "station-" + key;
   details.open = opened.has(key);
-  details.append(el("summary", "", title));
+  const summary = el("summary", "", title);
+  summary.id = details.id + "-title";
+  details.append(summary);
   return details;
 }
 
@@ -82,6 +85,8 @@ function gatheringBoard(fair, view, opened) {
   if (fair.travel) board.append(actionButton(fair.travel, "去" + fair.place));
   for (const stall of fair.stalls) {
     const row = el("div", "fair-stall");
+    row.id = "stall-" + stall.ref;
+    row.tabIndex = -1;
     row.append(el("strong", "", stall.label), el("span", "", stall.offer));
     if (stall.status === "settled") row.append(el("small", "", "这摊今天已经交割"));
     else if (stall.status === "stocked") row.append(el("small", "", stall.closed));
@@ -108,6 +113,7 @@ function gatheringBoard(fair, view, opened) {
 export function renderNeighborhood() {
   const view = state.view;
   const panel = $("neighborhood");
+  const focusedId = panel.contains(document.activeElement) ? document.activeElement.id : "";
   const opened = new Set(Array.from(panel.querySelectorAll("details[open]"), row => row.dataset.drawer));
   panel.replaceChildren();
   for (const plot of view.ui?.holdings?.plots || []) {
@@ -117,4 +123,41 @@ export function renderNeighborhood() {
   const fair = view.street_scene?.gathering;
   if (fair?.title) panel.append(gatheringBoard(fair, view, opened));
   panel.classList.toggle("hidden", !panel.childElementCount);
+  if (focusedId) $(focusedId)?.focus({preventScroll: true});
+}
+
+export function renderSceneStations(holding, fair, locationId) {
+  const root = $("scene-stations");
+  const focused = root.contains(document.activeElement) ? document.activeElement.dataset.station : null;
+  root.replaceChildren();
+  function addStation(label, drawerKey, point, stallRef) {
+    const drawerId = "station-" + drawerKey;
+    const targetId = stallRef ? "stall-" + stallRef : drawerId + "-title";
+    if (!$(targetId)) return;
+    const button = el("button", "scene-station", label);
+    button.type = "button";
+    button.dataset.station = stallRef || drawerKey;
+    if (Array.isArray(point) && point.length === 2 && point.every(n => Number.isFinite(n) && n >= 0 && n <= 100)) {
+      button.style.setProperty("--point-x", point[0] + "%");
+      button.style.setProperty("--point-y", point[1] + "%");
+      button.classList.add("mapped");
+    }
+    button.setAttribute("aria-controls", targetId);
+    button.addEventListener("click", () => {
+      const target = $(targetId);
+      if (!target) return;
+      $(drawerId).open = true;
+      target.focus({preventScroll: true});
+      target.scrollIntoView({block: "nearest"});
+    });
+    root.append(button);
+    if (button.dataset.station === focused) button.focus({preventScroll: true});
+  }
+  for (const station of holding?.stations || []) {
+    addStation(station.label, holding.id + "-" + station.label, station.art_point);
+  }
+  if (fair?.location === locationId && fair.status === "open") {
+    for (const stall of fair.stalls) addStation(stall.label, "gathering", stall.art_point, stall.ref);
+  }
+  root.classList.toggle("hidden", !root.childElementCount);
 }

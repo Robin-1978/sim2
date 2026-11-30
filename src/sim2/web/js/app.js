@@ -49,7 +49,9 @@ export function renderAll() {
   /* ---------- Wiring ---------- */
 
 export function wireUi() {
+    const screenIcons = {scene: "compass", holdings: "shop", handbook: "book", character: "person", journal: "pen"};
     for (const button of document.querySelectorAll(".game-nav button")) {
+      button.insertAdjacentHTML("afterbegin", icon(screenIcons[button.dataset.screen]));
       button.addEventListener("click", () => showGameScreen(button.dataset.screen));
     }
 

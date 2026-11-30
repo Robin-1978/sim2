@@ -471,10 +471,19 @@ async function readPlayer(suffix) {
 }
 
 
+let nextViewRead = 0;
+let appliedViewRead = 0;
+
 export async function loadView() {
+    const read = ++nextViewRead;
     const view = await readPlayer("view");
     if (!view) return null;
     if (view.status !== "ok") throw new Error(view.message || "无法读取角色状态");
+    const sameSession = state.view && state.view.world_id === view.world_id
+      && state.view.player?.id === view.player?.id;
+    if (sameSession && (view.revision < state.view.revision
+        || (view.revision === state.view.revision && read < appliedViewRead))) return state.view;
+    appliedViewRead = read;
     state.view = view;
     if (view.world_time) {
       const offset = (Number(view.world_time.day || 1) - 1) * 1440 + Number(view.world_time.minute_of_day || 0) - Number(view.world_time.minute || 0);
