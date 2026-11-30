@@ -55,6 +55,7 @@ export function showEntry(message = "") {
     state.playerId = null;
     state.playerToken = null;
     state.view = null;
+    state.recapSessionKey = null;
     openWorldHub(message);
   }
 

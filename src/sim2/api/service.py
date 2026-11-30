@@ -354,7 +354,7 @@ def _player_recap(platform: Platform) -> dict[str, Any]:
     return {
         "since_minute": max(0, current - 1440),
         "world_minute": current,
-        "latest_event_id": max([int(item.get("event_id", 0) or 0) for item in events] or [current]),
+        "latest_event_id": max([int(item.get("event_id", 0) or 0) for item in events] or [0]),
         "events": [
             {
                 "event_id": int(item.get("event_id", 0) or 0),

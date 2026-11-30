@@ -1051,3 +1051,67 @@ def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
             assert portrait("#summary-avatar") == player
         finally:
             page.close()
+
+
+def test_return_recap_only_shows_unread_events_in_the_selected_world(tmp_path, browser):
+    first, second = [
+        create_instance(WORLDS / "gate_town", name, tmp_path)
+        for name in ("recap-first", "recap-second")
+    ]
+    for db in (first, second):
+        with closing(ControlService(db)) as service:
+            service.enter_player("hero", "entrepreneur", "青禾")
+            store = service.platform.store
+            with store.transaction():
+                # The second town's first visit has no recent public events.
+                if db == second:
+                    store.repositories.metadata.set("world_minute", 2000)
+                else:
+                    store.repositories.events.append_event("town.market_delivery", "hero", 0, {"summary": "昨日的布卷已交割"})
+
+    with ControlHTTPServer(("127.0.0.1", 0), first, runtime_root=tmp_path) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        page = browser.new_page()
+        url = f"http://127.0.0.1:{server.server_port}"
+        card = page.locator("#recap-card")
+
+        def enter():
+            page.goto(url)
+            pw.expect(page.locator("#scene-title")).to_have_text("门前广场", timeout=15000)
+
+        def record(summary):
+            store = server.control.platform.store
+            with store.transaction():
+                minute = store.repositories.metadata.world_minute()
+                store.repositories.events.append_event("town.market_delivery", "hero", minute, {"summary": summary})
+
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 青禾").first.click()
+            pw.expect(page.locator("#scene-title")).to_have_text("门前广场")
+            pw.expect(card).to_be_hidden()
+            page.goto("about:blank")
+            record("今日的布卷已交割")
+            enter()
+            pw.expect(card).to_contain_text("今日的布卷已交割")
+            pw.expect(card).not_to_contain_text("昨日的布卷已交割")
+            page.locator("#recap-dismiss").click()
+            page.reload()
+            pw.expect(page.locator("#scene-title")).to_have_text("门前广场")
+            pw.expect(card).to_be_hidden()
+            page.goto("about:blank")
+            assert server.activate_instance({"instance_id": "recap-second"})["status"] == "accepted"
+            page.goto(url)
+            page.get_by_role("button", name="继续 青禾").first.click()
+            pw.expect(page.locator("#scene-title")).to_have_text("门前广场")
+            pw.expect(card).to_be_hidden()
+            page.goto("about:blank")
+            record("新镇送来头批药材")
+            enter()
+            pw.expect(card).to_contain_text("新镇送来头批药材")
+            pw.expect(card).not_to_contain_text("布卷")
+        finally:
+            page.close()
+            server.shutdown()
+            thread.join()

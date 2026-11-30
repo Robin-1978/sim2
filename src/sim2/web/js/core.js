@@ -35,7 +35,7 @@ export const state = {
     feedLimit: 28,
     feedEvents: [],
     agentEvents: [],
-    recapPlayerId: null,
+    recapSessionKey: null,
     taskKey: "",
     taskTotal: 0,
     clockOffset: 0,

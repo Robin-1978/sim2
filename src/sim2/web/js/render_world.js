@@ -52,25 +52,21 @@ export function renderRecap() {
     const recap = state.view?.recap || {};
     const events = Array.isArray(recap.events) ? recap.events : [];
     const latest = Number(recap.latest_event_id || 0);
-    const playerId = state.playerId || "anonymous";
-    const key = `sim2.game.recap.${playerId}`;
-    const seen = Number(storageGet(key, 0) || 0);
-    if (events.length && latest > seen) storageSet(key, latest);
-    if (state.recapPlayerId === playerId) return;
-    state.recapPlayerId = playerId;
-    if (!events.length || !latest || latest <= seen) {
-      card.classList.add("hidden");
-      return;
-    }
-    if (!seen) {
-      // The first visit is onboarding, not a return session.
+    const instance = state.entry?.instance_id;
+    if (!instance || !state.playerId) return;
+    const key = "sim2.game.recap." + JSON.stringify([instance, state.playerId]);
+    const seen = storageGet(key);
+    if (seen === null || latest > seen) storageSet(key, latest);
+    if (state.recapSessionKey === key) return;
+    state.recapSessionKey = key;
+    if (seen === null || !events.length || latest <= seen) {
       card.classList.add("hidden");
       return;
     }
     const prefixes = Array.isArray(uiConfig().recap_event_types) ? uiConfig().recap_event_types : [];
     const interesting = events.filter((item) => {
       const eventType = String(item.event_type || "");
-      return !prefixes.length || prefixes.some((prefix) => eventType.startsWith(String(prefix)));
+      return item.event_id > seen && (!prefixes.length || prefixes.some(prefix => eventType.startsWith(prefix)));
     });
     if (!interesting.length) {
       card.classList.add("hidden");
@@ -89,8 +85,6 @@ export function renderRecap() {
 }
 
 export function dismissRecap() {
-    const latest = Number(state.view?.recap?.latest_event_id || 0);
-    if (latest) storageSet(`sim2.game.recap.${state.playerId || "anonymous"}`, latest);
     $("recap-card")?.classList.add("hidden");
 }
 
