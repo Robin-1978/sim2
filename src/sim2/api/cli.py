@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import sqlite3
@@ -20,6 +21,7 @@ from .text import TextWorldSession
 from .http import ControlHTTPServer
 from .instances import InstanceRegistry
 from .map_view import render_topology_map
+from .play_session import play_slot, serve_until_replaced
 
 
 def _ensure_player(platform: Platform, player_id: str, origin: str | None, name: str | None) -> None:
@@ -164,7 +166,7 @@ def _add_serve_command(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         help="HTTP request log level; 4xx/5xx responses are logged at warning (default: warning)",
     )
 
-    play = sub.add_parser("play", help="start the web client, open a browser, and show the world launcher when no world exists")
+    play = sub.add_parser("play", help="restart the web client for this runtime root and open it in a browser")
     play_source = play.add_mutually_exclusive_group()
     play_source.add_argument("--db", type=Path, help="world SQLite path; defaults to the current or most recent instance")
     play_source.add_argument("--instance-id", help="world instance id under the runtime root")
@@ -393,6 +395,7 @@ def _run_simulate(args: argparse.Namespace) -> None:
 
 def _run_serve(
     args: argparse.Namespace, *, open_browser: bool = False, upgrade_bundled: bool = False,
+    play_stop: Path | None = None,
 ) -> None:
     db_path = args.db
     if db_path is None:
@@ -443,7 +446,10 @@ def _run_serve(
             "launcher": not server.has_world,
             "operator_token": server.operator_token,
         }, ensure_ascii=False), flush=True)
-        server.serve_forever()
+        if play_stop is None:
+            server.serve_forever()
+        else:
+            serve_until_replaced(server, play_stop)
     except KeyboardInterrupt:
         pass
     finally:
@@ -451,7 +457,13 @@ def _run_serve(
 
 
 def _run_play(args: argparse.Namespace) -> None:
-    _run_serve(args, open_browser=not args.no_browser, upgrade_bundled=True)
+    with play_slot(args.runtime_root) as request:
+        try:
+            _run_serve(args, open_browser=not args.no_browser, upgrade_bundled=True, play_stop=request)
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                raise SystemExit(f"{args.host}:{args.port} is already in use. Choose a free --port.") from exc
+            raise
 
 
 def _sync_player_template(platform: Platform, args: argparse.Namespace) -> Any:
