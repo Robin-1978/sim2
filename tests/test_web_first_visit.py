@@ -1028,6 +1028,12 @@ def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
             assert nearby[3] > 0
             page.locator("#scene-encounter button").first.click()
             assert portrait("#character-avatar") == nearby
+            for width in (1366, 390, 320):
+                page.set_viewport_size({"width": width, "height": 844})
+                face = page.locator("#character-avatar").bounding_box()
+                close = page.locator("#character-close").bounding_box()
+                assert 70 <= face["width"] <= 112 and abs(face["width"] - face["height"]) <= 1
+                assert face["x"] + face["width"] < close["x"] and close["x"] + close["width"] <= width
             page.keyboard.press("Escape")
             player = portrait("#summary-avatar")
             page.locator("#scene-player-bag").click()

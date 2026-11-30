@@ -754,7 +754,7 @@ h1, h2, h3 { font-weight: 650; }
 }
 .character-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .character-sheet-identity { display: flex; align-items: center; gap: 13px; min-width: 0; }
-.character-sheet-avatar { width: 52px; height: 52px; border-radius: 15px; font-size: 20px; }
+.character-sheet-avatar { width: clamp(76px, 22vw, 112px); height: auto; aspect-ratio: 1; border-radius: 12px; font-size: 26px; }
 .character-sheet-head h2 { margin-top: 2px; font-family: var(--serif); font-size: 25px; letter-spacing: 0.03em; }
 .character-sheet-body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding-top: 16px; }
 .character-dialogue { max-height: none; flex: 1; min-height: 120px; padding: 4px 2px 10px; overflow-y: auto; }
