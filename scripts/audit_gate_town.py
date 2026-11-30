@@ -14,7 +14,9 @@ from sim2.api.service import ControlService
 from sim2.bootstrap.service import create_instance
 from sim2.llm.config import LLMConfig
 from sim2.llm.gateway import LLMRouter
+from sim2.persistence.store import WorldStore
 from sim2.simulation.runner import SimulationRunner
+from sim2.world.growth_evidence import match_growth_evidence
 from worlds import world_path
 
 
@@ -94,13 +96,87 @@ class ResidentSamples:
         }
 
 
+def plan_snapshots(store: WorldStore) -> dict:
+    metadata = store.repositories.metadata
+    plans = dict(metadata.get("season_plan_history") or {})
+    current = metadata.get("season_plan")
+    if current and current.get("plan_id"):
+        plans[current["plan_id"]] = current
+    return plans
+
+
+def growth_report(store: WorldStore, after_event_id: int, previous_plans: dict) -> dict:
+    plans = []
+    ids = set()
+    for plan_id, plan in plan_snapshots(store).items():
+        if plan.get("status") != "active" and previous_plans.get(plan_id) == plan:
+            continue
+        fields = ("plan_id", "target_cell", "status", "created_minute", "completed_minute", "mainline",
+                  "registration_event_id", "first_use_event_id", "use_event_ids", "outcome_event_id", "closure_reason")
+        entry = {key: plan[key] for key in fields if key in plan}
+        if plan.get("evidence") and not plan.get("registration_event_id"):
+            # A review can observe a registration or first use before the Director closes the plan.
+            end = min(plan["expires_minute"], plan.get("completed_minute", store.repositories.metadata.world_minute()))
+            observed = match_growth_evidence(store, {**plan, "expires_minute": end}, plan["evidence"])
+            if observed.registration:
+                entry["observed"] = {"registration_event_id": observed.registration, "use_event_ids": observed.use_event_ids}
+                ids.add(observed.registration)
+                ids.update(observed.use_event_ids)
+        plans.append(entry)
+        ids.update(plan.get("use_event_ids") or [])
+        for key in ("registration_event_id", "first_use_event_id", "outcome_event_id"):
+            if plan.get(key):
+                ids.add(plan[key])
+        source = (plan.get("mainline") or {}).get("source_event_id")
+        if source:
+            ids.add(source)
+
+    rows = store.connection.execute(
+        """SELECT event_id FROM event_log WHERE event_id > ? AND event_type IN (
+            'director.plan.started', 'director.plan.completed', 'story.beat.activated',
+            'story.beat.completed', 'town.season_closed')""", (after_event_id,),
+    )
+    ids.update(row["event_id"] for row in rows)
+    fields = ("event_id", "event_type", "world_minute", "actor_id", "source_event_id", "outcome_event_id",
+              "behavior_event_id", "plan_id", "target_cell", "gap_id", "beat_id", "title", "summary",
+              "entity_id", "entity_type", "name", "location_id", "definition_id", "definition_type", "behavior_id",
+              "execution_id", "rule_id", "target_id", "relation", "actual_delta", "institution_name", "amount",
+              "consumed", "paid", "units", "status")
+    receipts = {}
+    while ids:
+        batch = sorted(ids)[:500]
+        ids.difference_update(batch)
+        for event in store.repositories.events.events_by_ids(batch):
+            event_id = event["event_id"]
+            receipt = {key: event[key] for key in fields if key in event}
+            institution = event.get("institution")
+            if isinstance(institution, dict) and institution.get("name"):
+                receipt["institution_name"] = institution["name"]
+            receipts[event_id] = receipt
+            for key in ("source_event_id", "outcome_event_id", "behavior_event_id"):
+                source = event.get(key)
+                if type(source) is int and 0 < source < event_id and source not in receipts:
+                    ids.add(source)
+    actors = {row["actor_id"] for row in receipts.values() if row.get("actor_id")}
+    if actors:
+        roles = dict(store.connection.execute(
+            """SELECT id, json_extract(data_json, '$.role') FROM agent_state
+               WHERE id IN (SELECT value FROM json_each(?))""", (json.dumps(sorted(actors)),),
+        ))
+        for receipt in receipts.values():
+            if role := roles.get(receipt.get("actor_id")):
+                receipt["actor_role"] = role
+    return {"director_plans": plans, "growth_receipts": [receipts[key] for key in sorted(receipts)]}
+
+
 def audit_period(runner: SimulationRunner, minutes: int) -> dict:
     platform = runner.platform
     repo = platform.store.repositories
     started = perf_counter()
     event_before = repo.events.event_type_counts()
-    start = platform.status()["world_minute"]
     first_event_cursor = repo.events.latest_event_id()
+    first_call_cursor = platform.store.connection.execute("SELECT COALESCE(MAX(call_id), 0) FROM llm_call").fetchone()[0]
+    previous_plans = plan_snapshots(platform.store)
     samples = ResidentSamples()
     minimum_stocks: dict[str, float] = {}
     currency = repo.metadata.rules()["currency"]
@@ -129,8 +205,8 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
     deltas = {kind: count - event_before.get(kind, 0) for kind, count in events.items() if count > event_before.get(kind, 0)}
     llm_calls = platform.store.connection.execute(
         """SELECT role, status, COUNT(*) AS calls FROM llm_call
-           WHERE world_minute>=? AND world_minute<? GROUP BY role,status ORDER BY role,status""",
-        (start, report.end_minute),
+           WHERE call_id > ? GROUP BY role,status ORDER BY role,status""",
+        (first_call_cursor,),
     ).fetchall()
     health_events = platform.store.connection.execute(
         """SELECT event_id, world_minute, event_type, actor_id FROM event_log
@@ -138,11 +214,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
            ORDER BY event_id""",
         (first_event_cursor,),
     ).fetchall()
-    plans = [
-        {key: plan[key] for key in ("plan_id", "target_cell", "status", "registration_event_id", "use_event_ids", "outcome_event_id", "closure_reason") if key in plan}
-        for plan in (repo.metadata.get("season_plan_history") or {}).values()
-        if plan.get("created_minute", 0) >= start or plan.get("completed_minute", 0) >= start
-    ]
+    growth = growth_report(platform.store, first_event_cursor, previous_plans)
     platform.store.wait_for_checkpoint()
     with platform.store.read_transaction():
         platform.store.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
@@ -153,7 +225,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         "minimum_sampled_stock": minimum_stocks,
         **samples.report(), "health_events": [dict(row) for row in health_events],
         "events_total": events, "events_delta": deltas,
-        "director_plans": plans, "model_calls": [dict(row) for row in llm_calls],
+        **growth, "model_calls": [dict(row) for row in llm_calls],
         "model_requests_today": repo.metadata.get("model_request_usage", {}),
     }
 

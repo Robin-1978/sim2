@@ -378,6 +378,71 @@ def test_audit_counts_pending_parallel_payments():
     assert audit_gate_town.audit_cash({"till": 40}, [person], currency, 5) == 100
 
 
+def test_audit_follows_story_sources_across_days_and_reports_live_first_use(town):
+    store = town.platform.store
+    events = store.repositories.events
+    metadata = store.repositories.metadata
+    with store.transaction():
+        gap = events.append_event("town.charter_signed", PLAYER, 12, {})
+        register = events.append_event("entity.created", "god", 20, {"entity_type": "location", "entity_id": "depot"})
+        first = events.append_event("town.waystation_used", "cook_xunlian", 90, {"location_id": "depot"})
+        metadata.set("world_minute", 100)
+        evidence = [{"registered": [{"event": "entity.created", "key": ["entity_id"]}],
+                     "used": [{"event": "town.waystation_used", "key": ["location_id"]}], "minimum_uses": 2}]
+        plan = {"plan_id": "depot-plan", "target_cell": "place", "status": "active", "created_minute": 15,
+                "expires_minute": 2880, "evidence": evidence,
+                "mainline": {"gap_id": "unavailable_provisions", "source_event_id": gap}}
+        metadata.set("season_plan_history", {plan["plan_id"]: plan})
+        metadata.set("season_plan", {**plan, "first_use_event_id": first})
+    before = audit_gate_town.plan_snapshots(store)
+    live = audit_gate_town.growth_report(store, first, before)
+    assert live["director_plans"][0]["first_use_event_id"] == first
+    assert live["director_plans"][0]["observed"] == {"registration_event_id": register, "use_event_ids": [first]}
+    assert {row["event_id"] for row in live["growth_receipts"]} == {gap, register, first}
+    assert live["growth_receipts"][0]["actor_role"] == "player"
+    with store.transaction():
+        second = events.append_event("town.waystation_used", "freight_broker", 1440, {"location_id": "depot"})
+        closed = events.append_event("director.plan.completed", "director", 1440,
+                                     {"plan_id": plan["plan_id"], "outcome_event_id": second})
+        finished = {**before[plan["plan_id"]], "status": "completed", "completed_minute": 1440,
+                    "registration_event_id": register, "use_event_ids": [first, second], "outcome_event_id": second}
+        metadata.set("season_plan_history", {plan["plan_id"]: finished})
+        metadata.set("season_plan", finished)
+    complete = audit_gate_town.growth_report(store, first, before)
+    assert [row["event_id"] for row in complete["growth_receipts"]] == [gap, register, first, second, closed]
+    before = audit_gate_town.plan_snapshots(store)
+    with store.transaction():
+        story = events.append_event("story.beat.activated", "story", 1441,
+                                    {"beat_id": "depot_supplies", "source_event_id": closed, "title": "水庭开仓"})
+    next_day = audit_gate_town.growth_report(store, closed, before)
+    assert next_day["director_plans"] == []
+    use, closure, chapter = next_day["growth_receipts"]
+    assert (use["event_id"], use["actor_id"], use["location_id"]) == (second, "freight_broker", "depot")
+    assert (closure["event_id"], closure["outcome_event_id"]) == (closed, second)
+    assert (chapter["event_id"], chapter["source_event_id"], chapter["title"]) == (story, closed, "水庭开仓")
+    with store.transaction():
+        metadata.set("season_plan", {**plan, "status": "expired", "completed_minute": 200})
+    expired, = audit_gate_town.growth_report(store, story, before)["director_plans"]
+    assert expired["observed"]["use_event_ids"] == [first]
+
+
+def test_audit_attributes_model_calls_made_at_a_shared_minute_once(town, monkeypatch):
+    runner = SimulationRunner(town.platform, {})
+    run = runner.run
+    llm = town.platform.store.repositories.llm
+    llm.append_llm_call("god", "god", "setup", 1, "setup", {}, "response")
+
+    def run_with_call(minutes):
+        result = run(minutes)
+        llm.append_llm_call("story", "story", "chapter", 1, "chapter", {}, "response")
+        return result
+
+    monkeypatch.setattr(runner, "run", run_with_call)
+    for _ in range(2):
+        day = audit_gate_town.audit_period(runner, 1)
+        assert day["model_calls"] == [{"role": "story", "status": "response", "calls": 1}]
+
+
 def test_audit_weights_meals_drinks_and_empty_purses_by_resident():
     samples = audit_gate_town.ResidentSamples()
     samples.observe([
