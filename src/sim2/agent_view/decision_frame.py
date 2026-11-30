@@ -15,6 +15,10 @@ class DecisionFrame:
     agent_id: str
     agent: dict[str, Any]
     rules: dict[str, Any]
+    world: dict[str, Any]
+    calendar: dict[str, Any]
+    recent_event_types: list[str]
+    interaction_context: dict[str, Any]
     configured_context: dict[str, Any]
     bt_defs: dict[str, dict[str, Any]]
     action_defs: dict[str, dict[str, Any]]

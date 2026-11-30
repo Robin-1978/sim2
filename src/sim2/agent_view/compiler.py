@@ -351,7 +351,7 @@ class AgentViewCompiler(
                 context={
                     "location_id": location_id,
                     "current_location": current_location,
-                    "recent_event_types": self._recent_event_types(),
+                    "recent_event_types": frame.recent_event_types,
                 },
                 world=self.store.repositories.metadata.get("world_properties", {}) or {},
             ),

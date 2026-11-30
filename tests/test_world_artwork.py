@@ -219,3 +219,11 @@ def test_unsafe_or_invalid_artwork_fails_world_validation(tmp_path: Path) -> Non
     opened = AuthoringService(tmp_path).open_package(package)
     assert opened["status"] == "rejected"
     assert opened["template"]["world"]["ui"]["cover_art"] == ART
+
+
+def test_bundled_catalog_matches_the_portable_yaml_loader(monkeypatch):
+    from sim2.api import catalog
+
+    actual = catalog.bundled_world_catalog()
+    monkeypatch.setattr(catalog, "_CATALOG_LOADER", yaml.SafeLoader)
+    assert actual and actual == catalog.bundled_world_catalog()

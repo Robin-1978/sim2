@@ -11,9 +11,12 @@ from worlds import world_path
 from ..bootstrap.artwork import artwork_digest, read_artwork_file
 
 
+_CATALOG_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def _load_yaml(path: Path) -> dict[str, Any]:
     try:
-        value = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        value = yaml.load(path.read_bytes(), Loader=_CATALOG_LOADER) or {}
     except (OSError, yaml.YAMLError):
         return {}
     return value if isinstance(value, dict) else {}

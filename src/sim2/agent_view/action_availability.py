@@ -39,7 +39,7 @@ class ActionAvailabilityMixin:
     def _action_available(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None) -> bool:
         return self._action_unavailable_reason(agent, action, parameters, location, duration_minutes) is None
 
-    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None) -> str | None:
+    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None, recent_event_types: list[str] | None = None) -> str | None:
         """Return why one Action cannot start for this actor, or ``None`` when it can.
 
         The reason names the failing check in the Action's own terms so a
@@ -65,7 +65,7 @@ class ActionAvailabilityMixin:
         target = {**parameters, **(resolved_target or {})}
         context = action_condition_context(
             self.store, agent, parameters, resolved_target, canonical_id=self.targets.canonical_id,
-            recent_event_types=self._recent_event_types(), location=location,
+            recent_event_types=self._recent_event_types() if recent_event_types is None else recent_event_types, location=location,
         )
         for effect in action.get("effects", []) or []:
             if not isinstance(effect, dict) or str(effect.get("type") or effect.get("op") or "") != "institution_allocation":

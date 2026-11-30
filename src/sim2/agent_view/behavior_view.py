@@ -46,11 +46,11 @@ class BehaviorViewMixin:
             bt_defs,
             recipe_defs,
             self._route_distance,
-            capability_modifiers=(self.store.repositories.metadata.get("rules", {}) or {}).get("capability_modifiers", {}),
+            capability_modifiers=rules.get("capability_modifiers", {}),
             travel_speed=lambda values: movement_speed(self.store, agent, values),
             phase_duration=partial(day_phase_duration, self.store),
         )
-        fallback_ids = (self.store.repositories.metadata.get("rules", {}) or {}).get("fallback_behavior_ids", [])
+        fallback_ids = rules.get("fallback_behavior_ids", [])
         catalog_ids = list(dict.fromkeys(
             list(agent.get("initial_bt_ids", []))
             + list(agent.get("unlocked_bt_ids", []))
@@ -102,6 +102,8 @@ class BehaviorViewMixin:
             researched_sources=researched_sources, known_fact_keys=known_fact_keys,
             research_sources=research_sources, current_location=current_location,
             participants=participants, validation_target=validation_target,
+            world=self.store.repositories.metadata.world_properties(), calendar=calendar_context(self.store),
+            recent_event_types=self._recent_event_types(), interaction_context=self._interaction_context(agent, participants),
         )
 
     def _compile_behavior(self, frame: DecisionFrame, bt_id: Any) -> dict[str, Any] | None:
@@ -184,7 +186,7 @@ class BehaviorViewMixin:
         safe_location_id, resource_node, health_location_id = frame.safe_location_id, frame.resource_node, frame.health_location_id
         known_route_destinations, mapped_areas, researched_sources = frame.known_route_destinations, frame.mapped_areas, frame.researched_sources
         known_fact_keys = frame.known_fact_keys
-        participants, validation_target = frame.participants, frame.validation_target
+        validation_target = frame.validation_target
         blocked = (state.get("blocked_behaviors") or {}).get(str(bt_id)) if isinstance(state, dict) else None
         if isinstance(blocked, dict) and not failure_block_recovered(self.store, blocked):
             diagnostics.append({
@@ -237,12 +239,12 @@ class BehaviorViewMixin:
             "researched_sources": researched_sources,
             "known_fact_keys": known_fact_keys,
             "inventory": agent.get("inventory", {}) or {},
-            "recent_event_types": self._recent_event_types(),
-            **calendar_context(self.store),
+            "recent_event_types": frame.recent_event_types,
+            **frame.calendar,
             "target": {"id": validation_target.get("id"), "available": True} if validation_target else {"available": False},
         }
         condition_context.update(behavior_context)
-        condition_context.update(self._interaction_context(agent, participants))
+        condition_context.update(frame.interaction_context)
         if behavior_context.get("resource_id"):
             resource_id = str(behavior_context["resource_id"])
             condition_context["resource.here"] = resource_is_at_location(
@@ -264,7 +266,7 @@ class BehaviorViewMixin:
             if not self.conditions.evaluate(
                 str(predicate), agent=agent, target=condition_context["target"],
                 context=condition_context,
-                world=self.store.repositories.metadata.get("world_properties", {}) or {},
+                world=frame.world,
             )
         ]
         if failed_conditions:
@@ -274,7 +276,7 @@ class BehaviorViewMixin:
             behavior=bt,
             agent=agent,
             context=condition_context,
-            world=self.store.repositories.metadata.get("world_properties", {}) or {},
+            world=frame.world,
         )
         if denial:
             diagnostics.append({"behavior_id": bt_id, "failed": [str(denial.get("message") or "denied by an active rule")]})
@@ -433,12 +435,12 @@ class BehaviorViewMixin:
         target = frame.validation_target
         context = action_condition_context(
             self.store, sim.agent, parameters, target, canonical_id=self.targets.canonical_id,
-            recent_event_types=self._recent_event_types(), location=sim.location,
+            recent_event_types=frame.recent_event_types, location=sim.location,
         )
-        context.update(self._interaction_context(sim.agent, frame.participants))
+        context.update(frame.interaction_context)
         return bool(expression) and self.conditions.evaluate(
             expression, agent=sim.agent, target={**parameters, **(target or {})},
-            context=context, world=self.store.repositories.metadata.get("world_properties", {}) or {},
+            context=context, world=frame.world,
         )
 
     def _simulate_action(self, frame: DecisionFrame, sim: Simulation, node: dict[str, Any], behavior_context: dict[str, Any]) -> bool:
@@ -470,6 +472,7 @@ class BehaviorViewMixin:
         reservations: list[dict[str, Any]] = []
         unavailable_reason = self._action_unavailable_reason(
             simulated_agent, action, parameters, simulated_location, action_minutes, reservations=reservations,
+            recent_event_types=frame.recent_event_types,
         )
         if unavailable_reason is not None:
             sim.unavailable = True
@@ -616,9 +619,9 @@ class BehaviorViewMixin:
                 "current_location": frame.current_location,
                 "location_id": location_id,
                 "inventory": frame.agent.get("inventory", {}) or {},
-                **calendar_context(self.store),
+                **frame.calendar,
             }
-            world = self.store.repositories.metadata.world_properties()
+            world = frame.world
             for entry in entries:
                 if entry_location(entry) and entry_location(entry) != location_id:
                     continue
@@ -896,7 +899,7 @@ class BehaviorViewMixin:
             resource = {}
         state = resource.get("initial_state") if isinstance(resource.get("initial_state"), dict) else {}
         location_id = str(state.get("location_id") or resource.get("location_id") or "")
-        world = self.store.repositories.metadata.get("world_properties", {}) or {}
+        world = frame.world
         observers = [
             str(item.get("name") or item.get("id"))
             for item in (self.entities_repo.entities_at_location(location_id) if location_id else [])

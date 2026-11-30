@@ -597,3 +597,24 @@ def test_action_kinds_pin_the_quote_and_reject_unknown_or_caller_chosen_kinds():
         node["parameters"]["kind"] = value
         with pytest.raises(ValueError, match="registered literal kind"):
             compile_behavior_plan("sell_wood", behaviors, actions)
+
+
+def test_one_decision_reuses_its_public_event_history_then_reads_new_events(tmp_path, monkeypatch):
+    with closing(Platform(create_instance(WORLD, "history-read", tmp_path))) as platform:
+        platform.enter_player("hero", "mechanic", name="领航员")
+        observations = []
+        original = platform.view._recent_event_types
+
+        def record():
+            result = original()
+            observations.append(result)
+            return result
+
+        monkeypatch.setattr(platform.view, "_recent_event_types", record)
+        first = platform.decision_view("hero")
+        assert first["executable_behaviors"] and len(observations) == 1
+        with platform.store.transaction():
+            platform.store.repositories.events.append_event("port.bell", None, 0, {})
+        second = platform.decision_view("hero")
+        assert second["executable_behaviors"] == first["executable_behaviors"]
+        assert len(observations) == 2 and "port.bell" not in observations[0] and "port.bell" in observations[1]
