@@ -13,13 +13,14 @@ world_clock: {start_day: 1, start_minute: 380, season: 渡口季}
 ui:
   tagline: 货有去处，人有打算。
   entry_action: 走进门前广场
-  cover_art: assets/freight-gate.webp
-  feature_art: {communal_table: assets/gate-table.webp}
+  cover_art: assets/gate-square.webp
+  feature_art: {communal_table: assets/shop-supper.webp}
   scene_art:
-    gate_square: assets/freight-gate.webp
+    gate_square: assets/gate-square.webp
+    stone_bay: assets/freight-gate.webp
     river_kitchen: assets/river-kitchen.webp
     reed_fields: assets/reed-fields.webp
-    gate_shop_plot: assets/gate-shop.webp
+    gate_shop_plot: assets/shop-interior.webp
     north_shed: assets/north-shed.webp
     south_inn: assets/south-inn.webp
   pursuits:
@@ -117,8 +118,8 @@ ui:
       count_property: fair_today
       receipts: [town.fair_sale]
       stalls:
-      - {label: 秦医的诊所寄收筐, offer: 两份药收 50 分, ref: trade_fair_herbs, last_property: fair_herbs_last, want: 'world.clinic_cash >= 50 and world.clinic_herbs <= 6', closed: 诊所已经备足药，或买药的钱还没到。, source: gather_wild_herbs}
-      - {label: 唐真的旧站寄售摊, offer: 两袋矿换一件修具, ref: trade_fair_tools, last_property: fair_tools_last, want: 'world.workshop_tools >= 1 and world.workshop_ore <= 6', closed: 旧站在等修具出炉，或这轮的矿已经够用。, source: load_own_ore}
+      - {label: 秦医的诊所寄收筐, art_point: [19, 45], offer: 两份药收 50 分, ref: trade_fair_herbs, last_property: fair_herbs_last, want: 'world.clinic_cash >= 50 and world.clinic_herbs <= 6', closed: 诊所已经备足药，或买药的钱还没到。, source: gather_wild_herbs}
+      - {label: 唐真的旧站寄售摊, art_point: [79, 49], offer: 两袋矿换一件修具, ref: trade_fair_tools, last_property: fair_tools_last, want: 'world.workshop_tools >= 1 and world.workshop_ore <= 6', closed: 旧站在等修具出炉，或这轮的矿已经够用。, source: load_own_ore}
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
     default_stocks: []
     local_events: [town.charter_endorsed, town.fair_sale, town.supper_served, town.counter_missed, town.supply_review, town.counter_pledged, town.counter_order_paid, town.supplier_changed, town.herb_bed_harvested, town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used, town.court_shift_meal_taken, town.inn_counter_meal_taken]
@@ -996,9 +997,9 @@ ui:
       receipt_after_property: plot_owned_since
       status_labels: {0: 可短租或登记, 1: 短租木棚, 2: 待施工, 3: 饭铺营业, 4: 药铺营业}
       stations:
-      - {label: 柜台, actions: [stock_plot_meal, stock_plot_medicine, fill_counter_pledge, return_counter_pledge, draw_plot_funds]}
-      - {label: 灶台与工台, actions: [make_plot_meal, make_plot_medicine, fund_plot, hire_plot_manager, pause_plot_manager]}
-      - {label: 门边的店簿, actions: [shop_book, fit_plot_shelves, fit_plot_workbench]}
+      - {label: 柜台, art_point: [88, 42], actions: [stock_plot_meal, stock_plot_medicine, fill_counter_pledge, return_counter_pledge, draw_plot_funds]}
+      - {label: 灶台与工台, art_point: [44, 44], actions: [make_plot_meal, make_plot_medicine, fund_plot, hire_plot_manager, pause_plot_manager]}
+      - {label: 门边的店簿, art_point: [16, 56], actions: [shop_book, fit_plot_shelves, fit_plot_workbench]}
       layout:
         alternate_property: plot_communal_table
         alternate: [收银柜台, 工台, 共食桌, 座位]

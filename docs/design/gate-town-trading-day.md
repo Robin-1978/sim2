@@ -148,3 +148,20 @@
 三项议约各保留原有的行为和 Action ID。行为直接继承拨款 Action 的准入条件，联署人与拨款人查同一项库存或门况。镇账在开工时预留全额，八分钟后再次核对。如果南巷旅店刚好改好两张长租床，住房款 160 分全部退回镇账，本轮议事继续。其他已获联署且仍有需要的选项可以接办。顾禾入住、空床重新少于两张时，本轮冯禾的联署仍然有效。已经在旧版开工的行动沿用接单时的规则。
 
 参数化交易的进行中文字取自开工快照。世界可在 `ui.resident_actions` 下以货种的结果 ID 配置工作描述，也可以沿用 Action 的通用名称。白砾在芦田装谷时，附近人物、街区动态和他自己的任务视图都显示「给炊坊载两袋谷 · 预留一笔运单」。午集也能分清是替合作社送药，还是交出自己的药。
+
+## 0.13 在街景里赶集和回店
+
+登录后先看到角色所在的街景。桌面把眼前能做的事放在插画右侧，手机把选择放在图下，拇指可以从底栏切到经营、行动手册、角色或纪事。开集时，人在门前广场可以直接点秦医或唐真的摊位查看当日报价。回到自己的店，柜台、灶台和店簿分别打开对应的操作。给铺面添置共食桌后，原来空着的窗边会多出桌凳，既有的炉灶和柜台仍能辨认。
+
+世界作者可以为集市摊位和铺面工作位设置 `art_point: [x, y]`，以场景宽、高的百分比表示锚点，原点为左上角。整组标记都有坐标且窗口至少宽 1100 像素时，按钮贴在画面内。较小的屏幕或坐标不完整的场景会顺序展示文字按钮。报价、开集时间和装修状态继续来自玩家视图。
+
+<details>
+<summary>门前广场与铺面美术的生成提示</summary>
+
+内置 ImageGen 生成，原图以 1600 × 900 WebP 收入 `worlds/gate_town/assets/`。三张图使用以下提示。
+
+- `gate-square.webp` — A widescreen painted video game environment, a quiet river-port gate square in preindustrial rural China, old timber gate, unoccupied simple market stalls with pale ochre awnings, a handcart and green hills behind canal houses. Atmospheric storybook gouache with woodblock linework, jade shadows and muted terracotta roofs, warm daylight, legible architectural silhouettes. Eye level, scenic and rich, composition for desktop or central mobile crop. Full bleed art only, no words or interface.
+- `shop-interior.webp` — A widescreen 16:9 game environment painting in gorgeous storybook gouache with Chinese color woodblock linework. Inside a small, modest meal shop at a historic Chinese timber river port. A doorway left with account book and view of canal bridge, a stove and timber workbench in the center, a serving counter on the far right. Open floor under a window at center right, available for a future dining table. No dining table or seated diners yet. Welcoming warm indirect ochre light, hand-hewn materials and tile, clay bowls, cool jade shadows and terracotta. Eye-level playable space, readable strong forms, detailed brushwork. No writing, labels, frame, or UI.
+- `shop-supper.webp` — Edit the provided finished game background. Put one sturdy narrow communal wooden dining table with two wooden benches, a little oil lamp and two empty ceramic bowls in the vacant window nook at centre-right. Keep the foreground door-side accounts book, central stove, rightmost serving counter, river outside, camera position, palette, aspect ratio and painted woodblock style. The composition should match the original exactly so the player sees a before/after renovation. No people, no lettering, no UI.
+
+</details>

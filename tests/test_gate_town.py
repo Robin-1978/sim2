@@ -84,6 +84,9 @@ def test_gate_town_is_a_bundled_world_with_all_starting_choices(town: ControlSer
     assert sum(person.get("controller") == "llm" for person in people) == 4
     view = town.player_view(PLAYER)
     assert len(view["map"]["nodes"]) == 12
+    ui = view["ui"]
+    assert ui["scene_art"]["gate_square"] == ui["cover_art"]
+    assert ui["scene_art"]["gate_shop_plot"] != ui["feature_art"]["communal_table"]
     assert any(row["id"] == "gate_shop_plot" for row in view["map"]["nodes"])
     assert any(row["place"] == "水庭公仓" and row["count"] >= 1 for row in view["city_watch"]["districts"])
     assert view["goals"][0]["id"] == "choose_business"
