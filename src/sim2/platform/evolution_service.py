@@ -60,11 +60,7 @@ class EvolutionService(PlatformService):
         return {**properties, **amounts}
 
     def recent_event_types(self, limit: int = 120) -> list[str]:
-        rows = self.store.connection.execute(
-            "SELECT DISTINCT event_type FROM event_log WHERE world_minute<=? ORDER BY event_id DESC LIMIT ?",
-            (int(self.store.repositories.metadata.get("world_minute", 0)), max(1, min(int(limit), 500))),
-        ).fetchall()
-        return [str(row["event_type"]) for row in rows]
+        return self.store.repositories.events.recent_event_types(self.store.repositories.metadata.world_minute(), limit)
 
     def emit_world_rule_signals(self, minute: int, *, agent_ids: set[str] | None = None) -> None:
         """Emit edge-triggered signals from active declarative world rules."""

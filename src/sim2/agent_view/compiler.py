@@ -398,8 +398,4 @@ class AgentViewCompiler(
         return route_minutes(self.store, origin, destination)
 
     def _recent_event_types(self, limit: int = 120) -> list[str]:
-        rows = self.store.connection.execute(
-            "SELECT DISTINCT event_type FROM event_log WHERE world_minute<=? ORDER BY event_id DESC LIMIT ?",
-            (int(self.store.repositories.metadata.get("world_minute", 0)), max(1, min(int(limit), 500))),
-        ).fetchall()
-        return [str(row["event_type"]) for row in rows]
+        return self.store.repositories.events.recent_event_types(self.store.repositories.metadata.world_minute(), limit)

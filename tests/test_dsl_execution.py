@@ -618,3 +618,20 @@ def test_one_decision_reuses_its_public_event_history_then_reads_new_events(tmp_
         second = platform.decision_view("hero")
         assert second["executable_behaviors"] == first["executable_behaviors"]
         assert len(observations) == 2 and "port.bell" not in observations[0] and "port.bell" in observations[1]
+
+
+def test_recent_event_kinds_follow_visible_receipt_order_through_rollback(tmp_path):
+    with closing(Platform(create_instance(WORLD, "visible-receipts", tmp_path))) as platform:
+        store = platform.store
+        events = store.repositories.events
+        with store.transaction():
+            for kind, minute in [("a", 12), ("b", 0), ("future", 20), ("c", 2), ("b", 1), ("c", 19)]:
+                events.append_event(kind, None, minute, {})
+        assert events.recent_event_types(-1) == []
+        assert events.recent_event_types(12, 3) == ["b", "c", "a"]
+        assert events.recent_event_types(20, 3) == ["c", "b", "future"]
+        with pytest.raises(RuntimeError), store.transaction():
+            events.append_event("pending", None, 8, {})
+            assert events.recent_event_types(8, 1) == ["pending"]
+            raise RuntimeError("cancel")
+        assert events.recent_event_types(8, 1) == ["b"]

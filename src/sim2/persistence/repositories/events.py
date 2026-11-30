@@ -123,6 +123,30 @@ class EventsRepository:
         rows = self.store.connection.execute("SELECT event_type,COUNT(*) AS count FROM event_log GROUP BY event_type").fetchall()
         return {str(row["event_type"]): int(row["count"]) for row in rows}
 
+    def recent_event_types(self, minute: int, limit: int = 120) -> list[str]:
+        """Find the latest visible receipt of each kind, newest receipt first."""
+
+        # Seek to the next distinct key in the existing event_type index. A
+        # backwards scan of the full log must visit every old minute tick to
+        # find (or rule out) rare events such as a charter signing.
+        rows = self.store.connection.execute(
+            """WITH RECURSIVE kinds(kind) AS (
+                   SELECT MIN(event_type) FROM event_log
+                   UNION ALL
+                   SELECT (SELECT MIN(event_type) FROM event_log WHERE event_type > kinds.kind)
+                   FROM kinds WHERE kind IS NOT NULL
+               )
+               SELECT recent.event_type FROM kinds
+               JOIN event_log AS recent ON recent.event_id = (
+                   SELECT e.event_id FROM event_log AS e
+                   WHERE e.event_type = kinds.kind AND e.world_minute <= ?
+                   ORDER BY e.event_id DESC LIMIT 1
+               )
+               ORDER BY recent.event_id DESC LIMIT ?""",
+            (minute, max(1, min(int(limit), 500))),
+        )
+        return [str(row["event_type"]) for row in rows]
+
     def behavior_outcome_evidence(self, actor_id: str, execution_id: str) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         """Find the outcome and resource changes for exactly one execution."""
 
