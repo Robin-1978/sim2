@@ -3251,64 +3251,40 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: use_gate
+- id: cross_freight_gate
   version: 1
   verb: move
   description: 走已开放的货门 · 25 分
-  parameters: {}
+  parameters: {kind: {type: string, required: true}}
   preconditions:
   - actor.alive
-  - actor.state.location_id == 'north_shed'
   - world.gate_status >= 1
   - world.lane_closed == 0
   - actor.inventory.coin >= 25
   duration: {minutes: 9}
-  costs:
-    reserve: {coin: 25}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
+  costs: {reserve: {coin: 25}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
   effects:
-  - {type: location_set, location_id: stone_bay}
   - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
   - {type: world_property_delta, property: gate_crossings, delta: 1}
-  - {type: public_event, event: town.gate_crossed, summary: 货门实际通过一班，门费已入维修专项。, data: {location_id: stone_bay}}
-  success: {condition: actor.alive, result: use_gate}
+  success: {condition: actor.alive, result: cross_freight_gate}
   failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: return_gate
-  version: 1
-  verb: move
-  description: 走已开放的货门 · 25 分
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - actor.state.location_id == 'stone_bay'
-  - world.gate_status >= 1
-  - world.lane_closed == 0
-  - actor.inventory.coin >= 25
-  duration: {minutes: 9}
-  costs:
-    reserve: {coin: 25}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - {type: location_set, location_id: north_shed}
-  - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
-  - {type: world_property_delta, property: gate_crossings, delta: 1}
-  - {type: public_event, event: town.gate_crossed, summary: 货门实际通过一班，门费已入维修专项。, data: {location_id: north_shed}}
-  success: {condition: actor.alive, result: return_gate}
-  failure: {condition: actor.incapacitated, result: interrupted}
-  kind: atomic
-  executor: effect_pipeline
-  interrupt_policy: cancel
-  interaction_policy: allow
+  variants:
+    outbound:
+      result: use_gate
+      requires: ["actor.state.location_id == 'north_shed'"]
+      effects:
+      - {type: location_set, location_id: stone_bay}
+      - {type: public_event, event: town.gate_crossed, summary: 货门实际通过一班，门费已入维修专项。, data: {location_id: stone_bay}}
+    inbound:
+      result: return_gate
+      requires: ["actor.state.location_id == 'stone_bay'"]
+      effects:
+      - {type: location_set, location_id: north_shed}
+      - {type: public_event, event: town.gate_crossed, summary: 货门实际通过一班，门费已入维修专项。, data: {location_id: north_shed}}
 - id: suspend_gate
   version: 1
   verb: negotiate
@@ -3395,28 +3371,29 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: gather_wild_herbs
+- id: forage_wild
   version: 1
   verb: gather
-  description: 在芦田边采两份野生药草
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.state.location_id == 'reed_fields'
-  - actor.state.stamina >= 30
-  - world.wild_herbs >= 2
+  description: 按当地采集点的库存采集野生物资
+  parameters: {kind: {type: string, required: true}}
+  preconditions: [actor.alive, "actor.role == 'player'", actor.state.stamina >= 30]
   duration: {minutes: 18}
-  costs: {reserve: {wild_herbs: 2}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
   effects:
   - {type: attribute_delta, attribute: stamina, delta: -6}
-  - {type: inventory_add, item: herb, quantity: 2}
-  success: {condition: actor.alive, result: gather_wild_herbs}
+  success: {condition: actor.alive, result: forage_wild}
   failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
+  variants:
+    herb:
+      result: gather_wild_herbs
+      requires: ["actor.state.location_id == 'reed_fields'", world.wild_herbs >= 2]
+      reserve: {wild_herbs: 2}
+      effects:
+      - {type: inventory_add, item: herb, quantity: 2}
 - id: plant_herb_bed
   version: 1
   verb: work

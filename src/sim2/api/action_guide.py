@@ -97,7 +97,7 @@ def build_action_guide(
                              "margin": taken[1][money] - given[0][money], "unit": unit}
         edit = next((effect for effect in steps[-1].get("effects", [])
                      if effect.get("type") == "route_edit" and effect.get("distance")), None)
-        crossing = definitions.get(spec.get("crossing"), {})
+        crossing = resolve_action_reference(definitions, spec["crossing"]) if spec.get("crossing") else {}
         if edit or crossing:
             origin = edit["from"] if edit else spec["places"][0]
             destination = edit["to"] if edit else next(

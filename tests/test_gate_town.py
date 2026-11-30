@@ -982,6 +982,28 @@ def test_charters_can_change_in_a_new_season_with_settled_economy_intact(town):
     assert cash_total(town) == 20000
 
 
+def test_freight_gate_charges_both_directions_and_reports_the_actual_destination(town):
+    store = town.platform.store
+    repo = store.repositories
+    before = town.player_view(PLAYER)
+    guide = next(row for row in before["action_guide"]["entries"] if row["ref"] == "behavior:restore_gate")
+    assert (guide["route"]["from"], guide["route"]["to"], guide["route"]["after"], guide["route"]["fee"]) == (
+        "北棚货场", "石湾站", 9, "25 分",
+    )
+    stage_inn_actor(town, PLAYER, "north_shed")
+    with store.transaction():
+        town.platform._services["tick"].set_world_property("gate_status", 1)
+    for count, (behavior, destination) in enumerate([("use_gate", "stone_bay"), ("return_gate", "north_shed")], 1):
+        start(town, behavior)
+        view = finish(town)
+        assert repo.entities.get_agent(PLAYER)["initial_state"]["location_id"] == destination
+        assert view["world_properties"]["toll_cash"] == before["world_properties"]["toll_cash"] + count * 25
+        assert view["world_properties"]["gate_crossings"] == count
+        assert view["inventory"]["coin"] == before["inventory"]["coin"] - count * 25
+        receipt = repo.events.recent_events_by_types(["town.gate_crossed"])[0]
+        assert (receipt["action_id"], receipt["location_id"]) == ("cross_freight_gate", destination)
+
+
 def test_paid_public_works_changes_the_actual_route(town):
     store = town.platform.store
     assert route_minutes(store, "reed_fields", "south_clinic") == 17

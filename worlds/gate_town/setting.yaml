@@ -395,7 +395,7 @@ ui:
       purpose: 经常去石湾时，可以付费走货门省时。陆路仍可免费通行，门费存进维修专款。
       actions: [restore_gate]
       places: [north_shed]
-      crossing: use_gate
+      crossing: {action: cross_freight_gate, kind: outbound}
       usual_label: 陆路
       crossing_label: 货门
       done_when: world.gate_status >= 1 and world.lane_closed == 0
@@ -598,7 +598,7 @@ ui:
       label: 到芦田边采野生药草
       button: 去芦田采药
       purpose: 采下两份药草。看诊所缺不缺药材，也可以留着给自己配一份疗剂。
-      actions: [gather_wild_herbs]
+      actions: [{action: forage_wild, kind: herb}]
       places: [reed_fields]
       related: [sell_wild_herbs, brew_field_medicine, plant_herb_bed]
     - behavior: plant_herb_bed

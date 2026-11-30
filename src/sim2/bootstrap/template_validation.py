@@ -332,10 +332,9 @@ class _TemplateChecks:
                             self.errors.append(f"action_guide {behavior_id}: unknown action {step}")
                     except ValueError as error:
                         self.errors.append(f"action_guide {behavior_id}: {error}")
-            for field in ("purchase", "crossing"):
-                key = entry.get(field)
-                if key is not None and (not isinstance(key, str) or key not in self.action_ids):
-                    self.errors.append(f"action_guide {behavior_id}.{field} needs a known action")
+            purchase = entry.get("purchase")
+            if purchase is not None and (not isinstance(purchase, str) or purchase not in self.action_ids):
+                self.errors.append(f"action_guide {behavior_id}.purchase needs a known action")
             for field in ("action_variant", "purchase_variant"):
                 variant = entry.get(field)
                 if field not in entry:
@@ -345,8 +344,12 @@ class _TemplateChecks:
                     self.errors.append(f"action_guide {behavior_id}.{field} needs a known action and condition")
                     continue
                 self.check_expression(variant["when"], f"action_guide {behavior_id}.{field}")
-            if isinstance(entry.get("crossing"), str) and entry["crossing"] in actions_by_id:
-                crossing = actions_by_id[entry["crossing"]]
+            if "crossing" in entry:
+                try:
+                    crossing = resolve_action_reference(actions_by_id, entry["crossing"])
+                except ValueError as error:
+                    self.errors.append(f"action_guide {behavior_id}.crossing: {error}")
+                    crossing = {}
                 destination = next((effect.get("location_id") for effect in crossing.get("effects", [])
                                     if effect.get("type") == "location_set"), None)
                 if destination not in self.location_ids or not isinstance(crossing.get("duration", {}).get("minutes"), int):

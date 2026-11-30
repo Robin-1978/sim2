@@ -2031,9 +2031,11 @@ behavior_bindings:
   goal_tags:
   - decision
 - id: use_gate
-  version: 1
-  agent_label: 走货门 · 9 分钟、25 分
-  summary: 走货门 · 9 分钟、25 分
+  version: 2
+  action: cross_freight_gate
+  parameters: {kind: outbound}
+  agent_label: 从北棚过货门去石湾 · 9 分钟、25 分
+  summary: 从北棚过货门去石湾 · 9 分钟、25 分
   entry_conditions:
   - actor.alive
   - world.gate_status >= 1
@@ -2045,9 +2047,11 @@ behavior_bindings:
   - movement
   - trade
 - id: return_gate
-  version: 1
-  agent_label: 走货门 · 9 分钟、25 分
-  summary: 走货门 · 9 分钟、25 分
+  version: 2
+  action: cross_freight_gate
+  parameters: {kind: inbound}
+  agent_label: 从石湾过货门回北棚 · 9 分钟、25 分
+  summary: 从石湾过货门回北棚 · 9 分钟、25 分
   entry_conditions:
   - actor.alive
   - world.gate_status >= 1
@@ -2123,7 +2127,9 @@ behavior_bindings:
   at: reed_fields
   goal_tags: [gathering]
 - id: gather_wild_herbs
-  version: 1
+  version: 2
+  action: forage_wild
+  parameters: {kind: herb}
   agent_label: 采两份野生药草
   summary: 去芦田采药。可带回来配疗剂，或者卖给南巷诊所。
   entry_conditions: [actor.alive, actor.role == 'player', actor.state.stamina >= 30, world.wild_herbs >= 2]
