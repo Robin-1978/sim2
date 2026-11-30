@@ -3004,7 +3004,7 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
 - id: sponsor_resident
-  version: 1
+  version: 2
   verb: negotiate
   description: 替在外送货的顾禾办固定床位
   parameters: {}
@@ -3016,7 +3016,7 @@ actions:
   - actor.inventory.coin >= 120
   - world.resident_moved == 0
   duration: {minutes: 7}
-  costs:
+  costs: &long_bed_payment
     reserve: {coin: 120, migration_beds: 1}
     per_minute: {}
     on_success: {}
@@ -3026,8 +3026,54 @@ actions:
   - {type: world_resource_delta, resource_id: inn_cash, delta: 120}
   - {type: world_property_set, property: resident_moved, value: 1}
   - {type: relationship_delta, target_id: miner_guhe, relation: sponsorship, delta: 1}
-  - {type: public_event, event: town.housing_reserved, summary: 顾禾在小镇获得已缴费的长租床，能自己决定是否转岗。, data: {resident: miner_guhe, location_id: south_inn}}
+  - {type: public_event, event: town.housing_reserved, summary: 顾禾在小镇获得已缴费的长租床，能自己决定是否转岗。, data: {resident: miner_guhe, paid: 120, location_id: south_inn}}
   success: {condition: actor.alive, result: sponsor_resident}
+  failure: {condition: actor.incapacitated or world.resident_moved != 0, result: bed_already_taken}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: rent_long_bed
+  version: 1
+  verb: trade
+  description: 顾禾留够路费后，自费租下南巷的固定床
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == 'miner_guhe'
+  - actor.state.location_id == 'south_inn'
+  - world.town_charter == 3 and world.migration_beds >= 1 and world.resident_moved == 0
+  - context.calendar_day >= 2 and context.day_phase == 'dusk'
+  - actor.state.stamina <= 85
+  - actor.inventory.coin >= 240 and actor.need.satiety >= 40 and actor.need.hydration >= 40
+  duration: {minutes: 7}
+  costs: *long_bed_payment
+  effects:
+  - {type: world_resource_delta, resource_id: inn_cash, delta: 120}
+  - {type: world_property_set, property: resident_moved, value: 1}
+  - {type: public_event, event: town.housing_reserved, summary: 顾禾从自己的工钱付了 120 分，留足路费，在南巷定下一张长租床。, data: {resident: miner_guhe, paid: 120, location_id: south_inn}}
+  success: {condition: actor.alive, result: rent_long_bed}
+  failure: {condition: actor.incapacitated or world.resident_moved != 0, result: bed_already_taken}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: lie_down_after_shift
+  version: 1
+  verb: rest
+  description: 顾禾晚班后在自己的长租床上歇脚
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.id == 'miner_guhe' and world.resident_moved == 1
+  - actor.state.location_id == 'south_inn' and context.day_phase == 'dusk'
+  - actor.state.stamina <= 85 and actor.need.satiety >= 40 and actor.need.hydration >= 40
+  duration: {minutes: 90}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: attribute_delta, attribute: stamina, delta: 40}
+  - {type: public_event, event: town.tenant_rested, summary: 顾禾回南巷，在自己的长租床上歇了九十分钟，这次没有另付房钱。, data: {resident: miner_guhe, location_id: south_inn}}
+  success: {condition: actor.alive, result: lie_down_after_shift}
   failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline

@@ -1921,6 +1921,21 @@ behavior_bindings:
   cooldown_minutes: 0
   goal_tags:
   - craft
+- id: rent_long_bed
+  version: 1
+  agent_label: 顾禾自付长租床钱
+  summary: 留下 120 分路费，用自己挣来的另外 120 分租床。
+  inherit_action_conditions: true
+  at: south_inn
+  goal_tags: [recovery]
+- id: lie_down_after_shift
+  version: 1
+  agent_label: 晚班后回长租床歇脚
+  summary: 有了固定床，疲劳时可以提早回南巷歇九十分钟。
+  inherit_action_conditions: true
+  at: south_inn
+  cooldown_minutes: 720
+  goal_tags: [recovery]
 - id: sponsor_resident
   version: 1
   agent_label: 给顾禾一张长期床

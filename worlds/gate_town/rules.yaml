@@ -1092,6 +1092,10 @@ resident_conversations:
         work:
           question: 今天打算做什么？
           lines:
+          - when: world.resident_moved == 1
+            text: 南巷给我留着固定铺位。晚班扛得累了，天黑前也能躺一会儿。
+          - when: world.town_charter == 3 and world.migration_beds >= 1
+            text: 南巷有长租床，床钱一百二。手头还得留一百二给下趟车，我晚班再合计。
           - when: context.day_phase == 'night'
             text: 天黑了，能做的都留到下一班。该找地方睡一觉。
           - text: 攒下能跟阮生去外埠搬货的路费。
@@ -1533,6 +1537,8 @@ resident_routines:
       idle_minutes: 50
     miner_guhe:
       activities:
+      - rent_long_bed
+      - lie_down_after_shift
       - group: daily_1
       - carry_ore_resume
       - carry_shop_ore_resume

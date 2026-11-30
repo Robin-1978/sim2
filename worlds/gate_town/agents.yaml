@@ -466,6 +466,8 @@ agents:
   controller: bt
   ultimate_goal: 攒下能跟阮生去外埠搬货的路费。
   initial_bt_ids:
+  - rent_long_bed
+  - lie_down_after_shift
   - carry_ore
   - mine_shift
   - carry_shop_ore

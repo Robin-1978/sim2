@@ -405,3 +405,74 @@ def test_freight_work_shows_cargo_and_stage_after_reopen(town):
         assert neighbor["active_behavior_label"] == expected
         assert any(row["activity"] == f"{neighbor['name']} · {expected}" for row in view["city_watch"]["districts"])
         assert reopened.platform.decision_view(actor)["active_task"]["action"] == expected
+
+
+def test_long_bed_keeps_travel_money_and_allows_an_early_rest(town):
+    resident = "miner_guhe"
+    platform = town.platform
+    store = platform.store
+    repo = store.repositories
+    stage_inn_actor(town, resident, "south_inn")
+    stage_inn_actor(town, PLAYER, "south_inn")
+    clock(town, 2080)  # Day two at 17:00.
+    with store.transaction():
+        platform._services["tick"].set_world_property("migration_beds", 2)
+        platform._services["tick"].set_world_property("town_charter", 3)
+    scene = town.player_view(PLAYER)["street_scene"]
+    assert scene["highlights"][0]["label"] == "镇里添的长租床"
+    start_renting = BehaviorIntent.from_json({"behavior_ref": "rent_long_bed"}, actor_id=resident)
+    assert platform.submit_behavior(start_renting)["status"] == "rejected"
+    with store.transaction():
+        # Transfer the 60 additional coins from a real account, keeping the town solvent.
+        person = repo.entities.get_agent(resident)
+        person["inventory"]["coin"] += 60
+        person["initial_state"]["stamina"] = 55
+        repo.entities.update_agent(resident, person)
+        owner = repo.entities.get_agent(PLAYER)
+        owner["inventory"]["coin"] -= 60
+        repo.entities.update_agent(PLAYER, owner)
+    inn_before = repo.metadata.world_properties()["inn_cash"]
+    routine(town, resident)
+    receipt, = repo.events.recent_events_by_types(["town.housing_reserved"])
+    assert (receipt["actor_id"], receipt["paid"]) == (resident, 120)
+    assert repo.entities.get_agent(resident)["inventory"]["coin"] == 120
+    assert repo.metadata.world_properties()["migration_beds"] == 1
+    assert repo.metadata.world_properties()["inn_cash"] == inn_before + 120
+    assert platform.submit_behavior(start_renting)["status"] == "rejected"
+    routine(town, resident)
+    use, = repo.events.recent_events_by_types(["town.tenant_rested"])
+    assert use["actor_id"] == resident and use["world_minute"] >= receipt["world_minute"] + 90
+    scene = town.player_view(PLAYER)["street_scene"]
+    assert scene["highlights"][0]["label"] == "顾禾的固定铺位"
+    assert any(moment["actor"] == "顾禾" for moment in scene["local_moments"])
+    assert repo.entities.get_agent(resident)["initial_state"]["stamina"] > 80
+    assert repo.metadata.world_properties()["inn_cash"] == inn_before + 120
+    assert cash_total(town) == 20000
+
+
+def test_competing_long_bed_payments_charge_only_one_payer(town):
+    resident = "miner_guhe"
+    platform = town.platform
+    store = platform.store
+    repo = store.repositories
+    clock(town, 2080)
+    for person in (resident, PLAYER):
+        stage_inn_actor(town, person, "south_inn")
+    with store.transaction():
+        platform._services["tick"].set_world_property("town_charter", 3)
+        platform._services["tick"].set_world_property("migration_beds", 2)
+        for actor, change in ((PLAYER, -60), (resident, 60)):
+            person = repo.entities.get_agent(actor)
+            person["inventory"]["coin"] += change
+            repo.entities.update_agent(actor, person)
+    before = {actor: repo.entities.get_agent(actor)["inventory"]["coin"] for actor in (PLAYER, resident)}
+    till = repo.metadata.world_properties()["inn_cash"]
+    start(town, "sponsor_resident")
+    start(town, "rent_long_bed", resident)
+    platform.run(12, providers={})
+    receipt, = repo.events.recent_events_by_types(["town.housing_reserved"])
+    for actor, original in before.items():
+        assert repo.entities.get_agent(actor)["inventory"]["coin"] == original - (120 if actor == receipt["actor_id"] else 0)
+    assert repo.metadata.world_properties()["migration_beds"] == 1
+    assert repo.metadata.world_properties()["inn_cash"] == till + 120
+    assert cash_total(town) == 20000
