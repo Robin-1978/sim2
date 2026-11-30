@@ -1,5 +1,5 @@
-import { beginAction, selectedProvider } from "./actions.js";
-import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resultLabel, state, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
+import { beginAction, selectedProvider, showGameScreen } from "./actions.js";
+import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
 
 
 export function renderTask() {
@@ -219,6 +219,13 @@ export function actionButtonLabel(category, action) {
   }
 
 
+function portfolioPlots(view) {
+    const ui = uiConfig();
+    if (!ui.venture?.portfolio_title) return [];
+    return (ui.holdings?.plots || []).filter(plot => view?.holding_reports?.[plot.id]);
+}
+
+
 export function activeOpportunity() {
     const view = state.view;
     if (view?.active_task?.bt || view?.active_task?.action) return null;
@@ -226,6 +233,7 @@ export function activeOpportunity() {
     const venture = uiConfig().venture;
     const actions = new Map((view?.actions || []).map((action) => [action.ref, action]));
     const here = view?.location?.id;
+    const plots = portfolioPlots(view);
     const goals = [...(view?.goals || [])];
     const focus = (goal) => {
       const spec = spotlights[goal.id];
@@ -237,11 +245,14 @@ export function activeOpportunity() {
     for (const goal of goals) {
       if (!Object.hasOwn(spotlights, goal.id)) continue;
       const presentation = spotlights[goal.id] || {};
-      const refs = [...(goal.ready_behavior_refs || []), ...(venture ? goal.support_behavior_refs || [] : [])];
+      const showSupport = venture && (!plots.length || presentation.locations);
+      const refs = [...(goal.ready_behavior_refs || []), ...(showSupport ? goal.support_behavior_refs || [] : [])];
       const choices = [...new Set(refs)].map((ref) => actions.get(ref)).filter(Boolean);
       if (choices.length) return { goal, choices: venture ? choices.slice(0, presentation.desk || presentation.compare ? 4 : 3) : choices, presentation };
-      if (presentation.locations && presentation.blocker) return { goal, choices, presentation };
-      if (venture && presentation.blocker && !blocked) blocked = { goal, choices, presentation };
+      const report = plots.some(plot =>
+        presentation.locations?.includes(plot.location) && view.holding_reports[plot.id]?.notes?.length);
+      if (!report && presentation.locations && presentation.blocker) return { goal, choices, presentation };
+      if (!report && venture && presentation.blocker && !blocked) blocked = { goal, choices, presentation };
     }
     return blocked;
 }
@@ -265,13 +276,32 @@ function renderMetrics(root, specs) {
 export function renderVenture() {
     const venture = uiConfig().venture;
     const root = $("venture-brief");
+    const portfolio = $("venture-portfolio");
+    const view = state.view;
+    const reports = view?.holding_reports || {};
+    const plots = portfolioPlots(view);
     root.classList.toggle("hidden", !venture);
+    root.classList.toggle("has-portfolio", Boolean(plots.length));
+    portfolio.classList.toggle("hidden", !plots.length);
+    portfolio.replaceChildren();
     $("scene-art").closest(".scene-panel").classList.toggle("scene-with-venture", Boolean(venture));
     if (venture) {
-      $("venture-title").textContent = venture.title;
-      $("venture-purpose").textContent = venture.purpose;
-      renderMetrics($("venture-metrics"), venture.metrics);
+      $("venture-title").textContent = plots.length ? venture.portfolio_title : venture.title;
+      const ownNews = (view.city_watch?.milestones || []).findLast(event => event.actor_id === view.player?.id);
+      const reaction = view.street_scene?.reaction;
+      const progress = (reaction?.event_id || 0) > (ownNews?.id || 0) ? reaction.text : ownNews?.summary;
+      $("venture-purpose").textContent = plots.length ? progress || "" : venture.purpose;
+      $("venture-metrics").classList.toggle("hidden", Boolean(plots.length));
+      renderMetrics($("venture-metrics"), plots.length ? [] : venture.metrics);
+      for (const plot of plots) portfolio.append(ventureHolding(plot, reports[plot.id], view));
+      const neighbors = $("venture-town-news");
+      const news = (view.city_watch?.milestones || []).findLast(event =>
+        event.actor_id !== view.player?.id && event.actor && view.server_minute - event.minute <= 180
+        && !view.street_scene?.local_moments?.some(moment => moment.event_id === event.id));
+      neighbors.classList.toggle("hidden", !plots.length || !news);
+      neighbors.textContent = news ? `${news.actor} · ${news.summary}` : "";
     }
+    renderVentureMode();
     const report = uiConfig().decision_report;
     const event = state.view?.city_watch?.report;
     $("decision-report").classList.toggle("hidden", !report || !event?.summary);
@@ -280,6 +310,53 @@ export function renderVenture() {
       $("decision-report-summary").textContent = event.summary;
       renderMetrics($("decision-report-metrics"), report.metrics);
     }
+}
+
+
+function ventureHolding(plot, report, view) {
+    const card = el("section", "venture-holding");
+    const props = view.world_properties || {};
+    const name = props[plot.name_property] || plot.name;
+    const heading = el("h3", "", name);
+    const status = props[plot.management?.property] ? plot.management.label : plot.status_labels?.[props[plot.opened]];
+    if (status) heading.append(el("small", "", status));
+    card.append(heading);
+    const notes = report.notes?.length ? report.notes.slice(0, 2).join(" ") : plot.description;
+    if (notes) card.append(el("p", "", resolveWorldTemplate(notes, view)));
+    const controls = el("div", "venture-controls");
+    const open = el("button", "text-button", `查看${name}`);
+    open.type = "button";
+    open.addEventListener("click", () => {
+      state.holdingSelection = plot.id;
+      showGameScreen("holdings");
+    });
+    const action = (plot.brief_actions || []).map(id => view.actions?.find(row => row.ref === `behavior:${id}`)).find(Boolean);
+    if (action) {
+      const button = el("button", "button primary", action.choice || action.name);
+      button.type = "button";
+      button.disabled = Boolean(state.busy || view.active_task?.action || view.active_task?.bt);
+      const terms = guideEntry(action.ref)?.terms;
+      const cost = terms?.length === 1 ? terms[0].give : "";
+      const detail = [cost && `付 ${cost}`, action.time && translateTime(action.time)].filter(Boolean).join(" · ");
+      if (detail) button.append(el("small", "", ` · ${detail}`));
+      button.addEventListener("click", () => beginAction(action, button));
+      controls.append(button);
+    }
+    controls.append(open);
+    card.append(controls);
+    return card;
+}
+
+
+export function renderVentureMode() {
+    const button = $("venture-world-mode");
+    const runtime = state.runtime;
+    const show = $("venture-brief").classList.contains("has-portfolio") && runtime?.manual_model_opt_in;
+    button.classList.toggle("hidden", !show);
+    if (!show) return;
+    const provider = runtime.running ? runtime.provider : selectedProvider();
+    button.textContent = runtime.llm_configured === false ? "仅规则推进 · 未配置模型"
+      : provider === "offline" ? "仅规则推进 · 可启用模型角色" : "模型演化已启用";
 }
 
 
@@ -397,7 +474,8 @@ export function renderActions() {
       // with its destination dialog when the view offers one.
       .filter((action) => !(genericTravel && action.kind === "travel"));
     const taskActive = Boolean(view?.active_task?.bt || view?.active_task?.action);
-    const featured = !taskActive && !opportunity && filtered.length ? chooseRecommendedAction(filtered) : null;
+    const featured = !taskActive && !opportunity && !portfolioPlots(view).length && filtered.length
+      ? chooseRecommendedAction(filtered) : null;
     const recommended = $("recommended-action");
     recommended.replaceChildren();
     recommended.classList.toggle("hidden", !featured);
@@ -626,11 +704,13 @@ export function renderMobileActionBar() {
     const task = state.view?.active_task || {};
     const taskActive = Boolean(task.bt || task.action);
     const opportunity = activeOpportunity();
+    const portfolio = Boolean(portfolioPlots(state.view).length);
     const actions = Array.isArray(state.view?.actions) ? state.view.actions : [];
-    const action = taskActive || opportunity ? null : chooseRecommendedAction(actions);
+    const action = taskActive || opportunity || portfolio ? null : chooseRecommendedAction(actions);
     bar._action = action;
     bar._opportunity = Boolean(opportunity);
-    if (!taskActive && !action && !opportunity) {
+    bar._portfolio = portfolio;
+    if (!taskActive && !action && !opportunity && !portfolio) {
       bar.classList.add("hidden");
       return;
     }
@@ -638,6 +718,9 @@ export function renderMobileActionBar() {
     if (taskActive) {
       $("mobile-primary-label").textContent = `推进：${task.bt || task.action || "当前行动"}`;
       $("mobile-primary-meta").textContent = `还需 ${Number(task.remaining_minutes || 0)} 分钟`;
+    } else if (portfolio) {
+      $("mobile-primary-label").textContent = uiConfig().venture.portfolio_title;
+      $("mobile-primary-meta").textContent = "查看接单与施工进度";
     } else if (opportunity) {
       $("mobile-primary-label").textContent = opportunity.goal.label;
       $("mobile-primary-meta").textContent = "查看抉择";

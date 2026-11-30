@@ -351,6 +351,32 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
+- id: buy_inn_counter_meal
+  version: 1
+  verb: trade
+  description: 在南巷柜台买下一班的饭 · 50 分
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role != 'player'
+  - actor.state.location_id == 'south_inn'
+  - context.day_phase != 'night'
+  - actor.need.satiety <= 98
+  - actor.inventory.meal == 0
+  - actor.inventory.coin >= 50
+  - world.inn_food >= 3
+  duration: {minutes: 3}
+  costs: {reserve: {coin: 50, inn_food: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: meal, quantity: 1}
+  - {type: resource_transfer, resource_id: inn_cash, source_item: coin, quantity: 50}
+  - {type: public_event, event: town.inn_counter_meal_taken, summary: 从南巷柜台买走一份班饭，何风实收 50 分。, data: {units: 1, paid: 50, location_id: south_inn}}
+  success: {condition: actor.alive, result: buy_inn_counter_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
 - id: buy_medicine
   version: 1
   verb: trade
@@ -612,6 +638,81 @@ actions:
   - {type: inventory_add, item: meal, quantity: 1}
   success: {condition: actor.alive, result: ration_meal}
   failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: issue_court_shift_meal
+  version: 1
+  verb: allocate
+  description: 从公仓领下一班的饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role != 'player'
+  - actor.state.location_id == 'water_court'
+  - context.day_phase != 'night'
+  - actor.need.satiety <= 98
+  - actor.inventory.meal == 0
+  - world.public_food >= 9
+  duration: {minutes: 3}
+  costs: {reserve: {public_food: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, item: meal, quantity: 1}
+  - {type: public_event, event: town.court_shift_meal_taken, summary: 从水庭公仓领走一份班饭，公仓仍优先保留应急口粮。, data: {units: 1, location_id: water_court}}
+  success: {condition: actor.alive, result: issue_court_shift_meal}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: give_fenghe_supper
+  version: 1
+  verb: give
+  description: 把一份温饭递给冯禾
+  parameters: {target_id: string, meeting_place: string}
+  preconditions: &fenghe_supper_open
+  - actor.alive
+  - actor.role == 'player'
+  - world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1
+  - world.fenghe_supper_choice == 0
+  - context.target_id == 'orderly_fenghe'
+  - context.meeting_place == actor.state.location_id
+  - target.location_id == actor.state.location_id
+  duration: {minutes: 2}
+  costs: {reserve: {meal: {formula: '1', scope: agent}}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: inventory_add, target: target, item: meal, quantity: 1}
+  - {type: world_property_set, property: fenghe_supper_choice, value: 1}
+  - {type: relationship_delta, target_id: orderly_fenghe, direction: incoming, relation: trust, delta: 0.30, description: 冯禾记得你替她留过一份值夜的饭。}
+  - type: public_event
+    event: town.fenghe_supper_answered
+    summary: 冯禾把递到手里的温饭包好，留着值夜吃。
+    data: {location_id: context.meeting_place, target_id: orderly_fenghe, item: meal, units: 1, choice: share}
+  success: {condition: actor.alive, result: give_fenghe_supper}
+  failure: &fenghe_supper_interrupted
+    condition: actor.incapacitated or target.location_id != actor.state.location_id or world.fenghe_supper_choice != 0
+    result: supper_conversation_interrupted
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: decline_fenghe_supper
+  version: 1
+  verb: decide
+  description: 告诉冯禾，这份饭还有别的用处
+  parameters: {target_id: string, meeting_place: string}
+  preconditions: *fenghe_supper_open
+  duration: {minutes: 1}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects:
+  - {type: world_property_set, property: fenghe_supper_choice, value: 2}
+  - type: public_event
+    event: town.fenghe_supper_answered
+    summary: 冯禾听完点了点头。她把空饭盒收回去，换班后再自己想办法。
+    data: {location_id: context.meeting_place, target_id: orderly_fenghe, choice: decline}
+  success: {condition: actor.alive, result: decline_fenghe_supper}
+  failure: *fenghe_supper_interrupted
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
@@ -2386,6 +2487,35 @@ actions:
   - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 470}
   success: {condition: actor.alive, result: fund_farm}
   failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+- id: top_up_farm_shift
+  version: 1
+  verb: trade
+  description: 补足荀莲开一班所需的周转金
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_managed == 1
+  - world.holding_farm_cash < 235
+  - actor.inventory.coin >= 235 - world.holding_farm_cash
+  - actor.state.location_id == 'river_kitchen'
+  duration: {minutes: 2}
+  costs:
+    reserve:
+      coin: {formula: 235 - world.holding_farm_cash, scope: agent}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: resource_transfer, resource_id: holding_farm_cash, source_item: coin, quantity: reserved}
+  success: {condition: actor.alive, result: top_up_farm_shift}
+  failure: {condition: actor.incapacitated or world.holding_farm_cash >= 235, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel

@@ -155,6 +155,8 @@ export function updateCharacterSheet(person) {
     }
     const interactions = $("resident-interactions");
     interactions.replaceChildren();
+    const request = renderPersonalRequest(person.personal_request);
+    if (request) interactions.append(request);
     const choices = el("div", "resident-choices");
     for (const topic of person.topics || []) {
       const ask = el("button", "button ghost", topic.question);
@@ -176,11 +178,39 @@ export function updateCharacterSheet(person) {
     }
     interactions.append(choices);
     if (!person.can_talk) interactions.append(el("p", "hint", "这会儿对话会打断手上的活，等忙完再聊。"));
-    interactions.classList.toggle("hidden", !choices.childElementCount && person.can_talk);
+    interactions.classList.toggle("hidden", !request && !choices.childElementCount && person.can_talk);
     $("talk-message").disabled = !person.can_talk;
     $("talk-send").disabled = !person.can_talk;
 
   }
+
+
+function renderPersonalRequest(request) {
+    if (!request?.prompt && !request?.reply) return null;
+    const card = el("section", "resident-request");
+    if (request.reply) {
+      const line = el("p", "", request.reply);
+      line.setAttribute("role", "status");
+      card.append(line);
+      return card;
+    }
+    card.append(el("p", "", request.prompt));
+    const actions = state.view?.actions || [];
+    const task = state.view?.active_task;
+    for (const choice of request.choices) {
+      const action = actions.find(row => row.ref === `behavior:${choice.behavior}`);
+      const button = el("button", "button ghost", choice.label);
+      button.type = "button";
+      button.disabled = !action || Boolean(state.busy || task?.bt || task?.action);
+      if (action) button.addEventListener("click", () => beginAction(action, button));
+      const detail = !action && choice.unavailable ? choice.unavailable : choice.detail;
+      const row = el("div", "resident-request-choice");
+      row.append(button);
+      if (detail) row.append(el("small", "", detail));
+      card.append(row);
+    }
+    return card;
+}
 
 
 export function openCharacter(person) {

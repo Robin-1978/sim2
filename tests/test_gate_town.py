@@ -229,6 +229,118 @@ def test_small_freight_budget_can_pay_for_real_autonomous_delivery(town):
     assert cash_total(town) == 20000
 
 
+def test_resident_shifts_create_repeat_food_demand(town):
+    store = town.platform.store
+    court = ("water_yequ", "pump_sutao", "orderly_fenghe", "medic_qinyi")
+    inn = ("wood_wuzhi", "loader_shiqi", "yard_yaoqi", "clerk_xuwen", "carpenter_songqiao", "accountant_zhengluo")
+    with store.transaction():
+        tick = town.platform._services["tick"]
+        for key, value in {"farm_open": 1, "first_food": 1, "public_food": 16, "inn_food": 10}.items():
+            tick.set_world_property(key, value)
+        player = store.repositories.entities.get_agent(PLAYER)
+        player["inventory"]["meal"] = 4
+        store.repositories.entities.update_agent(PLAYER, player)
+        for people, place in ((court, "water_court"), (inn, "south_inn")):
+            for actor_id in people:
+                actor = store.repositories.entities.get_agent(actor_id)
+                actor["initial_state"]["location_id"] = place
+                actor["inventory"]["meal"] = 0
+                store.repositories.entities.update_agent(actor_id, actor)
+    before = town.player_view(PLAYER)
+    sales = {"behavior:sell_inn_meals", "behavior:sell_own_meals"}
+    assert sales.isdisjoint(action["ref"] for action in before["actions"])
+    SimulationRunner(town.platform, {}).run(15)
+    events = store.repositories.events
+    court_receipts = events.recent_events_by_types(["town.court_shift_meal_taken"])
+    inn_receipts = events.recent_events_by_types(["town.inn_counter_meal_taken"])
+    assert {row["actor_id"] for row in court_receipts} == set(court)
+    assert {row["actor_id"] for row in inn_receipts} == set(inn)
+    assert sum(row["paid"] for row in inn_receipts) == 300
+    assert all(store.repositories.entities.get_agent(actor_id)["inventory"]["meal"] == 1 for actor_id in (*court, *inn))
+    after = town.player_view(PLAYER)
+    assert (after["world_properties"]["public_food"], after["world_properties"]["inn_food"]) == (12, 4)
+    assert sales <= {action["ref"] for action in after["actions"]}
+    assert cash_total(town) == 20000
+
+
+def test_farm_top_up_moves_only_the_amount_the_hired_manager_lacks(town):
+    for behavior in ("start_food", "delegate_farm_small"):
+        start(town, behavior)
+        finish(town)
+    store = town.platform.store
+    with store.transaction():
+        player = store.repositories.entities.get_agent(PLAYER)
+        player["inventory"]["coin"] += 30
+        store.repositories.entities.update_agent(PLAYER, player)
+        town.platform._services["tick"].set_world_property("holding_farm_cash", 205)
+    before = town.player_view(PLAYER)
+    assert any(row["ref"] == "behavior:top_up_farm_shift" for row in before["actions"])
+    start(town, "top_up_farm_shift")
+    after = finish(town)
+    assert after["world_properties"]["holding_farm_cash"] == 235
+    assert before["inventory"]["coin"] - after["inventory"]["coin"] == 30
+    assert all(row["ref"] != "behavior:top_up_farm_shift" for row in after["actions"])
+    assert cash_total(town) == 20000
+
+
+def prepare_fenghe_supper(town, *, meal_count=2, milestone="first_food"):
+    store = town.platform.store
+    with store.transaction():
+        town.platform._services["tick"].set_world_property(milestone, 1)
+        player = store.repositories.entities.get_agent(PLAYER)
+        player["initial_state"]["location_id"] = "south_clinic"
+        player["inventory"]["meal"] = meal_count
+        store.repositories.entities.update_agent(PLAYER, player)
+    return store
+
+
+@pytest.mark.parametrize(("behavior", "choice", "units", "meal_count", "milestone"), [
+    ("give_fenghe_supper", "share", 1, 2, "first_food"),
+    ("decline_fenghe_supper", "decline", 0, 0, "first_freight"),
+])
+def test_fenghe_remembers_the_players_choice_after_reload(town, behavior, choice, units, meal_count, milestone):
+    store = prepare_fenghe_supper(town, meal_count=meal_count, milestone=milestone)
+    resident = "orderly_fenghe"
+    before = store.repositories.entities.get_agent(resident)["inventory"].get("meal", 0)
+    available = {row["ref"] for row in town.player_view(PLAYER)["actions"]}
+    assert ("behavior:give_fenghe_supper" in available) == bool(meal_count)
+    assert "behavior:decline_fenghe_supper" in available
+    start(town, behavior)
+    view = finish(town)
+    assert view["inventory"].get("meal", 0) == meal_count - units
+    assert store.repositories.entities.get_agent(resident)["inventory"]["meal"] == before + units
+    relationship = next((row for row in view["relationships"] if row["person"] == resident and row["relation"] == "trust"), None)
+    if units:
+        assert relationship["strength"] == pytest.approx(0.30)
+        assert relationship["direction"] == "incoming"
+    else:
+        assert relationship is None
+    receipt, = store.repositories.events.recent_events_by_types(["town.fenghe_supper_answered"])
+    assert (receipt["actor_id"], receipt["target_id"], receipt["choice"]) == (PLAYER, resident, choice)
+    assert receipt["location_id"] == "south_clinic"
+    with closing(ControlService(store.db_path)) as reopened:
+        view = reopened.player_view(PLAYER)
+        person = next(row for row in view["nearby_participants"] if row["id"] == resident)
+        reply = "记得这份人情" if units else "你直说就好"
+        assert reply in person["personal_request"]["reply"]
+        assert not {"behavior:give_fenghe_supper", "behavior:decline_fenghe_supper"} & {row["ref"] for row in view["actions"]}
+
+
+def test_fenghe_leaving_mid_handover_returns_the_meal(town):
+    store = prepare_fenghe_supper(town)
+    start(town, "give_fenghe_supper")
+    town.platform.step()
+    with store.transaction():
+        actor = store.repositories.entities.get_agent("orderly_fenghe")
+        actor["initial_state"]["location_id"] = "water_court"
+        store.repositories.entities.update_agent(actor["id"], actor)
+    town.player_wait(PLAYER, minutes=4)
+    view = town.player_view(PLAYER)
+    assert view["inventory"]["meal"] == 2
+    assert view["world_properties"]["fenghe_supper_choice"] == 0
+    assert not store.repositories.events.recent_events_by_types(["town.fenghe_supper_answered"])
+
+
 def test_gate_town_audit_defaults_to_one_short_probe_and_removes_its_save(monkeypatch, capsys):
     temporary_saves = []
 
@@ -607,7 +719,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
         "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
         "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
     ).fetchone()
-    assert (explicit, bindings) == (17, 181)
+    assert (explicit, bindings) == (17, 186)
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
         context = town.platform.decision_view(agent)
         prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)

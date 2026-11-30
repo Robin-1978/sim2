@@ -54,6 +54,10 @@ export function wireUi() {
     }
 
     $("open-holdings").addEventListener("click", () => showGameScreen("holdings"));
+    $("venture-world-mode").addEventListener("click", () => {
+      openSettings();
+      $("settings-provider").focus();
+    });
 
     $("hud-worlds").innerHTML = icon("globe");
     $("hud-sound").innerHTML = icon("soundOff");
@@ -134,6 +138,8 @@ export function wireUi() {
       const bar = $("mobile-action-bar");
       if (state.view?.active_task?.bt || state.view?.active_task?.action) {
         advanceTask("继续：");
+      } else if (bar._portfolio) {
+        $("venture-brief").scrollIntoView({ behavior: "smooth", block: "start" });
       } else if (bar._opportunity) {
         $("opportunity-panel").scrollIntoView({ behavior: "smooth", block: "start" });
       } else if (bar._action) {

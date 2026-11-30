@@ -358,6 +358,66 @@ behavior_trees:
 
 binding_travel_action: travel_to
 behavior_bindings:
+- id: give_fenghe_supper
+  version: 1
+  agent_label: 把一份温饭递给冯禾
+  summary: 冯禾会把这份饭带进实际的行囊，这份人情会留下记录。
+  entry_conditions: &fenghe_supper_conversation
+  - actor.alive
+  - actor.role == 'player'
+  - world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1
+  - world.fenghe_supper_choice == 0
+  parameters: {target_id: orderly_fenghe, meeting_place: context.location_id}
+  goal_tags: [social]
+- id: decline_fenghe_supper
+  version: 1
+  agent_label: 这份饭我得留下
+  summary: 当面说清安排，保留温饭，冯禾会记得这次答复。
+  entry_conditions: *fenghe_supper_conversation
+  parameters: {target_id: orderly_fenghe, meeting_place: context.location_id}
+  goal_tags: [social]
+- id: issue_court_shift_meal
+  version: 1
+  agent_label: 在水庭领一份班饭
+  summary: 从水庭公仓领下一班的饭，保留八份应急口粮。
+  entry_conditions:
+  - actor.alive
+  - actor.role != 'player'
+  - context.day_phase != 'night'
+  - actor.need.satiety <= 98
+  - actor.inventory.meal == 0
+  - world.public_food >= 9
+  at: water_court
+  cooldown_minutes: 720
+  goal_tags: [food]
+- id: buy_inn_counter_meal
+  version: 1
+  agent_label: 在南巷买一份班饭
+  summary: 付 50 分买下一班的饭，柜台留下两份旅床备餐。
+  entry_conditions:
+  - actor.alive
+  - actor.role != 'player'
+  - context.day_phase != 'night'
+  - actor.need.satiety <= 98
+  - actor.inventory.meal == 0
+  - actor.inventory.coin >= 50
+  - world.inn_food >= 3
+  at: south_inn
+  cooldown_minutes: 720
+  goal_tags: [food]
+- id: top_up_farm_shift
+  version: 1
+  agent_label: 补足荀莲这一班的周转金
+  summary: 去河滩把炊坊账补到 235 分，留给荀莲开炉和发工钱。
+  entry_conditions:
+  - actor.alive
+  - actor.role == 'player'
+  - world.farm_open == 1
+  - world.farm_managed == 1
+  - world.holding_farm_cash < 235
+  - actor.inventory.coin >= 235 - world.holding_farm_cash
+  at: river_kitchen
+  goal_tags: [trade]
 - id: prepare_waystation
   version: 1
   agent_label: 用修具和两卷布搭歇脚棚

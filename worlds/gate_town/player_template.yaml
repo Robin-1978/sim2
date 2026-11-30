@@ -122,6 +122,9 @@ initial_bt_ids:
 - deliver_inn_meals
 - refund_inn_meals
 - fund_farm_small
+- top_up_farm_shift
+- give_fenghe_supper
+- decline_fenghe_supper
 - delegate_farm_small
 - cancel_commission_small
 - fund_farm

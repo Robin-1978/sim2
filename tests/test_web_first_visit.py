@@ -40,6 +40,118 @@ def server_url(tmp_path: Path, database: Path | None = None):
             thread.join()
 
 
+def test_gate_town_resume_shows_owned_businesses_and_an_affordable_next_step(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-resume-businesses", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "叶枫")["status"] == "accepted"
+        store = service.platform.store
+        with store.transaction():
+            player = store.repositories.entities.get_agent("hero")
+            player["initial_state"]["location_id"] = "water_court"
+            player["inventory"]["coin"] = 108
+            store.repositories.entities.update_agent("hero", player)
+            tick = service.platform._services["tick"]
+            for key, value in {
+                "farm_open": 1, "first_food": 1, "farm_managed": 1, "holding_farm_cash": 205,
+                "public_food": 16, "inn_food": 10, "plot_stage": 2, "plot_owner": "hero", "canal_upgrade": 1,
+            }.items():
+                tick.set_world_property(key, value)
+            store.repositories.events.append_event("town.construction", "hero", 0, {
+                "action_id": "build_canal", "location_id": "water_court", "summary": "药圃引水渠已验收。",
+            })
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            brief = page.locator("#venture-brief")
+            pw.expect(brief).to_contain_text("手上的生意")
+            pw.expect(brief).to_contain_text("药圃引水渠已验收")
+            pw.expect(brief).to_contain_text("公仓有 16 份饭，南巷有 10 份")
+            pw.expect(brief).to_contain_text("店账有 205 分")
+            pw.expect(brief).to_contain_text("1 件修具、2 卷布和 60 分")
+            top_up = brief.get_by_role("button", name="补足荀莲", exact=False)
+            pw.expect(top_up).to_be_enabled()
+            pw.expect(top_up).to_contain_text("付 30 分")
+            pw.expect(page.locator("#mobile-primary-label")).to_have_text("手上的生意")
+            assert brief.bounding_box()["y"] < page.locator("#scene-art").bounding_box()["y"]
+            brief.get_by_role("button", name="仅规则推进", exact=False).click()
+            pw.expect(page.locator("#settings-provider")).to_be_visible()
+            page.locator("#settings-close").click()
+            top_up.click()
+            pw.expect(page.locator("#summary-stats")).to_contain_text("78 分", timeout=25000)
+            brief.get_by_role("button", name="查看门前铺地").click()
+            pw.expect(page.locator("#holdings-tabs button[aria-pressed='true']")).to_contain_text("门前铺地")
+        finally:
+            page.close()
+
+
+def test_gate_town_a_resident_asks_in_person_and_remembers_the_answer(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-fenghe-supper", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "叶枫")["status"] == "accepted"
+        store = service.platform.store
+        with store.transaction():
+            player = store.repositories.entities.get_agent("hero")
+            player["initial_state"]["location_id"] = "south_clinic"
+            player["inventory"]["meal"] = 1
+            store.repositories.entities.update_agent("hero", player)
+            service.platform._services["tick"].set_world_property("first_food", 1)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            resident = page.locator("#scene-encounter").get_by_role("button", name="冯禾 有句话想单独问你")
+            resident.click()
+            request = page.locator(".resident-request")
+            pw.expect(request).to_contain_text("我今晚留下看床")
+            pw.expect(request).to_contain_text("随身的一份温饭")
+            pw.expect(request.get_by_role("button", name="这份饭我得留下")).to_be_enabled()
+            request.get_by_role("button", name="匀你一份").click()
+            pw.expect(request).to_contain_text("我记得这份人情", timeout=25000)
+            pw.expect(page.locator("#relationship-note")).to_contain_text("替她留过一份值夜的饭")
+            page.reload()
+            pw.expect(page.locator("#summary-name")).to_have_text("叶枫")
+            page.locator("#street-people").get_by_role("button", name="冯禾", exact=False).click()
+            pw.expect(request).to_contain_text("我记得这份人情")
+            pw.expect(request.get_by_role("button")).to_have_count(0)
+        finally:
+            page.close()
+
+
+def test_gate_town_scene_connects_real_work_to_the_resident_who_did_it(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-visit-cook", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "叶枫")["status"] == "accepted"
+        store = service.platform.store
+        with store.transaction():
+            player = store.repositories.entities.get_agent("hero")
+            player["initial_state"]["location_id"] = "river_kitchen"
+            store.repositories.entities.update_agent("hero", player)
+            tick = service.platform._services["tick"]
+            for key, value in {"farm_open": 1, "farm_managed": 1, "manager_shifts": 1, "public_food": 16}.items():
+                tick.set_world_property(key, value)
+            store.repositories.events.append_event("town.management_settled", "cook_xunlian", 0, {
+                "action_id": "close_commission_small", "location_id": "river_kitchen", "paid": 280,
+                "summary": "一炉饭已经交割，水庭把货款结入炊坊账。",
+            })
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            moment = page.locator("#scene-art #scene-moment")
+            pw.expect(moment).to_contain_text("一炉饭已经交割")
+            assert moment.bounding_box()["y"] < page.locator("#venture-brief").bounding_box()["y"]
+            moment.get_by_role("button", name="找荀莲交谈").click()
+            pw.expect(page.locator("#character-name")).to_have_text("荀莲")
+            page.get_by_role("button", name="交给你的一班，做得怎么样？").click()
+            pw.expect(page.locator("#dialogue-list")).to_contain_text("水庭清点完了，货款也进了炊坊账")
+        finally:
+            page.close()
+
+
 @pytest.mark.parametrize("width", [390, 1366])
 def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_path, browser, width):
     database = create_instance(WORLDS / "gate_town", "town-phone", tmp_path)

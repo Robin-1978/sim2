@@ -71,6 +71,7 @@ class _TemplateChecks:
         self.check_holding_markets()
         self.check_behaviors()
         self.check_agents()
+        self.check_personal_requests()
         self.check_recipes()
         self.check_context_rules()
         self.check_vital_and_needs()
@@ -341,6 +342,40 @@ class _TemplateChecks:
             if not isinstance(related, list) or any(not isinstance(key, str) or key not in entry_ids for key in related):
                 self.errors.append(f"action_guide {entry.get('behavior')} links to an unknown guide entry")
 
+    def check_personal_requests(self) -> None:
+        conversations = self.rules.get("resident_conversations") or {}
+        if not isinstance(conversations, dict):
+            return
+        profiles = conversations.get("residents") or {}
+        if not isinstance(profiles, dict):
+            return
+        for resident, profile in profiles.items():
+            if not isinstance(profile, dict) or "personal_request" not in profile:
+                continue
+            spec = profile["personal_request"]
+            label = f"resident_conversations.{resident}.personal_request"
+            fields = ("invitation", "prompt", "when", "state_property")
+            if (not isinstance(spec, dict) or resident not in self.agent_ids
+                or not all(isinstance(spec.get(key), str) and spec[key].strip() for key in fields)):
+                self.errors.append(f"{label} needs a known resident, invitation, prompt, condition and state property")
+                continue
+            if spec["state_property"] not in self.world_properties:
+                self.errors.append(f"{label} needs a declared world property")
+            self.check_expression(spec["when"], label)
+            choices = spec.get("choices")
+            if (not isinstance(choices, list) or not choices or any(
+                not isinstance(row, dict) or not isinstance(row.get("behavior"), str)
+                or row["behavior"] not in self.behavior_ids or not str(row.get("label") or "").strip()
+                for row in choices
+            )):
+                self.errors.append(f"{label} needs labeled choices with known behavior IDs")
+            outcomes = spec.get("outcomes")
+            if (not isinstance(outcomes, list) or not outcomes or any(
+                not isinstance(row, dict) or type(row.get("value")) is not int or row["value"] <= 0
+                or not isinstance(row.get("reply"), str) or not row["reply"].strip() for row in outcomes
+            )):
+                self.errors.append(f"{label} needs positive integer outcomes with replies")
+
     def check_street_scene(self, value: Any) -> None:
         if not isinstance(value, dict) or not isinstance(value.get("places"), dict):
             self.errors.append("world.ui.street_scene must declare a places object")
@@ -567,7 +602,12 @@ class _TemplateChecks:
         currency = self.rules.get("currency")
         accounts = (currency.get("accounts") or []) if isinstance(currency, dict) else []
         for plot in plots if isinstance(plots, list) else ():
-            if not isinstance(plot, dict) or "market" not in plot:
+            if not isinstance(plot, dict):
+                continue
+            brief = plot.get("brief_actions", [])
+            if not isinstance(brief, list) or any(not isinstance(ref, str) or ref not in self.behavior_ids for ref in brief):
+                self.errors.append(f"holding {plot.get('id')} brief_actions must list known behavior IDs")
+            if "market" not in plot:
                 continue
             market = plot["market"]
             owner = f"holding {plot.get('id')} market"

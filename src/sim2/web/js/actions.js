@@ -1,7 +1,7 @@
 import { request, write } from "./api.js";
 import { renderAll } from "./app.js";
 import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
-import { openActionDialog, renderActions, renderMobileActionBar, renderTask } from "./render_actions.js";
+import { openActionDialog, renderActions, renderMobileActionBar, renderTask, renderVentureMode } from "./render_actions.js";
 import { maybeCelebrateEvents } from "./celebration.js";
 import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
 import { renderHoldings } from "./render_holdings.js";
@@ -979,6 +979,7 @@ export function renderProviderSelect() {
 export function renderRuntimeStatus() {
     const runtime = state.runtime || {};
     renderProviderSelect();
+    renderVentureMode();
     const running = Boolean(runtime.running);
     const providerDetail = $("provider-detail");
     if (providerDetail) {

@@ -44,6 +44,7 @@ world_state:
     canal_upgrade: 0
     inn_upgrade: 0
     clinic_path: 0
+    fenghe_supper_choice: 0
     gate_status: 0
     gate_crossings: 0
     season_number: 1

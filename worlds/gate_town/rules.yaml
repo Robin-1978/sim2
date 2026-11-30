@@ -1057,6 +1057,18 @@ resident_conversations:
     cook_xunlian:
       intro: 炊坊主厨。给夜班做得起热饭，愿接有现金保障的委托。
       topics:
+        handover:
+          question: 交给你的一班，做得怎么样？
+          lines:
+          - when: world.manager_shifts >= 1 and world.public_food > 12
+            text: 水庭清点完了，货款也进了炊坊账。我先收拾灶台，仓里那些饭有人领走才会缺下一轮。你有别的生意就先忙，我在这儿看着火。
+          - when: world.manager_shifts >= 1
+            text: 水庭已经验过我上一炉。仓里又空出地方了，我会核一下料钱和工钱，再决定开不开火。
+          - when: world.farm_managed == 1 and world.public_food > 12
+            text: 水庭现在有饭，咱们晚一点开火。饭做好了久放，连灶前的柴钱也搭进去。
+          - when: world.farm_managed == 1
+            text: 我会先按公仓缺的份数核一下料和工钱。两边都凑齐就开炉，到时我亲自给水庭送去。
+          - text: 你开火时我在旁边帮忙。要是想空出半天办别的事，先留一班料钱，再把炉位交给我。
         first_basket:
           question: 那六份预订呢？
           lines:
@@ -1110,6 +1122,17 @@ resident_conversations:
           - text: 帮同乡过第一夜，和许芥互相照顾。
     orderly_fenghe:
       intro: 诊所照护员。给病患找一条更短的路。
+      personal_request:
+        state_property: fenghe_supper_choice
+        when: world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1
+        invitation: 有句话想单独问你
+        prompt: 我今晚留下看床。炉子一熄就没人卖热食了。你自己留得够的话，能匀我一份温饭吗？
+        choices:
+        - {behavior: give_fenghe_supper, label: 匀你一份, detail: 把随身的一份温饭交给冯禾。, unavailable: 身边要有一份温饭。}
+        - {behavior: decline_fenghe_supper, label: 这份饭我得留下, detail: 把饭留作自己的口粮或订单。}
+        outcomes:
+        - {value: 1, reply: 你留的饭我带去值班了。我记得这份人情。}
+        - {value: 2, reply: 我记得你那天说粮有别的用处。你直说就好，我自己再想办法。}
       topics:
         work:
           question: 今天打算做什么？
@@ -1120,6 +1143,10 @@ resident_conversations:
         people:
           question: 你在等哪项公共工程？
           lines:
+          - speaker_receipt: {type: town.construction, actions: [build_clinic_path]}
+            text: 你铺的路我认得。背着药篓沿田埂走，八分钟就能进诊所。以后药圃有新药，这条路就用得上。
+          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+            text: 你接的支渠已经验收了。等下一轮放水，许芥就不用再一桶桶喂那畦药。送进诊所的路还绕，我还想找宋桥谈谈田埂那一段。
           - text: 我想修芦田到诊所的路。两端都点头，我愿帮宋桥拉第一车修具。
     medic_qinyi:
       intro: 南巷医生。用真正入库的药维持诊所，也想培养帮手。
@@ -1248,6 +1275,7 @@ resident_routines:
     town_steward:
       activities:
       - group: daily_1
+      - issue_court_shift_meal
       - refill_relief_fund
       - buy_relief
       - call_meeting
@@ -1330,6 +1358,7 @@ resident_routines:
     water_yequ:
       activities:
       - group: daily_1
+      - issue_court_shift_meal
       - carry_court_fuel_resume
       - carry_kitchen_water_resume
       - carry_court_fuel_return
@@ -1341,6 +1370,7 @@ resident_routines:
     pump_sutao:
       activities:
       - group: daily_1
+      - issue_court_shift_meal
       - carry_court_fuel_resume
       - carry_clinic_water_resume
       - carry_court_fuel_return
@@ -1352,6 +1382,7 @@ resident_routines:
     wood_wuzhi:
       activities:
       - group: daily_2
+      - buy_inn_counter_meal
       - sleep
       - rest_at_public_shelter
       - rest
@@ -1416,6 +1447,7 @@ resident_routines:
       activities:
       - drink_shed_tea
       - group: daily_1
+      - buy_inn_counter_meal
       - carry_ore_resume
       - carry_shop_ore_resume
       - carry_kitchen_fuel_resume
@@ -1430,6 +1462,7 @@ resident_routines:
       activities:
       - drink_shed_tea
       - group: daily_1
+      - buy_inn_counter_meal
       - carry_shop_ore_resume
       - carry_ore_resume
       - carry_shop_ore_return
@@ -1487,6 +1520,7 @@ resident_routines:
     clerk_xuwen:
       activities:
       - group: daily_2
+      - buy_inn_counter_meal
       - sleep
       - rest_at_public_shelter
       - rest
@@ -1503,6 +1537,7 @@ resident_routines:
     orderly_fenghe:
       activities:
       - group: daily_1
+      - issue_court_shift_meal
       - carry_herbs_resume
       - carry_clinic_water_resume
       - carry_herbs_return
@@ -1515,6 +1550,7 @@ resident_routines:
     medic_qinyi:
       activities:
       - group: daily_1
+      - issue_court_shift_meal
       - carry_herbs_resume
       - carry_clinic_water_resume
       - carry_herbs_return
@@ -1526,6 +1562,7 @@ resident_routines:
     grocer_luxian:
       activities:
       - group: daily_2
+      - issue_court_shift_meal
       - sleep
       - rest_at_public_shelter
       - rest
@@ -1543,6 +1580,7 @@ resident_routines:
       activities:
       - drink_workshop_tea
       - group: daily_1
+      - buy_inn_counter_meal
       - carry_shop_fuel_resume
       - carry_shop_ore_resume
       - carry_shop_fuel_return
@@ -1554,6 +1592,7 @@ resident_routines:
     accountant_zhengluo:
       activities:
       - group: daily_1
+      - buy_inn_counter_meal
       - carry_kitchen_water_resume
       - carry_grain_resume
       - carry_clinic_water_resume
@@ -1567,6 +1606,7 @@ resident_routines:
     watch_shenmang:
       activities:
       - group: daily_1
+      - buy_inn_counter_meal
       - carry_ore_resume
       - carry_court_fuel_resume
       - carry_clinic_water_resume

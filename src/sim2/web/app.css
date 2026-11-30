@@ -1997,6 +1997,16 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .venture-metric { display: flex; gap: 5px; align-items: baseline; white-space: nowrap; }
 .venture-metric dt { color: #c5c8b9; font-size: 12px; }
 .venture-metric dd { margin: 0; color: #f1d499; font-weight: 600; font-size: 13px; }
+.venture-brief.has-portfolio { align-items: start; }
+.venture-brief.has-portfolio > #open-holdings { display: none; }
+.venture-portfolio { display: grid; flex-basis: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
+.venture-holding { min-width: 0; padding: 10px 12px; border: 1px solid #48524a; background: #222f2b; }
+.venture-holding h3 { margin: 0; color: #f3dcae; font-size: 16px; }
+.venture-holding h3 small { margin-inline-start: 8px; color: #c0c8b2; font-size: 12px; font-weight: 500; }
+.venture-controls { display: flex; flex-wrap: wrap; gap: 5px 10px; margin-top: 6px; }
+.venture-controls .button { min-height: 32px; padding: 5px 9px; font-size: 12px; }
+#venture-world-mode { text-align: left; font-size: 12px; }
+.venture-town-news { flex-basis: 100%; border-top: 1px solid #48524a; padding-top: 7px; }
 .center-stage:has(.venture-brief:not(.hidden)) > .player-summary { order: -3; }
 .center-stage:has(.venture-brief:not(.hidden)) > .venture-brief { order: -2; }
 .center-stage:has(.venture-brief:not(.hidden)) > .task-panel { order: -1; }
@@ -2172,6 +2182,10 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .resident-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .resident-choices .button { min-height: 38px; }
 .resident-interactions { padding: 8px 0; }
+.resident-request { margin-bottom: 12px; padding: 12px; border: 1px solid #88704d; border-left-width: 3px; background: #282920; }
+.resident-request p { margin: 0; line-height: 1.6; color: #f6e4bd; }
+.resident-request-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; margin-top: 9px; }
+.resident-request-choice small { color: #d0c2a9; }
 @media (max-width: 680px) {
   .game-grid .street-life { grid-template-columns: minmax(0, 1fr); }
   .street-local, .street-city { padding: 9px 12px; }
@@ -2223,6 +2237,9 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 
 #center-stage.street-scene-layout > .scene-panel { order: -2; }
 #center-stage.street-scene-layout > .venture-brief { order: 0; }
+#center-stage.street-scene-layout > .venture-brief.has-portfolio { order: -2; }
+#center-stage.street-scene-layout:has(.venture-brief.has-portfolio) > .scene-panel { order: -1; }
+#center-stage.street-scene-layout:has(.venture-brief.has-portfolio):has(#scene-moment:not(.hidden)) > .scene-panel { order: -3; }
 #center-stage.street-scene-layout > .street-life { order: 1; }
 #center-stage.street-scene-layout .scene-art {
   grid-row: 2;
@@ -2250,6 +2267,9 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .scene-person .person-avatar { width: 30px; height: 30px; flex-shrink: 0; color: #f8d8a5; background: #463c34; }
 .scene-person-copy { display: grid; gap: 2px; }
 .scene-person-copy small { color: #d7cbb7; font-size: 11px; }
+.scene-moment { display: grid; gap: 2px; max-width: 32rem; padding: 8px 10px; margin-top: 10px; border-left: 2px solid #d4ad70; background: #111c1aeb; color: #eae3d1; font-size: 13px; }
+.scene-moment strong, .scene-moment button { color: #f6d9a4; }
+.scene-moment button { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 .scene-moments { grid-column: 1 / -1; display: grid; gap: 5px; padding: 11px 16px; border-bottom: 1px solid #b49e7738; }
 .scene-moments p { display: flex; gap: 8px; margin: 0; color: #ddd3c0; font-size: 13px; line-height: 1.5; }
 .scene-moments strong { flex-shrink: 0; color: #efd4a4; }

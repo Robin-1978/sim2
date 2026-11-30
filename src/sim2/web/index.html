@@ -6,7 +6,7 @@
   <meta name="description" content="sim2 游戏客户端">
   <title>sim2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2310181c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23c6a06b'/%3E%3Cpath d='M32 8Q34 30 52 32Q34 34 32 56Q30 34 12 32Q30 30 32 8Z' fill='%23f1d6a7'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/app.css?v=31">
+  <link rel="stylesheet" href="/app.css?v=35">
 </head>
 <body>
   <a class="skip-link" href="#game">跳到主要画面</a>
@@ -99,6 +99,9 @@
       </section>
       <section id="venture-brief" class="panel venture-brief hidden" aria-labelledby="venture-title">
         <div><h2 id="venture-title"></h2><p id="venture-purpose"></p></div>
+        <button id="venture-world-mode" class="text-button hidden" type="button"></button>
+        <div id="venture-portfolio" class="venture-portfolio hidden"></div>
+        <p id="venture-town-news" class="venture-town-news hidden"></p>
         <dl id="venture-metrics" class="venture-metrics"></dl>
         <button id="open-holdings" class="text-button hidden" type="button">查看产业 →</button>
       </section>
@@ -153,6 +156,7 @@
             <p id="scene-description">—</p>
             <p id="scene-reaction" class="scene-reaction hidden"></p>
             <div id="scene-milestone" class="scene-milestone hidden"></div>
+            <div id="scene-moment" class="scene-moment hidden" aria-label="这里刚发生的事"></div>
             <div id="scene-encounter" class="scene-encounter hidden"></div>
             <a id="scene-guide" class="scene-guide hidden" href="#action-guide">看买卖与工程</a>
             <div id="scene-tags" class="badge-row"></div>
@@ -337,7 +341,7 @@
   </main>
 
   <footer class="footer">
-    <span>sim2 · <span id="js-build">web-game-v32</span></span>
+    <span>sim2 · <span id="js-build">web-game-v35</span></span>
     <span id="last-update">尚未同步</span>
   </footer>
 
@@ -608,6 +612,6 @@
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <!-- bump ?v= whenever app.js/app.css changes so stale tabs refetch -->
-  <script type="module" src="/app.js?v=32"></script>
+  <script type="module" src="/app.js?v=35"></script>
 </body>
 </html>

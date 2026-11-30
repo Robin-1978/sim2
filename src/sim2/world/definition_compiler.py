@@ -262,9 +262,11 @@ def compile_definition_shape(
             if isinstance(reserve, dict):
                 for key, amount in reserve.items():
                     if isinstance(amount, dict):
-                        if set(amount) != {"formula"} or not isinstance(amount["formula"], str):
-                            errors.append(f"action.costs.reserve.{key} must declare a world formula")
+                        if not isinstance(amount.get("formula"), str) or set(amount) - {"formula", "scope"}:
+                            errors.append(f"action.costs.reserve.{key} must declare a formula and optional scope")
                             continue
+                        if amount.get("scope", "world") not in ("agent", "world"):
+                            errors.append(f"action.costs.reserve.{key}.scope must be agent or world")
                         try:
                             reserve_formula(amount["formula"])
                         except ExpressionSyntaxError as exc:

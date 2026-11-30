@@ -66,7 +66,10 @@ class ResourceLedger:
                 amount = reserve_amount(value["formula"], world)
                 if amount is None:
                     return False, f"no valid quantity to reserve for {key}", []
-                required.append((str(key), amount, "world"))
+                scope = value.get("scope", "world")
+                if scope not in ("agent", "world"):
+                    return False, f"unsupported reservation scope for {key}", []
+                required.append((str(key), amount, scope))
             elif isinstance(value, str) and value.startswith("world."):
                 property_id = value.removeprefix("world.")
                 world = self.store.repositories.metadata.get("world_properties", {}) or {}

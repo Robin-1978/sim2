@@ -22,7 +22,7 @@ ui:
   street_scene:
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
     default_stocks: []
-    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used]
+    local_events: [town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used, town.court_shift_meal_taken, town.inn_counter_meal_taken]
     places:
       gate_square:
         host: grocer_luxian
@@ -184,6 +184,13 @@ ui:
   action_guide:
     groups: {earn: 赚钱, business: 经营选择, wild: 野外采猎, shop: 买补给和材料, build: 修建小镇}
     entries:
+    - behavior: top_up_farm_shift
+      group: business
+      label: 补足炊坊周转差额
+      button: 补足荀莲这一班
+      purpose: 把行囊里的差额转进炊坊账。水庭需要饭时，荀莲可自行采购原料、开炉和交割。
+      actions: [top_up_farm_shift]
+      places: [river_kitchen]
     - behavior: start_freight
       group: earn
       label: 首单 · 把北棚的矿卖给石湾
@@ -564,6 +571,9 @@ ui:
   - satiety
   - hydration
   result_labels:
+    give_fenghe_supper: 冯禾收下了你留的温饭
+    decline_fenghe_supper: 冯禾听完，收起了空饭盒
+    supper_conversation_interrupted: 这次没能说完，已拿出的温饭放回了行囊。
     inn_offer_changed: 旅店已经换上新的价牌
     inn_host_changed: 已更新何风的补货安排
     lease_inn: 已经租下两张旅床
@@ -694,6 +704,8 @@ ui:
     return_credit: 按原担保退矿并退买家资金
     cancel_commission: 撤回尚未开工的委托并退回材料
   resident_actions:
+    issue_court_shift_meal: 到水庭领班饭
+    buy_inn_counter_meal: 在南巷买班饭
     travel_to: 沿小镇的路前往目的地
     drink: 喝一份随身净水
     eat: 吃一份热饭
@@ -821,6 +833,7 @@ ui:
   venture:
     title: 公仓与柜台
     purpose: 看公仓还缺什么，再决定接单还是补给。
+    portfolio_title: 手上的生意
     metrics:
     - {label: 公仓净水, property: water_stock, suffix: ' 份'}
     - {label: 公仓饭食, property: public_food, suffix: ' 份'}
@@ -841,6 +854,7 @@ ui:
     plots:
     - id: gate_plot
       name: 门前铺地
+      brief_actions: [build_gate_meal_shop, build_gate_medicine_shop]
       name_property: plot_name
       owner_property: plot_owner
       receipt_after_property: plot_owned_since
@@ -889,7 +903,7 @@ ui:
         groups: [{id: main, label: 菜单与营业}, {id: layout, label: 室内布置}, {id: staffing, label: 管事与周转金}, {id: accounts, label: 钱与库存}]
         notes:
         - {when: world.plot_stage == 1, text: 短租两小时，期满停止售货。余款与留货可取回，也可以办长期登记。}
-        - {when: world.plot_stage == 2, text: 长期使用费已入镇账。带一件修具、两卷布和六十分木工费来开工。}
+        - {when: world.plot_stage == 2, text: 长期使用费已入镇账。带 1 件修具、2 卷布和 60 分木工费开工。}
         ledger:
           town.plot_sale: {label: 柜台实际成交, amount: paid}
           town.plot_shift_settled: {label: 工钱和进货, amount: paid, expense: true}
@@ -897,6 +911,7 @@ ui:
           town.plot_leased: {label: 长期登记, amount: paid, expense: true}
     - id: farm
       name: 河滩炊坊
+      brief_actions: [deliver_inn_meals, sell_inn_meals, sell_own_meals, top_up_farm_shift, reserve_inn_meals, delegate_farm_small]
       location: river_kitchen
       opened: farm_open
       cost: 80
@@ -919,6 +934,7 @@ ui:
       - {id: deliver_inn_meals, label: 交四份饭收 100 分尾款, show_when: farm_inn_remaining}
       - {id: refund_inn_meals, label: 退还何风的预支, group: staff, show_when: farm_inn_remaining}
       - {id: delegate_farm_small, label: 留 235 分并授权荀莲, group: staff, hide_when: farm_managed}
+      - {id: top_up_farm_shift, label: 补足这一班的周转金, group: staff, show_when: farm_managed}
       - {id: fund_farm_small, label: 存入一炉周转金 · 235 分, group: staff}
       - {id: fund_farm, label: 存入 470 分经营金, group: staff}
       - {id: draw_farm, label: 取出 100 分, group: staff}
@@ -935,9 +951,10 @@ ui:
       desk:
         groups: [{id: main, label: 开炉与交货}, {id: staff, label: 管事与转账}, {id: expansion, label: 改造}]
         notes:
-        - {when: world.public_food > 12, text: 公仓现有饭食够用，暂时不收自营炊坊的饭。}
-        - {when: world.farm_managed == 1 and world.public_food > 12, text: 荀莲已经受托。等公仓缺粮才接下一份代做订单。}
         - {when: world.farm_inn_remaining == 100, text: 已预领南巷 60 分。四份饭入柜后收 100 分尾款，或退还预支结清欠款。}
+        - {when: world.public_food > 12 and world.inn_food > 4, text: '公仓有 {public_food} 份饭，南巷有 {inn_food} 份。两家现货都够，等班饭领走再补货。'}
+        - {when: world.public_food > 12 and world.inn_food <= 4, text: '公仓有 {public_food} 份饭，暂时不用补。南巷还有收货机会，先核对价牌。'}
+        - {when: world.farm_managed == 1 and world.holding_farm_cash < 235, text: '荀莲已经受托。店账有 {holding_farm_cash} 分，凑到 235 分可备一班料和工钱。'}
         milestones:
         - {when: world.first_food == 1, label: 第一炉交付, next: 先完成早班邻居的预购。}
         - {when: world.manager_shifts >= 1, label: 荀莲独立交单, next: 留 235 分并授权，等荀莲把饭送进水庭。}
@@ -951,6 +968,7 @@ ui:
           town.management_settled: {label: 代做订单净利, amount: profit, actions: [close_commission, close_commission_small]}
     - id: freight
       name: 北棚货运
+      brief_actions: [close_credit, sell_regular_ore, open_credit, delegate_freight_small, restore_gate]
       location: north_shed
       opened: freight_open
       cost: 160
@@ -1006,6 +1024,7 @@ ui:
           town.ore_delivered: {label: 石湾验收, amount: paid}
     - id: inn
       name: 南巷驿舍
+      brief_actions: [close_first_stay, inn_operate, inn_fittings, study_inn_thermal, build_inn]
       location: south_inn
       opened: inn_open
       cost: 180
@@ -1102,6 +1121,7 @@ ui:
           town.guest_arrived: {label: 房费入账, amount: paid}
           town.inn_restocked: {label: 补货及工钱, amount: cost, expense: true}
   chronicle_events:
+  - town.fenghe_supper_answered
   - town.market_delivery
   - town.market_supply_used
   - town.inn_day_service
@@ -1156,8 +1176,11 @@ ui:
     - {place: 南巷驿舍, when: world.inn_open == 1 and world.guest_deposits < 2, text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。}
     - {place: 北棚货场, when: world.gate_status == 0, text: 旧货门待修，去石湾请走陆路。}
     events:
+      town.fenghe_supper_answered: 冯禾收到夜班饭的答复
       town.market_delivery: 当班报价已交割
       town.market_supply_used: 班组用掉了送来的热茶
+      town.court_shift_meal_taken: 公仓班饭领用
+      town.inn_counter_meal_taken: 南巷班饭售出
       town.inn_day_service: 白天驿舍实收
       town.inn_furniture_changed: 驿舍家具摆放变化
       town.inn_craft_learned: 旧站工艺学成
@@ -1168,6 +1191,7 @@ ui:
       town.inn_meal_order: 何风预支下一单
       town.inn_meal_refund: 南巷退还预支
       town.plot_sale: 门前铺面收款
+      town.plot_leased: 门前铺面长期登记
       town.plot_built: 门前店面完工
       town.bay_tools_settled: 石湾修具到达芦岸
       town.ferry_serviced: 芦岸保养船台

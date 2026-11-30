@@ -106,20 +106,38 @@ export function renderScene() {
       milestone.append(link);
     }
     milestone.classList.toggle("hidden", !milestone.childElementCount);
+    const peopleNearby = view.nearby_participants || [];
+    const localMoments = streetScene.local_moments || [];
+    const recent = localMoments.find(moment => moment.actor && view.server_minute - moment.minute <= 180);
+    const spotlight = $("scene-moment");
+    spotlight.replaceChildren();
+    spotlight.classList.toggle("hidden", !recent);
+    if (recent) {
+      const witness = peopleNearby.find(person => person.id === recent.actor_id);
+      const name = el("strong", "", recent.actor);
+      if (witness?.can_talk) {
+        const button = el("button", "text-button", recent.actor);
+        button.type = "button";
+        button.setAttribute("aria-label", `找${recent.actor}交谈`);
+        button.addEventListener("click", () => openCharacter(witness));
+        name.replaceChildren(button);
+      }
+      spotlight.append(name, el("span", "", recent.text));
+    }
     const encounter = $("scene-encounter");
     encounter.replaceChildren();
     if (hasStreetScene) {
-      const people = view.nearby_participants || [];
-      const resident = people.find(person => person.id === streetScene.host && person.can_talk)
-        || people.find(person => person.can_talk)
-        || people[0];
+      const people = peopleNearby.filter(person => person.id !== recent?.actor_id || !person.can_talk);
+      const resident = people.find(person => person.personal_request?.invitation && person.can_talk)
+        || people.find(person => person.id === streetScene.host && person.can_talk)
+        || people.find(person => person.can_talk) || people[0];
       if (resident) {
         const button = el("button", "scene-person");
         button.type = "button";
         button.append(paintAvatar(el("span", "person-avatar"), resident));
         const text = el("span", "scene-person-copy");
         text.append(el("strong", "", resident.name), el("small", "",
-          resident.active_behavior_label || (resident.can_talk ? resident.role || "可以交谈" : "正在忙")));
+          resident.personal_request?.invitation || resident.active_behavior_label || (resident.can_talk ? resident.role || "可以交谈" : "正在忙")));
         button.append(text);
         button.addEventListener("click", () => openCharacter(resident));
         encounter.append(button);
@@ -128,7 +146,7 @@ export function renderScene() {
     encounter.classList.toggle("hidden", !encounter.childElementCount);
     const moments = $("scene-moments");
     moments.replaceChildren();
-    for (const moment of streetScene.local_moments || []) {
+    for (const moment of localMoments.filter(moment => moment !== recent)) {
       const line = el("p", "");
       if (moment.actor) line.append(el("strong", "", moment.actor));
       line.append(el("span", "", moment.text));

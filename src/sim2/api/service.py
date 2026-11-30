@@ -718,6 +718,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     holding_choices = list(holdings.get("treasury_actions") or [])
     for plot in holdings.get("plots") or []:
         holding_choices.extend([plot.get("build") or {}, *(plot.get("alternatives") or []), *(plot.get("actions") or [])])
+        holding_choices.extend({"id": behavior_id} for behavior_id in (plot.get("brief_actions") or []))
         market = plot.get("market") or {}
         if market:
             holding_choices.append({"id": market["ref"]})
@@ -727,11 +728,16 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         actions, unavailable_actions,
     )
     guide_refs = {row["ref"] for row in action_guide.get("entries", [])}
+    request_refs = {
+        f"behavior:{choice['behavior']}" for person in participants
+        for choice in person.get("personal_request", {}).get("choices", [])
+    }
     goal_refs = {
         ref for goal in goals for key in ("ready_behavior_refs", "support_behavior_refs")
         for ref in goal.get(key, [])
     }
-    visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in holding_refs | goal_refs | guide_refs]
+    visible_refs = holding_refs | goal_refs | guide_refs | request_refs
+    visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in visible_refs]
     visible_unavailable = unavailable_actions[:24] + [
         row for row in unavailable_actions[24:] if row["ref"] in holding_refs
     ]

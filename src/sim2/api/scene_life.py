@@ -6,6 +6,7 @@ from typing import Any
 
 from ..behavior.controllers import controller_mode
 from ..platform.resident_conversations import resident_conversation
+from ..world.context import calendar_context
 from ..world.lifecycle import is_inactive
 
 _LIVING_TYPES = {"agent", "player"}
@@ -18,6 +19,20 @@ def _person_name(repositories: Any, actor_id: str | None) -> str:
         except KeyError:
             pass
     return ""
+
+
+def _personal_request(platform: Any, spec: dict[str, Any], player: dict[str, Any], can_talk: bool) -> dict[str, Any]:
+    if not spec:
+        return {}
+    store = platform.store
+    world = store.repositories.metadata.get("world_properties", {}) or {}
+    value = world.get(spec["state_property"], 0)
+    for outcome in spec["outcomes"]:
+        if outcome["value"] == value:
+            return {"reply": outcome["reply"]}
+    if can_talk and platform.conditions.evaluate(spec["when"], agent=player, world=world, context=calendar_context(store)):
+        return {key: spec[key] for key in ("invitation", "prompt", "choices")}
+    return {}
 
 
 def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock: dict[str, Any],
@@ -45,8 +60,11 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
             continue
         if event.get("actor_id") == player_id or clock.get("minute", 0) - event["world_minute"] > 1440 or not event.get("summary"):
             continue
-        actor = _person_name(repositories, event.get("buyer_id") or event.get("actor_id"))
-        moments.append({"event_id": event["event_id"], "actor": actor, "text": str(event["summary"])[:180]})
+        actor_id = event.get("buyer_id") or event.get("actor_id")
+        moments.append({
+            "event_id": event["event_id"], "minute": event["world_minute"],
+            "actor_id": actor_id, "actor": _person_name(repositories, actor_id), "text": str(event["summary"])[:180],
+        })
         if len(moments) == 2:
             break
     stocks = place.get("stocks", config.get("default_stocks"))
@@ -116,6 +134,7 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
         controller = controller_mode(actor)
         has_topics = controller == "bt" or (conversations.get("llm_offline_topics") and actor_id in profiles)
         profile = resident_conversation(rules, actor_id) if has_topics else {}
+        request = (profiles.get(actor_id) or {}).get("personal_request") or {}
         portrait = repo.artwork.generated_for(actor_id)
         people.append({
             "id": actor_id,
@@ -137,6 +156,7 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
                 if entry.get("question")
             ],
             "help_behavior": profile.get("help_behavior", ""),
+            "personal_request": _personal_request(platform, request, player, can_talk),
         })
     return len(residents), people
 
@@ -183,6 +203,7 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
             summary = str(event.get("summary") or label)
             milestones.append({
                 "id": event["event_id"], "minute": event["world_minute"], "title": label, "event_type": event["event_type"],
+                "actor_id": event.get("actor_id"),
                 "summary": summary[:180], "actor": _person_name(repo, event.get("buyer_id") or event.get("actor_id")),
             })
     report = None

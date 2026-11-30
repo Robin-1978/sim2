@@ -1,5 +1,5 @@
 import { advanceTask, beginAction, showGameScreen, submitAction, waitFor } from "./actions.js";
-import { $, el, formatMinute, formatWorldProperty, state, translateTime } from "./core.js";
+import { $, el, formatMinute, formatWorldProperty, resolveWorldTemplate, state, translateTime } from "./core.js";
 
 
 function valueFor(spec, view) {
@@ -283,7 +283,7 @@ function renderRoom(plot, view, active) {
 
 function renderHoldingDesk(card, plot, view, active, unit) {
     const report = view.holding_reports?.[plot.id] || {};
-    for (const text of report.notes || []) card.append(el("p", "holding-note", text));
+    for (const text of report.notes || []) card.append(el("p", "holding-note", resolveWorldTemplate(text, view)));
     if (report.milestones?.length) {
         const steps = el("ul", "holding-milestones");
         steps.setAttribute("aria-label", "经营进展");
