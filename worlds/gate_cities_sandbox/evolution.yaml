@@ -1,5 +1,6 @@
 roles: {director: true, god: true, story: true}
 cadence: {reflection: 2d, innovation: 7d}
+stagnation: {window: 2d, max_interval: 8d, growth: structural}
 director:
   policy: llm
   cadence: 90m
@@ -80,6 +81,12 @@ contracts:
     purpose: 围绕已结算的建门、交易、住房和岗位改变，发展这一档自己的可玩选项。
     result: 新地点要接到可达路线，标明谁会使用、现有物资和所做动作。拟创居民可从枢门、水庭、铁轨货场或灰脊集口安置，平台从真实库存划拨床位食水并指定 BT。已有地点、货物与协议优先复用。
 wakes:
+- id: city_stagnation
+  'on': world.stagnation
+  for: god
+  tools: [query_history, query_world_index, inspect_definition, propose_definition, propose_entity, wait]
+  purpose: 查看最近的开工、交货和迁居记录，找出阻碍居民继续办事的条件。
+  result: 为当前有证据的缺口增加一项可使用的机会，或等待新的证据。
 - id: changed_city
   'on':
   - gatebuild.opened

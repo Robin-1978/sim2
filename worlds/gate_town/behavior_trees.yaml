@@ -374,69 +374,39 @@ behavior_bindings:
   parameters: {entry_id: context.entry_id}
   agent_parameters: {entry_id: {type: string, required: true, description: 选择当前可用的店内安排。}}
 - id: bring_fair_herbs
-  version: 1
+  version: 2
   agent_label: 许芥替合作社赶药集
   summary: 许芥替合作社赶药集
-  entry_conditions:
-  - actor.alive
-  - actor.id == 'grower_xujie'
-  - context.minute_of_day >= world.fair_start
-  - context.minute_of_day < world.fair_end
-  - world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start
-  - world.fair_counter == 1
-  - world.clinic_herbs <= 6
-  - world.clinic_cash >= 50
-  - world.herb_bed_harvests > 0
-  - world.herb_stock >= 2
+  action: settle_fair_lot
+  parameters: {kind: coop_herbs}
+  inherit_action_conditions: true
   at: gate_square
   goal_tags: [trade]
 - id: trade_fair_herbs
-  version: 1
-  agent_label: 给午集药摊两份野药 · 收 50 分
-  summary: 给午集药摊两份野药 · 收 50 分
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - context.minute_of_day >= world.fair_start
-  - context.minute_of_day < world.fair_end
-  - world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start
-  - world.fair_counter == 1
-  - world.clinic_herbs <= 6
-  - world.clinic_cash >= 50
-  - actor.inventory.herb >= 2
+  version: 2
+  agent_label: 给诊所寄收筐两份野药 · 收 50 分
+  summary: 给诊所寄收筐两份野药 · 收 50 分
+  action: settle_fair_lot
+  parameters: {kind: carried_herbs}
+  inherit_action_conditions: true
   at: gate_square
   goal_tags: [trade]
 - id: bring_fair_tools
-  version: 1
+  version: 2
   agent_label: 唐真拿修具换北棚两袋矿
   summary: 唐真拿修具换北棚两袋矿
-  entry_conditions:
-  - actor.alive
-  - actor.id == 'workshop_master'
-  - context.minute_of_day >= world.fair_start
-  - context.minute_of_day < world.fair_end
-  - world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start
-  - world.fair_counter == 1
-  - world.workshop_tools >= 1
-  - world.workshop_ore <= 6
-  - world.shed_ore >= 2
-  - world.shed_tools < 4
+  action: settle_fair_lot
+  parameters: {kind: workshop_tools}
+  inherit_action_conditions: true
   at: gate_square
   goal_tags: [trade]
 - id: trade_fair_tools
-  version: 1
-  agent_label: 给唐真两袋矿 · 换一件修具
-  summary: 给唐真两袋矿 · 换一件修具
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - context.minute_of_day >= world.fair_start
-  - context.minute_of_day < world.fair_end
-  - world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start
-  - world.fair_counter == 1
-  - world.workshop_tools >= 1
-  - world.workshop_ore <= 6
-  - actor.inventory.ore >= 2
+  version: 2
+  agent_label: 给旧站寄售摊两袋矿 · 换一件修具
+  summary: 给旧站寄售摊两袋矿 · 换一件修具
+  action: settle_fair_lot
+  parameters: {kind: carried_ore}
+  inherit_action_conditions: true
   at: gate_square
   goal_tags: [trade]
 - id: eat_at_plot_table
@@ -1027,390 +997,316 @@ behavior_bindings:
   goal_tags:
   - work
 - id: carry_grain
-  version: 1
+  version: 2
   agent_label: 给炊坊载两袋谷
   summary: 给炊坊载两袋谷
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.grain_stock >= 2
-  - actor.inventory.parcel_kitchen_grain == 0
-  - world.kitchen_cash >= 90
-  - world.kitchen_grain <= 5
   - world.kitchen_grain <= 16
+  action: freight_load
+  parameters: {kind: grain}
   at: reed_fields
-  action: carry_grain_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_grain_resume
-  version: 1
+  version: 2
   agent_label: 给炊坊载两袋谷 · 卸货并结工资
   summary: 给炊坊载两袋谷 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_grain >= 2
-  - world.kitchen_grain <= 16
-  - world.carry_grain_escrow >= 90
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: grain}
   at: river_kitchen
-  action: carry_grain_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_grain_return
-  version: 1
+  version: 2
   agent_label: 退回在途炊坊用谷
   summary: 退回在途炊坊用谷
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_grain >= 2
-  - world.carry_grain_escrow >= 90
-  - world.grain_stock <= 34
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: grain}
   at: reed_fields
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_kitchen_fuel
-  version: 1
+  version: 2
   agent_label: 给炊坊送三束柴
   summary: 给炊坊送三束柴
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.fuel_stock >= 3
-  - actor.inventory.parcel_kitchen_fuel == 0
-  - world.kitchen_cash >= 80
-  - world.kitchen_fuel <= 3
   - world.kitchen_fuel <= 11
+  action: freight_load
+  parameters: {kind: kitchen_fuel}
   at: pine_grove
-  action: carry_kitchen_fuel_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_kitchen_fuel_resume
-  version: 1
+  version: 2
   agent_label: 给炊坊送三束柴 · 卸货并结工资
   summary: 给炊坊送三束柴 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_fuel >= 3
-  - world.kitchen_fuel <= 11
-  - world.carry_kitchen_fuel_escrow >= 80
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: kitchen_fuel}
   at: river_kitchen
-  action: carry_kitchen_fuel_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_kitchen_fuel_return
-  version: 1
+  version: 2
   agent_label: 退回在途炊坊柴束
   summary: 退回在途炊坊柴束
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_fuel >= 3
-  - world.carry_kitchen_fuel_escrow >= 80
-  - world.fuel_stock <= 21
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: kitchen_fuel}
   at: pine_grove
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_court_fuel
-  version: 1
+  version: 2
   agent_label: 给滤台送三束柴
   summary: 给滤台送三束柴
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.fuel_stock >= 3
-  - actor.inventory.parcel_court_fuel == 0
-  - world.coop_cash >= 20
-  - world.court_fuel <= 3
   - world.court_fuel <= 15
+  action: freight_load
+  parameters: {kind: court_fuel}
   at: pine_grove
-  action: carry_court_fuel_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_court_fuel_resume
-  version: 1
+  version: 2
   agent_label: 给滤台送三束柴 · 卸货并结工资
   summary: 给滤台送三束柴 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_court_fuel >= 3
-  - world.court_fuel <= 15
-  - world.carry_court_fuel_escrow >= 20
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: court_fuel}
   at: water_court
-  action: carry_court_fuel_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_court_fuel_return
-  version: 1
+  version: 2
   agent_label: 退回在途水庭燃料
   summary: 退回在途水庭燃料
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_court_fuel >= 3
-  - world.carry_court_fuel_escrow >= 20
-  - world.fuel_stock <= 21
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: court_fuel}
   at: pine_grove
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_shop_fuel
-  version: 1
+  version: 2
   agent_label: 给旧站送两束柴
   summary: 给旧站送两束柴
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.fuel_stock >= 2
-  - actor.inventory.parcel_workshop_fuel == 0
-  - world.workshop_cash >= 60
-  - world.workshop_fuel <= 2
   - world.workshop_fuel <= 10
+  action: freight_load
+  parameters: {kind: shop_fuel}
   at: pine_grove
-  action: carry_shop_fuel_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_shop_fuel_resume
-  version: 1
+  version: 2
   agent_label: 给旧站送两束柴 · 卸货并结工资
   summary: 给旧站送两束柴 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_fuel >= 2
-  - world.workshop_fuel <= 10
-  - world.carry_shop_fuel_escrow >= 60
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: shop_fuel}
   at: old_workshop
-  action: carry_shop_fuel_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_shop_fuel_return
-  version: 1
+  version: 2
   agent_label: 退回在途修具台柴束
   summary: 退回在途修具台柴束
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_fuel >= 2
-  - world.carry_shop_fuel_escrow >= 60
-  - world.fuel_stock <= 22
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: shop_fuel}
   at: pine_grove
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_kitchen_water
-  version: 1
+  version: 2
   agent_label: 把四份水送到炊坊
   summary: 把四份水送到炊坊
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.water_stock >= 4
-  - actor.inventory.parcel_kitchen_water == 0
-  - world.kitchen_cash >= 60
-  - world.water_stock >= 20
-  - world.kitchen_water <= 5
   - world.kitchen_water <= 14
+  action: freight_load
+  parameters: {kind: kitchen_water}
   at: water_court
-  action: carry_kitchen_water_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_kitchen_water_resume
-  version: 1
+  version: 2
   agent_label: 把四份水送到炊坊 · 卸货并结工资
   summary: 把四份水送到炊坊 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_water >= 4
-  - world.kitchen_water <= 14
-  - world.carry_kitchen_water_escrow >= 60
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: kitchen_water}
   at: river_kitchen
-  action: carry_kitchen_water_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_kitchen_water_return
-  version: 1
+  version: 2
   agent_label: 退回在途炊坊净水
   summary: 退回在途炊坊净水
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_kitchen_water >= 4
-  - world.carry_kitchen_water_escrow >= 60
-  - world.water_stock <= 92
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: kitchen_water}
   at: water_court
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_clinic_water
-  version: 1
+  version: 2
   agent_label: 把净水送到诊所
   summary: 把净水送到诊所
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.water_stock >= 2
-  - actor.inventory.parcel_clinic_water == 0
-  - world.clinic_cash >= 30
-  - world.water_stock >= 18
-  - world.clinic_water <= 3
   - world.clinic_water <= 10
+  action: freight_load
+  parameters: {kind: clinic_water}
   at: water_court
-  action: carry_clinic_water_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_clinic_water_resume
-  version: 1
+  version: 2
   agent_label: 把净水送到诊所 · 卸货并结工资
   summary: 把净水送到诊所 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_water >= 2
-  - world.clinic_water <= 10
-  - world.carry_clinic_water_escrow >= 30
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: clinic_water}
   at: south_clinic
-  action: carry_clinic_water_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_clinic_water_return
-  version: 1
+  version: 2
   agent_label: 退回在途诊所净水
   summary: 退回在途诊所净水
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_water >= 2
-  - world.carry_clinic_water_escrow >= 30
-  - world.water_stock <= 94
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: clinic_water}
   at: water_court
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_herbs
-  version: 1
+  version: 2
   agent_label: 把两份草药送到诊所
   summary: 把两份草药送到诊所
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.herb_stock >= 2
-  - actor.inventory.parcel_clinic_herbs == 0
-  - world.clinic_cash >= 65
-  - world.clinic_herbs <= 3
   - world.clinic_herbs <= 14
+  action: freight_load
+  parameters: {kind: herbs}
   at: reed_fields
-  action: carry_herbs_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_herbs_resume
-  version: 1
+  version: 2
   agent_label: 把两份草药送到诊所 · 卸货并结工资
   summary: 把两份草药送到诊所 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_herbs >= 2
-  - world.clinic_herbs <= 14
-  - world.carry_herbs_escrow >= 65
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: herbs}
   at: south_clinic
-  action: carry_herbs_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_herbs_return
-  version: 1
+  version: 2
   agent_label: 退回在途诊所草药
   summary: 退回在途诊所草药
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_clinic_herbs >= 2
-  - world.carry_herbs_escrow >= 65
-  - world.herb_stock <= 18
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: herbs}
   at: reed_fields
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_ore
-  version: 1
+  version: 2
   agent_label: 把四袋矿捎到北棚
   summary: 把四袋矿捎到北棚
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.grove_ore >= 4
-  - actor.inventory.parcel_shed_ore == 0
-  - world.freight_cash >= 20
-  - world.shed_ore <= 22
   - world.shed_ore <= 36
+  action: freight_load
+  parameters: {kind: ore}
   at: pine_grove
-  action: carry_ore_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_ore_resume
-  version: 1
+  version: 2
   agent_label: 把四袋矿捎到北棚 · 卸货并结工资
   summary: 把四袋矿捎到北棚 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_shed_ore >= 4
-  - world.shed_ore <= 36
-  - world.carry_ore_escrow >= 20
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: ore}
   at: north_shed
-  action: carry_ore_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_ore_return
-  version: 1
+  version: 2
   agent_label: 退回在途北棚矿料
   summary: 退回在途北棚矿料
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_shed_ore >= 4
-  - world.carry_ore_escrow >= 20
-  - world.grove_ore <= 20
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: ore}
   at: pine_grove
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_shop_ore
-  version: 1
+  version: 2
   agent_label: 给修具台送两袋矿
   summary: 给修具台送两袋矿
+  inherit_action_conditions: true
   entry_conditions:
-  - actor.alive
-  - world.shed_ore >= 2
-  - actor.inventory.parcel_workshop_ore == 0
-  - world.workshop_cash >= 100
-  - world.workshop_ore <= 4
   - world.workshop_ore <= 18
+  action: freight_load
+  parameters: {kind: shop_ore}
   at: north_shed
-  action: carry_shop_ore_load
   cooldown_minutes: 15
   goal_tags:
   - trade
 - id: carry_shop_ore_resume
-  version: 1
+  version: 2
   agent_label: 给修具台送两袋矿 · 卸货并结工资
   summary: 给修具台送两袋矿 · 卸货并结工资
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_ore >= 2
-  - world.workshop_ore <= 18
-  - world.carry_shop_ore_escrow >= 100
+  inherit_action_conditions: true
+  action: freight_receive
+  parameters: {kind: shop_ore}
   at: old_workshop
-  action: carry_shop_ore_receive
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: carry_shop_ore_return
-  version: 1
+  version: 2
   agent_label: 退回在途修具台矿袋
   summary: 退回在途修具台矿袋
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.parcel_workshop_ore >= 2
-  - world.carry_shop_ore_escrow >= 100
-  - world.shed_ore <= 38
+  inherit_action_conditions: true
+  action: freight_return
+  parameters: {kind: shop_ore}
   at: north_shed
   cooldown_minutes: 0
   goal_tags:
@@ -1900,6 +1796,33 @@ behavior_bindings:
   cooldown_minutes: 0
   goal_tags:
   - building
+- id: endorse_commons
+  version: 1
+  agent_label: 荀莲为公仓联署
+  summary: 公仓余粮至多十六份，荀莲同意用一百二十分补口粮。
+  action: endorse_charter
+  parameters: {kind: commons}
+  inherit_action_conditions: true
+  at: gate_square
+  goal_tags: [decision]
+- id: endorse_trade
+  version: 1
+  agent_label: 白砾为货门联署
+  summary: 货门仍需维护或已有货单，白砾同意拨一百分给维修。
+  action: endorse_charter
+  parameters: {kind: trade}
+  inherit_action_conditions: true
+  at: gate_square
+  goal_tags: [decision]
+- id: endorse_housing
+  version: 1
+  agent_label: 冯禾为夜班床位联署
+  summary: 能分的长租床不足两张，冯禾同意用一百六十分添床。
+  action: endorse_charter
+  parameters: {kind: housing}
+  inherit_action_conditions: true
+  at: gate_square
+  goal_tags: [decision]
 - id: call_meeting
   version: 1
   agent_label: 让水庭与商会一块议事
@@ -1908,6 +1831,7 @@ behavior_bindings:
   - actor.alive
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 0
+  - (actor.role == 'player' or world.hall_notice == 1 or context.world_minute >= 1440)
   - (world.first_food == 1 or world.first_freight == 1 or world.first_stay == 1 or world.hall_notice == 1)
   at: gate_square
   cooldown_minutes: 0
@@ -1921,6 +1845,8 @@ behavior_bindings:
   - actor.alive
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 1
+  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
+  - world.charter_support_commons == 1
   - world.public_cash >= 120
   at: gate_square
   cooldown_minutes: 0
@@ -1934,6 +1860,8 @@ behavior_bindings:
   - actor.alive
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 1
+  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
+  - world.charter_support_trade == 1
   - world.public_cash >= 100
   at: gate_square
   cooldown_minutes: 0
@@ -1947,6 +1875,8 @@ behavior_bindings:
   - actor.alive
   - (actor.role == 'player' or actor.state.profession == 'steward')
   - world.charter_stage == 1
+  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
+  - world.charter_support_housing == 1
   - world.public_cash >= 160
   at: gate_square
   cooldown_minutes: 0

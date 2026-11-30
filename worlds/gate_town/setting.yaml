@@ -117,11 +117,11 @@ ui:
       count_property: fair_today
       receipts: [town.fair_sale]
       stalls:
-      - {label: 秦医的药筐, offer: 两份药收 50 分, ref: trade_fair_herbs, last_property: fair_herbs_last, want: 'world.clinic_cash >= 50 and world.clinic_herbs <= 6', closed: 诊所已经备足药，或买药的钱还没到。, source: gather_wild_herbs}
-      - {label: 唐真的修具摊, offer: 两袋矿换一件修具, ref: trade_fair_tools, last_property: fair_tools_last, want: 'world.workshop_tools >= 1 and world.workshop_ore <= 6', closed: 旧站在等修具出炉，或这轮的矿已经够用。, source: load_own_ore}
+      - {label: 秦医的诊所寄收筐, offer: 两份药收 50 分, ref: trade_fair_herbs, last_property: fair_herbs_last, want: 'world.clinic_cash >= 50 and world.clinic_herbs <= 6', closed: 诊所已经备足药，或买药的钱还没到。, source: gather_wild_herbs}
+      - {label: 唐真的旧站寄售摊, offer: 两袋矿换一件修具, ref: trade_fair_tools, last_property: fair_tools_last, want: 'world.workshop_tools >= 1 and world.workshop_ore <= 6', closed: 旧站在等修具出炉，或这轮的矿已经够用。, source: load_own_ore}
     wallet: {item: coin, label: 随身钱, suffix: ' 分'}
     default_stocks: []
-    local_events: [town.fair_sale, town.supper_served, town.counter_missed, town.supply_review, town.counter_pledged, town.counter_order_paid, town.supplier_changed, town.herb_bed_harvested, town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used, town.court_shift_meal_taken, town.inn_counter_meal_taken]
+    local_events: [town.charter_endorsed, town.fair_sale, town.supper_served, town.counter_missed, town.supply_review, town.counter_pledged, town.counter_order_paid, town.supplier_changed, town.herb_bed_harvested, town.guest_arrived, town.relief_fulfilled, town.freight_delay, town.ore_delivered, town.construction, town.commission_signed, town.management_settled, town.inn_restocked, town.plot_sale, town.waystation_used, route.used, town.inn_day_service, town.inn_furniture_changed, town.tea_brewed, town.urn_adopted, town.market_delivery, town.market_supply_used, town.court_shift_meal_taken, town.inn_counter_meal_taken]
     places:
       gate_square:
         host: grocer_luxian
@@ -473,7 +473,7 @@ ui:
       label: 从松坳给炊坊送三束柴
       button: 去松坳装柴
       purpose: 炉边缺柴时，从松坳取三束，再送到炊坊验收。到货时合作社实收 60 分，你实领 20 分运费。
-      actions: [carry_kitchen_fuel_load]
+      actions: [{action: freight_load, kind: kitchen_fuel}]
       places: [pine_grove]
       related: [carry_kitchen_fuel_resume]
     - behavior: carry_kitchen_fuel_resume
@@ -481,7 +481,7 @@ ui:
       label: 把已装的柴送回灶边
       button: 到炊坊卸柴领工钱
       purpose: 到货后给灶边添三束柴，实际到账 20 分。柴钱早已留在托管账里。
-      actions: [carry_kitchen_fuel_receive]
+      actions: [{action: freight_receive, kind: kitchen_fuel}]
       places: [river_kitchen]
       related: [cook_own]
     - behavior: delegate_farm_small
@@ -735,8 +735,11 @@ ui:
     cook_upgraded_shift: 在改过的灶上做十份饭
     forge_shift: 在旧站打两件修具
     brew_shift: 给诊所做四份基础疗剂
+    freight_load: 从货源装货并预留运费
     carry_grain_load: 给炊坊载两袋谷 · 预留一笔运单
+    freight_receive: 验收在途货物并付清货款与工资
     carry_grain_receive: 给炊坊载两袋谷 · 入仓结清
+    freight_return: 原路退货并退还托管款
     carry_grain_return: 撤回在途炊坊用谷并退款
     carry_kitchen_fuel_load: 给炊坊送三束柴 · 预留一笔运单
     carry_kitchen_fuel_receive: 给炊坊送三束柴 · 入仓结清
@@ -862,8 +865,11 @@ ui:
     cook_upgraded_shift: 在改过的灶上做十份饭
     forge_shift: 在旧站打两件修具
     brew_shift: 给诊所做四份基础疗剂
+    freight_load: 从货源装货并预留运费
     carry_grain_load: 给炊坊载两袋谷 · 预留一笔运单
+    freight_receive: 验收在途货物并付清货款与工资
     carry_grain_receive: 给炊坊载两袋谷 · 入仓结清
+    freight_return: 原路退货并退还托管款
     carry_grain_return: 撤回在途炊坊用谷并退款
     carry_kitchen_fuel_load: 给炊坊送三束柴 · 预留一笔运单
     carry_kitchen_fuel_receive: 给炊坊送三束柴 · 入仓结清
@@ -1371,6 +1377,7 @@ ui:
       town.housing_reserved: 长租床已取得
       town.apprenticed: 旧站新学徒完成训练
       town.resident_promoted: 一位居民取得管事资格
+      town.charter_endorsed: 居民联署拨款
       town.agenda_opened: 广场议事开始
       town.community_aid: 有一份饭进了公仓
       town.season_closed: 一季结账

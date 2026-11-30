@@ -242,6 +242,8 @@ CREATE TABLE IF NOT EXISTS action_instance (
   started_minute INTEGER NOT NULL,
   updated_minute INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS action_instance_pending_recipe_idx ON action_instance(status)
+WHERE status IN ('running','paused') AND json_extract(data_json,'$.parameters.recipe_id') IS NOT NULL;
 CREATE TABLE IF NOT EXISTS exploration_result (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   agent_id TEXT NOT NULL,

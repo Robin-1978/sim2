@@ -720,6 +720,14 @@ class SimulationRunner:
             if role in {"agent_decision", "agent_reflection"} and actor_id and not self._uses_model_controller(str(actor_id)):
                 self.platform.complete_evolution_task(task["task_id"])
                 continue
+            if role == "agent_decision" and actor_id:
+                condition = (decision_policy.get("wake_while") or {}).get(task.get("source_event_type"))
+                if condition and not self.platform.conditions.evaluate(
+                    condition, agent=self.platform.store.repositories.entities.get_agent(str(actor_id)),
+                    world=metadata.world_properties(),
+                ):
+                    self.platform.complete_evolution_task(task["task_id"])
+                    continue
             if provider is None or actor_id is None:
                 if role == "story":
                     # Story feedback is asynchronous. A missing provider must

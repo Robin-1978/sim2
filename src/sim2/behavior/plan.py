@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..world.action_variants import bind_action_kind
+
 
 MAX_EXPANDED_NODES = 4096
 MAX_REFERENCE_DEPTH = 64
@@ -40,6 +42,7 @@ def compile_behavior_plan(
                 "id": "wait", "duration": {"minutes": wait_minutes(node)},
                 "success": {"result": "wait_completed"},
             }
+            action = bind_action_kind(action, node.get("parameters") or {})
             steps.append({
                 "action_id": action_id,
                 "action_version": int(action.get("definition_version", action.get("version", 1)) or 1),

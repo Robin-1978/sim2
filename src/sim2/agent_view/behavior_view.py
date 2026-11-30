@@ -444,14 +444,14 @@ class BehaviorViewMixin:
     def _simulate_action(self, frame: DecisionFrame, sim: Simulation, node: dict[str, Any], behavior_context: dict[str, Any]) -> bool:
         """Apply one Action step to the simulation; False when that Action cannot start."""
 
-        action_defs, recipe_defs, estimator = frame.action_defs, frame.recipe_defs, frame.estimator
+        recipe_defs, estimator = frame.recipe_defs, frame.estimator
         known_fact_keys = frame.known_fact_keys
         safe_location_id, resource_node, health_location_id = frame.safe_location_id, frame.resource_node, frame.health_location_id
         validation_target = frame.validation_target
         simulated_agent, simulated_location = sim.agent, sim.location
         steps, costs, impacts = sim.steps, sim.costs, sim.impacts
         action_successes, action_failures = sim.successes, sim.failures
-        action = action_defs.get(node.get("action_id"))
+        action = node.get("definition_snapshot")
         if not action:
             return True
         simulated_state = simulated_agent.setdefault("initial_state", {})

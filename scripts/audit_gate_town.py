@@ -31,6 +31,26 @@ BALANCES = (
 )
 
 
+def audit_cash(world: dict, people: list[dict], currency: dict, minute: int) -> float:
+    accounts = set(currency["accounts"])
+    item = currency["item"]
+    cash = sum(world[key] for key in accounts)
+    for person in people:
+        cash += person.get("inventory", {}).get(item, 0)
+        state = person["initial_state"]
+        holds = list(state.get("active_action_reservation") or [])
+        for entry in (state.get("active_parallel_actions") or {}).values():
+            if entry["remaining"] > 0:
+                holds.extend(entry.get("reservation") or [])
+        for hold in holds:
+            if (hold["scope"] == "world" and hold["key"] in accounts
+                    or hold["scope"] == "agent" and hold["key"] == item):
+                cash += hold["amount"]
+    if cash != currency["opening_total"]:
+        raise ValueError(f"World minute {minute}: cash totaled {cash}")
+    return cash
+
+
 def audit_period(runner: SimulationRunner, minutes: int) -> dict:
     platform = runner.platform
     repo = platform.store.repositories
@@ -40,16 +60,17 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
     population_minutes = 0
     covered_minutes = 0
     minimum_stocks: dict[str, float] = {}
+    currency = repo.metadata.rules()["currency"]
     for offset in range(0, minutes, 60):
         interval = min(60, minutes - offset)
         report = runner.run(interval)
         if report.end_minute - report.start_minute != interval:
             raise ValueError(f"Audit stopped at minute {report.end_minute}: {report.stop_reason}")
         world = repo.metadata.world_properties()
-        residents = repo.entities.list_agents()
+        people = repo.entities.list_agents()
+        cash = audit_cash(world, people, currency, report.end_minute)
+        residents = [person for person in people if person.get("role") != "player"]
         for person in residents:
-            if person.get("role") == "player":
-                continue
             population_minutes += interval
             needs = person.get("needs", {})
             if needs.get("hydration", 100) >= 25 and needs.get("satiety", 100) >= 25:
@@ -57,25 +78,10 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         for stock in ("kitchen_meals", "public_food", "water_stock", "raw_water"):
             if stock in world:
                 minimum_stocks[stock] = min(minimum_stocks.get(stock, world[stock]), world[stock])
-    world = repo.metadata.world_properties()
-    currency = repo.metadata.rules()["currency"]
-    accounts = set(currency["accounts"])
-    item = currency["item"]
-    residents = repo.entities.list_agents()
-    cash = sum(world[key] for key in accounts)
-    for person in residents:
-        cash += person.get("inventory", {}).get(item, 0)
-        for hold in person["initial_state"].get("active_action_reservation", []):
-            if (hold["scope"] == "world" and hold["key"] in accounts
-                    or hold["scope"] == "agent" and hold["key"] == item):
-                cash += hold["amount"]
-    if cash != currency["opening_total"]:
-        raise ValueError(f"World minute {report.end_minute}: cash totaled {cash}")
-    low_needs = sum(
-        person.get("needs", {}).get("hydration", 100) < 25
-        or person.get("needs", {}).get("satiety", 100) < 25
-        for person in residents
-    )
+    low_needs = [
+        person["id"] for person in residents
+        if min(person.get("needs", {}).get(need, 100) for need in ("hydration", "satiety")) < 25
+    ]
     events = {
         kind: count for kind, count in report.event_types.items()
         if kind.startswith(("town.", "director.")) or kind in {"story.beat.activated", "story.beat.completed", "entity.created", "definition.registered"}
@@ -96,7 +102,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         platform.store.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
     return {
         "minute": report.end_minute, "seconds": round(perf_counter() - started, 2),
-        "cash": cash, "low_needs": low_needs, "residents": len(residents),
+        "cash": cash, "low_needs": len(low_needs), "low_need_residents": low_needs, "residents": len(residents),
         "balances": {key: world.get(key) for key in BALANCES},
         "minimum_sampled_stock": minimum_stocks,
         "sampled_npc_food_water_coverage": round(covered_minutes / max(1, population_minutes), 4),
@@ -138,17 +144,28 @@ def main() -> None:
         if not args.resume:
             database = create_instance(world_path("gate_town"), name, root)
         with closing(ControlService(database)) as service:
+            runner = SimulationRunner(service.platform, providers, resolve_interactions=bool(providers.get("agent_decision")))
             if not args.resume:
                 player = "hero"
                 service.enter_player(player, "entrepreneur", "旅人")
                 for behavior in ROUTES[args.route]:
+                    if behavior.startswith("charter_"):
+                        for _ in range(144):
+                            actions = service.player_view(player)["actions"]
+                            if any(item["ref"] == f"behavior:{behavior}" for item in actions):
+                                break
+                            report = runner.run(5)
+                            if report.end_minute - report.start_minute < 5:
+                                raise ValueError(f"Waiting for {behavior} stopped at {report.end_minute}: {report.stop_reason}")
+                        else:
+                            raise ValueError(f"No resident endorsement for {behavior} after twelve hours")
                     result = service.player_act({"player_id": player, "behavior_ref": f"behavior:{behavior}"})
                     if result["status"] != "accepted":
                         raise ValueError(f"Could not start {behavior}: {result}")
-                    service.player_wait(player, minutes=150)
-                    if service.player_view(player)["last_action_outcome"]["status"] != "completed":
-                        raise ValueError(f"Did not complete {behavior}")
-            runner = SimulationRunner(service.platform, providers)
+                    report = runner.run(150, until_actor_idle=player)
+                    state = service.platform.store.repositories.entities.get_agent(player)["initial_state"]
+                    if state.get("active_bt_instance") or (state.get("last_platform_result") or {}).get("status") != "completed":
+                        raise ValueError(f"Did not complete {behavior} at {report.end_minute}: {report.stop_reason or state.get('status')}")
             if args.minutes is not None:
                 print(json.dumps({"probe_minutes": args.minutes, **audit_period(runner, args.minutes)}, ensure_ascii=False), flush=True)
                 return

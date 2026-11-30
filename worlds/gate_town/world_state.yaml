@@ -72,6 +72,11 @@ world_state:
     gate_status: 0
     gate_crossings: 0
     season_number: 1
+    charter_convener: ''
+    charter_opened_at: -1
+    charter_support_commons: 0
+    charter_support_trade: 0
+    charter_support_housing: 0
     charter_stage: 0
     town_charter: 0
     public_contracts: 0

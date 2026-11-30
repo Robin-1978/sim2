@@ -466,6 +466,8 @@ class DefinitionValidationMixin:
                 return
 
     def _validate_action(self, name: str, definition: dict[str, Any], definition_id: str, errors: list[str]) -> None:
+        if "variants" in definition:
+            errors.append("action variants require an authored package")
         self._check_action_fields(definition, errors)
         self._check_protected_economy(definition, errors)
         _check_dynamic_inventory_parameters(definition, errors)
@@ -520,6 +522,8 @@ class DefinitionValidationMixin:
                 plan = compile_behavior_plan(definition_id, behavior_defs, action_defs)
             except ValueError as error:
                 errors.append(str(error))
+        if errors:
+            return
         stock_operation = False
         travels_before_stock = False
         for _action, effect in iter_behavior_effects(definition, action_defs):

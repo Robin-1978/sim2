@@ -14,6 +14,7 @@ from typing import Any
 
 from ..actions.conditions import ConditionEngine
 from ..behavior.controllers import routine_error
+from ..world.action_variants import bind_action_kind, resolve_action_reference
 from ..behavior.plan import compile_behavior_plan, wait_minutes
 from ..world.action_tools import validate_tool_duration
 from ..world.lifecycle import validate_incapacitation_rule
@@ -310,10 +311,16 @@ class _TemplateChecks:
             entry_ids.add(behavior_id)
             actions, places = entry.get("actions"), entry.get("places")
             if (not isinstance(actions, list) or not 1 <= len(actions) <= 2
-                    or any(not isinstance(key, str) or key not in self.action_ids for key in actions)
                     or not isinstance(places, list) or len(places) != len(actions)
                     or any(not isinstance(key, str) or key not in self.location_ids for key in places)):
                 self.errors.append(f"action_guide {behavior_id} needs one or two known actions and matching places")
+            else:
+                for step in actions:
+                    try:
+                        if not resolve_action_reference(actions_by_id, step):
+                            self.errors.append(f"action_guide {behavior_id}: unknown action {step}")
+                    except ValueError as error:
+                        self.errors.append(f"action_guide {behavior_id}: {error}")
             for field in ("purchase", "crossing"):
                 key = entry.get(field)
                 if key is not None and (not isinstance(key, str) or key not in self.action_ids):
@@ -602,33 +609,48 @@ class _TemplateChecks:
     def check_actions(self) -> None:
         errors = self.errors
         for action in self.collections["actions"]:
-            duration = action.get("duration")
-            if "preconditions" in action and not isinstance(action["preconditions"], list):
-                errors.append(f"action {action.get('id')}.preconditions must be a list")
-            if "_recipe_snapshot" in action:
-                errors.append(f"action {action.get('id')} must not declare execution snapshots")
-            if not isinstance(duration, dict):
-                errors.append(f"action {action.get('id')} requires a duration object")
-            elif not (
-                isinstance(duration.get("minutes"), (int, float)) and float(duration.get("minutes")) >= 0
-            ) and str(duration.get("mode") or "") not in {"route_distance", "recipe", "recipe_duration", "until_day_phase"}:
-                errors.append(f"action {action.get('id')} duration needs non-negative minutes or a supported mode")
-            if error := validate_day_phase_duration(action, self.world or {}):
-                errors.append(error)
-            if error := validate_tool_duration(action):
-                errors.append(error)
-            for field, condition in action_conditions(action):
-                self.check_expression(condition, f"action {action.get('id')}.{field}", result_contract=field.endswith(".condition"))
-            self._check_action_costs(action)
-            effects = action.get("effects", [])
-            if not effects and not str(action.get("executor") or "").strip():
-                errors.append(f"action {action.get('id')} requires at least one typed effect")
-            self.check_effect_list(effects, f"action {action.get('id')}.effects")
-            self.check_effect_list(action.get("progress_effects", []), f"action {action.get('id')}.progress_effects", "progress_effects")
-            if not isinstance(action.get("success"), dict) or not isinstance(action.get("success", {}).get("condition"), str) or not isinstance(action.get("success", {}).get("result"), str):
-                errors.append(f"action {action.get('id')} requires a success condition and result")
-            if not isinstance(action.get("failure"), dict) or not isinstance(action.get("failure", {}).get("condition"), str) or not isinstance(action.get("failure", {}).get("result"), str):
-                errors.append(f"action {action.get('id')} requires a failure condition and result")
+            self._check_action(action)
+            if "variants" not in action:
+                continue
+            variants = action["variants"]
+            if not isinstance(variants, dict) or not variants:
+                errors.append(f"action {action.get('id')}.variants requires named entries")
+                continue
+            for kind in variants:
+                try:
+                    self._check_action(bind_action_kind(action, {"kind": kind}))
+                except ValueError as error:
+                    errors.append(str(error))
+
+    def _check_action(self, action: dict[str, Any]) -> None:
+        errors = self.errors
+        duration = action.get("duration")
+        if "preconditions" in action and not isinstance(action["preconditions"], list):
+            errors.append(f"action {action.get('id')}.preconditions must be a list")
+        if "_recipe_snapshot" in action:
+            errors.append(f"action {action.get('id')} must not declare execution snapshots")
+        if not isinstance(duration, dict):
+            errors.append(f"action {action.get('id')} requires a duration object")
+        elif not (
+            isinstance(duration.get("minutes"), (int, float)) and float(duration.get("minutes")) >= 0
+        ) and str(duration.get("mode") or "") not in {"route_distance", "recipe", "recipe_duration", "until_day_phase"}:
+            errors.append(f"action {action.get('id')} duration needs non-negative minutes or a supported mode")
+        if error := validate_day_phase_duration(action, self.world or {}):
+            errors.append(error)
+        if error := validate_tool_duration(action):
+            errors.append(error)
+        for field, condition in action_conditions(action):
+            self.check_expression(condition, f"action {action.get('id')}.{field}", result_contract=field.endswith(".condition"))
+        self._check_action_costs(action)
+        effects = action.get("effects", [])
+        if not effects and not str(action.get("executor") or "").strip():
+            errors.append(f"action {action.get('id')} requires at least one typed effect")
+        self.check_effect_list(effects, f"action {action.get('id')}.effects")
+        self.check_effect_list(action.get("progress_effects", []), f"action {action.get('id')}.progress_effects", "progress_effects")
+        if not isinstance(action.get("success"), dict) or not isinstance(action.get("success", {}).get("condition"), str) or not isinstance(action.get("success", {}).get("result"), str):
+            errors.append(f"action {action.get('id')} requires a success condition and result")
+        if not isinstance(action.get("failure"), dict) or not isinstance(action.get("failure", {}).get("condition"), str) or not isinstance(action.get("failure", {}).get("result"), str):
+            errors.append(f"action {action.get('id')} requires a failure condition and result")
 
     def check_action_catalogs(self) -> None:
         self.errors.extend(validate_action_catalogs(
@@ -717,6 +739,7 @@ class _TemplateChecks:
     def check_behaviors(self) -> None:
         errors = self.errors
         definitions = {str(item.get("id")): item for item in self.collections["behavior_trees"]}
+        actions = {item["id"]: item for item in self.collections["actions"] if item.get("id")}
         for behavior in self.collections["behavior_trees"]:
             self.check_effect_list(behavior.get("outcome_effects", []), f"behavior {behavior.get('id')}.outcome_effects")
             nodes = behavior.get("nodes", [])
@@ -729,7 +752,7 @@ class _TemplateChecks:
                 self._check_behavior_node(behavior, node, f"nodes[{index}]", used_action_ids)
             if len(errors) == previous_errors:
                 try:
-                    compile_behavior_plan(str(behavior.get("id")), definitions, {})
+                    compile_behavior_plan(str(behavior.get("id")), definitions, actions)
                 except ValueError as error:
                     errors.append(f"behavior {behavior.get('id')}: {error}")
             for condition in behavior.get("entry_conditions", []) or []:
@@ -867,6 +890,12 @@ class _TemplateChecks:
             for part in profile["activities"]:
                 if isinstance(part, str) and part in leaves:
                     continue
+                if isinstance(part, dict) and isinstance(part.get("behavior"), str) and part["behavior"] in leaves:
+                    if not isinstance(part.get("when"), str) or not part["when"].strip():
+                        self.errors.append(f"resident_routines profile {name} conditional activity requires a predicate")
+                    else:
+                        self.check_expression(part["when"], f"resident_routines profile {name}")
+                    continue
                 if isinstance(part, dict) and isinstance(part.get("group"), str) and part["group"] in groups:
                     continue
                 if isinstance(part, dict) and isinstance(part.get("action"), str) and part["action"] in self.action_ids:
@@ -968,6 +997,12 @@ class _TemplateChecks:
         if not isinstance(policy, dict):
             errors.append("rules.decision_policy must be an object")
             policy = {}
+        wake_conditions = policy.get("wake_while", {})
+        if not isinstance(wake_conditions, dict):
+            errors.append("decision_policy.wake_while must map source events to conditions")
+        else:
+            for source, condition in wake_conditions.items():
+                self.check_expression(condition, f"decision_policy.wake_while.{source}")
         if "assignment_urgency_limits" in policy:
             limits = policy["assignment_urgency_limits"]
             if not isinstance(limits, dict) or any(

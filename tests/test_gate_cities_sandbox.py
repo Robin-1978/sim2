@@ -657,7 +657,7 @@ def test_play_updates_a_known_bundled_save_and_keeps_player_and_resident_progres
             store.repositories.entities.update_agent("porter_bai", resident)
     registry = InstanceRegistry(tmp_path)
     result = registry.upgrade_bundled_for_play(db)
-    assert result["from"] == "gate-cities-build-0.4" and result["to"] == "gate-cities-build-0.7.2"
+    assert result["from"] == "gate-cities-build-0.4" and result["to"] == "gate-cities-build-0.7.3"
     backup = Path(result["snapshot"])
     assert registry.describe(backup)["world_minute"] == 1063
     assert registry.describe(backup)["config_version"] == "gate-cities-build-0.4"

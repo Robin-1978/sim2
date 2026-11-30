@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import math
+from collections import Counter
 from typing import Any, TYPE_CHECKING
 
 from ..world.execution_recipes import execution_recipe
@@ -16,7 +18,7 @@ class ResourceLedger:
     def __init__(self, store: "WorldStore"):
         self.store = store
 
-    def reserve(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], *, commit: bool = True) -> tuple[bool, str, list[dict[str, Any]]]:
+    def reserve(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], *, commit: bool = True, group_outputs: Counter[str] | None = None) -> tuple[bool, str, list[dict[str, Any]]]:
         # ``agent`` means carried inventory only, ``world`` means the selected
         # world node only, and ``auto`` preserves the explicit shared-resource
         # convention used by keys such as currency + market stock.
@@ -27,7 +29,7 @@ class ResourceLedger:
                 recipe = execution_recipe(self.store, action, parameters.get("recipe_id"))
                 if recipe is None:
                     return False, "recipe is unavailable", []
-                limit_error = self._check_recipe_output_limits(recipe)
+                limit_error = self.recipe_output_limit_error(recipe, agent, include_pending=True, group_outputs=group_outputs)
                 if limit_error:
                     return False, limit_error, []
                 for requirement in recipe.get("requires", []) or []:
@@ -104,24 +106,47 @@ class ResourceLedger:
                     self.change_for_behavior(agent, item["entity_id"], -float(item["amount"]))
         return True, "", reservation
 
-    def _check_recipe_output_limits(self, recipe: dict[str, Any]) -> str | None:
-        """Enforce declarative world-wide output caps before reserving inputs."""
-
-        limits = recipe.get("limits", []) or []
-        if isinstance(limits, dict):
-            limits = [limits]
+    def recipe_output_limit_error(
+        self, recipe: dict[str, Any], agent: dict[str, Any], *,
+        include_pending: bool = False, group_outputs: Counter[str] | None = None,
+    ) -> str | None:
+        limits = recipe.get("limits") or []
         if not limits:
             return None
-        totals: dict[str, float] = {}
-        for agent in self.store.repositories.entities.list_agents():
-            for item, quantity in (agent.get("inventory", {}) or {}).items():
-                totals[str(item)] = totals.get(str(item), 0.0) + float(quantity or 0)
+        if isinstance(limits, dict):
+            limits = [limits]
+        totals = Counter(group_outputs or {})
+        for resident in self.store.repositories.entities.list_agents():
+            if resident["id"] == agent.get("id"):
+                resident = agent
+            for key, amount in (resident.get("inventory") or {}).items():
+                totals[key] += float(amount or 0)
+            state = resident.get("initial_state") or {}
+            holds = list(state.get("active_action_reservation") or [])
+            for entry in (state.get("active_parallel_actions") or {}).values():
+                if entry.get("remaining", 0) > 0:
+                    holds.extend(entry.get("reservation") or [])
+            for hold in holds:
+                if hold["scope"] == "agent":
+                    totals[hold["key"]] += hold["amount"]
+        if include_pending:
+            rows = self.store.connection.execute(
+                """SELECT data_json FROM action_instance WHERE status IN ('running','paused')
+                   AND json_extract(data_json,'$.parameters.recipe_id') IS NOT NULL"""
+            )
+            for row in rows:
+                data = json.loads(row[0])
+                pending = execution_recipe(self.store, data.get("definition_snapshot") or {}, data["parameters"]["recipe_id"])
+                for output in (pending or {}).get("outputs") or []:
+                    totals[output["item"]] += output["quantity"]
+        for output in recipe.get("outputs") or []:
+            totals[output["item"]] += output["quantity"]
         for limit in limits:
             if not isinstance(limit, dict) or not limit.get("item"):
                 continue
-            item = str(limit["item"])
+            item = limit["item"]
             maximum = float(limit.get("max_total", limit.get("max", 0)) or 0)
-            if maximum > 0 and totals.get(item, 0.0) >= maximum:
+            if maximum > 0 and totals[item] > maximum:
                 return f"recipe output limit reached for {item} ({maximum:g} total)"
         return None
 

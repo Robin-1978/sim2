@@ -347,14 +347,29 @@ def test_gate_town_audit_defaults_to_one_short_probe_and_removes_its_save(monkey
     def audit(runner, minutes):
         temporary_saves.append(runner.platform.store.db_path)
         assert temporary_saves[-1].is_file()
+        residents = runner.platform.store.connection.execute(
+            "SELECT COUNT(DISTINCT actor_id) FROM event_log WHERE event_type='action.started' AND actor_id!='hero'"
+        ).fetchone()[0]
+        assert residents > 0
+        assert runner.platform.store.repositories.metadata.world_properties()["first_food"] == 1
         return {"minute": minutes}
 
     monkeypatch.setattr(sys, "argv", ["audit_gate_town.py"])
-    monkeypatch.setitem(audit_gate_town.ROUTES, "food", ())
+    monkeypatch.setitem(audit_gate_town.ROUTES, "food", ("start_food",))
     monkeypatch.setattr(audit_gate_town, "audit_period", audit)
     audit_gate_town.main()
     assert json.loads(capsys.readouterr().out) == {"probe_minutes": 60, "minute": 60}
     assert len(temporary_saves) == 1 and not temporary_saves[0].exists()
+
+
+def test_audit_counts_pending_parallel_payments():
+    currency = {"accounts": ["till"], "item": "coin", "opening_total": 100}
+    person = {"inventory": {"coin": 10}, "initial_state": {"active_parallel_actions": {
+        "buy": {"remaining": 2, "reservation": [{"scope": "agent", "key": "coin", "amount": 20}]},
+        "deliver": {"remaining": 1, "reservation": [{"scope": "world", "key": "till", "amount": 30}]},
+        "done": {"remaining": 0, "reservation": [{"scope": "world", "key": "till", "amount": 50}]},
+    }}}
+    assert audit_gate_town.audit_cash({"till": 40}, [person], currency, 5) == 100
 
 
 def test_daily_model_quota_counts_http_retries_and_keeps_player_quota_separate(town, monkeypatch):
@@ -719,7 +734,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
         "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
         "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
     ).fetchone()
-    assert (explicit, bindings) == (17, 203)
+    assert (explicit, bindings) == (17, 206)
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
         context = town.platform.decision_view(agent)
         prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)
@@ -878,8 +893,16 @@ def test_wild_herbs_have_personal_and_clinic_uses(town):
     assert supplied["world_properties"]["clinic_medicine"] == 8
 
 
+def endorse(town, policy):
+    actor = {"commons": "cook_xunlian", "trade": "freight_broker", "housing": "orderly_fenghe"}[policy]
+    start(town, f"endorse_{policy}", actor)
+    finish(town, actor)
+
+
 def test_charters_can_change_in_a_new_season_with_settled_economy_intact(town):
     for key in ("start_food", "call_meeting", "charter_commons"):
+        if key == "charter_commons":
+            endorse(town, "commons")
         start(town, key)
         finish(town)
     store = town.platform.store
@@ -891,6 +914,8 @@ def test_charters_can_change_in_a_new_season_with_settled_economy_intact(town):
     assert state["first_food"] == 1
     assert state["charter_stage"] == 0
     for key in ("call_meeting", "charter_housing"):
+        if key == "charter_housing":
+            endorse(town, "housing")
         start(town, key)
         finish(town)
     state = town.player_view(PLAYER)["world_properties"]
@@ -910,6 +935,8 @@ def test_paid_public_works_changes_the_actual_route(town):
     assert road["terms"] == [{"place": "", "give": "200 分、2 修具", "get": ""}]
     assert not road["done"] and any("修具还差 2" in reason for reason in road["reasons"])
     for key in ("start_food", "call_meeting", "charter_commons", "forge_shift", "buy_tool", "buy_tool", "build_clinic_path"):
+        if key == "charter_commons":
+            endorse(town, "commons")
         start(town, key)
         view = finish(town)
     assert view["world_properties"]["clinic_path"] == 1
@@ -1160,6 +1187,8 @@ def test_named_resident_can_arrive_only_with_real_bed_and_provisions(town):
     rejected = platform.submit_entity_proposal("god", proposal)
     assert rejected["failed_check"] == "resident_admission"
     for key in ("start_freight", "call_meeting", "charter_housing"):
+        if key == "charter_housing":
+            endorse(town, "housing")
         start(town, key)
         finish(town)
     before = town.player_view(PLAYER)["world_properties"]
@@ -1410,6 +1439,8 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
     assert platform.plan_structure_with_provider(provider, 480) is None
     assert provider.calls == 0
     for key in ("start_food", "call_meeting", "charter_commons"):
+        if key == "charter_commons":
+            endorse(town, "commons")
         start(town, key)
         finish(town)
     with store.transaction():
@@ -1491,6 +1522,7 @@ def test_waystation_construction_has_to_be_funded(town):
     finish(town)
     start(town, "call_meeting")
     finish(town)
+    endorse(town, "housing")
     start(town, "charter_housing")
     view = finish(town)
     before = view["world_properties"]

@@ -171,5 +171,151 @@ def test_grower_brings_harvest_and_player_keeps_the_exchanged_tool(town):
     assert after["inventory"].get("ore", 0) == 0
     assert after["inventory"]["repair_kit"] == before["inventory"].get("repair_kit", 0) + 1
     assert after["world_properties"]["workshop_ore"] == before["world_properties"]["workshop_ore"] + 2
+    receipt = store.repositories.events.recent_events_by_types(["town.fair_sale"])[0]
+    assert (receipt["principal_id"], receipt["parameters"]["kind"]) == ("workshop_master", "carried_ore")
+    assert store.repositories.entities.get_agent("workshop_master")["initial_state"]["location_id"] != "gate_square"
     assert after["world_properties"]["shed_tools"] == 0
     assert after["street_scene"]["gathering"]["count"] == 2 and cash_total(town) == 20000
+
+
+def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
+    from contextlib import closing
+    from sim2.api.service import ControlService
+    from sim2.simulation.runner import SimulationRunner
+
+    host = "host_hefeng"
+    store = town.platform.store
+    with store.transaction():
+        tick = town.platform._services["tick"]
+        for key, value in (("plot_stage", 3), ("plot_owner", PLAYER), ("hefeng_misses", 2)):
+            tick.set_world_property(key, value)
+    stage_inn_actor(town, host, "gate_shop_plot", rested=True)
+    start(town, "review_supper_supply", host)
+    finish(town, host)
+    event, = store.repositories.events.recent_events_by_types(["town.supply_review"])
+    tasks = [t for t in town.platform.ready_evolution_tasks() if t["role"] == "agent_decision"]
+    assert [(t["actor_id"], t["source_event_id"]) for t in tasks] == [(host, event["event_id"])]
+
+    class Buyer:
+        calls = 0
+        def complete_json(self, *, system, context):
+            self.calls += 1
+            return {"intent_type": "select_behavior", "behavior_ref": "behavior:change_supper_supplier",
+                    "reason": "两次没买到饭，到河滩拿现货。"}
+
+    buyer = Buyer()
+    with closing(ControlService(store.db_path)) as reopened:
+        runner = SimulationRunner(reopened.platform, {"agent_decision": buyer}, resolve_interactions=False)
+        runner.run(18)
+        assert buyer.calls == 1
+        events = reopened.platform.store.repositories.events
+        sale, = events.recent_events_by_types(["town.supplier_changed"])
+        assert sale["actor_id"] == host and sale["paid"] == 70
+        assert not events.recent_events_by_types(["town.counter_pledged"])
+        assert cash_total(reopened) == 20000
+
+
+def test_resident_endorsement_requires_need_and_rechecks_before_signing(town):
+    start(town, "start_food")
+    finish(town)
+    start(town, "call_meeting")
+    finish(town)
+    assert town.player_act({"player_id": PLAYER, "behavior_ref": "charter_housing"})["status"] == "rejected"
+    actor = "orderly_fenghe"
+    stage_inn_actor(town, actor, "gate_square", rested=True)
+    store = town.platform.store
+    before = store.repositories.metadata.world_properties()["public_cash"]
+    start(town, "endorse_housing", actor)
+    town.platform.step()
+    with store.transaction():
+        town.platform._services["tick"].set_world_property("migration_beds", 2)
+    for _ in range(6):
+        town.platform.step()
+    assert not store.repositories.events.recent_events_by_types(["town.charter_endorsed"])
+    assert store.repositories.metadata.world_properties()["public_cash"] == before
+    assert town.player_act({"player_id": PLAYER, "behavior_ref": "charter_housing"})["status"] == "rejected"
+
+
+def test_refunded_buyer_prefers_available_spot_goods_without_reviving_old_wake(town):
+    from sim2.simulation.runner import SimulationRunner
+
+    host = "host_hefeng"
+    store = town.platform.store
+    stage_inn_actor(town, host, "gate_shop_plot", rested=True)
+    with store.transaction():
+        tick = town.platform._services["tick"]
+        for key, value in (("plot_stage", 3), ("plot_owner", PLAYER), ("hefeng_misses", 2)):
+            tick.set_world_property(key, value)
+    start(town, "review_supper_supply", host)
+    finish(town, host)
+    start(town, "pledge_counter_meals", host)
+    finish(town, host)
+    start(town, "return_counter_pledge")
+    finish(town)
+    runner = SimulationRunner(town.platform, {}, resolve_interactions=False)
+    runner.run(1)
+    assert not [t for t in town.platform.ready_evolution_tasks() if t["role"] == "agent_decision"]
+    if store.repositories.entities.get_agent(host)["initial_state"].get("active_behavior_id"):
+        finish(town, host)
+    # The next pair of missed visits is a new purchase. Both sources still quote.
+    clock(town, 1580)
+    with store.transaction():
+        tick.set_world_property("hefeng_misses", 2)
+        tick.set_world_property("hefeng_visit_last", 1580)
+    stage_inn_actor(town, host, "gate_shop_plot", rested=True)
+    choices = {row["ref"] for row in town.platform.decision_view(host)["executable_behaviors"]}
+    assert {"behavior:pledge_counter_meals", "behavior:change_supper_supplier"} <= choices
+    view = routine(town, host)
+    assert view["world_properties"]["hefeng_last_supplier"] == "river"
+    assert view["world_properties"]["hefeng_deposit"] == 0
+    sale, = store.repositories.events.recent_events_by_types(["town.supplier_changed"])
+    assert sale["paid"] == 70 and cash_total(town) == 20000
+
+
+def test_fixed_freight_kind_quotes_return_and_payment_from_the_same_manifest(town):
+    store = town.platform.store
+    with store.transaction():
+        tick = town.platform._services["tick"]
+        tick.set_world_property("kitchen_fuel", 1)
+    initial = town.player_view(PLAYER)
+    def guide(view):
+        return next(row for row in view["action_guide"]["entries"] if row["ref"] == "behavior:carry_kitchen_fuel_resume")
+    assert guide(initial)["terms"][0]["get"] == "20 分"
+    start(town, "carry_kitchen_fuel")
+    loaded = finish(town)
+    assert loaded["world_properties"]["carry_kitchen_fuel_escrow"] == 80
+    assert loaded["inventory"]["parcel_kitchen_fuel"] == 3
+    start(town, "carry_kitchen_fuel_return")
+    returned = finish(town)
+    for key in ("kitchen_cash", "fuel_stock", "carry_kitchen_fuel_escrow"):
+        assert returned["world_properties"][key] == initial["world_properties"][key]
+    clock(town, 120)
+    start(town, "carry_kitchen_fuel")
+    finish(town)
+    start(town, "carry_kitchen_fuel_resume")
+    paid = finish(town)
+    assert paid["world_properties"]["coop_cash"] == initial["world_properties"]["coop_cash"] + 60
+    assert paid["inventory"]["coin"] == initial["inventory"]["coin"] + 20
+    assert paid["world_properties"]["carry_kitchen_fuel_escrow"] == 0
+    assert cash_total(town) == 20000
+
+
+def test_steward_can_finish_an_abandoned_player_agenda_after_a_day(town):
+    from test_gate_town import endorse
+
+    for ref in ("start_food", "call_meeting"):
+        start(town, ref)
+        finish(town)
+    opened = town.player_view(PLAYER)["world_properties"]["charter_opened_at"]
+    endorse(town, "housing")
+    actor = "town_steward"
+    stage_inn_actor(town, actor, "gate_square", rested=True)
+    clock(town, opened + 1439)
+    intent = BehaviorIntent.from_json({"behavior_ref": "charter_housing"}, actor_id=actor)
+    assert town.platform.submit_behavior(intent)["status"] == "rejected"
+    clock(town, opened + 1440)
+    start(town, "charter_housing", actor)
+    view = finish(town, actor)
+    assert view["world_properties"]["migration_beds"] == 2
+    receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.charter_signed"])
+    assert receipt["actor_id"] == actor and receipt["paid"] == 160

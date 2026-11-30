@@ -7,6 +7,7 @@ from typing import Any
 
 from ..behavior_snapshots import PLAN_REFERENCE, is_pinned_plan, pack_execution, resolve_execution_plan
 from ..store import json_dumps
+from ...world.action_variants import bind_action_kind
 from ...world.execution_recipes import recipe_snapshots
 
 
@@ -99,7 +100,7 @@ class ActivityRepository:
                 data["behavior_snapshot"] = behaviors.get(row["behavior_id"], {})
             for action in data.get("actions") or []:
                 if "definition_snapshot" not in action and action.get("action_id") in actions:
-                    action["definition_snapshot"] = actions[action["action_id"]]
+                    action["definition_snapshot"] = bind_action_kind(actions[action["action_id"]], action.get("parameters") or {})
             if "recipe_snapshots" not in data:
                 data["recipe_snapshots"] = recipe_snapshots(self.store, data.get("actions") or [], data.get("parameters") or {})
             self.store.connection.execute(

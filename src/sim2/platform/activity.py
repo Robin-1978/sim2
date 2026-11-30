@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections import Counter
 from functools import lru_cache
 from typing import Any
 from uuid import uuid4
@@ -316,15 +317,19 @@ class ActivityRuntimeMixin:
         savepoint = f"parallel_reserve_{uuid4().hex}"
         self.store.connection.execute(f"SAVEPOINT {savepoint}")
         staged_agent = copy.deepcopy(agent)
+        group_outputs: Counter[str] = Counter()
         for info in prepared:
             if info["no_op"]:
                 continue
-            allowed, reason, reservation = self.resources.reserve(staged_agent, info["action"], info["parameters"])
+            allowed, reason, reservation = self.resources.reserve(staged_agent, info["action"], info["parameters"], group_outputs=group_outputs)
             if not allowed:
                 self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
                 self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
                 return reason
             info["reservation"] = reservation
+            recipe = execution_recipe(self.store, info["action"], info["parameters"].get("recipe_id"))
+            for output in (recipe or {}).get("outputs") or []:
+                group_outputs[output["item"]] += output["quantity"]
         self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
         agent["inventory"] = staged_agent.get("inventory") or {}
         return ""
@@ -684,7 +689,8 @@ class ActivityRuntimeMixin:
                 summary = str(effect.get("summary") or "").strip()
                 if summary:
                     payload["summary"] = summary
-                self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake="configured")
+                wake = {"configured": True, "followups": effect["wake"]} if effect.get("wake") else "configured"
+                self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake=wake)
             elif effect_type == "world_property_delta":
                 # A living-world Action may bind the target property as a
                 # parameter (for example a generated case slot).  Resolve it
@@ -964,6 +970,8 @@ class ActivityRuntimeMixin:
         recipe = execution_recipe(self.store, action, recipe_id)
         if not recipe:
             return errors
+        if reason := self.resources.recipe_output_limit_error(recipe, agent):
+            return [*errors, reason]
         for output in recipe.get("outputs", []) or []:
             item = str(output.get("item"))
             agent.setdefault("inventory", {})[item] = agent["inventory"].get(item, 0) + output.get("quantity", 0)

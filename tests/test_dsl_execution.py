@@ -523,3 +523,77 @@ def test_selector_branch_still_requires_authorization_metadata(tmp_path: Path) -
         })
         assert report["status"] == "rejected"
         assert "requires authorization_operation" in json.dumps(report)
+
+
+
+def test_upgrade_replaces_package_rules_and_keeps_runtime_rules(tmp_path):
+    package = tmp_path / "rules"
+    copytree(WORLD.parent / "aster_relay", package)
+    path = package / "rules.yaml"
+    rules = yaml.safe_load(path.read_text())
+    original, = rules["world_rules"]
+    rules["world_rules"].append({**original, "id": "retired_review"})
+    path.write_text(yaml.safe_dump(rules, allow_unicode=True))
+    db = create_instance(package, "upgrade", tmp_path)
+    with closing(Platform(db)) as platform, platform.store.transaction():
+        saved = platform.store.repositories.metadata.rules()
+        saved["world_rules"].append({**original, "id": "local_review"})
+        platform.store.repositories.metadata.set("rules", saved)
+    rules["world_rules"] = [{**original, "condition": "world.relay_stability >= 0.90"},
+                            {**original, "id": "new_review"}]
+    path.write_text(yaml.safe_dump(rules, allow_unicode=True))
+    for _ in range(2):
+        upgrade_instance(package, db)
+        with closing(Platform(db)) as platform:
+            result = platform.store.repositories.metadata.rules()["world_rules"]
+            assert [row["id"] for row in result] == [original["id"], "new_review", "local_review"]
+            assert result[0]["condition"] == "world.relay_stability >= 0.90"
+
+
+def test_limited_recipe_reserves_output_across_resume_and_releases_on_cancel(tmp_path):
+    db = create_instance(WORLD.parent / "starter_village", "two-smiths", tmp_path)
+    def forge(platform, actor):
+        return platform.submit_behavior(BehaviorIntent.from_json({"behavior_ref": "craft_dawn_bell"}, actor_id=actor))
+    with closing(Platform(db)) as platform:
+        repo = platform.store.repositories.entities
+        smith = repo.get_agent("tian_yan")
+        smith.update(id="second_smith", name="第二位匠人")
+        with platform.store.transaction():
+            repo.put_agent(smith["id"], smith, smith["name"])
+        assert forge(platform, "tian_yan")["status"] == "accepted"
+        platform.step()
+    with closing(Platform(db)) as platform:
+        repo = platform.store.repositories.entities
+        assert forge(platform, "second_smith")["status"] == "rejected"
+        with platform.store.transaction():
+            first = repo.get_agent("tian_yan")
+            assert platform._services["activity"].abort_active_behavior(first, "cancelled", 1)
+        assert forge(platform, "second_smith")["status"] == "accepted"
+        for _ in range(180):
+            platform.step()
+        assert sum(a["inventory"].get("dawn_bell", 0) for a in repo.list_agents()) == 1
+        recipe = {"outputs": [{"item": "dawn_bell", "quantity": 2}], "limits": [{"item": "dawn_bell", "max_total": 2}]}
+        assert platform.resources.recipe_output_limit_error(recipe, repo.get_agent("tian_yan"))
+
+
+def test_action_kinds_pin_the_quote_and_reject_unknown_or_caller_chosen_kinds():
+    from sim2.behavior.plan import compile_behavior_plan
+    from sim2.world.action_variants import resolve_action_reference
+
+    action = {"id": "settle", "costs": {"reserve": {"counter": 1}},
+              "failure": {"condition": "actor.incapacitated", "result": "interrupted"},
+              "variants": {"wood": {"reserve": {"wood": 2}, "requires": ["actor.inventory.wood >= 2"],
+                                    "effects": [{"type": "inventory_add", "item": "coin", "quantity": 5}],
+                                    "interrupt_if": "world.closed == 1", "result": "wood_paid"}}}
+    node = {"type": "action", "action_id": "settle", "parameters": {"kind": "wood"}}
+    actions = {"settle": action}
+    behaviors = {"sell_wood": {"nodes": [node]}}
+    step, = compile_behavior_plan("sell_wood", behaviors, actions)
+    quote = resolve_action_reference(actions, {"action": "settle", "kind": "wood"})
+    assert quote == step["definition_snapshot"] and "variants" not in quote
+    assert quote["costs"]["reserve"] == {"counter": 1, "wood": 2}
+    assert quote["success"]["result"] == "wood_paid" and "world.closed" in quote["failure"]["condition"]
+    for value in ("absent", "context.kind", None):
+        node["parameters"]["kind"] = value
+        with pytest.raises(ValueError, match="registered literal kind"):
+            compile_behavior_plan("sell_wood", behaviors, actions)

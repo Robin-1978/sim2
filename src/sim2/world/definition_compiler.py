@@ -119,6 +119,10 @@ def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str 
             return "entity_state_set requires entity_id, state and value"
     if effect_type == "public_event" and not str(effect.get("event") or "").strip():
         return "public_event requires event"
+    if effect_type == "public_event" and "wake" in effect:
+        wake = effect["wake"]
+        if not isinstance(wake, list) or not all(isinstance(role, str) and role.strip() for role in wake):
+            return "public_event.wake requires a list of consumers"
     if effect_type == "resource_transfer" and "source_resource" in effect:
         if not isinstance(effect["source_resource"], str) or not effect["source_resource"].strip():
             return "resource_transfer.source_resource must identify a reserved world resource"

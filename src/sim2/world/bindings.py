@@ -17,6 +17,9 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
+from .action_variants import bind_action_kind
+
+
 CONTEXT_PREFIX = "context."
 
 
@@ -123,7 +126,7 @@ def _visit_nodes(
         if node_type == "action":
             action = action_defs.get(str(node.get("action_id") or ""))
             if isinstance(action, dict):
-                yield action, _merge_node_bindings(bindings, node.get("parameters"))
+                yield bind_action_kind(action, node.get("parameters") or {}), _merge_node_bindings(bindings, node.get("parameters"))
             continue
         if node_type in {"sequence", "parallel", "root", "selector", "condition"}:
             yield from _visit_nodes(

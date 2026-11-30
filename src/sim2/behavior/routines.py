@@ -15,6 +15,12 @@ def routine_nodes(config: dict[str, Any], actor_id: str) -> list[dict[str, Any]]
         if isinstance(part, dict) and "action" in part:
             children.append({"type": "action", "action_id": part["action"], "parameters": {}})
             continue
+        if isinstance(part, dict) and "behavior" in part:
+            children.append({"type": "sequence", "children": [
+                {"type": "condition", "expression": part["when"]},
+                {"type": "behavior", "behavior_id": part["behavior"]},
+            ]})
+            continue
         refs = groups[part["group"]] if isinstance(part, dict) else [part]
         children.extend({"type": "behavior", "behavior_id": ref} for ref in refs)
     children.append({"type": "wait", "minutes": profile.get("idle_minutes", 50)})

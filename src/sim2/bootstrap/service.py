@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from ..world.action_variants import bind_action_kind
 from ..actions.conditions import ConditionEngine
 from ..behavior.bindings import expand_behavior_binding
 from ..behavior.controllers import routine_error
@@ -451,7 +452,8 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
         return [dict(item) for item in value] if isinstance(value, list) else []
 
     prompts = _package_prompts(config_dir)
-    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir)]
+    actions = collection("actions.yaml", "actions")
+    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir, actions)]
     return {
         "template_version": str(manifest.get("config_version", "draft-1")),
         "world": world,
@@ -462,7 +464,7 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
         "factions": collection("factions.yaml", "factions"),
         "agents": collection("agents.yaml", "agents"),
         "capabilities": collection("capabilities.yaml", "capabilities"),
-        "actions": collection("actions.yaml", "actions"),
+        "actions": actions,
         "behavior_trees": behavior_trees,
         "recipes": collection("recipes.yaml", "recipes"),
         "relationships": [dict(item) for item in (factions_file.get("relationships", []) or []) if isinstance(item, dict)],
@@ -482,8 +484,11 @@ def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or default
 
 
-def _package_behavior_definitions(config_dir: Path, errors: list[str] | None = None) -> list[dict[str, Any]]:
+def _package_behavior_definitions(
+    config_dir: Path, action_rows: list[dict[str, Any]], errors: list[str] | None = None,
+) -> list[dict[str, Any]]:
     issues = errors if errors is not None else []
+    actions = {row["id"]: row for row in action_rows if isinstance(row, dict) and row.get("id")}
     result = []
     for filename in ("core_behavior_trees.yaml", "behavior_trees.yaml"):
         body = load_yaml(config_dir, filename, {})
@@ -516,6 +521,22 @@ def _package_behavior_definitions(config_dir: Path, errors: list[str] | None = N
                 binding["parameters"] = parameters
             if (location := item.pop("at", None)):
                 binding.update(location=location, travel_action=travel_action)
+            inherit = item.pop("inherit_action_conditions", False)
+            if not isinstance(inherit, bool):
+                issues.append(f"{filename} binding {item['id']} inherit_action_conditions must be boolean")
+                continue
+            if inherit:
+                try:
+                    action = bind_action_kind(actions[binding["action_id"]], binding.get("parameters") or {})
+                except (ValueError, KeyError) as error:
+                    issues.append(f"{filename} binding {item['id']}: {error}")
+                    continue
+                # Travel supplies this check at the destination. Every other
+                # admission predicate also governs whether to offer the trip.
+                destination = f"actor.state.location_id == '{location}'" if location else None
+                item["entry_conditions"] = list(item.get("entry_conditions") or []) + [
+                    check for check in action.get("preconditions", []) if check != destination
+                ]
             item["binding"] = binding
             result.append(item)
     if errors is None and issues:
@@ -574,6 +595,9 @@ def _validate_event_wake_references(
 
     for action in data.get("actions", []):
         action_id = str(action.get("id") or "action")
+        for effect in action.get("effects") or []:
+            if isinstance(effect, dict) and effect.get("type") == "public_event":
+                add(f"action {action_id} public event", effect, default_event=effect.get("event", ""))
         add(f"action {action_id} information", action.get("information"))
         # The generic research progress channel emits this completion event.
         add(f"action {action_id} progress", action.get("progress"), default_event="research.completed")
@@ -707,7 +731,7 @@ def validate_config(config_dir: Path) -> dict[str, Any]:
         data[key] = values
     data["behavior_trees"] = [
         expand_behavior_binding(row) if isinstance(row, dict) else row
-        for row in _package_behavior_definitions(config_dir, errors)
+        for row in _package_behavior_definitions(config_dir, data["actions"], errors)
     ]
     for attribute in data["attributes"]:
         if not isinstance(attribute, dict) or not attribute.get("id"):
@@ -912,6 +936,7 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
             store.repositories.metadata.set("world_properties", world_state.get("properties", {}))
             rules = load_yaml(config_dir, "rules.yaml", {})
             store.repositories.metadata.set("rules", rules)
+            store.repositories.metadata.set("package_rule_ids", [key for rule in rules.get("world_rules", []) if (key := _rule_key(rule))])
             store.repositories.metadata.set("attributes", load_yaml(config_dir, "attributes.yaml", {}).get("attributes", []))
             attribute_schema = AttributeSchema(store.repositories.metadata.get("attributes", []) or [], rules)
             default_needs = attribute_schema.need_defaults()
@@ -1016,7 +1041,7 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                 ("recipe_def", "recipes.yaml", "recipes"),
                 ("capability_def", "capabilities.yaml", "capabilities"),
             ]:
-                definitions = (_package_behavior_definitions(config_dir) if table == "bt_def"
+                definitions = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def")) if table == "bt_def"
                                else load_yaml(config_dir, filename, {}).get(key, []))
                 for definition in definitions:
                     store.repositories.entities.put_definition(table, definition["id"], definition)
@@ -1182,6 +1207,10 @@ def _add_package_locations(store: WorldStore, locations: list[dict[str, Any]]) -
     return len(additions)
 
 
+def _rule_key(rule: Any) -> str:
+    return str(rule.get("id") or rule.get("name") or "") if isinstance(rule, dict) else ""
+
+
 def upgrade_instance(
     config_dir: Path, db_path: Path, *, preserve_controllers: bool = False,
 ) -> dict[str, Any]:
@@ -1205,11 +1234,34 @@ def upgrade_instance(
         manifest = validation["manifest"]
         existing_rules = dict(store.repositories.metadata.get("rules", {}) or {})
         next_rules = dict(load_yaml(config_dir, "rules.yaml", {}))
+        authored_rules = list(next_rules.get("world_rules") or [])
+        package_ids = {key for rule in authored_rules if (key := _rule_key(rule))}
+        ownership = store.repositories.metadata.get("package_rule_ids")
+        previous_ids = set(ownership or [])
+        replaced_ids = previous_ids | package_ids
+        if ownership is not None:
+            local_ids = {_rule_key(rule) for rule in existing_rules.get("world_rules", [])} - previous_ids
+            conflicts = sorted(local_ids & package_ids)
+            if conflicts:
+                raise ValueError("package rule conflicts with a runtime rule: " + ", ".join(conflicts))
         for key, value in existing_rules.items():
-            if key not in next_rules:
+            if key not in next_rules and key != "world_rules":
                 next_rules[key] = value
-        if existing_rules.get("world_rules"):
-            next_rules["world_rules"] = existing_rules["world_rules"]
+        # Legacy saves have no ownership record. Preserve their unknown rules.
+        if authored_rules or "world_rules" in existing_rules:
+            local_rules = []
+            insert_at = None
+            for rule in existing_rules.get("world_rules") or []:
+                if _rule_key(rule) in replaced_ids or rule in authored_rules:
+                    if insert_at is None:
+                        insert_at = len(local_rules)
+                else:
+                    local_rules.append(rule)
+            # Keep local precedence when a runtime rule was ahead of the package.
+            if insert_at is None:
+                insert_at = len(local_rules)
+            local_rules[insert_at:insert_at] = authored_rules
+            next_rules["world_rules"] = local_rules
         next_setting = dict(store.repositories.metadata.get("setting", {}) or {})
         authored_setting = load_yaml(config_dir, "setting.yaml", {})
         artwork = read_package_artwork(config_dir, authored_setting.get("ui"))
@@ -1230,6 +1282,7 @@ def upgrade_instance(
             if "ui" in instance_setting:
                 store.repositories.artwork.replace(artwork_blobs)
             store.repositories.metadata.set("rules", next_rules)
+            store.repositories.metadata.set("package_rule_ids", sorted(package_ids))
             attributes = store.repositories.metadata.get("attributes", []) or []
             existing_attribute_ids = {attr.get("id") for attr in attributes}
             store.repositories.metadata.set("attributes", [
@@ -1275,7 +1328,7 @@ def upgrade_instance(
                 ("actions.yaml", "actions", "action_def"),
                 ("behavior_trees.yaml", "behavior_trees", "bt_def"),
             ):
-                items = (_package_behavior_definitions(config_dir) if table == "bt_def"
+                items = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def")) if table == "bt_def"
                          else load_yaml(config_dir, filename, {}).get(key, []))
                 for item in items:
                     if isinstance(item, dict) and item.get("id"):

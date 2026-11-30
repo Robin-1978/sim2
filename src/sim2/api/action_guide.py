@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..world.action_variants import resolve_action_reference
 from ..world.navigation import route_minutes, travel_minutes_for_distance
 from ..world.reservation_amounts import reserve_amount
 
@@ -60,7 +61,7 @@ def build_action_guide(
         step_ids = spec["actions"]
         if spec.get("action_variant"):
             step_ids = [select_action(step_ids[0], spec["action_variant"]), *step_ids[1:]]
-        steps = [definitions.get(action_id, {}) for action_id in step_ids]
+        steps = [resolve_action_reference(definitions, step) for step in step_ids]
         done = bool(spec.get("done_when")) and platform.conditions.evaluate(spec["done_when"], agent=player, world=world)
         row = {
             "ref": ref, "group": spec["group"], "label": spec["label"], "button": spec["button"],

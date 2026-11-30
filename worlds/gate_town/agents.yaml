@@ -88,6 +88,7 @@ agents:
   controller: llm
   ultimate_goal: 让小货主也有路走，守住自己签下的班次。
   initial_bt_ids:
+  - endorse_trade
   - haul_wholesale_resume
   - haul_wholesale
   - haul_small_resume
@@ -583,6 +584,7 @@ agents:
   controller: bt
   ultimate_goal: 给夜班做得起热饭，愿接有现金保障的委托。
   initial_bt_ids:
+  - endorse_commons
   - manage_plot_meal
   - manage_table_pot
   - fill_counter_pledge
@@ -759,6 +761,7 @@ agents:
   controller: bt
   ultimate_goal: 给病患找一条更短的路。
   initial_bt_ids:
+  - endorse_housing
   - eat_at_plot_table
   - manage_plot_medicine
   - carry_herbs
