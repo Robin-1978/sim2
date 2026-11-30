@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from contextlib import closing
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -51,14 +52,52 @@ def audit_cash(world: dict, people: list[dict], currency: dict, minute: int) -> 
     return cash
 
 
+@dataclass
+class ResidentSamples:
+    population_minutes: int = 0
+    fed_minutes: int = 0
+    hydrated_minutes: int = 0
+    covered_minutes: int = 0
+    shortfalls: dict[str, dict[str, int]] = field(default_factory=dict)
+
+    def observe(self, residents: list[dict], interval: int, coin: str) -> None:
+        for person in residents:
+            needs = person.get("needs", {})
+            fed = needs.get("satiety", 100) >= 25
+            hydrated = needs.get("hydration", 100) >= 25
+            self.population_minutes += interval
+            self.fed_minutes += interval if fed else 0
+            self.hydrated_minutes += interval if hydrated else 0
+            self.covered_minutes += interval if fed and hydrated else 0
+            conditions = {
+                "low_satiety": not fed,
+                "low_hydration": not hydrated,
+                "empty_purse": person.get("inventory", {}).get(coin, 0) <= 0,
+            }
+            for condition, applies in conditions.items():
+                if applies:
+                    person_minutes = self.shortfalls.setdefault(person["id"], {})
+                    person_minutes[condition] = person_minutes.get(condition, 0) + interval
+
+    def report(self) -> dict:
+        total = max(1, self.population_minutes)
+        return {
+            "sampled_resident_minutes": self.population_minutes,
+            "sampled_npc_food_coverage": round(self.fed_minutes / total, 4),
+            "sampled_npc_water_coverage": round(self.hydrated_minutes / total, 4),
+            "sampled_npc_food_water_coverage": round(self.covered_minutes / total, 4),
+            "sampled_shortfall_minutes_by_resident": self.shortfalls,
+        }
+
+
 def audit_period(runner: SimulationRunner, minutes: int) -> dict:
     platform = runner.platform
     repo = platform.store.repositories
     started = perf_counter()
     event_before = repo.events.event_type_counts()
     start = platform.status()["world_minute"]
-    population_minutes = 0
-    covered_minutes = 0
+    first_event_cursor = repo.events.latest_event_id()
+    samples = ResidentSamples()
     minimum_stocks: dict[str, float] = {}
     currency = repo.metadata.rules()["currency"]
     for offset in range(0, minutes, 60):
@@ -70,11 +109,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         people = repo.entities.list_agents()
         cash = audit_cash(world, people, currency, report.end_minute)
         residents = [person for person in people if person.get("role") != "player"]
-        for person in residents:
-            population_minutes += interval
-            needs = person.get("needs", {})
-            if needs.get("hydration", 100) >= 25 and needs.get("satiety", 100) >= 25:
-                covered_minutes += interval
+        samples.observe(residents, interval, currency["item"])
         for stock in ("kitchen_meals", "public_food", "water_stock", "raw_water"):
             if stock in world:
                 minimum_stocks[stock] = min(minimum_stocks.get(stock, world[stock]), world[stock])
@@ -92,6 +127,12 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
            WHERE world_minute>=? AND world_minute<? GROUP BY role,status ORDER BY role,status""",
         (start, report.end_minute),
     ).fetchall()
+    health_events = platform.store.connection.execute(
+        """SELECT event_id, world_minute, event_type, actor_id FROM event_log
+           WHERE event_id > ? AND event_type IN ('agent.incapacitated','agent.recovered')
+           ORDER BY event_id""",
+        (first_event_cursor,),
+    ).fetchall()
     plans = [
         {key: plan[key] for key in ("plan_id", "target_cell", "status", "registration_event_id", "use_event_ids", "outcome_event_id", "closure_reason") if key in plan}
         for plan in (repo.metadata.get("season_plan_history") or {}).values()
@@ -105,7 +146,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         "cash": cash, "low_needs": len(low_needs), "low_need_residents": low_needs, "residents": len(residents),
         "balances": {key: world.get(key) for key in BALANCES},
         "minimum_sampled_stock": minimum_stocks,
-        "sampled_npc_food_water_coverage": round(covered_minutes / max(1, population_minutes), 4),
+        **samples.report(), "health_events": [dict(row) for row in health_events],
         "events_total": events, "events_delta": deltas,
         "director_plans": plans, "model_calls": [dict(row) for row in llm_calls],
         "model_requests_today": repo.metadata.get("model_request_usage", {}),

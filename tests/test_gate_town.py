@@ -378,6 +378,44 @@ def test_audit_counts_pending_parallel_payments():
     assert audit_gate_town.audit_cash({"till": 40}, [person], currency, 5) == 100
 
 
+def test_audit_weights_meals_drinks_and_empty_purses_by_resident():
+    samples = audit_gate_town.ResidentSamples()
+    samples.observe([
+        {"id": "a", "needs": {"hydration": 24, "satiety": 25}},
+        {"id": "b", "needs": {"hydration": 25, "satiety": 24}, "inventory": {"coin": 30}},
+    ], 60, "coin")
+    samples.observe([{"id": "a", "inventory": {"coin": 1}}], 15, "coin")
+    assert samples.report() == {
+        "sampled_resident_minutes": 135,
+        "sampled_npc_food_coverage": 0.5556,
+        "sampled_npc_water_coverage": 0.5556,
+        "sampled_npc_food_water_coverage": 0.1111,
+        "sampled_shortfall_minutes_by_resident": {
+            "a": {"low_hydration": 60, "empty_purse": 60}, "b": {"low_satiety": 60},
+        },
+    }
+
+
+def test_audit_keeps_player_exhaustion_separate_from_resident_needs(town):
+    platform = town.platform
+    store = platform.store
+    with store.transaction():
+        events = store.repositories.events
+        events.append_event("agent.recovered", PLAYER, 0, {})
+        agent = store.repositories.entities.get_agent(PLAYER)
+        agent["needs"].update(hydration=0, satiety=0)
+        agent["initial_state"]["integrity"] = 1
+        store.repositories.entities.update_agent(PLAYER, agent)
+    runner = SimulationRunner(platform, {})
+    report = audit_gate_town.audit_period(runner, 120)
+    assert report["sampled_resident_minutes"] == 26 * 120
+    assert report["sampled_npc_food_water_coverage"] == 1
+    assert PLAYER not in report["sampled_shortfall_minutes_by_resident"]
+    assert [(row["event_type"], row["actor_id"]) for row in report["health_events"]] == [
+        ("agent.incapacitated", PLAYER),
+    ]
+
+
 def test_daily_model_quota_counts_http_retries_and_keeps_player_quota_separate(town, monkeypatch):
     store = town.platform.store
     provider = OpenAICompatibleProvider(ProviderConfig(
