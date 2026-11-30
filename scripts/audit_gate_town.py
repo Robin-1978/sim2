@@ -25,7 +25,7 @@ ROUTES = {
 }
 BALANCES = (
     "season_number", "town_charter", "water_stock", "raw_water", "kitchen_meals", "public_food",
-    "public_cash", "coop_cash", "grain_stock", "kitchen_grain", "kitchen_fuel", "court_fuel",
+    "public_cash", "coop_cash", "kitchen_cash", "grain_stock", "kitchen_grain", "kitchen_fuel", "court_fuel",
     "clinic_medicine", "migration_beds", "shed_ore", "gate_status", "manager_shifts",
     "bay_cash", "bay_ore", "bay_tools", "reed_cash", "reed_tools", "relief_cash",
     "plot_funds", "plot_meals", "plot_medicine", "plot_stage", "cistern_raw",
@@ -60,7 +60,7 @@ class ResidentSamples:
     covered_minutes: int = 0
     shortfalls: dict[str, dict[str, int]] = field(default_factory=dict)
 
-    def observe(self, residents: list[dict], interval: int, coin: str) -> None:
+    def observe(self, residents: list[dict], interval: int, coin: str, *, meal_price: float, water_price: float) -> None:
         for person in residents:
             needs = person.get("needs", {})
             fed = needs.get("satiety", 100) >= 25
@@ -69,10 +69,14 @@ class ResidentSamples:
             self.fed_minutes += interval if fed else 0
             self.hydrated_minutes += interval if hydrated else 0
             self.covered_minutes += interval if fed and hydrated else 0
+            inventory = person.get("inventory", {})
+            cash = inventory.get(coin, 0)
             conditions = {
                 "low_satiety": not fed,
                 "low_hydration": not hydrated,
-                "empty_purse": person.get("inventory", {}).get(coin, 0) <= 0,
+                "empty_purse": cash <= 0,
+                "cannot_buy_needed_meal": not fed and not inventory.get("meal") and cash < meal_price,
+                "cannot_buy_needed_water": not hydrated and not inventory.get("water") and cash < water_price,
             }
             for condition, applies in conditions.items():
                 if applies:
@@ -109,7 +113,8 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         people = repo.entities.list_agents()
         cash = audit_cash(world, people, currency, report.end_minute)
         residents = [person for person in people if person.get("role") != "player"]
-        samples.observe(residents, interval, currency["item"])
+        samples.observe(residents, interval, currency["item"],
+                        meal_price=world["meal_price"], water_price=world["water_price"])
         for stock in ("kitchen_meals", "public_food", "water_stock", "raw_water"):
             if stock in world:
                 minimum_stocks[stock] = min(minimum_stocks.get(stock, world[stock]), world[stock])

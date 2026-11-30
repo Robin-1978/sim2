@@ -383,16 +383,28 @@ def test_audit_weights_meals_drinks_and_empty_purses_by_resident():
     samples.observe([
         {"id": "a", "needs": {"hydration": 24, "satiety": 25}},
         {"id": "b", "needs": {"hydration": 25, "satiety": 24}, "inventory": {"coin": 30}},
-    ], 60, "coin")
-    samples.observe([{"id": "a", "inventory": {"coin": 1}}], 15, "coin")
+    ], 60, "coin", meal_price=35, water_price=10)
+    samples.observe([{"id": "a", "inventory": {"coin": 1}}], 15, "coin", meal_price=35, water_price=10)
     assert samples.report() == {
         "sampled_resident_minutes": 135,
         "sampled_npc_food_coverage": 0.5556,
         "sampled_npc_water_coverage": 0.5556,
         "sampled_npc_food_water_coverage": 0.1111,
         "sampled_shortfall_minutes_by_resident": {
-            "a": {"low_hydration": 60, "empty_purse": 60}, "b": {"low_satiety": 60},
+            "a": {"low_hydration": 60, "empty_purse": 60, "cannot_buy_needed_water": 60},
+            "b": {"low_satiety": 60, "cannot_buy_needed_meal": 60},
         },
+    }
+
+
+def test_affordability_uses_the_current_quote_and_checks_supplies_already_carried():
+    samples = audit_gate_town.ResidentSamples()
+    person = {"id": "a", "needs": {"hydration": 20, "satiety": 20}, "inventory": {"coin": 10, "meal": 1}}
+    samples.observe([person], 60, "coin", meal_price=35, water_price=10)
+    person["inventory"].pop("meal")
+    samples.observe([person], 15, "coin", meal_price=35, water_price=11)
+    assert samples.shortfalls["a"] == {
+        "low_satiety": 75, "low_hydration": 75, "cannot_buy_needed_meal": 15, "cannot_buy_needed_water": 15,
     }
 
 
