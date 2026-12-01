@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..actions.institutions import describe_institution_terms
+from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from ..evolution.memory import role_memory_query
 from ..world.growth import build_growth_ledger
 from ..world.index import build_world_index
@@ -14,6 +15,27 @@ from .action_text import _display_number, label
 # Bookkeeping events that fill the newest-first history window without telling
 # a reviewer anything (one per world minute).
 _TICK_EVENT_TYPES = ("world_minute.advanced",)
+
+
+def _eligibility_fields(behavior: dict, properties: dict) -> dict:
+    """Expose a few current world values that the offered activity actually tests."""
+    fields = {}
+    for expression in behavior.get("entry_conditions") or []:
+        if not isinstance(expression, str):
+            continue
+        try:
+            tree = parse_expression(expression)
+        except ExpressionSyntaxError:
+            continue
+        for path in reference_paths(tree):
+            if path.startswith("world."):
+                key = path.removeprefix("world.")
+                value = properties.get(key)
+                if isinstance(value, (int, float, str)):
+                    fields[key] = value[:60] if isinstance(value, str) else value
+                if len(fields) == 4:
+                    return fields
+    return fields
 
 
 class WorldViewMixin:
@@ -257,6 +279,16 @@ class WorldViewMixin:
         # keep their own evidence projections.
         objective = str((season_plan.get("mainline") or {}).get("objective") or "") if target_cell else ""
         world_index = build_world_index(self.store, target_cell=target_cell, objective=objective) if role == "god" else {}
+        if role == "god" and target_cell == "rule" and objective:
+            relevant_fields = set()
+            for item in world_index["behaviors"][:6]:
+                definition = bt_defs.get(item["ref"], {})
+                fields = _eligibility_fields(definition, world_properties)
+                if fields:
+                    item["eligibility_fields"] = fields
+                    relevant_fields.update(fields)
+            first = {f'world["{key}"]' for key in relevant_fields}
+            condition_fields.sort(key=lambda field: field["condition"] not in first)
         return {
             "context_version": "1",
             "role": role,

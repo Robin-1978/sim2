@@ -590,6 +590,26 @@ def test_rule_planning_catalog_shows_behaviors_for_the_actual_objective(town):
         assert len(view["world_index"]["behaviors"]) <= view["world_index"]["limit"]
 
 
+def test_housing_rule_prompt_links_a_paid_bed_to_its_eligibility_fields(town):
+    platform = town.platform
+    metadata = platform.store.repositories.metadata
+    with platform.store.transaction():
+        metadata.set("season_plan", {"target_cell": "rule", "status": "active",
+                                     "mainline": {"objective": "明确长租床的分配、登记与入住办法",
+                                                  "player_choice": "先补床或先登记", "source_event_id": 1}})
+    view = platform.view.build_decision_view("god", role="god")
+    options = {item["ref"]: item for item in view["world_index"]["behaviors"][:6]}
+    current = metadata.world_properties()
+    assert options["lie_down_after_shift"]["eligibility_fields"] == {"resident_moved": current["resident_moved"]}
+    assert "migration_beds" in options["rent_long_bed"]["eligibility_fields"]
+    prompt, _ = render_context_with_metrics(view, "god_structural")
+    fields = prompt.split("<rule_condition_fields>", 1)[1].split("</rule_condition_fields>", 1)[0]
+    assert 'world["resident_moved"]' in fields and 'world["migration_beds"]' in fields
+    line = next(line for line in prompt.splitlines() if "BT: 晚班后回长租床歇脚" in line)
+    assert f"resident_moved={current['resident_moved']}" in line
+    assert "bay_guest_funds" not in line
+
+
 def test_generated_action_cannot_release_a_paid_cargo_slot(town):
     result = town.platform.submit_definition_proposal("god", {
         "definition_type": "action", "name": "装货时直接增加货位",

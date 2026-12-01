@@ -168,6 +168,9 @@ def _catalog_lines(context: dict[str, Any]) -> list[str]:
         for behavior in (index.get("behaviors") or [])[:6]:
             operations = behavior.get("operations") or []
             detail = f"; operations={', '.join(str(item) for item in operations)}" if operations else ""
+            fields = behavior.get("eligibility_fields") or {}
+            if fields:
+                detail += "; current eligibility fields: " + ", ".join(f"{key}={value}" for key, value in fields.items())
             lines.append(f"  - BT: {behavior.get('name', 'behavior')}: {behavior.get('summary', 'configured behavior')}{detail}")
         for rule in (index.get("rules") or [])[:4]:
             mode = f"; mode={rule.get('mode')}" if rule.get("mode") else ""
