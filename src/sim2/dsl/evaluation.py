@@ -19,8 +19,15 @@ _NUMERIC_FUNCTIONS = {"min": min, "max": max, "floor": lambda values: math.floor
 
 def evaluate_tree(
     tree: Expression, resolve: Callable[[str], Any], resolve_index: Callable[[str, str], Any], *, missing: Any = UNKNOWN,
+    numeric: bool = False, zero_division: Any = 0,
 ) -> Any:
-    def visit(tree: Expression) -> Any:
+    def checked_number(tree: Expression) -> Any:
+        value = operand(tree)
+        if type(value) not in (int, float) or isinstance(value, float) and not math.isfinite(value):
+            return UNKNOWN
+        return value
+
+    def operand(tree: Expression) -> Any:
         if isinstance(tree, LiteralExpression):
             if isinstance(tree.value, tuple):
                 return [
@@ -32,7 +39,7 @@ def evaluate_tree(
         if isinstance(tree, ReferenceExpression):
             return resolve(tree.path)
         if isinstance(tree, IndexedReference):
-            key = visit(tree.key)
+            key = tree.key.value if isinstance(tree.key, LiteralExpression) else visit(tree.key)
             if not isinstance(key, (str, int, float)) or isinstance(key, bool):
                 return missing
             return resolve_index(tree.path, str(key))
@@ -88,11 +95,12 @@ def evaluate_tree(
             if tree.operator == "*":
                 return left * right
             if tree.operator == "/":
-                return left / right if right != 0 else 0
+                return left / right if right != 0 else zero_division
             return compare(left, tree.operator, right)
         except (TypeError, KeyError):
             return False
 
+    visit = checked_number if numeric else operand
     return visit(tree)
 
 

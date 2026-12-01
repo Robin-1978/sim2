@@ -1147,6 +1147,13 @@ the caller's `context`. The same bindings reach nested conditions, Action
 parameters, the decision preview and the persisted execution plan. For an
 Action with registered variants, bind its `kind` to a registered literal.
 
+Pass the site, item or quantity as arguments when all steps settle the same
+way. Use a registered `kind` when the world fixes a small set of prices,
+inputs and outcomes for one operation, as with the inn's water, tea and meal
+service. Keep separate Actions when the time of payment, party responsible for
+a refund, or steps for handing over goods change. The inn's luggage service
+holds the guest's property and must return that same item.
+
 For a package `behavior_bindings` entry that travels to a site before doing
 one operation, set `at` and `inherit_action_conditions: true` when the Action's
 preconditions should also govern dispatch. A standalone equality between
@@ -1170,6 +1177,21 @@ Reservation formulas read world properties and must yield a positive integer.
 An explicit scope selects the actor's inventory or a shared world stock.
 The platform checks all inputs before debiting them, records what it held at
 Action start, and uses those recorded amounts when releasing a reservation.
+
+Use `context.args.<name>` in an Action predicate to read a supplied Action
+parameter. In a compact binding with `inherit_action_conditions: true`, the
+package compiler specializes that operand for the BT's departure check. For
+example, Gate Town's shift tea uses `world[context.args.tea_stock] >= 1`.
+Binding `tea_stock: shed_staff_tea` makes the departure check read that stock.
+The Action checks the same stock again when work starts. Ordinary operands such
+as `context.day_phase` keep their normal meaning.
+
+Reservation and attribute formulas share arithmetic, parentheses and the
+functions `min`, `max` and `floor`. A reservation can read numeric world
+properties. A missing or nonnumeric value, division by zero, or an invalid
+final quantity prevents the reservation. Attribute formulas can read actor,
+target and weapon values and keep their existing zero fallback for division
+by zero. Use predicates for eligibility, including comparisons and membership.
 
 The same routine can serve as an `llm` resident's offline fallback with
 `controller_fallback: bt`. Setting `routine_bt_id: null` in an upgrade restores

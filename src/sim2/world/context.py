@@ -107,6 +107,7 @@ def action_condition_context(
     context.update(configured_context_values(rules, agent))
     context.update(calendar_context(store, minute))
     context["last_action_result"] = state.get("last_action_result")
+    context["args"] = parameters
     for key, value in parameters.items():
         if isinstance(value, (str, int, float)):
             context.setdefault(str(key), value)

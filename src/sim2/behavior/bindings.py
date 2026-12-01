@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..dsl.expressions import BinaryExpression, ExpressionSyntaxError, LiteralExpression, ReferenceExpression, parse_expression
+from ..dsl.expressions import BinaryExpression, ExpressionSyntaxError, LiteralExpression, ReferenceExpression, bind_condition_parameters, parse_expression
 
 
-def departure_conditions(preconditions: list[str], destination: str | None) -> list[str]:
+def departure_conditions(preconditions: list[str], destination: str | None, parameters: dict[str, Any] | None = None) -> list[str]:
     """Travel satisfies only an exact equality with the route's destination."""
+    preconditions = [bind_condition_parameters(check, parameters or {}) for check in preconditions]
     if not destination:
         return list(preconditions)
     here = ReferenceExpression("actor.state.location_id")

@@ -91,3 +91,44 @@ def test_effect_formula_uses_the_same_restricted_expression_ir() -> None:
     assert effects._formula("(actor.attack_power + 3) * target.defense / 2", agent, {"defense": 2}) == 12
     assert effects._formula("target.defense / 0", agent, {"defense": 2}) == 0
     assert effects._formula("actor.attack_power.__class__", agent, {}) == 0
+
+
+def test_inherited_action_parameters_bind_operands_and_keep_literal_text():
+    from sim2.behavior.bindings import departure_conditions
+    from sim2.world.definition_compiler import compile_definition_shape
+
+    _, errors = compile_definition_shape("action", "Drink", {
+        "parameters": {"stock": "string"}, "preconditions": ["world[context.args.stok] > 0"],
+    })
+    assert any("context.args.stok must name a declared Action parameter" in error for error in errors)
+    here = "actor.state.location_id == context.args.site"
+    stock = "world[context.args.stock] >= context.args.units"
+    quoted = """context.location_id != 'context.args.site'"""
+    args = {"site": "north_shed", "stock": "tea", "units": "context.requested", "location_id": "elsewhere"}
+    assert departure_conditions([here, stock, quoted], "north_shed", args) == [
+        'world["tea"] >= context.requested', quoted,
+    ]
+    with pytest.raises(ExpressionSyntaxError, match="binding for stock"):
+        departure_conditions([stock], None, {"units": 2})
+
+
+def test_reservations_evaluate_only_numeric_world_operands():
+    from sim2.world.reservation_amounts import reserve_amount, reserve_formula
+
+    world = {"price": 6, "units": 2, "enabled": True}
+    assert reserve_amount('floor(min(world["price"], 10) * world.units / 3)', world) == 4
+    for expression in ("3 + 1 / 0", "3 + world.missing", "3 + world.enabled", "max(1, 10 / 0)", "1 / 2"):
+        assert reserve_amount(expression, world) is None
+    for expression in ("world.price > 0", "2 + true", "'3'", "actor.inventory.coin", "world[context.stock]"):
+        with pytest.raises(ExpressionSyntaxError):
+            reserve_formula(expression)
+
+
+def test_attribute_formulas_use_the_same_numeric_functions_and_validation():
+    from sim2.world.definition_compiler import effect_payload_error
+
+    effect = {"type": "attribute_delta", "attribute": "energy", "formula": "min(10, floor(actor.power / 2))"}
+    assert effect_payload_error(effect) is None
+    assert EffectPipeline._formula(effect["formula"], {"initial_state": {"power": 9}}, {}) == 4
+    assert effect_payload_error({**effect, "formula": "world.price + 1"})
+    assert EffectPipeline._formula("2 + target.defense / 0", {}, {"defense": 4}) == 2

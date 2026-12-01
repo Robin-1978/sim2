@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..dsl.expressions import BinaryExpression, Expression, ExpressionSyntaxError, LiteralExpression, ReferenceExpression, UnaryExpression, parse_expression
+from ..dsl.evaluation import UNKNOWN, evaluate_tree
+from ..dsl.expressions import ExpressionSyntaxError, numeric_formula
 
 from ..world.schema import AttributeSchema
 
@@ -121,30 +122,13 @@ class EffectPipeline:
             "weapon": target.get("weapon", {}) if isinstance(target, dict) else {},
         }
 
-        def evaluate(node: Expression) -> float:
-            if isinstance(node, LiteralExpression) and isinstance(node.value, (int, float)):
-                return float(node.value)
-            if isinstance(node, ReferenceExpression):
-                root, _, path = node.path.partition(".")
-                if not path or root not in values:
-                    raise ValueError("unsupported effect formula reference")
-                return float(values[root].get(path, 0))
-            if isinstance(node, UnaryExpression) and node.operator in {"+", "-"}:
-                value = evaluate(node.operand)
-                return value if node.operator == "+" else -value
-            if isinstance(node, BinaryExpression) and node.operator in {"+", "-", "*", "/"}:
-                left = evaluate(node.left)
-                right = evaluate(node.right)
-                if node.operator == "+":
-                    return left + right
-                if node.operator == "-":
-                    return left - right
-                if node.operator == "*":
-                    return left * right
-                return left / right if right else 0.0
-            raise ValueError("unsupported effect formula")
+        def resolve(path: str) -> float:
+            root, _, field = path.partition(".")
+            return float(values[root].get(field, 0))
 
         try:
-            return max(0.0, evaluate(parse_expression(str(formula))))
-        except (ExpressionSyntaxError, ValueError, TypeError, ZeroDivisionError):
+            tree = numeric_formula(str(formula), ("actor", "target", "weapon"))
+            amount = evaluate_tree(tree, resolve, lambda root, key: resolve(f"{root}.{key}"), numeric=True)
+            return 0.0 if amount is UNKNOWN else max(0.0, float(amount))
+        except (ExpressionSyntaxError, ValueError, TypeError, OverflowError):
             return 0.0

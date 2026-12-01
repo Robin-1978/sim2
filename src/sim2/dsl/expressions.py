@@ -269,6 +269,63 @@ def _parse_expression(source: str) -> Expression:
     return _Parser(source).parse()
 
 
+@lru_cache(maxsize=1024)
+def numeric_formula(source: str, roots: tuple[str, ...]) -> Expression:
+    """Compile the arithmetic subset and check where this consumer can read values."""
+    tree = parse_expression(source)
+
+    def check(node: Expression) -> None:
+        if isinstance(node, LiteralExpression) and type(node.value) in (int, float):
+            return
+        if isinstance(node, ReferenceExpression) and node.path.partition(".")[0] in roots and "." in node.path:
+            return
+        if isinstance(node, IndexedReference) and node.path in roots and isinstance(node.key, LiteralExpression):
+            return
+        if isinstance(node, NumericCall):
+            for argument in node.arguments:
+                check(argument)
+            return
+        if isinstance(node, UnaryExpression) and node.operator in {"+", "-"}:
+            check(node.operand)
+            return
+        if isinstance(node, BinaryExpression) and node.operator in {"+", "-", "*", "/"}:
+            check(node.left)
+            check(node.right)
+            return
+        raise ExpressionSyntaxError(f"expected arithmetic over numeric values from {', '.join(roots)}")
+
+    check(tree)
+    return tree
+
+
+def bind_condition_parameters(source: str, parameters: dict[str, Any]) -> str:
+    """Bind explicit Action arguments in an inherited predicate, preserving ambient context."""
+    if not isinstance(source, str):
+        raise ExpressionSyntaxError("inherited action condition must be a string")
+    if "context.args." not in source:
+        return source
+    fragments = []
+    end = 0
+    for token in _tokens(source):
+        if token.kind != "word" or not token.text.startswith("context.args."):
+            continue
+        key = token.text.removeprefix("context.args.")
+        if key not in parameters:
+            raise ExpressionSyntaxError(f"inherited condition requires a binding for {key}")
+        value = parameters[key]
+        if isinstance(value, str) and value.startswith("context."):
+            if not _DOTTED_PATH.fullmatch(value):
+                raise ExpressionSyntaxError(f"invalid context reference for {key}")
+            operand = value
+        else:
+            if value is not None and not isinstance(value, (bool, str, int, float)):
+                raise ExpressionSyntaxError(f"condition parameter {key} must be a scalar")
+            operand = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        fragments.extend((source[end:token.position], operand))
+        end = token.position + len(token.text)
+    return "".join([*fragments, source[end:]])
+
+
 def reference_paths(tree: Expression) -> Iterator[str]:
     """Yield references to validate, excluding quoted scalar values."""
 

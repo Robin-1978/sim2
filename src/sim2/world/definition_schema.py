@@ -56,7 +56,7 @@ def propose_definition_schema() -> dict[str, Any]:
             "type": "object",
             "description": "costs.reserve maps inputs to quantities, world prices or {formula, scope}. Formulas read world.*; scope is agent/world.",
         },
-        "preconditions": {"type": "array", "items": {"type": "string"}, "description": "Machine predicates."},
+        "preconditions": {"type": "array", "items": {"type": "string"}, "description": "Action predicates can read bound inputs via context.args.<name>."},
         "effects": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(EFFECT_TYPES)}}, "additionalProperties": True}, "description": "entity_state_set: entity_id,state,value. public_event: event. Bind stock via context.<param>."},
         "progress_effects": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(PROGRESS_EFFECT_TYPES)}}, "additionalProperties": True}, "description": "Actor effects applied each minute."},
         "success": {"type": "object", "description": "Action success: {condition?: machine predicate, result: short label}."},

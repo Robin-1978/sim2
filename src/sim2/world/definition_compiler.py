@@ -14,7 +14,7 @@ import copy
 import re
 from typing import Any, Iterator
 
-from ..dsl.expressions import ExpressionSyntaxError, parse_expression
+from ..dsl.expressions import ExpressionSyntaxError, numeric_formula, parse_expression, reference_paths
 from .action_tools import validate_tool_duration
 from .reservation_amounts import reservation_errors
 
@@ -105,6 +105,13 @@ def bind_legacy_inventory_effect(
 
 def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str | None:
     effect_type = effect.get("type") or effect.get("op")
+    if effect_type == "attribute_delta" and "formula" in effect:
+        if not isinstance(effect["formula"], str):
+            return "attribute_delta.formula requires an arithmetic expression"
+        try:
+            numeric_formula(effect["formula"], ("actor", "target", "weapon"))
+        except ExpressionSyntaxError as error:
+            return f"attribute_delta.formula: {error}"
     if effect_type in {"inventory_add", "inventory_remove", "inventory.consume_item"}:
         quantity = effect.get("quantity", effect.get("amount", 1))
         if (not str(effect.get("item") or "").strip() or "quantity_parameter" in effect
@@ -181,12 +188,16 @@ def action_conditions(definition: dict[str, Any]) -> Iterator[tuple[str, Any]]:
             yield f"{field}.condition", outcome["condition"]
 
 
-def condition_syntax_error(predicate: Any) -> str | None:
+def condition_syntax_error(predicate: Any, *, action_parameters: dict[str, Any] | None = None) -> str | None:
     if not isinstance(predicate, str):
         return "condition must be a string"
     if predicate.strip():
         try:
-            parse_expression(predicate)
+            tree = parse_expression(predicate)
+            if action_parameters is not None and "context.args." in predicate:
+                for path in reference_paths(tree):
+                    if path.startswith("context.args.") and path.split(".")[2] not in action_parameters:
+                        return f"{path} must name a declared Action parameter"
         except ExpressionSyntaxError as exc:
             return str(exc)
     return None
@@ -283,8 +294,9 @@ def compile_definition_shape(
                 errors.append(f"action.{field} must be a list")
         _validate_effects(definition, errors, "effects", "progress_effects")
         _validate_result_contracts(definition, errors)
+        parameters = definition.get("parameters")
         for field, predicate in action_conditions(definition):
-            if error := condition_syntax_error(predicate):
+            if error := condition_syntax_error(predicate, action_parameters=parameters if isinstance(parameters, dict) else {}):
                 errors.append(f"action.{field} has invalid expression: {error}")
         return definition, errors
 

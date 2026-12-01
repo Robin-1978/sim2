@@ -1958,80 +1958,48 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: redeem_reed_bed
+- id: redeem_prepaid_bed
   version: 1
   verb: rest
   description: 走进南巷驿舍，核销订床
-  parameters: {}
+  parameters: {kind: string}
   preconditions:
   - actor.alive
   - actor.state.location_id == 'south_inn'
-  - actor.state.profession == 'reed_broker'
-  - (context.day_phase == 'night' or context.day_phase == 'dusk')
+  - context.day_phase in ['night', 'dusk']
   - world.inn_open == 1
-  - world.reed_guest == 0
   - world.inn_guest_food >= 1
   - world.inn_guest_water >= 1
-  - world.reed_guest_funds >= 95
   duration: {minutes: 10}
-  costs:
-    reserve: {reed_guest_funds: 95, inn_guest_food: 1, inn_guest_water: 1}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
+  costs: {reserve: {inn_guest_food: 1, inn_guest_water: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
   effects:
   - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 95}
-  - {type: world_property_set, property: reed_guest, value: 1}
   - {type: world_property_delta, property: guest_deposits, delta: 1}
   - {type: world_property_delta, property: inn_gross, delta: 95}
   - {type: need_delta, need: satiety, delta: 75}
   - {type: need_delta, need: hydration, delta: 50}
   - {type: attribute_delta, attribute: stamina, delta: 35}
-  - {type: public_event, event: town.guest_arrived, summary: 一位预付的外埠客人实际入住并结算九十五分。, data: {guest: reed, paid: 95, location_id: south_inn}}
-  success: {condition: actor.alive, result: redeem_reed_bed}
+  success: {condition: actor.alive, result: bed_redeemed}
   failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: redeem_bay_bed
-  version: 1
-  verb: rest
-  description: 走进南巷驿舍，核销订床
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - actor.state.location_id == 'south_inn'
-  - actor.state.profession == 'bay_broker'
-  - (context.day_phase == 'night' or context.day_phase == 'dusk')
-  - world.inn_open == 1
-  - world.bay_guest == 0
-  - world.inn_guest_food >= 1
-  - world.inn_guest_water >= 1
-  - world.bay_guest_funds >= 95
-  duration: {minutes: 10}
-  costs:
-    reserve: {bay_guest_funds: 95, inn_guest_food: 1, inn_guest_water: 1}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 95}
-  - {type: world_property_set, property: bay_guest, value: 1}
-  - {type: world_property_delta, property: guest_deposits, delta: 1}
-  - {type: world_property_delta, property: inn_gross, delta: 95}
-  - {type: need_delta, need: satiety, delta: 75}
-  - {type: need_delta, need: hydration, delta: 50}
-  - {type: attribute_delta, attribute: stamina, delta: 35}
-  - {type: public_event, event: town.guest_arrived, summary: 一位预付的外埠客人实际入住并结算九十五分。, data: {guest: bay, paid: 95, location_id: south_inn}}
-  success: {condition: actor.alive, result: redeem_bay_bed}
-  failure: {condition: actor.incapacitated, result: interrupted}
-  kind: atomic
-  executor: effect_pipeline
-  interrupt_policy: cancel
-  interaction_policy: allow
+  variants:
+    reed:
+      result: redeem_reed_bed
+      requires: ["actor.state.profession == 'reed_broker'", world.reed_guest == 0, world.reed_guest_funds >= 95]
+      reserve: {reed_guest_funds: 95}
+      effects:
+      - {type: world_property_set, property: reed_guest, value: 1}
+      - {type: public_event, event: town.guest_arrived, summary: 一位预付的外埠客人实际入住并结算九十五分。, data: {guest: reed, paid: reserved.reed_guest_funds, location_id: south_inn}}
+    bay:
+      result: redeem_bay_bed
+      requires: ["actor.state.profession == 'bay_broker'", world.bay_guest == 0, world.bay_guest_funds >= 95]
+      reserve: {bay_guest_funds: 95}
+      effects:
+      - {type: world_property_set, property: bay_guest, value: 1}
+      - {type: public_event, event: town.guest_arrived, summary: 一位预付的外埠客人实际入住并结算九十五分。, data: {guest: bay, paid: reserved.bay_guest_funds, location_id: south_inn}}
 - id: close_first_stay
   version: 1
   verb: trade
@@ -6306,195 +6274,60 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: inn_day_drink
+- id: serve_inn_day_guest
   version: 1
   verb: rest
-  description: 在南巷昼柜喝水歇脚
-  parameters: {}
+  description: 在南巷昼柜占座用茶饭，离座时结账
+  parameters: {kind: string}
   preconditions:
   - actor.alive
   - actor.state.location_id == 'south_inn'
   - actor.role != 'player'
   - world.inn_day_open == 1
-  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
-  - actor.inventory.coin >= 35
-  - world.inn_day_water >= 1
+  - context.day_phase in ['dawn', 'workday']
   - world.inn_day_seats >= 1
-  - (actor.need.hydration < 86 or actor.state.stamina <= 90)
-  duration:
-    minutes: 12
-  costs:
-    reserve:
-      coin: 35
-      inn_day_water: 1
-      inn_day_seats: 1
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
+  duration: {minutes: 12}
+  costs: {reserve: {inn_day_seats: 1}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
   effects:
-  - type: world_resource_delta
-    resource_id: holding_inn_cash
-    delta: 35
-  - type: world_resource_delta
-    resource_id: inn_day_seats
-    delta: 1
-  - type: world_property_delta
-    property: inn_day_visits
-    delta: 1
-  - type: world_property_delta
-    property: inn_day_gross
-    delta: 35
-  - type: need_delta
-    need: hydration
-    delta: 35
-  - type: attribute_delta
-    attribute: stamina
-    delta: 18
-  - type: public_event
-    event: town.inn_day_service
-    summary: 昼柜已完成「在南巷昼柜喝水歇脚」，顾客实付 35 分。
-    data:
-      location_id: south_inn
-      paid: 35
-      service: inn_day_drink
-      units: 1
-  success:
-    condition: actor.alive
-    result: inn_day_drink
-  failure:
-    condition: actor.incapacitated
-    result: interrupted
+  - {type: world_resource_delta, resource_id: inn_day_seats, delta: 1}
+  - {type: world_property_delta, property: inn_day_visits, delta: 1}
+  success: {condition: actor.alive, result: inn_day_service}
+  failure: {condition: actor.incapacitated, result: interrupted}
   kind: atomic
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: inn_day_tea
-  version: 1
-  verb: rest
-  description: 在南巷喝一份热茶
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - actor.state.location_id == 'south_inn'
-  - actor.role != 'player'
-  - world.inn_day_open == 1
-  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
-  - actor.inventory.coin >= 50
-  - world.inn_day_tea >= 1
-  - world.inn_day_seats >= 1
-  - (actor.need.hydration < 80 or actor.state.stamina <= 82)
-  duration:
-    minutes: 12
-  costs:
-    reserve:
-      coin: 50
-      inn_day_tea: 1
-      inn_day_seats: 1
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - type: world_resource_delta
-    resource_id: holding_inn_cash
-    delta: 50
-  - type: world_resource_delta
-    resource_id: inn_day_seats
-    delta: 1
-  - type: world_property_delta
-    property: inn_day_visits
-    delta: 1
-  - type: world_property_delta
-    property: inn_day_gross
-    delta: 50
-  - type: need_delta
-    need: hydration
-    delta: 42
-  - type: attribute_delta
-    attribute: stamina
-    delta: 27
-  - type: public_event
-    event: town.inn_day_service
-    summary: 昼柜已完成「在南巷喝一份热茶」，顾客实付 50 分。
-    data:
-      location_id: south_inn
-      paid: 50
-      service: inn_day_tea
-      units: 1
-  success:
-    condition: actor.alive
-    result: inn_day_tea
-  failure:
-    condition: actor.incapacitated
-    result: interrupted
-  kind: atomic
-  executor: effect_pipeline
-  interrupt_policy: cancel
-  interaction_policy: allow
-- id: inn_day_meal
-  version: 1
-  verb: rest
-  description: 到南巷昼柜吃一份简餐
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - actor.state.location_id == 'south_inn'
-  - actor.role != 'player'
-  - world.inn_day_open == 1
-  - (context.day_phase == 'dawn' or context.day_phase == 'workday')
-  - actor.inventory.coin >= 55
-  - world.inn_day_meals >= 1
-  - world.inn_day_seats >= 1
-  - (actor.need.satiety <= 65)
-  duration:
-    minutes: 12
-  costs:
-    reserve:
-      coin: 55
-      inn_day_meals: 1
-      inn_day_seats: 1
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - type: world_resource_delta
-    resource_id: holding_inn_cash
-    delta: 55
-  - type: world_resource_delta
-    resource_id: inn_day_seats
-    delta: 1
-  - type: world_property_delta
-    property: inn_day_visits
-    delta: 1
-  - type: world_property_delta
-    property: inn_day_gross
-    delta: 55
-  - type: need_delta
-    need: satiety
-    delta: 65
-  - type: attribute_delta
-    attribute: stamina
-    delta: 12
-  - type: public_event
-    event: town.inn_day_service
-    summary: 昼柜已完成「到南巷昼柜吃一份简餐」，顾客实付 55 分。
-    data:
-      location_id: south_inn
-      paid: 55
-      service: inn_day_meal
-      units: 1
-  success:
-    condition: actor.alive
-    result: inn_day_meal
-  failure:
-    condition: actor.incapacitated
-    result: interrupted
-  kind: atomic
-  executor: effect_pipeline
-  interrupt_policy: cancel
-  interaction_policy: allow
+  variants:
+    water:
+      result: inn_day_drink
+      requires: [actor.inventory.coin >= 35, world.inn_day_water >= 1, actor.need.hydration < 86 or actor.state.stamina <= 90]
+      reserve: {coin: 35, inn_day_water: 1}
+      effects:
+      - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 35}
+      - {type: world_property_delta, property: inn_day_gross, delta: 35}
+      - {type: need_delta, need: hydration, delta: 35}
+      - {type: attribute_delta, attribute: stamina, delta: 18}
+      - {type: public_event, event: town.inn_day_service, summary: 昼柜已完成「在南巷昼柜喝水歇脚」，顾客实付 35 分。, data: {location_id: south_inn, paid: reserved.coin, service: inn_day_drink, units: 1}}
+    tea:
+      result: inn_day_tea
+      requires: [actor.inventory.coin >= 50, world.inn_day_tea >= 1, actor.need.hydration < 80 or actor.state.stamina <= 82]
+      reserve: {coin: 50, inn_day_tea: 1}
+      effects:
+      - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 50}
+      - {type: world_property_delta, property: inn_day_gross, delta: 50}
+      - {type: need_delta, need: hydration, delta: 42}
+      - {type: attribute_delta, attribute: stamina, delta: 27}
+      - {type: public_event, event: town.inn_day_service, summary: 昼柜已完成「在南巷喝一份热茶」，顾客实付 50 分。, data: {location_id: south_inn, paid: reserved.coin, service: inn_day_tea, units: 1}}
+    meal:
+      result: inn_day_meal
+      requires: [actor.inventory.coin >= 55, world.inn_day_meals >= 1, actor.need.satiety <= 65]
+      reserve: {coin: 55, inn_day_meals: 1}
+      effects:
+      - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 55}
+      - {type: world_property_delta, property: inn_day_gross, delta: 55}
+      - {type: need_delta, need: satiety, delta: 65}
+      - {type: attribute_delta, attribute: stamina, delta: 12}
+      - {type: public_event, event: town.inn_day_service, summary: 昼柜已完成「到南巷昼柜吃一份简餐」，顾客实付 55 分。, data: {location_id: south_inn, paid: reserved.coin, service: inn_day_meal, units: 1}}
 - id: inn_day_luggage
   version: 1
   verb: trade
@@ -7029,14 +6862,16 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: drink_shift_tea
+- id: take_shift_tea
   version: 1
   verb: rest
   description: 用班组实收的一杯热茶休息
-  parameters:
-    entry_id: string
+  parameters: {entry_id: string, work_site: string, tea_stock: string}
   preconditions:
   - actor.alive
+  - actor.state.location_id == context.args.work_site
+  - world[context.args.tea_stock] >= 1
+  - actor.need.hydration < 86 or actor.state.stamina <= 85
   duration:
     minutes: 8
   costs:

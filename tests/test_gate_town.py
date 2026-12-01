@@ -729,6 +729,9 @@ def test_inn_clears_only_when_both_customers_actually_arrive(town: ControlServic
     view = town.player_view(PLAYER)
     assert view["world_properties"]["guest_deposits"] == 2
     assert view["world_properties"]["holding_inn_cash"] == 190
+    assert view["world_properties"]["reed_guest_funds"] == view["world_properties"]["bay_guest_funds"] == 0
+    arrivals = store.repositories.events.recent_events_by_types(["town.guest_arrived"])
+    assert sorted((row["guest"], row["paid"]) for row in arrivals) == [("bay", 95), ("reed", 95)]
     start(town, "close_first_stay")
     assert finish(town)["inventory"]["coin"] == 610
     assert cash_total(town) == 20000

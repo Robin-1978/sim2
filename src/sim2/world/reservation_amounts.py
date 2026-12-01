@@ -3,8 +3,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from ..dsl.evaluation import evaluate_tree
-from ..dsl.expressions import Expression, ExpressionSyntaxError, parse_expression, reference_paths
+from ..dsl.evaluation import UNKNOWN, evaluate_tree
+from ..dsl.expressions import Expression, ExpressionSyntaxError, numeric_formula
 
 
 def valid_reserve_quantity(value: Any) -> bool:
@@ -17,10 +17,7 @@ def valid_reserve_quantity(value: Any) -> bool:
 
 
 def reserve_formula(source: str) -> Expression:
-    tree = parse_expression(source)
-    if any(not path.startswith("world.") for path in reference_paths(tree)):
-        raise ExpressionSyntaxError("reserve formulas can only reference world properties")
-    return tree
+    return numeric_formula(source, ("world",))
 
 
 def reservation_errors(reserve: dict[str, Any], parameters: Any) -> list[str]:
@@ -60,6 +57,7 @@ def reserve_amount(formula: str, world: dict[str, Any]) -> int | None:
             reserve_formula(formula),
             lambda path: world.get(path.removeprefix("world.")),
             lambda _path, key: world.get(key),
+            numeric=True, zero_division=UNKNOWN,
         )
     except (ExpressionSyntaxError, TypeError, ValueError, OverflowError):
         return None

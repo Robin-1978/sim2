@@ -133,7 +133,7 @@ behavior_trees:
   goal_tags:
   - craft
 - id: start_freight
-  version: 1
+  version: 2
   agent_label: 跑一趟石湾矿单
   summary: 在北棚花 160 分装四份矿。走陆路去石湾，验过货收 260 分。
   entry_conditions:
@@ -146,15 +146,14 @@ behavior_trees:
   - world.opening_ore_funds >= 260
   - world.bay_ore <= 20
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: load_own_ore, parameters: {}}
+  - {type: behavior, behavior_id: load_own_ore}
   - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
   - {type: action, action_id: unload_first_ore, parameters: {}}
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: ship_again
-  version: 1
+  version: 2
   agent_label: 北棚装货并发往石湾
   summary: 材料 160 分，买家付 260 分，依当下线路交通。
   entry_conditions:
@@ -168,8 +167,7 @@ behavior_trees:
   - world.bay_ore <= 20
   - world.first_freight == 1
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: north_shed}}
-  - {type: action, action_id: load_own_ore, parameters: {}}
+  - {type: behavior, behavior_id: load_own_ore}
   - {type: action, action_id: travel_to, parameters: {location_id: stone_bay}}
   - {type: action, action_id: sell_regular_ore, parameters: {}}
   cooldown_minutes: 0
@@ -284,7 +282,7 @@ behavior_trees:
   goal_tags:
   - trade
 - id: visit_inn_day
-  version: 1
+  version: 2
   agent_label: 找一处可付得起的白日服务
   summary: 找一处可付得起的白日服务
   entry_conditions:
@@ -315,17 +313,17 @@ behavior_trees:
       - type: selector
         children:
         - type: action
-          action_id: inn_day_meal
-          parameters: {}
+          action_id: serve_inn_day_guest
+          parameters: {kind: meal}
         - type: action
-          action_id: inn_day_tea
-          parameters: {}
+          action_id: serve_inn_day_guest
+          parameters: {kind: tea}
         - type: action
           action_id: inn_day_luggage
           parameters: {}
         - type: action
-          action_id: inn_day_drink
-          parameters: {}
+          action_id: serve_inn_day_guest
+          parameters: {kind: water}
     - type: sequence
       children:
       - type: condition
@@ -1474,35 +1472,23 @@ behavior_bindings:
   - building
   - trade
 - id: redeem_reed_bed
-  version: 1
+  version: 2
   agent_label: 去南巷入住已经预付的旅床
   summary: 去南巷入住已经预付的旅床
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'reed_broker'
-  - (context.day_phase == 'night' or context.day_phase == 'dusk')
-  - world.inn_open == 1
-  - world.reed_guest == 0
-  - world.inn_guest_food >= 1
-  - world.inn_guest_water >= 1
-  - world.reed_guest_funds >= 95
+  action: redeem_prepaid_bed
+  parameters: {kind: reed}
+  inherit_action_conditions: true
   at: south_inn
   cooldown_minutes: 0
   goal_tags:
   - trade
 - id: redeem_bay_bed
-  version: 1
+  version: 2
   agent_label: 去南巷入住已经预付的旅床
   summary: 去南巷入住已经预付的旅床
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'bay_broker'
-  - (context.day_phase == 'night' or context.day_phase == 'dusk')
-  - world.inn_open == 1
-  - world.bay_guest == 0
-  - world.inn_guest_food >= 1
-  - world.inn_guest_water >= 1
-  - world.bay_guest_funds >= 95
+  action: redeem_prepaid_bed
+  parameters: {kind: bay}
+  inherit_action_conditions: true
   at: south_inn
   cooldown_minutes: 0
   goal_tags:
@@ -3218,28 +3204,24 @@ behavior_bindings:
   parameters:
     entry_id: context.entry_id
 - id: drink_shed_tea
-  version: 1
+  version: 2
   agent_label: 喝北棚班组的实收热茶
-  action: drink_shift_tea
-  entry_conditions:
-  - actor.alive
-  - actor.state.location_id == 'north_shed'
-  - world.shed_staff_tea >= 1
-  - actor.need.hydration < 86 or actor.state.stamina <= 85
+  action: take_shift_tea
+  inherit_action_conditions: true
   goal_tags:
   - recovery
   parameters:
     entry_id: drink_shed_tea
+    work_site: north_shed
+    tea_stock: shed_staff_tea
 - id: drink_workshop_tea
-  version: 1
+  version: 2
   agent_label: 喝旧站班组的实收热茶
-  action: drink_shift_tea
-  entry_conditions:
-  - actor.alive
-  - actor.state.location_id == 'old_workshop'
-  - world.workshop_staff_tea >= 1
-  - actor.need.hydration < 86 or actor.state.stamina <= 85
+  action: take_shift_tea
+  inherit_action_conditions: true
   goal_tags:
   - recovery
   parameters:
     entry_id: drink_workshop_tea
+    work_site: old_workshop
+    tea_stock: workshop_staff_tea

@@ -527,13 +527,15 @@ def _package_behavior_definitions(
                 continue
             if inherit:
                 try:
-                    action = bind_action_kind(actions[binding["action_id"]], binding.get("parameters") or {})
+                    arguments = binding.get("parameters") or {}
+                    action = bind_action_kind(actions[binding["action_id"]], arguments)
+                    inherited = departure_conditions(action.get("preconditions", []), location, arguments)
                 except (ValueError, KeyError) as error:
                     issues.append(f"{filename} binding {item['id']}: {error}")
                     continue
                 item["entry_conditions"] = [
                     *(item.get("entry_conditions") or []),
-                    *departure_conditions(action.get("preconditions", []), location),
+                    *inherited,
                 ]
             item["binding"] = binding
             result.append(item)

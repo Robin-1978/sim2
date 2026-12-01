@@ -664,3 +664,34 @@ def test_recent_event_kinds_follow_visible_receipt_order_through_rollback(tmp_pa
             assert events.recent_event_types(8, 1) == ["pending"]
             raise RuntimeError("cancel")
         assert events.recent_event_types(8, 1) == ["b"]
+
+
+def test_invalid_intermediate_price_cannot_reserve_even_one_item(tmp_path: Path) -> None:
+    with closing(Platform(create_instance(WORLD, "invalid-price", tmp_path))) as platform:
+        action = flow_action("paid_job", "choir_rep", costs={"reserve": {
+            "wood": {"formula": "1 + 2 / world.divisor", "scope": "agent"},
+        }})
+        install_flow(platform, [action_node("paid_job")], [action])
+        repo = platform.store.repositories
+
+        def set_divisor(value):
+            with platform.store.transaction():
+                world = repo.metadata.world_properties()
+                repo.metadata.set("world_properties", {**world, "divisor": value})
+
+        set_divisor(0)
+        choices = platform.decision_view("hero")["executable_behaviors"]
+        assert "behavior:flow" not in {c["ref"] for c in choices}
+        # Admit the job at a valid price, then change it before the first tick.
+        set_divisor(2)
+        with platform.store.transaction():
+            hero = repo.entities.get_agent("hero")
+            hero["inventory"]["wood"] = 2
+            repo.entities.update_agent("hero", hero)
+        submit_flow(platform)
+        set_divisor(0)
+        platform.step()
+        state = repo.entities.get_agent("hero")
+        assert not state["initial_state"].get("active_behavior_id")
+        assert state["inventory"]["wood"] == 2
+        assert repo.metadata.world_properties()["choir_rep"] != 0.5

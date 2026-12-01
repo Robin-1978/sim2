@@ -544,11 +544,11 @@ class _TemplateChecks:
             self.check_art_point(stall, f"{label} stall")
             self.check_expression(stall["want"], f"{label} stall demand")
 
-    def check_expression(self, expression: Any, owner: str, *, result_contract: bool = False) -> None:
+    def check_expression(self, expression: Any, owner: str, *, result_contract: bool = False, action_parameters: dict[str, Any] | None = None) -> None:
         errors = self.errors
         if expression is None or (isinstance(expression, str) and not expression.strip()):
             return
-        if error := condition_syntax_error(expression):
+        if error := condition_syntax_error(expression, action_parameters=action_parameters):
             errors.append(f"{owner} has invalid expression: {error}")
             return
         # Legacy result contracts may name domain signals such as resource.collected.
@@ -667,8 +667,12 @@ class _TemplateChecks:
             errors.append(error)
         if error := validate_tool_duration(action):
             errors.append(error)
+        parameters = action.get("parameters")
         for field, condition in action_conditions(action):
-            self.check_expression(condition, f"action {action.get('id')}.{field}", result_contract=field.endswith(".condition"))
+            self.check_expression(
+                condition, f"action {action.get('id')}.{field}", result_contract=field.endswith(".condition"),
+                action_parameters=parameters if isinstance(parameters, dict) else {},
+            )
         self._check_action_costs(action)
         effects = action.get("effects", [])
         if not effects and not str(action.get("executor") or "").strip():

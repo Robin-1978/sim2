@@ -457,3 +457,67 @@ def test_two_calls_to_a_proposed_subtree_visit_their_own_stops(town):
             break
     assert state["last_platform_result"]["status"] == "completed", state
     assert visited[-2:] == ["north_shed", "stone_bay"]
+
+
+@pytest.mark.parametrize(("actor", "behavior", "work_site", "stock", "other_stock"), [
+    ("carrier_ruansheng", "drink_shed_tea", "north_shed", "shed_staff_tea", "workshop_staff_tea"),
+    ("workshop_master", "drink_workshop_tea", "old_workshop", "workshop_staff_tea", "shed_staff_tea"),
+])
+def test_shift_tea_binds_the_same_site_and_stock_at_admission_and_execution(
+    town, actor, behavior, work_site, stock, other_stock,
+):
+    platform = town.platform
+    repo = platform.store.repositories
+
+    def offered():
+        return any(row["ref"] == f"behavior:{behavior}" for row in platform.decision_view(actor)["executable_behaviors"])
+
+    stage_inn_actor(town, actor, "gate_square")
+    with platform.store.transaction():
+        platform._services["tick"].set_world_property(other_stock, 2)
+    assert not offered()
+    stage_inn_actor(town, actor, work_site)
+    assert not offered()
+    with platform.store.transaction():
+        platform._services["tick"].set_world_property(stock, 1)
+    assert offered()
+    start(town, behavior, actor, parameters={"tea_stock": other_stock})
+    settled = finish(town, actor)["world_properties"]
+    assert (settled[stock], settled[other_stock]) == (0, 2)
+    receipt, = repo.events.recent_events_by_types(["town.market_supply_used"])
+    assert (receipt["actor_id"], receipt["location_id"], receipt["units"]) == (actor, work_site, 1)
+    assert not offered()
+
+
+@pytest.mark.parametrize(("kind", "stock", "price", "result"), [
+    ("water", "inn_day_water", 35, "inn_day_drink"),
+    ("tea", "inn_day_tea", 50, "inn_day_tea"),
+    ("meal", "inn_day_meals", 55, "inn_day_meal"),
+])
+def test_day_guest_kind_holds_one_seat_and_settles_the_quoted_service(town, kind, stock, price, result):
+    platform = town.platform
+    actor = "grocer_luxian"
+    repo = platform.store.repositories
+    stage_inn_actor(town, actor, "south_inn")
+    with platform.store.transaction():
+        guest = repo.entities.get_agent(actor)
+        guest["needs"]["satiety"] = 55
+        repo.entities.update_agent(actor, guest)
+        for key, value in {"inn_day_open": 1, "inn_day_seats": 1, stock: 1}.items():
+            platform._services["tick"].set_world_property(key, value)
+    wallet = repo.entities.get_agent(actor)["inventory"]["coin"]
+    start(town, "visit_inn_day", actor)
+    for _ in range(3):
+        platform.step()
+        state = repo.entities.get_agent(actor)["initial_state"]
+        if state.get("active_action") == "serve_inn_day_guest":
+            break
+    assert state["active_action_parameters"]["kind"] == kind
+    held = repo.metadata.world_properties()
+    assert (held["inn_day_seats"], held[stock], held["holding_inn_cash"]) == (0, 0, 0)
+    assert repo.entities.get_agent(actor)["inventory"]["coin"] == wallet - price
+    settled = finish(town, actor)["world_properties"]
+    assert (settled["inn_day_seats"], settled[stock], settled["holding_inn_cash"]) == (1, 0, price)
+    receipt, = repo.events.recent_events_by_types(["town.inn_day_service"])
+    assert (receipt["service"], receipt["paid"], receipt["actor_id"]) == (result, price, actor)
+    assert cash_total(town) == 20000
