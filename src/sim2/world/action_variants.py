@@ -14,12 +14,16 @@ def bind_action_kind(action: dict[str, Any], parameters: dict[str, Any]) -> dict
             or not kind or kind.startswith("context.") or kind not in variants):
         raise ValueError(f"action {action.get('id')} requires a registered literal kind, got {kind!r}")
     entry = variants[kind]
-    if not isinstance(entry, dict) or set(entry) - {"requires", "reserve", "effects", "interrupt_if", "result"}:
+    if not isinstance(entry, dict) or set(entry) - {"requires", "reserve", "effects", "interrupt_if", "result", "minutes"}:
         raise ValueError(f"invalid variant {action.get('id')}.{kind}")
     for key, expected in (("requires", list), ("effects", list), ("reserve", dict), ("interrupt_if", str), ("result", str)):
         if key in entry and not isinstance(entry[key], expected):
             raise ValueError(f"invalid {key} on {action.get('id')}.{kind}")
     bound = {key: value for key, value in action.items() if key != "variants"}
+    if "minutes" in entry:
+        if type(entry["minutes"]) is not int or entry["minutes"] < 1:
+            raise ValueError(f"{action.get('id')}.{kind}.minutes must be a positive integer")
+        bound["duration"] = {"minutes": entry["minutes"]}
     for field in ("preconditions", "effects"):
         if field in action and not isinstance(action[field], list):
             raise ValueError(f"action {action.get('id')}.{field} must be a list")

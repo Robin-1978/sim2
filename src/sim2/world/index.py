@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 from ..text_features import lexical_tokens
+from .action_variants import bind_action_kind
 
 CELL_TYPES: dict[str, tuple[str, ...]] = {
     "place": ("location",),
@@ -279,6 +280,14 @@ def build_world_index(store: Any, *, target_cell: str = "", limit: int = 8, obje
     }
 
 
+def _kind_page(names: list[str], offset: int = 0) -> dict:
+    page = names[offset:offset + 8]
+    result = {"kinds": page}
+    if len(names) > 8:
+        result.update(kind_count=len(names), next_variant_offset=offset + len(page) if offset + len(page) < len(names) else None)
+    return result
+
+
 def query_world_index(
     store: Any,
     *,
@@ -308,6 +317,12 @@ def query_world_index(
         ]
     start = max(0, int(offset))
     page = items[start:start + max(1, min(int(limit), 20))]
+    for item in page:
+        if names := item.get("kinds"):
+            matching = [name for name in names if needle and needle in name.casefold()]
+            item["kinds"] = (matching or names)[:8]
+            if len(names) > 8:
+                item["kind_count"] = len(names)
     return {
         "status": "ok",
         "cell": requested or "all",
@@ -339,7 +354,9 @@ def _compact(value: Any, *, depth: int = 0) -> Any:
     return value
 
 
-def inspect_definition(store: Any, *, name: str, kind: str = "any") -> dict[str, Any]:
+def inspect_definition(
+    store: Any, *, name: str, kind: str = "any", variant: str = "", variant_offset: int = 0,
+) -> dict[str, Any]:
     """Read one Action, behavior tree or world rule by its visible name."""
 
     needle = str(name or "").strip()
@@ -363,6 +380,7 @@ def inspect_definition(store: Any, *, name: str, kind: str = "any") -> dict[str,
     exact = [
         (candidate_kind, item) for candidate_kind, item in candidates
         if key in {
+            display_name(item).casefold(),
             str(item.get("id") or "").casefold(),
             str(item.get("name") or "").casefold(),
             str(item.get("agent_label") or "").casefold(),
@@ -387,5 +405,13 @@ def inspect_definition(store: Any, *, name: str, kind: str = "any") -> dict[str,
             ],
         }
     candidate_kind, item = matches[0]
+    variants = item.get("variants", {}) if candidate_kind == "action" else {}
+    if variant:
+        if variant not in variants:
+            return {"status": "rejected", "failed_check": "unknown_variant", "message": "Select a registered variant."}
+        item = bind_action_kind(item, {"kind": variant})
+    elif len(variants) > 8:
+        item = {field: value for field, value in item.items() if field != "variants"}
+        item.update(_kind_page(list(variants), max(0, variant_offset)))
     detail = {**_compact(item), "kind": candidate_kind, "name": display_name(item)}
     return {"status": "ok", "found": True, "definition": detail}

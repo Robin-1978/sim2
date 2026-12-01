@@ -179,6 +179,8 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
             "properties": {
                 "name": {"type": "string", "description": "The exact visible Action, behavior tree or rule name."},
                 "kind": {"type": "string", "enum": ["any", "action", "behavior", "rule"]},
+                "variant": {"type": "string", "description": "Read one registered Action kind with its settlement terms."},
+                "variant_offset": {"type": "integer", "minimum": 0, "description": "Page through the registered kind names."},
             },
             "required": ["name"],
             "additionalProperties": False,

@@ -130,6 +130,16 @@ def _staged(context: dict[str, Any]) -> bool:
     return bool(stages)
 
 
+def _kind_summary(action: dict) -> str:
+    kinds = action.get("kinds") or []
+    if not kinds:
+        return ""
+    summary = "; kinds=" + ", ".join(kinds[:8])
+    if len(kinds) > 8:
+        summary += f" ({len(kinds)} total; page with inspect_definition)"
+    return summary
+
+
 def _catalog_lines(context: dict[str, Any]) -> list[str]:
     """Rule condition fields and the registered behavior and action catalogs."""
 
@@ -190,8 +200,7 @@ def _catalog_lines(context: dict[str, Any]) -> list[str]:
             effects = action.get("effects") or []
             parameters = action.get("parameters") or []
             detail = f"parameters={', '.join(str(item) for item in parameters) or 'none'}"
-            if kinds := action.get("kinds"):
-                detail += f"; kinds={', '.join(kinds)}"
+            detail += _kind_summary(action)
             if effects:
                 detail += f"; effects={', '.join(str(item) for item in effects)}"
             lines.append(f"  - Action: {action.get('name', 'action')}: {action.get('summary', 'configured action')}; {detail}")
@@ -211,8 +220,7 @@ def _catalog_lines(context: dict[str, Any]) -> list[str]:
             duration_value = action.get("duration") if isinstance(action.get("duration"), dict) else {}
             recipe_like = duration_value.get("mode") == "recipe_duration" or "recipe_inputs" in ((costs or {}).get("reserve") or {})
             detail = f"parameters={parameters or 'none'}"
-            if kinds := action.get("kinds"):
-                detail += f"; kinds={', '.join(kinds)}"
+            detail += _kind_summary(action)
             if recipe_like:
                 detail += f"; defaults={defaults or 'none'}; duration={plain(duration_value) or 'not stated'}; reserve={reserve or 'none'}"
             lines.append(

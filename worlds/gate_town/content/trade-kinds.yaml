@@ -1,0 +1,63 @@
+deposit_account:
+  freight:
+    result: fund_freight
+    requires: [world.freight_open == 1, location.safe, actor.inventory.coin >= 445]
+    reserve: {coin: 445}
+    effects:
+    - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 445}
+  inn:
+    result: fund_inn
+    requires: [world.inn_open == 1, location.safe, actor.inventory.coin >= 100]
+    reserve: {coin: 100}
+    effects:
+    - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 100}
+  farm:
+    result: fund_farm
+    requires: [world.farm_open == 1, location.safe, actor.inventory.coin >= 470]
+    reserve: {coin: 470}
+    effects:
+    - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 470}
+  farm_shift:
+    result: fund_farm_small
+    requires: [world.farm_open == 1, actor.inventory.coin >= 235, actor.state.location_id == 'river_kitchen']
+    reserve: {coin: 235}
+    effects:
+    - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 235}
+withdraw_account:
+  freight:
+    result: draw_freight
+    requires: [world.freight_open == 1, location.safe, world.holding_freight_cash >= 100]
+    reserve: {holding_freight_cash: 100}
+    effects:
+    - {type: inventory_add, item: coin, quantity: reserved.holding_freight_cash}
+  inn:
+    result: draw_inn
+    requires: [world.inn_open == 1, location.safe, world.first_stay >= 1, world.holding_inn_cash >= 100]
+    reserve: {holding_inn_cash: 100}
+    effects:
+    - {type: inventory_add, item: coin, quantity: reserved.holding_inn_cash}
+  farm:
+    result: draw_farm
+    requires: [world.farm_open == 1, location.safe, world.holding_farm_cash >= 100]
+    reserve: {holding_farm_cash: 100}
+    effects:
+    - {type: inventory_add, item: coin, quantity: reserved.holding_farm_cash}
+sell_goods:
+  game_meat:
+    result: sell_game_meat
+    requires: [actor.state.location_id == 'river_kitchen', actor.inventory.game_meat >= 1, world.kitchen_cash >= 55, world.kitchen_game < 5]
+    reserve: {game_meat: 1, kitchen_cash: 55}
+    effects:
+    - {type: inventory_add, item: coin, quantity: 55}
+    - {type: world_resource_delta, resource_id: kitchen_game, delta: 1}
+    - {type: public_event, event: town.wild_goods_sold, summary: 炊坊从自己的账上付了五十五分，把猎肉收进灶房。, data: {goods: game_meat, paid: 55, units: 1, location_id: river_kitchen}}
+    interrupt_if: world.kitchen_game >= 5
+  herbs:
+    result: sell_wild_herbs
+    requires: [actor.state.location_id == 'south_clinic', actor.inventory.herb >= 2, world.clinic_cash >= 50, world.clinic_herbs <= 6]
+    reserve: {herb: 2, clinic_cash: 50}
+    effects:
+    - {type: inventory_add, item: coin, quantity: 50}
+    - {type: world_resource_delta, resource_id: clinic_herbs, delta: 2}
+    - {type: public_event, event: town.wild_goods_sold, summary: 诊所把两份草药收进药柜，从账上付了五十分。, data: {goods: herb, paid: 50, units: 2, location_id: south_clinic}}
+    interrupt_if: world.clinic_herbs > 6

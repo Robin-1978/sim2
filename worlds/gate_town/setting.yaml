@@ -303,7 +303,6 @@ ui:
         stocks: [clinic_herbs, clinic_medicine]
         receipts:
         - type: town.wild_goods_sold
-          actions: [sell_wild_herbs]
           text: 秦医把药分好放进药柜，数了五十分交给你。
         - type: town.field_medicine_brewed
           text: 你把配好的疗剂装进小瓶，塞进随身行囊。
@@ -479,7 +478,7 @@ ui:
       purpose: 秦医用布和草药配药。先在石湾凑两卷布，诊所缺布且账上有钱时才收。也可留给驿舍加床。
       actions: [supply_clinic_cloth]
       places: [south_clinic]
-      purchase: buy_cloth
+      purchase: {action: buy_goods, kind: buy_cloth}
       receipt: 两卷布已放进诊所药房，货款已进你的钱袋。
       related: [buy_cloth, build_inn]
     - behavior: sell_own_meals
@@ -594,7 +593,7 @@ ui:
       purpose: 小镇按公仓保粮议约办事、芦田缺粮且救济金够用时，芦田会出钱收谷。
       actions: [import_emergency_grain]
       places: [reed_fields]
-      purchase: buy_reed_grain
+      purchase: {action: buy_goods, kind: buy_reed_grain}
       receipt: 谷已入芦田粮仓，救济金已结给你。
       related: [buy_reed_grain]
     - behavior: export_repair
@@ -604,7 +603,7 @@ ui:
       purpose: 小镇采用开放货运议约后，芦岸有钱且仓里缺修具才收货。修具也可以留着修路。
       actions: [export_repair]
       places: [reed_bank]
-      purchase: buy_tool
+      purchase: {action: buy_goods, kind: buy_tool}
       receipt: 修具已交给芦岸渡口，货款进了你的钱袋。
       related: [buy_tool, build_clinic_path]
     - behavior: hunt_reed_beast
@@ -647,7 +646,7 @@ ui:
       label: 把猎肉卖给河滩炊坊
       button: 去河滩卖猎肉
       purpose: 炊坊出钱收货。荀莲有柴、水和工钱时，会把一份猎肉加工为三份柜台饭。
-      actions: [sell_game_meat]
+      actions: [{action: sell_goods, kind: game_meat}]
       places: [river_kitchen]
       receipt: 猎肉进了炊坊的库存，货款已经结给你。
       related: [hunt_reed_beast, hunt_ridge_beast]
@@ -656,7 +655,7 @@ ui:
       label: 把药草卖给南巷诊所
       button: 去南巷卖药草
       purpose: 诊所缺药草且有预算时会收。秦医用药柜里的草药、水和布制作疗剂。
-      actions: [sell_wild_herbs]
+      actions: [{action: sell_goods, kind: herbs}]
       places: [south_clinic]
       receipt: 药草已经进入诊所药柜，货款已经结给你。
       related: [gather_wild_herbs, buy_medicine]
@@ -673,7 +672,7 @@ ui:
       label: 到水庭买净水
       button: 买一份净水
       purpose: 水先放进背包。喝一份才会恢复水分，或者把它留给自家驿舍接待客人。
-      actions: [buy_water]
+      actions: [{action: buy_goods, kind: buy_water}]
       places: [water_court]
       receipt: 净水已经装进背包。现在可以喝，也可以带走。
     - behavior: buy_meal
@@ -681,7 +680,7 @@ ui:
       label: 到河滩买饭
       button: 买一份饭
       purpose: 饭先放进背包。饿了可以吃，也可以存给自家驿舍的客人。
-      actions: [buy_meal]
+      actions: [{action: buy_goods, kind: buy_meal}]
       places: [river_kitchen]
       receipt: 饭已经装进背包，吃下去才会恢复饱足。
     - behavior: buy_medicine
@@ -689,7 +688,7 @@ ui:
       label: 到诊所买药
       button: 买一份疗剂
       purpose: 受伤或健康下降时，从背包使用疗剂恢复健康。
-      actions: [buy_medicine]
+      actions: [{action: buy_goods, kind: buy_medicine}]
       places: [south_clinic]
       receipt: 疗剂已经装进背包。需要时可以使用。
     - behavior: buy_cloth
@@ -697,7 +696,7 @@ ui:
       label: 到石湾买布卷
       button: 买一卷布
       purpose: 两卷能卖给缺布的南巷诊所。留四卷，可以用来给自家驿舍加两张长租床。
-      actions: [buy_cloth]
+      actions: [{action: buy_goods, kind: buy_cloth}]
       places: [stone_bay]
       receipt: 所购布卷已进背包。凑够两卷后可查诊所是否收货。
       related: [supply_clinic_cloth, build_inn]
@@ -706,7 +705,7 @@ ui:
       label: 到旧站买修具
       button: 买一件修具
       purpose: 修具是工程材料。也可在旧站改成采集工具，减少采谷、采药、采柴和采矿的耗时。
-      actions: [buy_tool]
+      actions: [{action: buy_goods, kind: buy_tool}]
       places: [old_workshop]
       related: [build_clinic_path, build_canal, export_repair]
     - behavior: buy_reed_grain
@@ -714,7 +713,7 @@ ui:
       label: 到芦岸买谷料
       button: 买两袋谷
       purpose: 公仓保粮时，只有芦田缺粮并且救济金够用，这批谷才有本镇买家。先查收购条件再进货。
-      actions: [buy_reed_grain]
+      actions: [{action: buy_goods, kind: buy_reed_grain}]
       places: [reed_bank]
       related: [import_emergency_grain]
     - behavior: buy_reed_fuel
@@ -722,7 +721,7 @@ ui:
       label: 到芦岸买柴
       button: 买两束柴
       purpose: 自己学过打修具后可带柴去旧站开炉，也可攒柴给自家炊坊改灶。
-      actions: [buy_reed_fuel]
+      actions: [{action: buy_goods, kind: buy_reed_fuel}]
       places: [reed_bank]
       related: [upgrade_kiln]
     - behavior: build_canal
@@ -901,6 +900,11 @@ ui:
     return_credit: 按原担保退矿并退买家资金
     cancel_commission: 撤回尚未开工的委托并退回材料
   resident_actions:
+    use_item: 正在使用随身物品
+    buy_goods: 正在柜台买货
+    sell_goods: 正在交货收款
+    deposit_account: 正在往产业账存款
+    withdraw_account: 正在从产业账取款
     bring_fair_herbs: 替合作社向午集药摊交两份药
     trade_fair_herbs: 把随身两份药交给午集药摊
     bring_fair_tools: 为北棚用两袋矿换一件修具

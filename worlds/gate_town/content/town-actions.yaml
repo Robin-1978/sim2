@@ -1,0 +1,543 @@
+actions:
+- id: refill_relief_fund
+  version: 2
+  verb: allocate
+  description: 按当前应急饭缺口，从镇账补足可采购的专款
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.relief_slot == 1
+  - world.public_cash > world.relief_town_float
+  - world.relief_cash + world.public_cash - world.relief_town_float >= world.meal_price
+  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
+  - world.public_food <= world.relief_alert_stock
+  duration: {minutes: 6}
+  costs:
+    reserve:
+      relief_slot: 1
+      public_cash:
+        formula: min(world.public_cash - world.relief_town_float, min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price - world.relief_cash)
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: resource_transfer, resource_id: relief_cash, source_resource: public_cash, quantity: reserved}
+  - {type: resource_transfer, resource_id: relief_slot, source_resource: relief_slot, quantity: reserved}
+  - {type: public_event, event: town.relief_replenished, summary: 镇账按缺口补入救济专款。, data: {paid: reserved.public_cash, payer: public_cash, location_id: water_court}}
+  success: {condition: actor.alive, result: refill_relief_fund}
+  failure: {condition: actor.incapacitated or world.public_food > world.relief_alert_stock, result: interrupted}
+- id: donate_coop_relief
+  version: 2
+  verb: allocate
+  description: 镇账拨不开时，合作社按尚缺的饭款补急
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.state.profession == 'farmer'
+  - world.relief_slot == 1
+  - world.public_cash <= world.relief_town_float or world.relief_cash + max(0, world.public_cash - world.relief_town_float) < world.meal_price
+  - world.coop_cash > world.relief_coop_float + max(0, world.floor_water - world.water_stock) * world.water_price
+  - world.relief_cash + world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price >= world.meal_price
+  - world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price
+  - world.public_food <= world.relief_alert_stock
+  duration: {minutes: 6}
+  costs:
+    reserve:
+      relief_slot: 1
+      coop_cash:
+        formula: min(world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price, min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price - world.relief_cash)
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: resource_transfer, resource_id: relief_cash, source_resource: coop_cash, quantity: reserved}
+  - {type: resource_transfer, resource_id: relief_slot, source_resource: relief_slot, quantity: reserved}
+  - {type: public_event, event: town.relief_replenished, summary: 合作社留足给水与工钱后补入救济专款。, data: {paid: reserved.coop_cash, payer: coop_cash, location_id: water_court}}
+  success: {condition: actor.alive, result: donate_coop_relief}
+  failure: {condition: actor.incapacitated or world.public_food > world.relief_alert_stock, result: interrupted}
+- id: restore_gate
+  version: 1
+  verb: build
+  description: 修复北棚通往石湾的货门
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - actor.role == 'player'
+  - world.gate_status == 0
+  - actor.inventory.repair_kit >= 3
+  - actor.inventory.coin >= 200
+  duration: {minutes: 90}
+  costs:
+    reserve: {repair_kit: 3, coin: 200}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: gate_status, value: 1}
+  - {type: world_resource_delta, resource_id: workshop_cash, delta: 200}
+  - {type: world_property_set, property: gate_status, value: 9}
+  - {type: world_property_set, property: gate_crossings, value: 0}
+  - {type: public_event, event: town.construction, summary: 修复北棚通往石湾的货门已经验收。, data: {project: restore_gate, location_id: north_shed}}
+  success: {condition: actor.alive, result: restore_gate}
+  failure: {condition: actor.incapacitated or (world.gate_status != 0), result: interrupted}
+- id: repair_gate
+  version: 1
+  verb: repair
+  description: 拿一件修具维护门线
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - world.gate_status > 0
+  - world.gate_status <= 9
+  - actor.inventory.repair_kit >= 1
+  - world.toll_cash >= 100
+  duration: {minutes: 45}
+  costs:
+    reserve: {repair_kit: 1, toll_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: inventory_add, item: coin, quantity: 100}
+  - {type: world_property_delta, property: gate_status, delta: 3}
+  - {type: public_event, event: town.gate_maintained, summary: 北棚用一件修具补了三格门况，工钱由维修专项发放。, data: {location_id: north_shed}}
+  success: {condition: actor.alive, result: repair_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+- id: endorse_charter
+  version: 1
+  verb: negotiate
+  description: 居民到议事桌按实际缺口为拨款联署
+  parameters: {kind: {type: string, required: true}}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - world.charter_stage == 1
+  duration: {minutes: 3}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects: []
+  success: {condition: actor.alive, result: charter_endorsed}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1, result: agenda_closed}
+  variants:
+    commons:
+      requires:
+      - actor.id == 'cook_xunlian'
+      - world.charter_support_commons == 0
+      - &commons_need world.public_food <= 16
+      interrupt_if: not (world.public_food <= 16)
+      effects:
+      - {property: charter_support_commons, type: world_property_set, value: 1}
+      - {data: {location_id: gate_square, policy: commons}, event: town.charter_endorsed, summary: 公仓余粮至多十六份，荀莲同意用一百二十分补口粮。, type: public_event}
+    trade:
+      requires:
+      - actor.id == 'freight_broker'
+      - world.charter_support_trade == 0
+      - &trade_need world.gate_status < 2 or world.first_freight == 1
+      interrupt_if: not (world.gate_status < 2 or world.first_freight == 1)
+      effects:
+      - {property: charter_support_trade, type: world_property_set, value: 1}
+      - {data: {location_id: gate_square, policy: trade}, event: town.charter_endorsed, summary: 货门仍需维护或已有货单，白砾同意拨一百分给维修。, type: public_event}
+    housing:
+      requires:
+      - actor.id == 'orderly_fenghe'
+      - world.charter_support_housing == 0
+      - &housing_need world.migration_beds < 2
+      interrupt_if: not (world.migration_beds < 2)
+      effects:
+      - {property: charter_support_housing, type: world_property_set, value: 1}
+      - {data: {location_id: gate_square, policy: housing}, event: town.charter_endorsed, summary: 能分的长租床不足两张，冯禾同意用一百六十分添床。, type: public_event}
+- id: call_meeting
+  version: 1
+  verb: negotiate
+  description: 在门前广场召集居民议事
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 0
+  - (actor.role == 'player' or world.hall_notice == 1 or context.world_minute >= 1440)
+  - (world.first_food == 1 or world.first_freight == 1 or world.first_stay == 1 or world.hall_notice == 1)
+  duration: {minutes: 8}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: charter_stage, value: 1}
+  - {type: world_property_set, property: charter_convener, value: actor.id}
+  - {type: world_property_set, property: charter_opened_at, value: clock.minute}
+  - {type: world_property_set, property: charter_support_commons, value: 0}
+  - {type: world_property_set, property: charter_support_trade, value: 0}
+  - {type: world_property_set, property: charter_support_housing, value: 0}
+  - {type: public_event, event: town.agenda_opened, summary: 水庭、商会和南巷收到议事邀请，荀莲看公仓余粮，白砾查货门，冯禾核床位。江遥召集的议事可在联署后拨款。你召集的议事由你先选，满一天后江遥可接办。, data: {location_id: gate_square}}
+  success: {condition: actor.alive, result: call_meeting}
+  failure: {condition: actor.incapacitated or world.charter_stage != 0, result: interrupted}
+- id: charter_commons
+  version: 2
+  verb: negotiate
+  description: 公仓保留口粮，镇账支持配给
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 1
+  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
+  - world.charter_support_commons == 1
+  - *commons_need
+  - world.public_cash >= 120
+  duration: {minutes: 8}
+  costs:
+    reserve: {public_cash: 120}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: relief_cash, delta: 120}
+  - {type: world_property_set, property: town_charter, value: 1}
+  - {type: world_property_set, property: charter_stage, value: 2}
+  - {type: world_property_delta, property: public_contracts, delta: 1}
+  - {type: public_event, event: town.charter_signed, summary: 镇账已拨 120 分买公粮。公仓空、专款买不起一份时，荀莲答应让买不起饭的人到河滩领现饭，炊坊留八份饭和一炉周转金。, data: {policy: 1, paid: 120, location_id: gate_square}}
+  success: {condition: actor.alive, result: charter_commons}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.public_food <= 16), result: charter_unpaid}
+- id: charter_trade
+  version: 2
+  verb: negotiate
+  description: 开放货运，先给维修专项出资
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 1
+  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
+  - world.charter_support_trade == 1
+  - *trade_need
+  - world.public_cash >= 100
+  duration: {minutes: 8}
+  costs:
+    reserve: {public_cash: 100}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: toll_cash, delta: 100}
+  - {type: world_property_set, property: town_charter, value: 2}
+  - {type: world_property_set, property: charter_stage, value: 2}
+  - {type: world_property_delta, property: public_contracts, delta: 1}
+  - {type: public_event, event: town.charter_signed, summary: 开放货运，先给维修专项出资。生效款项已经从镇账拨到执行账户。, data: {policy: 2, paid: 100, location_id: gate_square}}
+  success: {condition: actor.alive, result: charter_trade}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.gate_status < 2 or world.first_freight == 1), result: charter_unpaid}
+- id: charter_housing
+  version: 2
+  verb: negotiate
+  description: 给夜班和新住户补两张长租床
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'gate_square'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 1
+  - (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at + 1440)
+  - world.charter_support_housing == 1
+  - *housing_need
+  - world.public_cash >= 160
+  duration: {minutes: 8}
+  costs:
+    reserve: {public_cash: 160}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: mutual_cash, delta: 160}
+  - {type: world_property_set, property: town_charter, value: 3}
+  - {type: world_property_set, property: charter_stage, value: 2}
+  - {type: world_property_delta, property: public_contracts, delta: 1}
+  - {type: world_resource_delta, resource_id: migration_beds, delta: 2}
+  - {type: public_event, event: town.charter_signed, summary: 给夜班和新住户补两张长租床。生效款项已经从镇账拨到执行账户。, data: {policy: 3, paid: 160, location_id: gate_square}}
+  success: {condition: actor.alive, result: charter_housing}
+  failure: {condition: actor.incapacitated or world.charter_stage != 1 or not (world.migration_beds < 2), result: charter_unpaid}
+- id: buy_relief
+  version: 2
+  verb: trade
+  description: 用救济专款按库存和预算采购一至四份应急饭
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.state.profession == 'steward'
+  - world.relief_slot == 1
+  - world.relief_cash >= world.meal_price
+  - world.kitchen_meals >= 1
+  - world.public_food <= world.relief_alert_stock
+  duration: {minutes: 8}
+  costs:
+    reserve:
+      relief_slot: 1
+      relief_cash:
+        formula: min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food, floor(world.relief_cash / world.meal_price)) * world.meal_price
+      kitchen_meals:
+        formula: min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food, floor(world.relief_cash / world.meal_price))
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: resource_transfer, resource_id: kitchen_cash, source_resource: relief_cash, quantity: reserved}
+  - {type: resource_transfer, resource_id: public_food, source_resource: kitchen_meals, quantity: reserved}
+  - {type: resource_transfer, resource_id: relief_slot, source_resource: relief_slot, quantity: reserved}
+  - {type: world_property_delta, property: aid_batches, delta: 1}
+  - {type: public_event, event: town.relief_fulfilled, summary: 水庭已按订单付款，炊坊饭转入公仓供领取。, data: {units: reserved.kitchen_meals, paid: reserved.relief_cash, location_id: water_court}}
+  success: {condition: actor.alive, result: buy_relief}
+  failure: {condition: actor.incapacitated or world.public_food > world.relief_alert_stock, result: interrupted}
+- id: share_food
+  version: 1
+  verb: trade
+  description: 送一份随身饭进公仓
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'water_court'
+  - actor.role == 'player'
+  - actor.inventory.meal >= 1
+  - world.public_food <= 22
+  duration: {minutes: 3}
+  costs:
+    reserve: {meal: 1}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_resource_delta, resource_id: public_food, delta: 1}
+  - {type: need_delta, need: belonging, delta: 8}
+  - {type: public_event, event: town.community_aid, summary: 有人把自己的饭交进公仓，居民可以按实际余量领取。, data: {location_id: water_court}}
+  success: {condition: actor.alive, result: share_food}
+  failure: {condition: actor.incapacitated, result: interrupted}
+- id: promote_cook
+  version: 1
+  verb: negotiate
+  description: 让荀莲接下独立管事资格
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.role == 'player'
+  - world.manager_shifts >= 3
+  - world.charter_stage == 2
+  - world.cook_promotion == 0
+  duration: {minutes: 5}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: cook_promotion, value: 1}
+  - {type: public_event, event: town.promotion_offered, summary: 炊坊给荀莲一份可自愿接受的管事席位。, data: {target_id: cook_xunlian, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: promote_cook}
+  failure: {condition: actor.incapacitated, result: interrupted}
+- id: accept_promotion
+  version: 1
+  verb: negotiate
+  description: 同意接下正式管事席位
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'river_kitchen'
+  - actor.state.profession == 'cook'
+  - world.cook_promotion == 1
+  duration: {minutes: 5}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: resident_controller_set, controller: llm}
+  - {type: world_property_set, property: cook_promotion, value: 2}
+  - {type: public_event, event: town.resident_promoted, summary: 荀莲接受了正式管事席位，保留了原来的工作关系和床位。, data: {resident: cook_xunlian, location_id: river_kitchen}}
+  success: {condition: actor.alive, result: accept_promotion}
+  failure: {condition: actor.incapacitated, result: interrupted}
+- id: suspend_gate
+  version: 1
+  verb: negotiate
+  description: 通知石湾，暂停本镇货门
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 2
+  - world.gate_status >= 1
+  - world.lane_closed == 0
+  duration: {minutes: 8}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: lane_closed, value: 1}
+  - {type: public_event, event: town.gate_policy, summary: 通知石湾，暂停本镇货门。陆路继续开放，在途订单可走旧驮道。, data: {closed: true, location_id: north_shed}}
+  success: {condition: actor.alive, result: suspend_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+- id: reopen_gate
+  version: 1
+  verb: negotiate
+  description: 验过门况，恢复石湾通行
+  parameters: {}
+  preconditions:
+  - actor.alive
+  - actor.state.location_id == 'north_shed'
+  - (actor.role == 'player' or actor.state.profession == 'steward')
+  - world.charter_stage == 2
+  - world.gate_status >= 1
+  - world.lane_closed == 1
+  duration: {minutes: 8}
+  costs:
+    reserve: {}
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - {type: world_property_set, property: lane_closed, value: 0}
+  - {type: public_event, event: town.gate_policy, summary: 验过门况，恢复石湾通行。陆路继续开放，在途订单可走旧驮道。, data: {closed: false, location_id: north_shed}}
+  success: {condition: actor.alive, result: reopen_gate}
+  failure: {condition: actor.incapacitated, result: interrupted}
+- id: build_gate_meal_shop
+  version: 1
+  verb: build
+  description: 挂牌建饭铺 · 60 分工钱
+  parameters:
+    shop_name:
+      type: string
+  preconditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - actor.state.location_id == "gate_shop_plot"
+  - world.plot_stage == 2
+  - world.plot_medicine == 0
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  - actor.inventory.coin >= 60
+  duration:
+    minutes: 55
+  costs:
+    reserve:
+      coin: 60
+      repair_kit: 1
+      cloth: 2
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: workshop_cash
+    delta: 60
+  - type: world_property_set
+    property: plot_name
+    value: context.shop_name
+  - {type: entity_state_set, entity_id: gate_shop_plot, state: display_name, value: context.shop_name}
+  - type: world_property_set
+    property: plot_stage
+    value: 3
+  - type: world_property_set
+    property: plot_capacity
+    value: 6
+  - type: world_property_set
+    property: plot_has_workbench
+    value: 1
+  - type: public_event
+    event: town.plot_built
+    summary: 宋桥验过饭铺的柜台和工位，工程款进入旧站工账。
+    data:
+      location_id: gate_shop_plot
+      shop_name: context.shop_name
+      use: meal
+      paid: 60
+  success:
+    condition: actor.alive
+    result: build_gate_meal_shop
+  failure:
+    condition: actor.incapacitated
+    result: interrupted
+- id: build_gate_medicine_shop
+  version: 1
+  verb: build
+  description: 挂牌建药铺 · 60 分工钱
+  parameters:
+    shop_name:
+      type: string
+  preconditions:
+  - actor.alive
+  - actor.role == "player"
+  - world.plot_owner == actor.id
+  - actor.state.location_id == "gate_shop_plot"
+  - world.plot_stage == 2
+  - world.plot_meals == 0
+  - actor.inventory.repair_kit >= 1
+  - actor.inventory.cloth >= 2
+  - actor.inventory.coin >= 60
+  duration:
+    minutes: 55
+  costs:
+    reserve:
+      coin: 60
+      repair_kit: 1
+      cloth: 2
+    per_minute: {}
+    on_success: {}
+    on_failure: {}
+    refund: {}
+  effects:
+  - type: world_resource_delta
+    resource_id: workshop_cash
+    delta: 60
+  - type: world_property_set
+    property: plot_name
+    value: context.shop_name
+  - {type: entity_state_set, entity_id: gate_shop_plot, state: display_name, value: context.shop_name}
+  - type: world_property_set
+    property: plot_stage
+    value: 4
+  - type: world_property_set
+    property: plot_capacity
+    value: 6
+  - type: world_property_set
+    property: plot_has_workbench
+    value: 1
+  - type: public_event
+    event: town.plot_built
+    summary: 宋桥验过药铺的柜台和工位，工程款进入旧站工账。
+    data:
+      location_id: gate_shop_plot
+      shop_name: context.shop_name
+      use: medicine
+      paid: 60
+  success:
+    condition: actor.alive
+    result: build_gate_medicine_shop
+  failure:
+    condition: actor.incapacitated
+    result: interrupted

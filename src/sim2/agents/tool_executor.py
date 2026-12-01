@@ -227,7 +227,7 @@ class AgentToolExecutor:
             }
         return query_world_index(self.platform.store, cell=cell, query=query, limit=limit, offset=offset)
 
-    def _inspect_definition(self, name: str, kind: str = "any") -> dict[str, Any]:
+    def _inspect_definition(self, name: str, kind: str = "any", variant: str = "", variant_offset: int = 0) -> dict[str, Any]:
         if self.role != "god":
             return {
                 "status": "rejected",
@@ -235,7 +235,7 @@ class AgentToolExecutor:
                 "retryable": False,
                 "message": "Only a world-level God session may inspect registered definitions.",
             }
-        return inspect_definition(self.platform.store, name=name, kind=kind)
+        return inspect_definition(self.platform.store, name=name, kind=kind, variant=variant, variant_offset=variant_offset)
 
     def _recall_memory(self, question: str = "", limit: int = 8, scope: str = "all") -> dict[str, Any]:
         return self.platform.memory.recall(self.actor_id, question, limit, scope=scope)

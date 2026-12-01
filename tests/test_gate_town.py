@@ -2004,3 +2004,76 @@ def test_becoming_too_poor_for_a_whole_truck_still_allows_two_ore(town, return_c
         assert after["bay_ore"] == before["bay_ore"] + 2
         assert after["holding_freight_cash"] == before["holding_freight_cash"] + 15
         assert after["freight_cash"] == before["freight_cash"] + 80
+
+
+def test_shared_account_actions_keep_owner_balances_and_inn_unlock(town):
+    platform = town.platform
+    repo = platform.store.repositories
+    definitions = {item["id"] for item in repo.entities.get_definitions("action_def")}
+    assert {"deposit_account", "withdraw_account"} <= definitions
+    for name, amount in [("farm", 470), ("inn", 100), ("freight", 445)]:
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property(f"{name}_open", 1)
+        # Carry out each transfer from its original menu entry.
+        account = f"holding_{name}_cash"
+        initial = repo.metadata.world_properties()[account]
+        before = repo.entities.get_agent(PLAYER)["inventory"]["coin"]
+        start(town, f"fund_{name}")
+        platform.step()
+        active = repo.entities.get_agent(PLAYER)
+        assert active["initial_state"]["active_action"] == "deposit_account"
+        assert active["inventory"]["coin"] == before - amount
+        assert repo.metadata.world_properties()[account] == initial
+        finish(town)
+        assert repo.metadata.world_properties()[account] == initial + amount
+        if name == "inn":
+            assert "behavior:draw_inn" not in {x["ref"] for x in town.player_view(PLAYER)["actions"]}
+            with platform.store.transaction():
+                platform._services["tick"].set_world_property("first_stay", 1)
+        start(town, f"draw_{name}")
+        platform.step()
+        assert repo.entities.get_agent(PLAYER)["initial_state"]["active_action"] == "withdraw_account"
+        finish(town)
+        assert repo.metadata.world_properties()[account] == initial + amount - 100
+        assert repo.entities.get_agent(PLAYER)["inventory"]["coin"] == before - amount + 100
+        # Return the fixture wallet to its starting level through real withdrawals where possible.
+        if name == "farm":
+            for _ in range(3):
+                start(town, "draw_farm")
+                finish(town)
+
+
+def test_consumables_share_one_action_and_keep_item_specific_effects_and_time(town):
+    platform = town.platform
+    repo = platform.store.repositories
+    with platform.store.transaction():
+        player = repo.entities.get_agent(PLAYER)
+        player["inventory"]["medicine"] = 1
+        player["needs"].update(hydration=30, satiety=30)
+        player["initial_state"]["integrity"] = 55
+        repo.entities.update_agent(PLAYER, player)
+    ids = {row["id"] for row in repo.entities.get_definitions("action_def")}
+    assert "use_item" in ids and ids.isdisjoint({"drink", "eat", "medicine"})
+    for behavior, item, minutes, section, stat, gain in (
+        ("drink", "water", 2, "needs", "hydration", 50),
+        ("eat", "meal", 3, "needs", "satiety", 75),
+        ("medicine", "medicine", 4, "initial_state", "integrity", 18),
+    ):
+        before = repo.entities.get_agent(PLAYER)
+        start(town, behavior)
+        platform.step()
+        actor = repo.entities.get_agent(PLAYER)
+        state = actor["initial_state"]
+        assert state["active_action"] == "use_item"
+        assert state["active_action_parameters"]["kind"] == item
+        assert state["active_action_definition"]["duration"] == {"minutes": minutes}
+        assert actor["inventory"].get(item, 0) == before["inventory"][item] - 1
+        if item == "water":
+            platform.interrupt_behavior(PLAYER, "cancel use")
+            assert repo.entities.get_agent(PLAYER)["inventory"][item] == before["inventory"][item]
+            start(town, behavior)
+        finish(town)
+        after = repo.entities.get_agent(PLAYER)
+        assert after["inventory"].get(item, 0) == before["inventory"][item] - 1
+        # Minute effects can drain a need slightly during the action.
+        assert after[section][stat] >= min(100, before[section][stat] + gain) - 2

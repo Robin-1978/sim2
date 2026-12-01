@@ -1,0 +1,298 @@
+behavior_bindings:
+- id: issue_court_shift_meal
+  version: 1
+  agent_label: 在水庭领一份班饭
+  summary: 从水庭公仓领下一班的饭，保留八份应急口粮。
+  inherit_action_conditions: true
+  at: water_court
+  cooldown_minutes: 720
+  goal_tags: [food]
+- id: sow_grain
+  version: 1
+  agent_label: 播种并灌溉芦田留种谷
+  summary: 播种并灌溉芦田留种谷
+  inherit_action_conditions: true
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags:
+  - work
+- id: sow_herb
+  version: 1
+  agent_label: 播种并灌溉药畦留种草药
+  summary: 播种并灌溉药畦留种草药
+  inherit_action_conditions: true
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags:
+  - work
+- id: fit_gathering_tools
+  version: 1
+  agent_label: 备好 4 次采集工具
+  summary: 消耗一件修具。砍柴、采矿、收谷或采药每次用掉一次，工班时长减少约三分之一。
+  inherit_action_conditions: true
+  at: old_workshop
+  cooldown_minutes: 0
+  goal_tags:
+  - craft
+- id: ration_water
+  version: 1
+  agent_label: 水庭领取紧急饮水
+  summary: 水庭领取紧急饮水
+  inherit_action_conditions: true
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - water
+  - recovery
+- id: filter_water
+  version: 1
+  agent_label: 为水庭滤出二十四份净水
+  summary: 为水庭滤出二十四份净水
+  inherit_action_conditions: true
+  at: water_court
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: cook_shift
+  version: 1
+  agent_label: 替炊坊做八份饭
+  summary: 替炊坊做八份饭
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: cook_upgraded_shift
+  version: 1
+  agent_label: 在改过的灶上做十份饭
+  summary: 在改过的灶上做十份饭
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: forge_shift
+  version: 1
+  agent_label: 在旧站打两件修具
+  summary: 在旧站打两件修具
+  inherit_action_conditions: true
+  at: old_workshop
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: brew_shift
+  version: 1
+  agent_label: 给诊所做四份基础疗剂
+  summary: 给诊所做四份基础疗剂
+  inherit_action_conditions: true
+  at: south_clinic
+  cooldown_minutes: 25
+  goal_tags:
+  - work
+- id: lease_stove
+  version: 1
+  agent_label: 租河滩炉位 · 80 分
+  summary: 租河滩炉位 · 80 分
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags:
+  - building
+- id: serve_first
+  version: 1
+  agent_label: 把首批六份温饭交给邻居
+  summary: 把首批六份温饭交给邻居
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: start_food
+  version: 1
+  agent_label: 开半日炊坊并供上首班饭
+  summary: 租灶 80 分、材料 110 分。六位邻居已预付 210 分。交货后还留两份饭。
+  inherit_action_conditions: true
+  at: river_kitchen
+  action: cook_and_serve_first
+  cooldown_minutes: 0
+  goal_tags:
+  - craft
+  - trade
+- id: claim_prepaid_meal
+  version: 1
+  agent_label: 领首炉饭
+  summary: 领首炉饭
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags: []
+- id: refund_meal
+  version: 1
+  agent_label: 把预付款退回自己的钱袋
+  summary: 把预付款退回自己的钱袋
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags: []
+- id: sell_own_meals
+  version: 1
+  agent_label: 去水庭卖四份饭 · 140 分
+  summary: 去水庭卖四份饭 · 140 分
+  inherit_action_conditions: true
+  at: water_court
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: manage_food
+  version: 1
+  agent_label: 代管接单并落实两炉的资金
+  summary: 以已有的六百六十分公共预算接单，锁下十六份的货款。每炉完工先给厨工结薪。
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 60
+  goal_tags:
+  - work
+  - trade
+- id: upgrade_kiln
+  version: 1
+  agent_label: 把炊坊改成一炉十份
+  summary: 把炊坊改成一炉十份
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags:
+  - building
+- id: apprentice
+  version: 1
+  agent_label: 拜唐真为师学一班
+  summary: 拜唐真为师学一班
+  inherit_action_conditions: true
+  at: old_workshop
+  cooldown_minutes: 0
+  goal_tags:
+  - social
+  - skill
+- id: forge_own
+  version: 1
+  agent_label: 用学到的手艺打修具
+  summary: 用学到的手艺打修具
+  inherit_action_conditions: true
+  at: old_workshop
+  cooldown_minutes: 0
+  goal_tags:
+  - craft
+- id: supply_clinic_cloth
+  version: 1
+  agent_label: 诊所收两卷石湾布，付 78 分
+  summary: 诊所收两卷石湾布，付 78 分
+  inherit_action_conditions: true
+  at: south_clinic
+  cooldown_minutes: 0
+  goal_tags:
+  - trade
+- id: gather_wild_herbs
+  version: 2
+  action: forage_wild
+  parameters: {kind: herb}
+  agent_label: 采两份野生药草
+  summary: 去芦田采药。可带回来配疗剂，或者卖给南巷诊所。
+  inherit_action_conditions: true
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags: [gathering]
+- id: hunt_reed_beast
+  version: 1
+  agent_label: 追猎芦团兽
+  summary: 一阶猎物。会用掉 12 点精力，受 4 点伤，得到一份猎肉和 1 点猎技。
+  inherit_action_conditions: true
+  at: reed_fields
+  cooldown_minutes: 0
+  goal_tags: [gathering]
+- id: hunt_ridge_beast
+  version: 1
+  agent_label: 追猎灰脊兽
+  summary: 二阶猎物，需要 2 点猎技。会用掉 26 点精力，受 18 点伤，得到三份猎肉和 2 点猎技。
+  inherit_action_conditions: true
+  at: pine_grove
+  cooldown_minutes: 0
+  goal_tags: [gathering]
+- id: sell_game_meat
+  action: sell_goods
+  parameters: {kind: game_meat}
+  version: 1
+  agent_label: 把一份猎肉卖给炊坊
+  summary: 炊坊从自己的账上付 55 分，把猎肉收进厨房供荀莲做饭。
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: sell_wild_herbs
+  action: sell_goods
+  parameters: {kind: herbs}
+  version: 1
+  agent_label: 把两份草药卖给诊所
+  summary: 诊所用草药做疗剂。药柜缺草药、账上够钱时会付 50 分。
+  inherit_action_conditions: true
+  at: south_clinic
+  cooldown_minutes: 0
+  goal_tags: [trade]
+- id: brew_field_medicine
+  version: 1
+  agent_label: 自配一份疗剂
+  summary: 带两份草药和一份净水去诊所配一份随身疗剂。疗剂留给受伤的时候用。
+  entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.herb >= 2, actor.inventory.water >= 1]
+  at: south_clinic
+  cooldown_minutes: 0
+  goal_tags: [crafting]
+- id: cook_game_meat
+  version: 1
+  agent_label: 荀莲把收购的猎肉做成三份柜台饭
+  summary: 用炊坊的柴和水加工一批猎肉，给柜台补三份饭。
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 0
+  goal_tags: [work]
+- id: rest_at_public_shelter
+  version: 1
+  agent_label: 去附近已落成的歇脚棚
+  summary: 进一座实际开放的歇脚棚，歇息 12 分钟。各自按体力和实际路程决定。
+  parameter_bindings: {shelter_destination: "nearest_active_location:rest_shelter:18"}
+  entry_conditions:
+  - actor.alive
+  - actor.state.stamina < 80
+  - context.shelter_destination != null
+  at: context.shelter_destination
+  action: rest_at_waystation
+  parameters:
+    location_id: context.shelter_destination
+  goal_tags: [recovery]
+- id: manage_food_small
+  version: 1
+  agent_label: "荀莲锁下一炉公仓饭"
+  summary: "公仓为八份饭锁 280 分，炊坊支出 235 分。由有食水和体力的管事接班。"
+  inherit_action_conditions: true
+  at: river_kitchen
+  cooldown_minutes: 30
+  goal_tags: [trade]
+- id: drink_shed_tea
+  version: 2
+  agent_label: 喝北棚班组的实收热茶
+  action: take_shift_tea
+  inherit_action_conditions: true
+  goal_tags:
+  - recovery
+  parameters:
+    entry_id: drink_shed_tea
+    work_site: north_shed
+    tea_stock: shed_staff_tea
+- id: drink_workshop_tea
+  version: 2
+  agent_label: 喝旧站班组的实收热茶
+  action: take_shift_tea
+  inherit_action_conditions: true
+  goal_tags:
+  - recovery
+  parameters:
+    entry_id: drink_workshop_tea
+    work_site: old_workshop
+    tea_stock: workshop_staff_tea

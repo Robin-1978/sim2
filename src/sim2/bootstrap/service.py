@@ -23,6 +23,7 @@ from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .catalog_validation import validate_action_catalogs
+from .content import TARGETS, ContentError, expand_content
 from .template_validation import validate_world_template
 
 
@@ -390,15 +391,18 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
     validation = validate_config(config_dir)
     manifest = validation.get("manifest") or {}
     counts: dict[str, int] = {}
-    for filename, key in CONFIG_COLLECTIONS.items():
-        values = (load_yaml(config_dir, filename, {}) or {}).get(key, [])
-        counts[key] = len(values) if isinstance(values, list) else 0
-    counts["behavior_trees"] += len((load_yaml(config_dir, "core_behavior_trees.yaml", {}) or {}).get("behavior_trees", []) or [])
-    bindings = load_yaml(config_dir, "behavior_trees.yaml", {}).get("behavior_bindings", [])
-    if isinstance(bindings, list) and bindings:
-        counts["behavior_bindings"] = len(bindings)
-    locations = load_yaml(config_dir, "locations.yaml", {}) or {}
-    counts["resources"] = len(locations.get("resources", []) or [])
+    try:
+        for filename, key in CONFIG_COLLECTIONS.items():
+            values = (load_yaml(config_dir, filename, {}) or {}).get(key, [])
+            counts[key] = len(values) if isinstance(values, list) else 0
+        counts["behavior_trees"] += len((load_yaml(config_dir, "core_behavior_trees.yaml", {}) or {}).get("behavior_trees", []) or [])
+        bindings = load_yaml(config_dir, "behavior_trees.yaml", {}).get("behavior_bindings", [])
+        if isinstance(bindings, list) and bindings:
+            counts["behavior_bindings"] = len(bindings)
+        locations = load_yaml(config_dir, "locations.yaml", {}) or {}
+        counts["resources"] = len(locations.get("resources", []) or [])
+    except ContentError:
+        counts = {}  # The validation report identifies the broken source.
     return {
         "valid": validation["valid"],
         "errors": validation["errors"],
@@ -437,7 +441,7 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
         "properties": dict(world_state.get("properties", {}) or {}),
         "setting": {key: value for key, value in setting.items() if key not in {"name", "premise", "genre", "locale", "public_history", "secrets", "calendar", "world_clock", "ui_text", "ui"}},
         "initial_state": {key: value for key, value in world_state.items() if key != "properties"},
-        "package": {key: value for key, value in manifest.items() if key not in {"config_version", "world_id", "name", "time_unit", "start_world_minute", "random_seed", "files"}},
+        "package": {key: value for key, value in manifest.items() if key not in {"config_version", "world_id", "name", "time_unit", "start_world_minute", "random_seed", "files", "content"}},
     }
     for key in ("public_history", "secrets", "calendar", "world_clock", "ui_text", "ui"):
         if key in setting:
@@ -478,9 +482,18 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
 
 def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
     path = config_dir / name
-    if not path.exists():
-        return default
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or default
+    body = (yaml.safe_load(path.read_text(encoding="utf-8")) or default) if path.exists() else default
+    if name in TARGETS:
+        manifest = load_yaml(config_dir, "manifest.yaml", {})
+        has_sources = isinstance(body, dict) and (
+            "includes" in body or name == "actions.yaml" and ("action_defaults" in body or "variant_includes" in body)
+            or name == "rules.yaml" and "placements" in body
+        )
+        if isinstance(manifest, dict) and ("content" in manifest or has_sources):
+            if not isinstance(body, dict):
+                raise ContentError(f"{name} must contain an object")
+            return expand_content(config_dir, name, dict(body), manifest)
+    return body
 
 
 def _package_behavior_definitions(
@@ -704,6 +717,13 @@ def validate_config(config_dir: Path) -> dict[str, Any]:
     """Validate generic package references before creating a SQLite file."""
 
     config_dir = Path(config_dir).resolve()
+    try:
+        return _validate_config(config_dir)
+    except ContentError as exc:
+        return {"valid": False, "errors": [str(exc)], "manifest": load_yaml(config_dir, "manifest.yaml", {})}
+
+
+def _validate_config(config_dir: Path) -> dict[str, Any]:
     errors: list[str] = []
     manifest = load_yaml(config_dir, "manifest.yaml", {})
     if not isinstance(manifest, dict):

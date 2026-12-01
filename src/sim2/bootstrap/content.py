@@ -1,0 +1,334 @@
+"""Compile optional authoring tables into the ordinary world package definitions."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from string import Formatter
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+
+
+class ContentError(ValueError):
+    """A package source could not be compiled."""
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+Identifier = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+Label = Annotated[str, Field(min_length=1)]
+
+
+class Sources(Source):
+    retail: list[str] = []
+
+
+class Receipt(Source):
+    event: Label
+    summary: Label
+    data: dict[str, Any] = {}
+
+
+class Product(Source):
+    id: Identifier
+    label: Label
+    item: Identifier
+    stock: Identifier
+    price: PositiveInt | Annotated[str, Field(pattern=r"^world\.[A-Za-z_][A-Za-z0-9_]*$")]
+    pack: PositiveInt = 1
+    max_quantity: PositiveInt | None = None
+    quantity_label: Label | None = None
+    tags: list[str] = ["trade"]
+    version: PositiveInt = 1
+    receipt: Receipt | None = None
+
+    @model_validator(mode="after")
+    def check_quantity(self):
+        if self.max_quantity is not None and self.pack != 1:
+            raise ValueError("pack and max_quantity describe different sale units")
+        if self.quantity_label and self.max_quantity is None:
+            raise ValueError("quantity_label requires max_quantity")
+        return self
+
+
+class Shop(Source):
+    account: Identifier
+    products: list[Product]
+
+
+class Retail(Source):
+    currency: Identifier
+    minutes: PositiveInt | None = None
+    purchase_action: Identifier | None = None
+    player_access: bool = False
+    shops: dict[Identifier, Shop]
+
+    @model_validator(mode="after")
+    def check_action(self):
+        if (self.minutes is None) == (self.purchase_action is None):
+            raise ValueError("choose purchase_action for a shared Action or minutes for individual Actions")
+        return self
+
+
+def _purchase_action(product: Product, retail: Retail, shop: Shop, location: str) -> dict:
+    action = {
+        "id": product.id, "version": product.version, "verb": "trade", "description": product.label,
+        "kind": "atomic", "executor": "effect_pipeline", "interrupt_policy": "cancel", "interaction_policy": "allow",
+        "duration": {"minutes": retail.minutes}, "parameters": {},
+        "success": {"condition": "actor.alive", "result": product.id},
+        "failure": {"condition": "actor.incapacitated", "result": "interrupted"},
+    }
+    if product.max_quantity is not None:
+        action["parameters"] = {"quantity": {"type": "integer", "minimum": 1, "maximum": product.max_quantity}}
+        action["parameter_defaults"] = {"quantity": 1}
+    terms = _purchase_terms(product, retail, shop, location)
+    action.update(preconditions=["actor.alive", *terms["requires"]], costs={"reserve": terms["reserve"]},
+                  effects=terms["effects"])
+    return action
+
+
+def _purchase_terms(product: Product, retail: Retail, shop: Shop, location: str) -> dict:
+    currency, stock = retail.currency, product.stock
+    if currency == stock:
+        raise ValueError(f"{product.id}: currency and stock need distinct reservation keys")
+    checks = [f"actor.state.location_id == '{location}'"]
+    units, price, delivery = product.pack, product.price, product.pack
+    if product.max_quantity is not None:
+        units = "context.args.quantity"
+        price = f"{price} * {units}"
+        delivery = f"reserved.{stock}"
+        checks.append("context.args.quantity >= 1")
+        if retail.purchase_action:
+            checks.append(f"context.args.quantity <= {product.max_quantity}")
+    elif retail.purchase_action:
+        checks.append("context.args.quantity == 1")
+    checks.extend([f"actor.inventory.{currency} >= {price}", f"world.{stock} >= {units}"])
+    reserve = {currency: {"scope": "agent", "formula": str(price)}, stock: {"scope": "world", "formula": str(units)}}
+    effects = [
+        {"type": "inventory_add", "item": product.item, "quantity": delivery},
+        {"type": "resource_transfer", "source_item": currency, "resource_id": shop.account, "quantity": "reserved"},
+    ]
+    if product.receipt:
+        effects.append({"type": "public_event", **product.receipt.model_dump()})
+    return {"result": product.id, "requires": checks, "reserve": reserve, "effects": effects}
+
+
+def _purchase_binding(product: Product, location: str, purchase_action: str | None) -> dict:
+    binding = {
+        "id": product.id, "version": product.version, "agent_label": product.label, "summary": product.label,
+        "at": location, "goal_tags": product.tags, "cooldown_minutes": 0, "inherit_action_conditions": True,
+    }
+    if product.max_quantity is not None:
+        spec = {"type": "integer"}
+        if product.quantity_label:
+            spec["description"] = product.quantity_label
+        binding.update(agent_parameters={"quantity": spec}, parameter_defaults={"quantity": 1},
+                       parameters={"quantity": "context.quantity"})
+    if purchase_action:
+        binding["action"] = purchase_action
+        binding["parameters"] = {"kind": product.id, "quantity": 1, **binding.get("parameters", {})}
+    return binding
+
+
+def retail_rows(retail: Retail, target: str) -> list:
+    rows = []
+    for location, shop in retail.shops.items():
+        for product in shop.products:
+            if target == "actions":
+                rows.append(_purchase_action(product, retail, shop, location))
+            elif target == "behavior_bindings":
+                rows.append(_purchase_binding(product, location, retail.purchase_action))
+            elif retail.player_access:
+                rows.append(product.id)
+    return rows
+
+
+class Fixture(Source):
+    label: Label
+    item: Identifier
+    position: Identifier
+    capacity: Identifier | None = None
+    idle_when: Label | None = None
+
+
+class Wording(Source):
+    label: Label
+    summary: Label
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        for template in (self.label, self.summary):
+            for _, field, spec, conversion in Formatter().parse(template):
+                if field is not None and (field not in {"item", "slot"} or spec or conversion):
+                    raise ValueError("wording accepts only {item} and {slot}")
+        return self
+
+
+class Layout(Source):
+    catalog: Identifier
+    location: Identifier
+    requires: list[str] = []
+    event: Label
+    item_field: Identifier = "item"
+    slots: dict[Identifier, Label] = Field(min_length=1)
+    items: dict[Identifier, Fixture] = Field(min_length=1)
+    wording: dict[Literal["place", "move", "remove"], Wording]
+    entries: list[dict[str, Any]] = []
+
+    @model_validator(mode="after")
+    def check_layout(self):
+        if len({item.position for item in self.items.values()}) != len(self.items):
+            raise ValueError("each item needs its own position property")
+        if self.item_field in {"operation", "slot", "location_id"}:
+            raise ValueError("item_field collides with placement event fields")
+        if set(self.wording) != {"place", "move", "remove"}:
+            raise ValueError("wording needs place, move and remove")
+        return self
+
+
+def placement_entries(layout: Layout) -> list[dict]:
+    entries = list(layout.entries)
+    for key, item in layout.items.items():
+        position = f"world.{item.position}"
+        operations = [("remove", "")] + [(op, slot) for slot in layout.slots for op in ("place", "move")]
+        for op, slot in operations:
+            checks = [*layout.requires, f"{position} {'==' if op == 'place' else '!='} ''"]
+            if op == "move":
+                checks.append(f"{position} != '{slot}'")
+            if slot:
+                checks.extend(f"world.{other.position} != '{slot}'" for name, other in layout.items.items() if name != key)
+            if op != "place" and item.idle_when:
+                checks.append(item.idle_when)
+            reserve = {}
+            effects = [{"type": "world_property_set", "property": item.position, "value": slot}]
+            if op == "remove":
+                if item.capacity:
+                    reserve[item.capacity] = 1
+                effects.append({"type": "inventory_add", "item": item.item, "quantity": 1})
+            if op == "place":
+                reserve[item.item] = 1
+                if item.capacity:
+                    effects.append({"type": "world_resource_delta", "resource_id": item.capacity, "delta": 1})
+            data = {"location_id": layout.location, layout.item_field: key, "operation": op}
+            if slot:
+                data["slot"] = slot
+            labels = {"item": item.label, "slot": layout.slots.get(slot, "")}
+            wording = layout.wording[op]
+            effects.append({"type": "public_event", "event": layout.event, "data": data,
+                            "summary": wording.summary.format(**labels)})
+            entries.append({"id": "_".join(filter(None, [op, key, slot])), "label": wording.label.format(**labels),
+                            "location": layout.location, "requires": checks, "costs": {"reserve": reserve}, "effects": effects})
+    return entries
+
+
+TARGETS = {"actions.yaml": "actions", "behavior_trees.yaml": "behavior_bindings",
+           "rules.yaml": "rules", "player_template.yaml": "initial_bt_ids"}
+
+
+def _merge_rules(body: dict, fragment: dict) -> None:
+    for key, value in fragment.items():
+        if key == "action_catalogs":
+            if not isinstance(value, dict) or not isinstance(body.setdefault(key, {}), dict):
+                raise ValueError("action_catalogs must be a mapping")
+            for name, entries in value.items():
+                if name in body[key]:
+                    raise ValueError(f"duplicate action catalog {name}")
+                body[key][name] = entries
+        elif key in body:
+            raise ValueError(f"duplicate rule section {key}")
+        else:
+            body[key] = value
+
+
+def _read_fragment(root: Path, source: str, declared: list[str]) -> dict:
+    path = root / source
+    if (Path(source).is_absolute() or ".." in Path(source).parts or source not in declared
+            or not path.resolve().is_relative_to(root.resolve()) or path.suffix != ".yaml"):
+        raise ValueError("expected a declared YAML file inside the package")
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    fragment = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+    if not isinstance(fragment, dict):
+        raise ValueError("expected a mapping")
+    return fragment
+
+
+def _register_variants(body: dict, action_id: str, entries: dict) -> None:
+    matches = [action for action in body.get("actions", []) if action.get("id") == action_id]
+    if len(matches) != 1 or not isinstance(entries, dict) or not entries:
+        raise ValueError(f"expected one declared Action and named variants for {action_id}")
+    variants = matches[0].setdefault("variants", {})
+    if not isinstance(variants, dict) or variants.keys() & entries.keys():
+        raise ValueError(f"invalid or duplicate variants for {action_id}")
+    variants.update(entries)
+
+
+def _merge_fragment(body: dict, target: str, kind: str, fragment: dict) -> None:
+    if kind == "placements":
+        layout = Layout.model_validate(fragment)
+        _merge_rules(body, {"action_catalogs": {layout.catalog: placement_entries(layout)}})
+    elif kind == "rules":
+        _merge_rules(body, fragment)
+    elif kind == "action_variants":
+        for action_id, entries in fragment.items():
+            _register_variants(body, action_id, entries)
+    elif kind == "retail":
+        retail = Retail.model_validate(fragment)
+        if target == "actions" and retail.purchase_action:
+            terms = {}
+            for location, shop in retail.shops.items():
+                for product in shop.products:
+                    if product.id in terms:
+                        raise ValueError(f"duplicate product {product.id}")
+                    terms[product.id] = _purchase_terms(product, retail, shop, location)
+            _register_variants(body, retail.purchase_action, terms)
+            return
+        rows = retail_rows(retail, target)
+        if rows:
+            existing = body.setdefault(target, [])
+            if target == "initial_bt_ids":
+                body[target] = list(dict.fromkeys([*existing, *rows]))
+            else:
+                existing.extend(rows)
+    else:
+        if set(fragment) != {target} or not isinstance(fragment[target], list):
+            raise ValueError(f"expected a {target} list")
+        if not all(isinstance(row, dict) for row in fragment[target]):
+            raise ValueError(f"each {target} entry must be a mapping")
+        body.setdefault(target, []).extend(fragment[target])
+
+
+def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
+    target = TARGETS[name]
+    source = "manifest.yaml"
+    try:
+        sources = Sources.model_validate(manifest.get("content", {}))
+        source = name
+        groups = {}
+        if target in {"actions", "behavior_bindings", "rules"}:
+            groups[target] = body.pop("includes", [])
+        if target == "actions":
+            groups["action_variants"] = body.pop("variant_includes", [])
+        if target == "rules":
+            groups["placements"] = body.pop("placements", [])
+        else:
+            groups["retail"] = sources.retail
+        for kind, paths in groups.items():
+            source = name
+            if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+                raise ValueError(f"{kind} sources must be a list of file paths")
+            for source in paths:
+                fragment = _read_fragment(root, source, manifest.get("files", []))
+                _merge_fragment(body, target, kind, fragment)
+        if target == "actions" and "action_defaults" in body:
+            source = name
+            defaults = body.pop("action_defaults")
+            allowed = {"kind", "executor", "interrupt_policy", "interaction_policy"}
+            if not isinstance(defaults, dict) or defaults.keys() - allowed:
+                raise ValueError(f"action_defaults accepts only {', '.join(sorted(allowed))}")
+            body["actions"] = [defaults | row for row in body.get("actions", [])]
+    except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise ContentError(f"{source}: {exc}") from exc
+    return body

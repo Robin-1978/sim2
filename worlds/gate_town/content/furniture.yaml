@@ -1,0 +1,49 @@
+catalog: inn_furnishings
+location: south_inn
+event: town.inn_furniture_changed
+item_field: furniture
+requires: ["actor.role == 'player'", world.inn_open == 1]
+slots: {door: 门旁, hall: 厅侧, window: 窗边, counter: 内柜}
+wording:
+  place: {label: '把{item}摆到{slot}', summary: '{item}已摆到{slot}。'}
+  move: {label: '把{item}移到{slot}', summary: '{item}移到了{slot}。'}
+  remove: {label: '收回{item}到行囊', summary: '{item}已收回行囊。'}
+items:
+  bench: {label: 木长凳, item: inn_bench, position: inn_bench_position, capacity: inn_day_seats, idle_when: world.inn_day_seats == 2}
+  locker: {label: 带锁货柜, item: inn_locker, position: inn_locker_position, capacity: inn_lockers, idle_when: world.inn_lockers == 1}
+  wash: {label: 布帘洗漱台, item: inn_washstand, position: inn_wash_position, capacity: inn_wash_slot, idle_when: world.inn_wash_slot == 1}
+  lamp: {label: 木纹灯牌, item: inn_lantern, position: inn_lamp_position}
+  urn: {label: 保温茶桶, item: thermal_urn, position: inn_urn_position}
+entries:
+  - id: buy_bench
+    label: 从店账付 30 分领宋桥的现成长凳
+    location: south_inn
+    requires:
+    - actor.role == 'player'
+    - world.inn_open == 1
+    - world.inn_bench_offer == 1
+    - world.inn_bench_position == ''
+    - actor.inventory.inn_bench == 0
+    costs:
+      reserve:
+        holding_inn_cash: 30
+        inn_bench_offer: 1
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - type: world_resource_delta
+      resource_id: workshop_cash
+      delta: 30
+    - type: inventory_add
+      item: inn_bench
+      quantity: 1
+    - type: public_event
+      event: town.inn_furniture_paid
+      summary: 宋桥结收 30 分，把一件实物长凳送入东家行囊。
+      data:
+        location_id: south_inn
+        paid: 30
+        furniture: bench
+    summary: 柜台一笔歇脚水营业款可以支付长凳。到手后选择空格安装。

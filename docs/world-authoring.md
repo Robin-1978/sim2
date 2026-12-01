@@ -19,6 +19,82 @@ source checkout. Additional bundled worlds use sibling packages under `worlds/`;
 `--world <id>` selects one, while `--config <path>` initializes a reviewed local
 package.
 
+## Authoring actions and behavior trees in a larger package
+
+An Action defines one operation, its preconditions, reservations and settlement.
+A behavior tree calls Actions or other trees. For example, Gate Town's cloth
+purchase tree calls `travel_to(location_id=stone_bay)` followed by the shared
+`buy_goods(kind=buy_cloth, quantity=…)` Action. The shop Action checks the
+arrival location and locks the stock and price when the order starts.
+
+Start at `actions.yaml` for basic Actions and its `includes` list for
+domain-specific Actions. Start at `behavior_trees.yaml` for sequences and
+their compact travel-and-act bindings. An included Action or binding file has
+one collection, named `actions` or `behavior_bindings`. Each path is relative
+to the package root and must appear in `manifest.yaml` under `files`.
+`action_defaults` can supply `kind`, `executor`, `interrupt_policy` and
+`interaction_policy`. An explicit field on an Action takes precedence.
+A binding with `inherit_action_conditions: true` derives its departure checks
+from its Action. The Action checks the full conditions again on arrival.
+
+For a shop that buys from world stock using the player's currency, register a
+retail table once in the manifest, for example
+`content: {retail: [content/retail.yaml]}`. In that file a shop is keyed by
+its location and declares its receiving account. Each product registers a kind on the
+named purchase Action and supplies a travel-and-purchase binding. Enabling
+`player_access` adds its player menu entry. The behavior collection declares `binding_travel_action`
+for the route. This example uses existing inventory and world resource IDs.
+
+```yaml
+currency: coin
+purchase_action: buy_goods
+player_access: true
+shops:
+  reed_bank:
+    account: reed_cash
+    products:
+    - {id: buy_reed_grain, label: 从芦岸购两袋谷, item: grain, stock: reed_grain, price: 70, pack: 2}
+```
+
+Declare the shared `buy_goods` Action in `actions.yaml` with the literal
+`kind` parameter, an integer `quantity` defaulting to 1, the base alive
+condition, duration and outcomes. A package using the earlier individual
+Action form can still supply `minutes` in its retail table.
+
+Here 70 buys the entire two-bag pack. For orders with a selectable number of
+units, set `max_quantity` and use a per-unit `price` such as
+`world.bay_cloth_price`. A `receipt` can declare a public event, its summary
+and data. Delivery and payment settle from the original reservation.
+New goods also need their stock and receiving account to exist in the world.
+
+Use `variant_includes` in `actions.yaml` to attach world-specific kinds to
+declared Actions. Each included file maps Action IDs to named kinds. The
+package rejects a missing base Action or a duplicate kind. A kind can declare
+`requires`, `reserve`, `effects`, `result`, `interrupt_if` and a positive
+integer `minutes` override. For Gate Town, the `drink`, `eat` and `medicine`
+choices all bind one `use_item` Action. Their kinds consume different carried
+items and change hydration, satiety or integrity. Buying at a counter also
+involves a payer and a payee and uses its own settlement contract.
+
+NPCs choose from projected executable behaviors. A shared Action can therefore
+have several labeled BT choices with different entry conditions or audiences.
+A God structural review can page a large list of registered kinds with
+`inspect_definition(name=..., variant_offset=...)` or inspect one set of terms
+with `variant=...`.
+
+In `rules.yaml`, `includes` accepts files containing named rule sections.
+Each section or named action catalog has one owner. `placements` accepts
+layout files such as Gate Town's `content/furniture.yaml`. A layout declares
+items, the world properties recording their positions, the available slots
+and the world-authored wording. Adding one slot creates a place and a move
+choice for every item. A fixture can grant one unit of capacity on placement
+and require an idle condition for moving or removing it. Special purchases
+can use explicit catalog `entries` alongside the generated choices.
+
+Package validation, initialization and save upgrades use the expanded
+definitions. Export to a unified template also expands the tables. A package
+rebuilt from that export contains the full Actions, trees and rules.
+
 ## Authoring commands
 
 ```bash

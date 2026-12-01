@@ -319,3 +319,27 @@ def test_god_view_exposes_a_relevance_scoped_index(tmp_path: Path) -> None:
         assert "<world_action_catalog>" in prompt
     finally:
         platform.close()
+
+
+def test_large_action_kind_catalog_is_bounded_and_late_kinds_are_discoverable(tmp_path):
+    context = _context(1)
+    action = context["world_index"]["actions"][0]
+    kinds = [f"offer_{i:04}" for i in range(1000)]
+    action["kinds"] = kinds
+    text = render_context(context, "Review.", max_chars=UNLIMITED)
+    assert "1000 total" in text and kinds[7] in text and kinds[8] not in text
+    platform = Platform(create_instance(WORLD, "many-kinds", tmp_path))
+    try:
+        with platform.store.transaction():
+            platform.store.repositories.entities.put_definition("action_def", "market", {
+                "id": "market", "agent_label": "Market", "variants": {key: {"result": key} for key in kinds},
+            })
+        executor = AgentToolExecutor(platform, role="god", actor_id="god")
+        page = executor.execute("inspect_definition", {"name": "Market", "variant_offset": 992})["definition"]
+        assert page["kinds"] == kinds[992:] and "variants" not in page
+        search = executor.execute("query_world_index", {"cell": "verb", "query": kinds[-1]})
+        assert search["items"][0]["kinds"] == [kinds[-1]]
+        result = executor.execute("inspect_definition", {"name": "Market", "variant": kinds[-1]})
+        assert result["definition"]["success"]["result"] == kinds[-1]
+    finally:
+        platform.close()

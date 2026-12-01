@@ -50,7 +50,7 @@ def build_action_guide(
         return "、".join(f"{n:g} {unit if item == money and unit else items.get(item, item)}"
                         for item, n in bundle.items())
 
-    def select_action(default: str, variant: dict[str, Any] | None) -> str:
+    def select_action(default: str | dict, variant: dict[str, Any] | None) -> str | dict:
         if variant and platform.conditions.evaluate(variant["when"], agent=player, world=world):
             return variant["action"]
         return default
@@ -81,7 +81,7 @@ def build_action_guide(
                 "give": bundle_text(cost), "get": bundle_text(payment),
             })
         if spec.get("purchase") and len(steps) == 1:
-            purchase = definitions.get(select_action(spec["purchase"], spec.get("purchase_variant")), {})
+            purchase = resolve_action_reference(definitions, select_action(spec["purchase"], spec.get("purchase_variant")))
             purchase_price = _bundle(purchase, world, items).get(money)
             purchase_yield = _receives(purchase, world)
             allocated = spec.get("allocate_batch_cost") is True

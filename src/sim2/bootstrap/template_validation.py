@@ -339,8 +339,12 @@ class _TemplateChecks:
                     except ValueError as error:
                         self.errors.append(f"action_guide {behavior_id}: {error}")
             purchase = entry.get("purchase")
-            if purchase is not None and (not isinstance(purchase, str) or purchase not in self.action_ids):
-                self.errors.append(f"action_guide {behavior_id}.purchase needs a known action")
+            if purchase is not None:
+                try:
+                    if not resolve_action_reference(actions_by_id, purchase):
+                        self.errors.append(f"action_guide {behavior_id}.purchase needs a known action")
+                except ValueError as error:
+                    self.errors.append(f"action_guide {behavior_id}.purchase: {error}")
             for field in ("action_variant", "purchase_variant"):
                 variant = entry.get(field)
                 if field not in entry:

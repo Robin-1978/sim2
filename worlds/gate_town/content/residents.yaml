@@ -1,0 +1,848 @@
+resident_conversations:
+  llm_offline_topics: true
+  default:
+    topics:
+      greet:
+        question: 近来过得怎样？
+        lines:
+        - when: actor.need.hydration < 30
+          text: 我得先找水喝。喝完这口，咱们再谈。
+        - when: actor.need.satiety < 25
+          text: 肚子空着，要等吃过东西才接得了活。
+        - text: 今天还有几件活要办。你赶路的话，先看看门有没有开。
+  residents:
+    town_steward:
+      intro: 江遥掌水庭的账。她记得哪笔钱能拿来买饭，也记得哪口井还得留给街坊。
+      topics:
+        field_water:
+          question: 药圃的水怎么安排？
+          lines:
+          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+            text: 是你接的那条支渠，我认得验收单。滤台得先留饮用水，余下的等下一轮就能引去药圃。
+          - text: 井水先留给喝水的人。药圃想少提几趟桶，就得有条够细、也能关得住的支渠。
+    freight_broker:
+      intro: 白砾常把货袋上的麻绳和账页一起看。他替讲信用的人签字，最怕到仓时找不到货。
+      topics:
+        stone_delivery:
+          question: 我的石湾矿单怎么样？
+          lines:
+          - speaker_receipt: {type: town.credit_opened}
+            text: 我替你签过那车担保。以后你在北棚装货，记得把石湾的回执带回来，我好认这笔账。
+          - speaker_receipt: {type: town.ore_delivered, actions: [unload_first_ore, sell_regular_ore, close_credit]}
+            text: 石湾账上有你交过的矿。你下回来北棚，我会先看看过去的回执，再算这一车怎么垫本钱。
+          - text: 矿送到石湾才过我的账。你先跑一趟，把磅单带回来，我们再商量垫本钱的事。
+    workshop_master:
+      intro: 唐真抱着一只从旧车上拆下的木轮。伙计们来借器具时，她总要多问一句打算去哪儿。
+      topics:
+        tools:
+          question: 修具该留给哪件事？
+          lines:
+          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+            text: 你已经给水庭接好了渠。再有修具，我倒想留两件给芦田那条诊所便道，往后送药就少走几步。
+          - text: 缺水就先想支渠。若你天天要往林里跑，把修具整成采集工具也行。你要拿主意，我先把零件给你摊开看。
+    innkeeper:
+      intro: 梁照在驿舍管钥匙和床账。她给赶过夜路的人留灯，也替常住的伙计算一间床能租多久。
+      topics:
+        lodging:
+          question: 南巷的客房还留给谁？
+          lines:
+          - speaker_receipt: {type: town.stay_settled}
+            text: 你接手的第一夜已经结过账。眼下要想的是往后，这间屋继续留给赶路人，还是让夜班的伙计能租一阵子。
+          - text: 先认床票，再领人进屋。外埠客人一晚就走，夜班伙计却每晚都要有地方放下鞋。
+    farmer_heting:
+      intro: 谷地耕户。留住种谷和按季能够浇的水。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 留住种谷和按季能够浇的水。
+    grower_xujie:
+      intro: 药圃管种。按过去的互助给秦医送草药。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 按过去的互助给秦医送草药。
+        people:
+          question: 先把草药留给谁？
+          lines:
+          - when: world.herb_bed_harvests > 0
+            text: 去看田边那排矮茬，我已经剪过了。叶子进了晒药仓，根还留着。等再长一茬，我还去。
+          - when: world.herb_bed_planted == 1
+            text: 新分的根得缓一阵。等冒出叶来，我用渠水浇一遍，只剪叶子，根留着过下一季。
+          - text: 秦医以前给我赊过药。好草药如果在药房缺货时还卖出镇，那张旧账我过不去。
+    water_yequ:
+      intro: 滤台工。把水庭的净水与最低库存照看好。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 把水庭的净水与最低库存照看好。
+        people:
+          question: 为什么一直记井里的数？
+          lines:
+          - text: 江遥按实到水核账。井再浅一点就得留给饮水，不能拿承诺补出一桶水。
+    pump_sutao:
+      intro: 净水泵工。把泵维护好，再攒钱向旧站学手艺。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 把泵维护好，再攒钱向旧站学手艺。
+        people:
+          question: 你和唐真约了什么？
+          lines:
+          - text: 我在攒学费。既然每天要洗滤台，最好也知道坏了怎么修。
+    wood_wuzhi:
+      intro: 松坳采薪工。雨季前留一段可用林道，不把木都砍光。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 雨季前留一段可用林道，不把木都砍光。
+    carrier_ruansheng:
+      intro: 北棚车夫。把承诺的货交清，还能留点力气回家。
+      topics:
+        stone_road:
+          question: 石湾的路好走吗？
+          lines:
+          - speaker_receipt: {type: town.ore_delivered, actions: [unload_first_ore, sell_regular_ore, close_credit]}
+            text: 你的矿单我在北棚账上见过。下回车过石湾那段斜坡，给车尾多绕半圈绳，回空车就轻松了。
+          - text: 出棚往东。头一回推重车，到了石湾坡口停停脚，别跟空车抢路。
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 把承诺的货交清，还能留点力气回家。
+        people:
+          question: 听说你和白砾一起跑货？
+          lines:
+          - text: 以前误了一车，白砾替我拉到石湾。今后接整车，先请账房把工钱和买方款都锁上。
+    miner_guyan:
+      intro: 松坳矿工。顾禾要有能按时领到的工钱。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 顾禾要有能按时领到的工钱。
+        people:
+          question: 你们两兄弟都在矿上？
+          lines:
+          - text: 顾禾还想跟阮生跑一趟石湾。他真要走，我想先教他怎么验货绳。
+    miner_guhe:
+      intro: 矿袋搬运工。攒下能跟阮生去外埠搬货的路费。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: world.resident_moved == 1
+            text: 南巷给我留着固定铺位。晚班扛得累了，天黑前也能躺一会儿。
+          - when: world.town_charter == 3 and world.migration_beds >= 1
+            text: 南巷有长租床，床钱一百二。手头还得留一百二给下趟车，我晚班再合计。
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 攒下能跟阮生去外埠搬货的路费。
+    loader_shiqi:
+      intro: 货场装卸工。在与姚齐竞争时确保计件工资有据可查。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 在与姚齐竞争时确保计件工资有据可查。
+        people:
+          question: 你跟姚齐总来同一班？
+          lines:
+          - text: 我们都想要固定工位。谁来得早都好，装了多少箱才该拿多少钱。
+    yard_yaoqi:
+      intro: 北棚验货员。找一份工时稳定的活。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 找一份工时稳定的活。
+    cook_xunlian:
+      intro: 炊坊主厨。给夜班做得起热饭，愿接有现金保障的委托。
+      topics:
+        shop_book:
+          question: 我离开铺子后，你怎么当班？
+          lines:
+          - when: world.plot_staff_limit >= 0 and world.plot_staff_spent >= world.plot_staff_limit
+            text: 你上次批的备货钱已经用到头了，新的一班等你翻店簿再定。
+          - when: world.plot_meal_floor > 0
+            text: 共食桌留两份，我知道。可卖的够两份，我才能替你交何风的单。
+          - text: 我按店里的授权备货。钱要从钱柜里数出来，上次付谁、付了多少，都记在柜台。
+        handover:
+          question: 交给你的一班，做得怎么样？
+          lines:
+          - when: world.manager_shifts >= 1 and world.public_food > 12
+            text: 水庭清点完了，货款也进了炊坊账。我先收拾灶台，仓里那些饭有人领走才会缺下一轮。你有别的生意就先忙，我在这儿看着火。
+          - when: world.manager_shifts >= 1
+            text: 水庭已经验过我上一炉。仓里又空出地方了，我会核一下料钱和工钱，再决定开不开火。
+          - when: world.farm_managed == 1 and world.public_food > 12
+            text: 水庭现在有饭，咱们晚一点开火。饭做好了久放，连灶前的柴钱也搭进去。
+          - when: world.farm_managed == 1
+            text: 我会先按公仓缺的份数核一下料和工钱。两边都凑齐就开炉，到时我亲自给水庭送去。
+          - text: 你开火时我在旁边帮忙。要是想空出半天办别的事，先留一班料钱，再把炉位交给我。
+        first_basket:
+          question: 那六份预订呢？
+          lines:
+          - speaker_receipt: {type: town.food_delivered, actions: [cook_and_serve_first, serve_first]}
+            text: 我看见首炉收条上写的是你的名字。下一笼我想给夜班留点热的。你还自己开火，还是愿意把灶交我管一班？
+          - text: 那六份饭要留给早班的人。靠河这口灶还空着，长案上的粗瓷碗你可以用。
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 给夜班做得起热饭，愿接有现金保障的委托。
+        people:
+          question: 米照想开自己的摊？
+          lines:
+          - text: 米照已经会收火了。我想先把夜班伙食做稳，再空出一口灶给她试。
+    server_mizhao:
+      intro: 食案配膳。学够火候后摆自己的摊。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 学够火候后摆自己的摊。
+    host_hefeng:
+      intro: 南巷清扫工。合理轮班才有钱租一张长住床。
+      topics:
+        buying:
+          question: 明天的饭你打算在哪家订？
+          lines:
+          - when: world.hefeng_deposit > 0
+            text: 八十分托款已经在你门口。留给夜班的照留，我只拿约好的两份。
+          - when: world.hefeng_buyer == 1 and world.hefeng_misses >= 2
+            text: 我有两回空着手走。可以把饭钱先押下，也可以趁河滩有现饭走另一家。
+          - when: world.hefeng_visit_last >= 0 and world.hefeng_misses > 0
+            text: 我来问过两份，柜上能卖的不够。下次我得想好怎么保住南巷的晚饭。
+          - when: world.hefeng_last_supplier == 'plot'
+            text: 上一趟你铺里的两份饭都进了南巷的柜，我结清了。缺饭时我愿再来问你。
+          - when: world.hefeng_last_supplier == 'river'
+            text: 上一回我去河滩买了现饭。便宜十分，也省得晚归的人饿着。你这边有货，我还会来问。
+          - when: world.hefeng_last_supplier == 'refunded'
+            text: 上回的八十分你全退了，我记着。下次我先问有多少现饭。
+          - text: 南巷柜里饭少了我会来问，店里留给夜班的那几份要另算。
+        first_guests:
+          question: 那两位赶路人怎么样？
+          lines:
+          - speaker_receipt: {type: town.stay_settled}
+            text: 两位都歇过了，你经手的首夜房钱也清了。临街屋腾出来后，我倒想给晚班的伙计留一间长住。
+          - speaker_receipt: {type: town.holding_opened, actions: [open_inn]}
+            text: 你备下的饭水有登记。傍晚有人到了，先看床票，再领过去。屋里还空着时别急着结账。
+          - text: 是芦岸的乔穗和石湾的闻鹭。前一个从渡口来，后一个走驮道。看天色，他们多半赶在入夜前后进门。
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 合理轮班才有钱租一张长住床。
+    clerk_xuwen:
+      intro: 旅床登记员。帮同乡过第一夜，和许芥互相照顾。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 帮同乡过第一夜，和许芥互相照顾。
+    orderly_fenghe:
+      intro: 诊所照护员。给病患找一条更短的路。
+      personal_request:
+        state_property: fenghe_supper_choice
+        when: world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1
+        invitation: 有句话想单独问你
+        prompt: 我今晚留下看床。炉子一熄就没人卖热食了。你自己留得够的话，能匀我一份温饭吗？
+        choices:
+        - {behavior: give_fenghe_supper, label: 匀你一份, detail: 把随身的一份温饭交给冯禾。, unavailable: 身边要有一份温饭。}
+        - {behavior: decline_fenghe_supper, label: 这份饭我得留下, detail: 把饭留作自己的口粮或订单。}
+        outcomes:
+        - {value: 1, reply: 你留的饭我带去值班了。我记得这份人情。}
+        - {value: 2, reply: 我记得你那天说粮有别的用处。你直说就好，我自己再想办法。}
+      topics:
+        window_table:
+          question: 晚班有地方吃饭了吗？
+          lines:
+          - when: world.plot_evening_last >= 0
+            text: 我在你窗边那张桌上吃过，饭钱当场放进柜里。忙到天黑也知道去哪儿歇脚。
+          - when: world.plot_meal_floor > 0
+            text: 听说你给夜班留了两份。傍晚要是还有饭，我带着饭钱来。
+          - text: 值晚班时我倒希望有人留张桌。
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 给病患找一条更短的路。
+        people:
+          question: 你在等哪项公共工程？
+          lines:
+          - speaker_receipt: {type: town.construction, actions: [build_clinic_path]}
+            text: 你铺的路我认得。背着药篓沿田埂走，八分钟就能进诊所。以后药圃有新药，这条路就用得上。
+          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+            text: 你接的支渠已经验收了。等下一轮放水，许芥就不用再一桶桶喂那畦药。送进诊所的路还绕，我还想找宋桥谈谈田埂那一段。
+          - text: 我想修芦田到诊所的路。两端都点头，我愿帮宋桥拉第一车修具。
+    medic_qinyi:
+      intro: 南巷医生。用真正入库的药维持诊所，也想培养帮手。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 用真正入库的药维持诊所，也想培养帮手。
+    grocer_luxian:
+      intro: 早市摊主。让小铺也能在商会里说得上话。
+      topics:
+        greet:
+          question: 陆弦，镇上有什么事？
+          lines:
+          - when: world.opening_expired == 0
+            text: 你刚进门吧？我摊边夹了三张便条。想留在镇里就看荀莲的灶。肯走路，石湾等矿。南巷也有人等着替旅客开门。
+          - text: 先沿街走一圈。水庭是不是还缺饭，北棚有没有空车，问铺里的人比光瞧我这张旧价牌准。
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 让小铺也能在商会里说得上话。
+    carpenter_songqiao:
+      intro: 修棚木匠。自己不被欠工钱，也能有人代班。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 自己不被欠工钱，也能有人代班。
+    accountant_zhengluo:
+      intro: 公账核算员。让应交货、实际验收和应付账单对得上。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 让应交货、实际验收和应付账单对得上。
+    watch_shenmang:
+      intro: 值夜巡守。保护货架与晚归的人，愿作争议的证人。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 保护货架与晚归的人，愿作争议的证人。
+    bank_broker_qiaosui:
+      intro: 芦岸行商。用谷和柴换回芦岸需要的修具与药。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 用谷和柴换回芦岸需要的修具与药。
+    bay_broker_wenlu:
+      intro: 石湾货栈掌柜。愿为准时交货的货主续签。
+      topics:
+        work:
+          question: 今天打算做什么？
+          lines:
+          - when: context.day_phase == 'night'
+            text: 天黑了，能做的都留到下一班。该找地方睡一觉。
+          - text: 愿为准时交货的货主续签。
+        people:
+          question: 石湾为什么要先验货？
+          lines:
+          - text: 我付的货款是真金白银。能把约好的矿按时送到，回来还可以找我续单。
+resident_arrivals:
+  gate_square:
+    reserve: {migration_beds: 1, public_food: 2, water_stock: 4}
+    state: {home_location: south_inn, profession: newcomer}
+    routine: resident_routine
+    inventory: {meal: 2, water: 4}
+  south_inn:
+    reserve: {migration_beds: 1, public_food: 2, water_stock: 4}
+    state: {home_location: south_inn, profession: newcomer}
+    routine: resident_routine
+    inventory: {meal: 2, water: 4}
+resident_routines:
+  groups:
+    daily_1:
+    - drink
+    - eat
+    - stay_at_player_inn
+    - ration_water
+    - ration_meal
+    - seek_water
+    - claim_prepaid_meal
+    - refund_meal
+    - buy_plot_meal
+    - seek_meal
+    - medicine
+    - buy_plot_medicine
+    - seek_medicine
+    - sleep
+    - rest_at_public_shelter
+    - rest
+    daily_2:
+    - drink
+    - eat
+    - stay_at_player_inn
+    - visit_inn_day
+    - ration_water
+    - ration_meal
+    - seek_water
+    - claim_prepaid_meal
+    - refund_meal
+    - buy_plot_meal
+    - seek_meal
+    - medicine
+    - buy_plot_medicine
+    - seek_medicine
+  profiles:
+    town_steward:
+      activities:
+      - group: daily_1
+      - issue_court_shift_meal
+      - refill_relief_fund
+      - buy_relief
+      - call_meeting
+      - charter_commons
+      - charter_trade
+      - charter_housing
+      - release_cistern_water
+      - filter_water
+      - store_cistern_water
+      idle_minutes: 50
+    workshop_master:
+      activities:
+      - group: daily_1
+      - bring_fair_tools
+      - drink_workshop_tea
+      - carry_shop_ore_resume
+      - carry_shop_fuel_resume
+      - carry_shop_ore_return
+      - carry_shop_fuel_return
+      - forge_shift
+      - carry_shop_ore
+      - carry_shop_fuel
+      - repair_gate
+      idle_minutes: 50
+    freight_broker:
+      activities:
+      - group: daily_1
+      - endorse_trade
+      - haul_report_delay
+      - haul_wholesale_resume
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_kitchen_fuel_resume
+      - carry_grain_resume
+      - haul_wholesale_return
+      - carry_ore_return
+      - carry_shop_ore_return
+      - carry_kitchen_fuel_return
+      - carry_grain_return
+      - haul_relay_pickup
+      - haul_relay_drop
+      - haul_small_resume
+      - haul_small_return
+      - haul_wholesale
+      - haul_small
+      - carry_ore
+      - carry_shop_ore
+      - repair_gate
+      - carry_kitchen_fuel
+      - carry_grain
+      idle_minutes: 50
+    innkeeper:
+      activities:
+      - group: daily_1
+      - carry_clinic_water_resume
+      - carry_herbs_resume
+      - carry_clinic_water_return
+      - carry_herbs_return
+      - carry_clinic_water
+      - carry_herbs
+      - cook_shift
+      idle_minutes: 50
+    farmer_heting:
+      activities:
+      - group: daily_1
+      - donate_coop_relief
+      - carry_grain_resume
+      - carry_grain_return
+      - sow_grain
+      - harvest_grain
+      - carry_grain
+      - harvest_herbs
+      idle_minutes: 50
+    grower_xujie:
+      activities:
+      - group: daily_1
+      - bring_fair_herbs
+      - carry_herbs_resume
+      - carry_herbs_return
+      - tend_herb_bed
+      - sow_herb
+      - harvest_herbs
+      - carry_herbs
+      - harvest_grain
+      idle_minutes: 50
+    water_yequ:
+      activities:
+      - group: daily_1
+      - issue_court_shift_meal
+      - carry_court_fuel_resume
+      - carry_kitchen_water_resume
+      - carry_court_fuel_return
+      - carry_kitchen_water_return
+      - filter_water
+      - carry_court_fuel
+      - carry_kitchen_water
+      idle_minutes: 50
+    pump_sutao:
+      activities:
+      - group: daily_1
+      - issue_court_shift_meal
+      - carry_court_fuel_resume
+      - carry_clinic_water_resume
+      - carry_court_fuel_return
+      - carry_clinic_water_return
+      - filter_water
+      - carry_court_fuel
+      - carry_clinic_water
+      idle_minutes: 50
+    wood_wuzhi:
+      activities:
+      - group: daily_2
+      - buy_inn_counter_meal
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - carry_court_fuel_resume
+      - carry_kitchen_fuel_resume
+      - carry_shop_fuel_resume
+      - carry_court_fuel_return
+      - carry_kitchen_fuel_return
+      - carry_shop_fuel_return
+      - chop_fuel
+      - carry_court_fuel
+      - carry_kitchen_fuel
+      - carry_shop_fuel
+      idle_minutes: 50
+    carrier_ruansheng:
+      activities:
+      - drink_shed_tea
+      - group: daily_2
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - haul_report_delay
+      - haul_wholesale_resume
+      - carry_ore_resume
+      - carry_grain_resume
+      - carry_kitchen_fuel_resume
+      - haul_wholesale_return
+      - carry_ore_return
+      - carry_grain_return
+      - carry_kitchen_fuel_return
+      - haul_relay_pickup
+      - haul_relay_drop
+      - haul_small_resume
+      - haul_small_return
+      - haul_wholesale
+      - haul_small
+      - carry_ore
+      - carry_grain
+      - carry_kitchen_fuel
+      idle_minutes: 50
+    miner_guyan:
+      activities:
+      - group: daily_1
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_ore_return
+      - carry_shop_ore_return
+      - mine_shift
+      - carry_ore
+      - carry_shop_ore
+      idle_minutes: 50
+    miner_guhe:
+      activities:
+      - rent_long_bed
+      - lie_down_after_shift
+      - group: daily_1
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_ore_return
+      - carry_shop_ore_return
+      - carry_ore
+      - mine_shift
+      - carry_shop_ore
+      idle_minutes: 50
+    loader_shiqi:
+      activities:
+      - drink_shed_tea
+      - group: daily_1
+      - buy_inn_counter_meal
+      - carry_ore_resume
+      - carry_shop_ore_resume
+      - carry_kitchen_fuel_resume
+      - carry_ore_return
+      - carry_shop_ore_return
+      - carry_kitchen_fuel_return
+      - carry_ore
+      - carry_shop_ore
+      - carry_kitchen_fuel
+      idle_minutes: 50
+    yard_yaoqi:
+      activities:
+      - drink_shed_tea
+      - group: daily_1
+      - buy_inn_counter_meal
+      - carry_shop_ore_resume
+      - carry_ore_resume
+      - carry_shop_ore_return
+      - carry_ore_return
+      - carry_shop_ore
+      - carry_ore
+      - forge_shift
+      idle_minutes: 50
+    cook_xunlian:
+      activities:
+      - group: daily_1
+      - deliver_kitchen_relief
+      - endorse_commons
+      - manage_plot_meal
+      - manage_table_pot
+      - fill_counter_pledge
+      - carry_grain_resume
+      - carry_grain_return
+      - accept_promotion
+      - close_commission
+      - close_commission_small
+      - deliver_commission
+      - carry_commission_food
+      - cook_commission
+      - manage_food
+      - manage_food_small
+      - action: brew_kitchen_tea
+      - cook_game_meat
+      - cook_upgraded_shift
+      - cook_shift
+      - carry_grain
+      idle_minutes: 50
+    server_mizhao:
+      activities:
+      - group: daily_1
+      - carry_grain_resume
+      - carry_kitchen_water_resume
+      - carry_grain_return
+      - carry_kitchen_water_return
+      - cook_commission
+      - carry_grain
+      - carry_kitchen_water
+      - cook_shift
+      - manage_plot_meal
+      - manage_table_pot
+      idle_minutes: 50
+    host_hefeng:
+      activities:
+      - group: daily_1
+      - visit_empty_counter
+      - take_counter_meals
+      - review_supper_supply
+      - {behavior: change_supper_supplier, when: "world.hefeng_last_supplier == 'refunded'"}
+      - pledge_counter_meals
+      - change_supper_supplier
+      - carry_clinic_water_resume
+      - carry_kitchen_water_resume
+      - carry_court_fuel_resume
+      - carry_clinic_water_return
+      - carry_kitchen_water_return
+      - carry_court_fuel_return
+      - restock_inn
+      - carry_clinic_water
+      - carry_kitchen_water
+      - carry_court_fuel
+      idle_minutes: 50
+    clerk_xuwen:
+      activities:
+      - group: daily_2
+      - buy_inn_counter_meal
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - carry_herbs_resume
+      - carry_clinic_water_resume
+      - carry_kitchen_water_resume
+      - carry_herbs_return
+      - carry_clinic_water_return
+      - carry_kitchen_water_return
+      - carry_herbs
+      - carry_clinic_water
+      - carry_kitchen_water
+      idle_minutes: 50
+    orderly_fenghe:
+      activities:
+      - eat_at_plot_table
+      - group: daily_1
+      - endorse_housing
+      - issue_court_shift_meal
+      - carry_herbs_resume
+      - carry_clinic_water_resume
+      - carry_herbs_return
+      - carry_clinic_water_return
+      - carry_herbs
+      - carry_clinic_water
+      - brew_shift
+      - manage_plot_medicine
+      idle_minutes: 50
+    medic_qinyi:
+      activities:
+      - group: daily_1
+      - issue_court_shift_meal
+      - carry_herbs_resume
+      - carry_clinic_water_resume
+      - carry_herbs_return
+      - carry_clinic_water_return
+      - brew_shift
+      - carry_herbs
+      - carry_clinic_water
+      idle_minutes: 50
+    grocer_luxian:
+      activities:
+      - group: daily_2
+      - issue_court_shift_meal
+      - sleep
+      - rest_at_public_shelter
+      - rest
+      - carry_grain_resume
+      - carry_kitchen_fuel_resume
+      - carry_kitchen_water_resume
+      - carry_grain_return
+      - carry_kitchen_fuel_return
+      - carry_kitchen_water_return
+      - carry_grain
+      - carry_kitchen_fuel
+      - carry_kitchen_water
+      idle_minutes: 50
+    carpenter_songqiao:
+      activities:
+      - drink_workshop_tea
+      - group: daily_1
+      - buy_inn_counter_meal
+      - carry_shop_fuel_resume
+      - carry_shop_ore_resume
+      - carry_shop_fuel_return
+      - carry_shop_ore_return
+      - forge_shift
+      - carry_shop_fuel
+      - carry_shop_ore
+      idle_minutes: 50
+    accountant_zhengluo:
+      activities:
+      - group: daily_1
+      - buy_inn_counter_meal
+      - carry_kitchen_water_resume
+      - carry_grain_resume
+      - carry_clinic_water_resume
+      - carry_kitchen_water_return
+      - carry_grain_return
+      - carry_clinic_water_return
+      - carry_kitchen_water
+      - carry_grain
+      - carry_clinic_water
+      idle_minutes: 50
+    watch_shenmang:
+      activities:
+      - group: daily_1
+      - buy_inn_counter_meal
+      - carry_ore_resume
+      - carry_court_fuel_resume
+      - carry_clinic_water_resume
+      - carry_ore_return
+      - carry_court_fuel_return
+      - carry_clinic_water_return
+      - carry_ore
+      - carry_court_fuel
+      - carry_clinic_water
+      idle_minutes: 50
+    bank_broker_qiaosui:
+      activities:
+      - redeem_reed_bed
+      - group: daily_2
+      - rest_at_public_shelter
+      - sleep
+      - rest
+      idle_minutes: 35
+    bay_broker_wenlu:
+      activities:
+      - redeem_bay_bed
+      - group: daily_2
+      - rest_at_public_shelter
+      - sleep
+      - rest
+      - haul_small_resume
+      - haul_small_return
+      - haul_relay_pickup
+      - deliver_bay_tools
+      - return_bay_tools
+      - ship_bay_tools
+      - forge_bay_tools
+      idle_minutes: 35
+    default:
+      activities:
+      - group: daily_1
+      idle_minutes: 50
+  members:
+    town_steward: town_steward
+    workshop_master: workshop_master
+    freight_broker: freight_broker
+    innkeeper: innkeeper
+    farmer_heting: farmer_heting
+    grower_xujie: grower_xujie
+    water_yequ: water_yequ
+    pump_sutao: pump_sutao
+    wood_wuzhi: wood_wuzhi
+    carrier_ruansheng: carrier_ruansheng
+    miner_guyan: miner_guyan
+    miner_guhe: miner_guhe
+    loader_shiqi: loader_shiqi
+    yard_yaoqi: yard_yaoqi
+    cook_xunlian: cook_xunlian
+    server_mizhao: server_mizhao
+    host_hefeng: host_hefeng
+    clerk_xuwen: clerk_xuwen
+    orderly_fenghe: orderly_fenghe
+    medic_qinyi: medic_qinyi
+    grocer_luxian: grocer_luxian
+    carpenter_songqiao: carpenter_songqiao
+    accountant_zhengluo: accountant_zhengluo
+    watch_shenmang: watch_shenmang
+    bank_broker_qiaosui: bank_broker_qiaosui
+    bay_broker_wenlu: bay_broker_wenlu
+  default: default
