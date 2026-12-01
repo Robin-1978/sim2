@@ -251,6 +251,7 @@ class WorldViewMixin:
                     for key, value in (action.get("parameters") or {}).items()
                 },
                 "parameter_defaults": dict(action.get("parameter_defaults") or {}),
+                **({"kinds": list(action["variants"])} if action.get("variants") else {}),
                 "success": [str(item).replace("_", " ") for item in ([action.get("success", {}).get("result")] if isinstance(action.get("success"), dict) else []) if item],
             })
         condition_fields = [

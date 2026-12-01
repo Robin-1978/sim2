@@ -1173,10 +1173,33 @@ costs:
     coin: {formula: '235 - world.holding_farm_cash', scope: agent}
 ```
 
-Reservation formulas read world properties and must yield a positive integer.
-An explicit scope selects the actor's inventory or a shared world stock.
-The platform checks all inputs before debiting them, records what it held at
-Action start, and uses those recorded amounts when releasing a reservation.
+A quote can read world properties and declared numeric Action parameters.
+Use the same Action for different quantities by binding the quantity in the
+calling behavior. For example, a materials order can be written as follows.
+
+```yaml
+parameters: {units: {type: integer, minimum: 1, maximum: 12}}
+parameter_defaults: {units: 1}
+costs:
+  reserve:
+    tokens: {scope: agent, formula: world.unit_price * context.args.units}
+    supply: {scope: world, formula: context.args.units}
+effects:
+  - {type: resource_transfer, source_item: tokens, resource_id: seller, quantity: reserved}
+  - {type: inventory_add, item: material, quantity: reserved.supply}
+  - {type: world_property_delta, property: sales_total, delta: reserved.tokens}
+  - {type: public_event, event: order.filled, data: {paid: reserved.tokens, units: reserved.supply}}
+```
+
+The ledger checks every input before taking any. Each source can fund one
+transfer. A statistic and a receipt can both read its amount. Use a numeric
+world property for a statistic and a registered resource for a receiving
+account. Failure or cancellation returns the original holds. Omit unused
+cost sections. Legacy empty `on_success`, `on_failure` and `refund` are accepted.
+
+Arithmetic allows compact or spaced operators. Use a quoted index for keys
+containing operator characters, such as `world["unit/box"]` or `world["lot-2"]`.
+Names like `world.unit-price` remain valid.
 
 Use `context.args.<name>` in an Action predicate to read a supplied Action
 parameter. In a compact binding with `inherit_action_conditions: true`, the
@@ -1187,8 +1210,7 @@ The Action checks the same stock again when work starts. Ordinary operands such
 as `context.day_phase` keep their normal meaning.
 
 Reservation and attribute formulas share arithmetic, parentheses and the
-functions `min`, `max` and `floor`. A reservation can read numeric world
-properties. A missing or nonnumeric value, division by zero, or an invalid
+functions `min`, `max` and `floor`. A reservation must yield a positive integer. A missing or nonnumeric value, division by zero, or an invalid
 final quantity prevents the reservation. Attribute formulas can read actor,
 target and weapon values and keep their existing zero fallback for division
 by zero. Use predicates for eligibility, including comparisons and membership.

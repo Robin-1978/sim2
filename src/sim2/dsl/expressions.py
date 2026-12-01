@@ -66,14 +66,15 @@ class _Token:
 
 
 # Bare words intentionally allow Unicode, colon and hyphen.  They are data
-# keys/labels from a world package, not Python identifiers.
+# keys/labels from a world package, not Python identifiers. A hyphen before
+# a number or a qualified operand starts subtraction. Quote ambiguous keys.
 _TOKEN_RE = re.compile(
     r"""
     (?P<space>\s+)
     |(?P<string>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')
     |(?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
     |(?P<operator>==|!=|>=|<=|>|<|\+|-|\*|/|\(|\)|\[|\]|,)
-    |(?P<word>[^\s()\[\],=!<>]+)
+    |(?P<word>(?:[^\s()\[\],=!<>+*/-]|-(?!\d|[\w:]+\.|(?:min|max|floor)\s*\()(?=[\w:]))+)
     """,
     re.VERBOSE | re.UNICODE,
 )

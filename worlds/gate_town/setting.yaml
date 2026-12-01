@@ -699,7 +699,7 @@ ui:
       purpose: 两卷能卖给缺布的南巷诊所。留四卷，可以用来给自家驿舍加两张长租床。
       actions: [buy_cloth]
       places: [stone_bay]
-      receipt: 一卷布进了背包。凑够两卷后可查诊所是否收货。
+      receipt: 所购布卷已进背包。凑够两卷后可查诊所是否收货。
       related: [supply_clinic_cloth, build_inn]
     - behavior: buy_tool
       group: shop
@@ -784,7 +784,7 @@ ui:
     buy_meal: 买到一份饭
     buy_medicine: 到诊所买一份基础疗剂 · 65 分
     buy_tool: 向唐真的修具台买一件修具 · 145 分
-    buy_cloth: 在石湾买布卷 · 30 分
+    buy_cloth: 在石湾按卷数买布
     buy_reed_grain: 从芦岸购两袋谷 · 70 分
     buy_reed_fuel: 从芦岸购两束柴 · 40 分
     sow_grain: 播种并灌溉芦田留种谷
@@ -918,7 +918,7 @@ ui:
     buy_meal: 正在炊坊买饭
     buy_medicine: 到诊所买一份基础疗剂 · 65 分
     buy_tool: 向唐真的修具台买一件修具 · 145 分
-    buy_cloth: 在石湾买布卷 · 30 分
+    buy_cloth: 在石湾按卷数买布
     buy_reed_grain: 从芦岸购两袋谷 · 70 分
     buy_reed_fuel: 从芦岸购两束柴 · 40 分
     sow_grain: 播种并灌溉芦田留种谷

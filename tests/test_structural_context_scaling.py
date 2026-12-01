@@ -226,7 +226,8 @@ def test_world_index_is_paged_and_bounded(tmp_path: Path) -> None:
                         "id": f"indexed_action_{index:03d}",
                         "agent_label": f"Indexed Action {index:03d}",
                         "description": "A representative Action.",
-                        "parameters": {"location_id": {"type": "string"}},
+                        "parameters": {"location_id": {"type": "string"}, "kind": "string"},
+                        "variants": {"standard": {}, "express": {}},
                         "effects": [{"type": "location_set"}],
                     },
                 )
@@ -249,6 +250,7 @@ def test_world_index_is_paged_and_bounded(tmp_path: Path) -> None:
         last = query_world_index(platform.store, cell="verb", query="Indexed Action 02", limit=10, offset=0)
         assert 0 < last["total"] <= 10
         assert all("Indexed Action 02" in item["name"] for item in last["items"])
+        assert all(set(item["kinds"]) == {"standard", "express"} for item in last["items"])
         index = build_world_index(platform.store, target_cell="resource")
         assert index["counts"]["verb"] >= 50
         assert index["totals"]["actions"] >= 25

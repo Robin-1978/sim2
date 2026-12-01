@@ -30,7 +30,7 @@ def propose_definition_schema() -> dict[str, Any]:
                     "type": {"type": "string", "enum": ["action", "behavior", "sequence", "selector", "parallel", "condition", "wait"]},
                     "action_id": {"type": "string", "description": "Exact Action name."},
                     "behavior_id": {"type": "string", "description": "Exact behavior name."},
-                    "parameters": {"type": "object", "description": "Pass visible values or context.<parameter> to this call. For a variant Action, set kind to its registered literal."},
+                    "parameters": {"type": "object", "description": "Pass literals or context.<param>. Bind kind to a listed package literal."},
                     "expression": {"type": "string", "description": "Condition predicate."},
                     "minutes": {"type": "integer", "minimum": 1},
                     "children": {"type": "array", "items": {"type": "object"}},
@@ -40,11 +40,12 @@ def propose_definition_schema() -> dict[str, Any]:
         },
         "parameters": {
             "type": "object",
-            "description": "Map parameter names to scalar types.",
+            "description": "Numeric quote inputs may declare minimum and maximum.",
             "additionalProperties": {
                 "oneOf": [
                     {"type": "string", "enum": sorted(SCALAR_PARAMETER_TYPES)},
-                    {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(SCALAR_PARAMETER_TYPES)}}, "required": ["type"]},
+                    {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(SCALAR_PARAMETER_TYPES)},
+                     "minimum": {"type": "number"}, "maximum": {"type": "number"}}, "required": ["type"]},
                 ],
             },
         },
@@ -54,10 +55,10 @@ def propose_definition_schema() -> dict[str, Any]:
         },
         "costs": {
             "type": "object",
-            "description": "costs.reserve maps inputs to quantities, world prices or {formula, scope}. Formulas read world.*; scope is agent/world.",
+            "description": "reserve debits once: {key: {formula, scope: agent/world}}. Read world.* or numeric context.args.*. per_minute: costs.",
         },
-        "preconditions": {"type": "array", "items": {"type": "string"}, "description": "Action predicates can read bound inputs via context.args.<name>."},
-        "effects": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(EFFECT_TYPES)}}, "additionalProperties": True}, "description": "entity_state_set: entity_id,state,value. public_event: event. Bind stock via context.<param>."},
+        "preconditions": {"type": "array", "items": {"type": "string"}, "description": "Read bound inputs via context.args.<name>."},
+        "effects": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(EFFECT_TYPES)}}, "additionalProperties": True}, "description": "entity_state_set: entity_id,state,value. public_event: event,data. Example data: {paid: reserved.coin}."},
         "progress_effects": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(PROGRESS_EFFECT_TYPES)}}, "additionalProperties": True}, "description": "Actor effects applied each minute."},
         "success": {"type": "object", "description": "Action success: {condition?: machine predicate, result: short label}."},
         "failure": {"type": "object", "description": "Action failure: {condition?: machine predicate, result: short label}."},

@@ -5,7 +5,7 @@ from collections import Counter
 from typing import Any, TYPE_CHECKING
 
 from ..world.execution_recipes import execution_recipe
-from ..world.reservation_amounts import reserve_amount, valid_reserve_quantity
+from ..world.reservation_amounts import cost_section_errors, reserve_amount, valid_reserve_quantity
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..persistence.store import WorldStore
@@ -22,7 +22,10 @@ class ResourceLedger:
         # world node only, and ``auto`` preserves the explicit shared-resource
         # convention used by keys such as currency + market stock.
         required: list[tuple[str, float, str]] = []
-        reserve = (action.get("costs", {}).get("reserve", {}) or {}) if isinstance(action.get("costs"), dict) else {}
+        costs = action.get("costs", {})
+        if errors := cost_section_errors(costs):
+            return False, errors[0], []
+        reserve = costs.get("reserve", {})
         if not reserve:
             return True, "", []
         if not isinstance(reserve, dict):
@@ -69,7 +72,8 @@ class ResourceLedger:
                     return False, f"{key} requires {source}", []
             elif isinstance(value, dict) and "formula" in value:
                 world = self.store.repositories.metadata.get("world_properties", {}) or {}
-                amount = reserve_amount(value["formula"], world)
+                arguments = (action.get("parameter_defaults") or {}) | parameters
+                amount = reserve_amount(value["formula"], world, arguments, action.get("parameters"))
                 if amount is None:
                     return False, f"no valid quantity to reserve for {key}", []
                 scope = value.get("scope", "world")

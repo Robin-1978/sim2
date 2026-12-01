@@ -126,6 +126,7 @@ def _action_items(store: Any) -> list[dict[str, Any]]:
             "effects": _effect_types(action)[:8],
             "targets": _effect_targets(store, action),
             "parameters": [str(key) for key in (action.get("parameters") or {}).keys()][:12],
+            **({"kinds": list(action["variants"])} if action.get("variants") else {}),
             "ref": str(action.get("id") or ""),
         })
     return items

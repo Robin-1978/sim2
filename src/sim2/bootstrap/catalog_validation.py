@@ -13,6 +13,7 @@ from typing import Any
 from ..actions.conditions import ConditionEngine
 from ..dsl.expressions import parse_expression, reference_paths
 from ..world.definition_compiler import condition_syntax_error
+from ..world.reservation_amounts import cost_section_errors
 
 
 def _resource_location(resource: dict[str, Any]) -> str:
@@ -98,6 +99,7 @@ def validate_action_catalogs(
                 continue
             seen_ids.add(entry_id)
             entry_owner = f"{owner} entry {entry_id}"
+            errors.extend(f"{entry_owner}.{error}" for error in cost_section_errors(entry.get("costs", {})))
 
             location = str(entry.get("location") or "").strip()
             if catalog_name == "gather" and not location:

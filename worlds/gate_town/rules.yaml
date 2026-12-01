@@ -837,7 +837,7 @@ player_requirement_hints:
   world.water_stock >= 1: 公仓净水已经卖完，可以等滤水工班补货。
   world.water_stock <= 54: 公仓水桶还够用，暂时不开新一班滤水。
   world.workshop_tools >= 1: 唐真的柜台还没有修具可卖，等旧站开炉补货。
-  world.bay_cloth >= 1: 石湾布铺暂无布卷可卖。
+  world.bay_cloth >= context.quantity: 石湾布铺的存货不够这笔订单。
   world.inn_open == 1: 先在南巷开办自家驿舍。
   context.day_phase != 'night': 夜里不开工班，等到清晨再来。
   world.guest_deposits == 2: 等两位外埠客人傍晚到店并核销床票后才能结款。

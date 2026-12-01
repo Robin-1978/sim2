@@ -503,6 +503,9 @@ def test_day_guest_kind_holds_one_seat_and_settles_the_quoted_service(town, kind
         guest = repo.entities.get_agent(actor)
         guest["needs"]["satiety"] = 55
         repo.entities.update_agent(actor, guest)
+        if kind == "tea":
+            price = 43
+            platform._services["tick"].set_world_property("inn_day_tea_price", price)
         for key, value in {"inn_day_open": 1, "inn_day_seats": 1, stock: 1}.items():
             platform._services["tick"].set_world_property(key, value)
     wallet = repo.entities.get_agent(actor)["inventory"]["coin"]
@@ -516,8 +519,53 @@ def test_day_guest_kind_holds_one_seat_and_settles_the_quoted_service(town, kind
     held = repo.metadata.world_properties()
     assert (held["inn_day_seats"], held[stock], held["holding_inn_cash"]) == (0, 0, 0)
     assert repo.entities.get_agent(actor)["inventory"]["coin"] == wallet - price
+    with platform.store.transaction():
+        platform._services["tick"].set_world_property(f"inn_day_{kind}_price", price + 12)
     settled = finish(town, actor)["world_properties"]
     assert (settled["inn_day_seats"], settled[stock], settled["holding_inn_cash"]) == (1, 0, price)
+    assert settled["inn_day_gross"] == price
     receipt, = repo.events.recent_events_by_types(["town.inn_day_service"])
     assert (receipt["service"], receipt["paid"], receipt["actor_id"]) == (result, price, actor)
     assert cash_total(town) == 20000
+
+
+def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
+    from sim2.api.text import TextWorldSession
+
+    platform = town.platform
+    repo = platform.store.repositories
+    session = TextWorldSession(platform, player_id=PLAYER)
+    with platform.store.transaction():
+        actor = repo.entities.get_agent(PLAYER)
+        actor["initial_state"]["location_id"] = "stone_bay"
+        repo.entities.update_agent(PLAYER, actor)
+        platform._services["tick"].set_world_property("bay_cloth_price", 13)
+    before = repo.metadata.world_properties()
+    inventory = dict(repo.entities.get_agent(PLAYER)["inventory"])
+    for invalid in (0, -1, 25, "three"):
+        rejected = town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:buy_cloth",
+                                    "parameters": {"quantity": invalid}})
+        assert rejected["status"] == "rejected", rejected
+    for cancel in (True, False):
+        assert session.execute("do behavior:buy_cloth quantity=3").startswith("status=accepted")
+        platform.step()
+        held = repo.entities.get_agent(PLAYER)
+        assert held["inventory"]["coin"] == inventory["coin"] - 39
+        assert repo.metadata.world_properties()["bay_cloth"] == before["bay_cloth"] - 3
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property("bay_cloth_price", 90)
+        if cancel:
+            platform.interrupt_behavior(PLAYER, "cancel order")
+            assert repo.entities.get_agent(PLAYER)["inventory"] == inventory
+            assert repo.metadata.world_properties()["bay_cloth"] == before["bay_cloth"]
+            assert repo.metadata.world_properties()["bay_cash"] == before["bay_cash"]
+            assert not repo.events.recent_events_by_types(["town.cloth_purchased"])
+            with platform.store.transaction():
+                platform._services["tick"].set_world_property("bay_cloth_price", 13)
+        else:
+            session.execute("wait 5")
+            assert repo.entities.get_agent(PLAYER)["inventory"]["cloth"] == inventory.get("cloth", 0) + 3
+            assert repo.metadata.world_properties()["bay_cash"] == before["bay_cash"] + 39
+            receipt, = repo.events.recent_events_by_types(["town.cloth_purchased"])
+            assert (receipt["units"], receipt["paid"]) == (3, 39)
+        assert cash_total(town) == 20000

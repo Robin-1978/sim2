@@ -109,11 +109,10 @@ def world_template_schema() -> dict[str, Any]:
                 "properties": {
                     "reserve": {"type": "object"},
                     "per_minute": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
-                    "on_success": {"type": "object"},
-                    "on_failure": {"type": "object"},
-                    "refund": {"type": "object"},
+                    "on_success": {"type": "object", "maxProperties": 0},
+                    "on_failure": {"type": "object", "maxProperties": 0},
+                    "refund": {"type": "object", "maxProperties": 0},
                 },
-                "required": ["reserve", "per_minute", "on_success", "on_failure", "refund"],
                 "additionalProperties": False,
             },
             "effects": {
@@ -126,9 +125,9 @@ def world_template_schema() -> dict[str, Any]:
                         "state": {"type": "string"},
                         "need": {"type": "string"},
                         "property": {"type": "string"},
-                        "delta": {"type": "number"},
+                        "delta": {"anyOf": [{"type": "number"}, {"type": "string", "pattern": r"^reserved\..+"}]},
                         "item": {"type": "string"},
-                        "quantity": {"anyOf": [{"type": "number"}, {"type": "string", "pattern": "^context\\."}]},
+                        "quantity": {"anyOf": [{"type": "number"}, {"type": "string", "pattern": r"^(reserved$|(context|reserved)\..+)"}]},
                         "location_id": {"type": "string"},
                         "entity_id": {"type": "string"},
                         "value": {},
@@ -150,7 +149,7 @@ def world_template_schema() -> dict[str, Any]:
                 "additionalProperties": True,
             },
         },
-        "required": ["id", "description", "parameters", "preconditions", "duration", "costs", "success", "failure"],
+        "required": ["id", "description", "parameters", "preconditions", "duration", "success", "failure"],
         "additionalProperties": True,
     }
     behavior = {

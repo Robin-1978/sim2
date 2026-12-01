@@ -695,3 +695,52 @@ def test_invalid_intermediate_price_cannot_reserve_even_one_item(tmp_path: Path)
         assert not state["initial_state"].get("active_behavior_id")
         assert state["inventory"]["wood"] == 2
         assert repo.metadata.world_properties()["choir_rep"] != 0.5
+
+
+def test_unsupported_cost_phases_rejected_in_world_and_god_proposal(tmp_path):
+    package = tmp_path / "package"
+    copytree(WORLD, package)
+    rows = read_rows(package, "actions")
+    action = next(row for row in rows if row["id"] == RESCUE)
+    action["costs"] = {"reserve": {}}
+    write_rows(package, "actions", rows)
+    assert validate_config(package)["valid"]
+    with closing(Platform(create_instance(package, "cost-phases", tmp_path))) as platform:
+        for phase in ("on_success", "on_failure", "refund"):
+            action["costs"] = {phase: {"wood": 1}}
+            write_rows(package, "actions", rows)
+            assert any(f"costs.{phase}" in e for e in validate_config(package)["errors"])
+            result = platform.submit_definition_proposal("god", {
+                "definition_type": "action", "name": "Cost phase", "definition": action,
+            })
+            assert result["status"] == "rejected" and f"costs.{phase}" in json.dumps(result)
+
+
+@pytest.mark.parametrize("second_effect, succeeds", [
+    ({"type": "world_property_delta", "property": "supply_spare_plates", "delta": "reserved.wood"}, True),
+    ({"type": "resource_transfer", "resource_id": "wood", "source_item": "wood", "quantity": "reserved"}, False),
+    ({"type": "world_property_delta", "property": "wood", "delta": "reserved.wood"}, False),
+])
+def test_skyfall_settles_one_hold_once_or_refunds_everything(tmp_path, second_effect, succeeds):
+    with closing(Platform(create_instance(WORLD, "order", tmp_path))) as p:
+        repo = p.store.repositories
+        transfer = {"type": "resource_transfer", "source_item": "wood", "resource_id": "wood", "quantity": "reserved"}
+        order = flow_action("resupply", "unused", parameters={"lots": "integer"},
+                            costs={"reserve": {"wood": {"scope": "agent", "formula": "context.args.lots*2"}}},
+                            effects=[transfer, second_effect, {"type": "public_event", "event": "order.filled",
+                                                              "data": {"units": "reserved.wood"}}])
+        install_flow(p, [{**action_node("resupply"), "parameters": {"lots": 2}}], [order])
+        with p.store.transaction():
+            actor = repo.entities.get_agent("hero")
+            actor["inventory"]["wood"] = 6
+            actor["initial_state"]["location_id"] = "windworn_woods"
+            repo.entities.update_agent("hero", actor)
+        before = repo.entities.get_entity("wood")["initial_state"]["quantity"]
+        submit_flow(p)
+        p.step()
+        status, = p.store.connection.execute("SELECT status FROM action_instance WHERE execution_id='control-flow'").fetchone()
+        assert status == ("succeeded" if succeeds else "failed")
+        assert repo.entities.get_agent("hero")["inventory"]["wood"] == (2 if succeeds else 6)
+        assert repo.entities.get_entity("wood")["initial_state"]["quantity"] == before + (4 if succeeds else 0)
+        assert repo.metadata.world_properties()["supply_spare_plates"] == (4 if succeeds else 0)
+        assert [e["units"] for e in repo.events.recent_events_by_types(["order.filled"])] == ([4] if succeeds else [])

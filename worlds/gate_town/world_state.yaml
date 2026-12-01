@@ -162,6 +162,10 @@ world_state:
     inn_day_open: 0
     inn_day_opened: 0
     inn_day_visits: 0
+    inn_day_water_price: 35
+    inn_day_tea_price: 50
+    inn_day_meal_price: 55
+    bay_cloth_price: 30
     inn_day_gross: 0
     inn_day_meals_enabled: 0
     inn_day_water: 0

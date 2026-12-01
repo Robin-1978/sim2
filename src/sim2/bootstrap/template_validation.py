@@ -19,9 +19,9 @@ from ..behavior.plan import compile_behavior_plan, wait_minutes
 from ..world.action_tools import validate_tool_duration
 from ..world.lifecycle import validate_incapacitation_rule
 from ..dsl.expressions import parse_expression, reference_paths
-from ..world.definition_compiler import EFFECT_TYPES, action_conditions, condition_syntax_error, effect_payload_error
+from ..world.definition_compiler import EFFECT_TYPES, action_conditions, condition_syntax_error, effect_payload_error, settlement_reference_errors
 from ..evolution.config import normalize_evolution_config
-from ..world.reservation_amounts import reservation_errors
+from ..world.reservation_amounts import cost_section_errors, reservation_errors
 from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import decode_template_artwork
@@ -577,7 +577,10 @@ class _TemplateChecks:
             errors.append(f"{owner} {error}")
         effect_type = str(effect.get("type") or effect.get("op") or "")
         if effect_type in {"need_delta", "state_delta", "world_property_delta", "relationship_delta"}:
-            if not isinstance(effect.get("delta"), (int, float)):
+            if effect_type == "world_property_delta" and str(effect.get("delta", "")).startswith("reserved."):
+                if effect.get("property") in self.resources or field != "effects":
+                    errors.append(f"{owner} a reserved delta requires an Action statistic; use resource_transfer for stock")
+            elif not isinstance(effect.get("delta"), (int, float)):
                 errors.append(f"{owner} {effect_type} requires numeric delta")
         elif effect_type == "attribute_delta":
             if not isinstance(effect.get("delta"), (int, float)) and not str(effect.get("formula") or "").strip():
@@ -674,6 +677,7 @@ class _TemplateChecks:
                 action_parameters=parameters if isinstance(parameters, dict) else {},
             )
         self._check_action_costs(action)
+        errors.extend(f"action {action.get('id')}.{error}" for error in settlement_reference_errors(action))
         effects = action.get("effects", [])
         if not effects and not str(action.get("executor") or "").strip():
             errors.append(f"action {action.get('id')} requires at least one typed effect")
@@ -753,20 +757,17 @@ class _TemplateChecks:
 
     def _check_action_costs(self, action: dict[str, Any]) -> None:
         errors = self.errors
-        costs = action.get("costs")
-        required_cost_sections = {"reserve", "per_minute", "on_success", "on_failure", "refund"}
-        if not isinstance(costs, dict) or not required_cost_sections <= set(costs):
-            errors.append(f"action {action.get('id')} costs must declare reserve, per_minute, on_success, on_failure and refund")
-        elif any(not isinstance(costs.get(key), dict) for key in required_cost_sections):
-            errors.append(f"action {action.get('id')} cost sections must be objects")
-        else:
+        costs = action.get("costs", {})
+        problems = cost_section_errors(costs)
+        errors.extend(f"action {action.get('id')}.{error}" for error in problems)
+        if not problems:
             for attribute_id in costs.get("per_minute", {}):
                 if attribute_id != "time" and str(attribute_id) not in self.attribute_ids:
                     errors.append(f"action {action.get('id')} cost references undeclared attribute {attribute_id}")
                 value = costs.get("per_minute", {}).get(attribute_id)
                 if isinstance(value, (int, float)) and float(value) < 0:
                     errors.append(f"action {action.get('id')} per-minute cost {attribute_id} must be non-negative; cost_mode controls direction")
-            errors.extend(f"action {action.get('id')}.{error}" for error in reservation_errors(costs["reserve"], action.get("parameters")))
+            errors.extend(f"action {action.get('id')}.{error}" for error in reservation_errors(costs.get("reserve", {}), action.get("parameters")))
             for resource_id in costs.get("reserve", {}):
                 if str(resource_id) in self.attribute_ids:
                     errors.append(f"action {action.get('id')} must put state cost {resource_id} in costs.per_minute, not resource reserve")

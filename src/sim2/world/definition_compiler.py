@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 from ..dsl.expressions import ExpressionSyntaxError, numeric_formula, parse_expression, reference_paths
 from .action_tools import validate_tool_duration
-from .reservation_amounts import reservation_errors
+from .reservation_amounts import cost_section_errors, reservation_errors
 
 
 DEFINITION_TYPES: tuple[str, ...] = (
@@ -126,6 +126,8 @@ def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str 
             return "entity_state_set requires entity_id, state and value"
     if effect_type == "public_event" and not str(effect.get("event") or "").strip():
         return "public_event requires event"
+    if effect_type == "public_event" and "data" in effect and not isinstance(effect["data"], dict):
+        return "public_event.data must be an object"
     if effect_type == "public_event" and "wake" in effect:
         wake = effect["wake"]
         if not isinstance(wake, list) or not all(isinstance(role, str) and role.strip() for role in wake):
@@ -151,6 +153,39 @@ def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str 
     if field == "recipe.effects" and effect_type not in RECIPE_EFFECT_TYPES:
         return f"recipe.effects does not support {effect_type}; declare it on the action"
     return None
+
+
+def settlement_reference_errors(action: dict[str, Any]) -> list[str]:
+    """Check literal hold names after any variant has been bound."""
+    if "variants" in action:
+        return []
+    costs = action.get("costs", {})
+    reserve = costs.get("reserve", {}) if isinstance(costs, dict) else {}
+    effects = action.get("effects", [])
+    if not isinstance(reserve, dict) or not isinstance(effects, list):
+        return []
+    # These reservations acquire their item names from bindings or recipes at runtime.
+    if {"item_parameter", "resource_parameter", "recipe_inputs"} & reserve.keys():
+        return []
+
+    def references(value: Any) -> Iterator[str]:
+        if isinstance(value, str) and value.startswith("reserved."):
+            yield value
+        elif isinstance(value, (list, dict)):
+            for child in value.values() if isinstance(value, dict) else value:
+                yield from references(child)
+
+    errors = []
+    for index, effect in enumerate(effects):
+        if not isinstance(effect, dict):
+            continue
+        kind = effect.get("type") or effect.get("op")
+        field = {"public_event": "data", "inventory_add": "quantity", "world_property_delta": "delta"}.get(kind)
+        if field:
+            for ref in references(effect.get(field)):
+                if ref.removeprefix("reserved.") not in reserve:
+                    errors.append(f"effects[{index}].{field}: {ref} does not name a reserved input")
+    return errors
 
 
 def _validate_effects(definition: dict[str, Any], errors: list[str], *fields: str) -> None:
@@ -267,12 +302,8 @@ def compile_definition_shape(
                     for key, value in shorthand_reserve.items():
                         reserve.setdefault(str(key), 1 if value is True else value)
         costs = definition.get("costs", {})
-        if not isinstance(costs, dict):
-            errors.append("action.costs must be an object")
-        else:
-            for section in ("reserve", "per_minute", "on_success", "on_failure", "refund"):
-                if section in costs and not isinstance(costs[section], dict):
-                    errors.append(f"action.costs.{section} must be an object")
+        errors.extend(f"action.{error}" for error in cost_section_errors(costs))
+        if isinstance(costs, dict):
             reserve = costs.get("reserve", {})
             if isinstance(reserve, dict):
                 errors.extend(f"action.{error}" for error in reservation_errors(reserve, definition.get("parameters")))
@@ -293,6 +324,7 @@ def compile_definition_shape(
             if field in definition and not isinstance(definition[field], list):
                 errors.append(f"action.{field} must be a list")
         _validate_effects(definition, errors, "effects", "progress_effects")
+        errors.extend(settlement_reference_errors(definition))
         _validate_result_contracts(definition, errors)
         parameters = definition.get("parameters")
         for field, predicate in action_conditions(definition):

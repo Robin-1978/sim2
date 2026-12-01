@@ -132,3 +132,36 @@ def test_attribute_formulas_use_the_same_numeric_functions_and_validation():
     assert EffectPipeline._formula(effect["formula"], {"initial_state": {"power": 9}}, {}) == 4
     assert effect_payload_error({**effect, "formula": "world.price + 1"})
     assert EffectPipeline._formula("2 + target.defense / 0", {}, {"defense": 4}) == 2
+
+
+def test_quote_operators_and_bound_quantity():
+    from sim2.world.reservation_amounts import reservation_errors, reserve_amount
+
+    spec = {"units": {"type": "integer", "minimum": 1, "maximum": 4}}
+    world = {"unit-price": 7}
+    formula = 'world.unit-price*context.args.units+2/2-1'
+    for units in range(1, 5):
+        assert reserve_amount(formula, world, {"units": units}, spec) == 7 * units
+    assert reserve_amount(formula, world, {}, spec) is None
+    assert reserve_amount('world["old/key"]+1', {"old/key": 4}) == 5
+    assert reserve_amount("world.price-2", {"price": 6}) == 4
+    assert reserve_amount("world.unit-price-floor(1)", world) == 6
+    assert reserve_amount("world.unit-price-world.discount", {**world, "discount": 2}) == 5
+    for invalid in (0, 5, True, 1.5, "2", None):
+        assert reserve_amount(formula, world, {"units": invalid}, spec) is None
+    reserve = {"coin": {"formula": formula}}
+    assert not reservation_errors(reserve, spec)
+    assert reservation_errors(reserve, {})
+    assert reservation_errors(reserve, {"units": "string"})
+    assert reservation_errors(reserve, {"units": {"type": "integer", "minimum": 4, "maximum": 1}})
+
+
+def test_settlement_receipts_require_a_declared_hold():
+    from sim2.world.definition_compiler import compile_definition_shape
+
+    _, errors = compile_definition_shape("action", "Delivery", {
+        "duration": {"minutes": 1}, "costs": {"reserve": {"wood": 1}},
+        "effects": [{"type": "public_event", "event": "order.filled", "data": {"items": ["reserved.wod"]}}],
+        "success": {"result": "filled"}, "failure": {"result": "cancelled"},
+    })
+    assert errors == ["effects[0].data: reserved.wod does not name a reserved input"]

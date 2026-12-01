@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 from ..dsl.evaluation import UNKNOWN, evaluate_tree
-from ..dsl.expressions import Expression, ExpressionSyntaxError, numeric_formula
+from ..dsl.expressions import Expression, ExpressionSyntaxError, numeric_formula, reference_paths
 
 
 def valid_reserve_quantity(value: Any) -> bool:
@@ -16,8 +16,48 @@ def valid_reserve_quantity(value: Any) -> bool:
         return False
 
 
-def reserve_formula(source: str) -> Expression:
-    return numeric_formula(source, ("world",))
+def _numeric_arg(value: Any, kind: str) -> bool:
+    if type(value) not in (int, float) or kind == "integer" and type(value) is not int:
+        return False
+    return -2**53 <= value <= 2**53
+
+
+def _formula_arg_spec(path: str, declarations: dict[str, Any]) -> dict[str, Any]:
+    name = path.removeprefix("context.args.")
+    raw = declarations.get(name) if isinstance(declarations, dict) else None
+    spec = raw if isinstance(raw, dict) else {"type": raw}
+    kind = spec.get("type")
+    if not path.startswith("context.args.") or "." in name or kind not in ("number", "integer"):
+        raise ExpressionSyntaxError(f"{path} requires a declared numeric Action parameter")
+    for field in ("minimum", "maximum"):
+        if field in spec and not _numeric_arg(spec[field], kind):
+            raise ExpressionSyntaxError(f"parameters.{name}.{field} must be a finite {kind} in the exact numeric range")
+    low, high = spec.get("minimum", -2**53), spec.get("maximum", 2**53)
+    if low > high:
+        raise ExpressionSyntaxError(f"parameters.{name} has inconsistent bounds")
+    return spec
+
+
+def reserve_formula(source: str, declarations: dict[str, Any] | None = None) -> Expression:
+    tree = numeric_formula(source, ("world", "context"))
+    for path in reference_paths(tree):
+        if not path.startswith("world."):
+            _formula_arg_spec(path, declarations or {})
+    return tree
+
+
+def cost_section_errors(costs: Any) -> list[str]:
+    if not isinstance(costs, dict):
+        return ["costs must be an object"]
+    errors = []
+    for section, value in costs.items():
+        if section not in {"reserve", "per_minute", "on_success", "on_failure", "refund"}:
+            errors.append(f"costs.{section} is unknown")
+        elif not isinstance(value, dict):
+            errors.append(f"costs.{section} must be an object")
+        elif value and section in {"on_success", "on_failure", "refund"}:
+            errors.append(f"costs.{section} is unsupported; use reserve and completion effects; failure releases the held inputs")
+    return errors
 
 
 def reservation_errors(reserve: dict[str, Any], parameters: Any) -> list[str]:
@@ -41,7 +81,7 @@ def reservation_errors(reserve: dict[str, Any], parameters: Any) -> list[str]:
             if amount.get("scope", "world") not in ("agent", "world"):
                 errors.append(f"{field}.scope must be agent or world")
             try:
-                reserve_formula(amount["formula"])
+                reserve_formula(amount["formula"], parameters if isinstance(parameters, dict) else {})
             except ExpressionSyntaxError as exc:
                 errors.append(f"{field}: {exc}")
         elif not valid_reserve_quantity(amount) and not (
@@ -51,11 +91,23 @@ def reservation_errors(reserve: dict[str, Any], parameters: Any) -> list[str]:
     return errors
 
 
-def reserve_amount(formula: str, world: dict[str, Any]) -> int | None:
+def reserve_amount(
+    formula: str, world: dict[str, Any], arguments: dict[str, Any] | None = None,
+    declarations: dict[str, Any] | None = None,
+) -> int | None:
+    def resolve(path: str) -> Any:
+        if path.startswith("world."):
+            return world.get(path.removeprefix("world."))
+        name = path.removeprefix("context.args.")
+        spec = _formula_arg_spec(path, declarations or {})
+        value = (arguments or {}).get(name)
+        if _numeric_arg(value, spec["type"]) and spec.get("minimum", -2**53) <= value <= spec.get("maximum", 2**53):
+            return value
+        return UNKNOWN
+
     try:
         result = evaluate_tree(
-            reserve_formula(formula),
-            lambda path: world.get(path.removeprefix("world.")),
+            reserve_formula(formula, declarations), resolve,
             lambda _path, key: world.get(key),
             numeric=True, zero_division=UNKNOWN,
         )

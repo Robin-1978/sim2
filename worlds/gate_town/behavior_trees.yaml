@@ -282,7 +282,7 @@ behavior_trees:
   goal_tags:
   - trade
 - id: visit_inn_day
-  version: 2
+  version: 3
   agent_label: 找一处可付得起的白日服务
   summary: 找一处可付得起的白日服务
   entry_conditions:
@@ -290,8 +290,8 @@ behavior_trees:
   - actor.role != 'player'
   - (context.day_phase == 'dawn' or context.day_phase == 'workday')
   - ((world.inn_day_open == 1 and ((world.inn_day_seats >= 1 and ((world.inn_day_meals >= 1 and actor.inventory.coin >=
-    55 and actor.need.satiety <= 65) or (world.inn_day_tea >= 1 and actor.inventory.coin >= 50 and (actor.need.hydration
-    < 80 or actor.state.stamina <= 82)) or (world.inn_day_water >= 1 and actor.inventory.coin >= 35 and (actor.need.hydration
+    world.inn_day_meal_price and actor.need.satiety <= 65) or (world.inn_day_tea >= 1 and actor.inventory.coin >= world.inn_day_tea_price and (actor.need.hydration
+    < 80 or actor.state.stamina <= 82)) or (world.inn_day_water >= 1 and actor.inventory.coin >= world.inn_day_water_price and (actor.need.hydration
     < 86 or actor.state.stamina <= 90)))) or (world.inn_lockers == 1 and actor.inventory.coin >= 30 and actor.inventory.water
     >= 1 and actor.state.stamina <= 82 and actor.state.profession in ['carrier', 'broker', 'reed_broker', 'bay_broker'])))
     or (world.kitchen_tea >= 1 and actor.inventory.coin >= 45 and (actor.need.hydration < 86 or actor.state.stamina <= 86)))
@@ -302,8 +302,8 @@ behavior_trees:
       children:
       - type: condition
         expression: (world.inn_day_open == 1 and ((world.inn_day_seats >= 1 and ((world.inn_day_meals >= 1 and actor.inventory.coin
-          >= 55 and actor.need.satiety <= 65) or (world.inn_day_tea >= 1 and actor.inventory.coin >= 50 and (actor.need.hydration
-          < 80 or actor.state.stamina <= 82)) or (world.inn_day_water >= 1 and actor.inventory.coin >= 35 and (actor.need.hydration
+          >= world.inn_day_meal_price and actor.need.satiety <= 65) or (world.inn_day_tea >= 1 and actor.inventory.coin >= world.inn_day_tea_price and (actor.need.hydration
+          < 80 or actor.state.stamina <= 82)) or (world.inn_day_water >= 1 and actor.inventory.coin >= world.inn_day_water_price and (actor.need.hydration
           < 86 or actor.state.stamina <= 90)))) or (world.inn_lockers == 1 and actor.inventory.coin >= 30 and actor.inventory.water
           >= 1 and actor.state.stamina <= 82 and actor.state.profession in ['carrier', 'broker', 'reed_broker', 'bay_broker'])))
       - type: action
@@ -848,13 +848,13 @@ behavior_bindings:
   goal_tags:
   - trade
 - id: buy_cloth
-  version: 1
-  agent_label: 在石湾买布卷 · 30 分
-  summary: 在石湾买布卷 · 30 分
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.coin >= 30
-  - world.bay_cloth >= 1
+  version: 2
+  agent_label: 在石湾按卷数买布
+  summary: 在石湾按卷数买布
+  agent_parameters: {quantity: {type: integer, description: 购买卷数（1 至 24），默认一卷}}
+  parameter_defaults: {quantity: 1}
+  parameters: {quantity: context.quantity}
+  inherit_action_conditions: true
   at: stone_bay
   cooldown_minutes: 0
   goal_tags:

@@ -47,9 +47,15 @@ Action 的预览、单步启动、并行启动和结算共享条件投影。日�
 `progress_effects` 每分钟更新行动者的状态、需求、库存、位置或状态标记。
 发布公共事件或改变其他实体应写在 `effects`，在行动成功时结算。
 配方的 `effects` 支持实体状态更新和能力经验凭据，其他结算效果写在执行配方的 Action 上。
-行动成本的 `reserve`、`per_minute`、`on_success`、`on_failure`、`refund`
-均使用映射。例如 `costs: {reserve: {wood: 1}}`。动态提案填错类型时，God 会收到
-具体字段路径，可以在同一轮调用中修正。
+行动可以省略空的成本段。`costs.reserve` 在开工时预扣，`costs.per_minute`
+在每个执行分钟收取属性成本。成功时用 `resource_transfer` 把整笔预扣转到
+目的账户；失败和取消按账本原路退还。旧包可以保留空的 `on_success`、
+`on_failure` 和 `refund`，非空配置会收到具体字段路径的错误。
+
+预扣公式可以读取 `world.*` 和声明为整数或数值的 `context.args.<name>`，
+可通过 `minimum`、`maximum` 限制参数；最终预扣量必须是正整数。
+结算时 `public_event.data` 和普通数值统计的 `world_property_delta.delta`
+可以读取 `reserved.<key>`。库存或账户的转入使用整笔转账，每个来源只能用一次。
 
 ## 行为实例和版本
 

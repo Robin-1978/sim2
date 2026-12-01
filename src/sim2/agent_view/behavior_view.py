@@ -578,6 +578,11 @@ class BehaviorViewMixin:
             }
             if effect_type != "location_set":
                 item = resolved.get("item")
+                quantity = effect.get("quantity")
+                if effect_type == "inventory_add" and isinstance(quantity, str) and quantity.startswith("reserved."):
+                    source = quantity.removeprefix("reserved.")
+                    resolved["quantity"] = sum(hold["amount"] for hold in reservations
+                                               if hold["scope"] == "world" and hold["key"] == source)
                 amount = resolved.get("quantity", resolved.get("amount", 1))
                 if not isinstance(item, str) or not item or item.startswith("context.") or not isinstance(amount, (int, float)):
                     continue

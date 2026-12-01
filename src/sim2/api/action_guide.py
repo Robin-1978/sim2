@@ -9,22 +9,24 @@ from ..world.navigation import route_minutes, travel_minutes_for_distance
 from ..world.reservation_amounts import reserve_amount
 
 
-def _bundle(action: dict[str, Any], world: dict[str, Any], items: dict[str, str]) -> dict[str, float]:
+def _bundle(action: dict[str, Any], world: dict[str, Any], items: dict[str, str] | None = None) -> dict[str, float]:
     bundle = {}
     for item, amount in (action.get("costs", {}).get("reserve") or {}).items():
         if isinstance(amount, str) and amount.startswith("world."):
             amount = world.get(amount.removeprefix("world."))
         elif isinstance(amount, dict) and "formula" in amount:
-            amount = reserve_amount(amount["formula"], world)
-        if item in items and isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0:
+            amount = reserve_amount(amount["formula"], world, action.get("parameter_defaults"), action.get("parameters"))
+        if (items is None or item in items) and isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0:
             bundle[item] = amount
     return bundle
 
 
-def _receives(action: dict[str, Any]) -> dict[str, float]:
+def _receives(action: dict[str, Any], world: dict[str, Any]) -> dict[str, float]:
     bundle: dict[str, float] = {}
     for effect in action.get("effects") or []:
         item, amount = effect.get("item"), effect.get("quantity")
+        if isinstance(amount, str) and amount.startswith("reserved."):
+            amount = _bundle(action, world).get(amount.removeprefix("reserved."))
         if effect.get("type") == "inventory_add" and item and isinstance(amount, (int, float)):
             bundle[item] = bundle.get(item, 0) + amount
     return bundle
@@ -72,7 +74,7 @@ def build_action_guide(
             "time": ready.get(ref, {}).get("time", ""),
         }
         given = [_bundle(step, world, items) for step in steps]
-        taken = [_receives(step) for step in steps]
+        taken = [_receives(step, world) for step in steps]
         for index, (cost, payment) in enumerate(zip(given, taken)):
             row["terms"].append({
                 "place": row["places"][index] if len(steps) > 1 else "",
@@ -81,7 +83,7 @@ def build_action_guide(
         if spec.get("purchase") and len(steps) == 1:
             purchase = definitions.get(select_action(spec["purchase"], spec.get("purchase_variant")), {})
             purchase_price = _bundle(purchase, world, items).get(money)
-            purchase_yield = _receives(purchase)
+            purchase_yield = _receives(purchase, world)
             allocated = spec.get("allocate_batch_cost") is True
             for item, sale_amount in given[0].items():
                 units = purchase_yield.get(item)

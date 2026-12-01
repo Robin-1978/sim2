@@ -678,7 +678,10 @@ class ActivityRuntimeMixin:
                     if isinstance(value, str) and value.startswith("world."):
                         return self.store.repositories.metadata.world_properties().get(value.removeprefix("world."))
                     if isinstance(value, str) and value.startswith("reserved."):
-                        return reserved_quantities.get(value.removeprefix("reserved."), 0)
+                        key = value.removeprefix("reserved.")
+                        if key not in reserved_quantities:
+                            errors.append(f"event data requires a held amount for {value}")
+                        return reserved_quantities.get(key)
                     if isinstance(value, dict):
                         return {key: _resolve_public_value(item) for key, item in value.items()}
                     if isinstance(value, list):
@@ -690,6 +693,8 @@ class ActivityRuntimeMixin:
                     "action_id": action.get("id"),
                     "parameters": parameters,
                 }
+                if errors:
+                    return errors
                 summary = str(effect.get("summary") or "").strip()
                 if summary:
                     payload["summary"] = summary
@@ -706,7 +711,16 @@ class ActivityRuntimeMixin:
                     property_id = self._context.services["tick"].world_property_key(property_id)
                     properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
                     before_value = properties.get(property_id)
-                    value = float(before_value or 0) + float(resolved_effect.get("delta", resolved_effect.get("value", 0)) or 0)
+                    delta = resolved_effect.get("delta", resolved_effect.get("value", 0))
+                    source = effect.get("delta")
+                    if isinstance(source, str) and source.startswith("reserved."):
+                        key = source.removeprefix("reserved.")
+                        if key not in reserved_quantities or type(before_value) not in (float, int):
+                            return [*errors, "a reservation statistic requires a held amount and a numeric property"]
+                        if self.resources._world_resource(property_id) is not None:
+                            return [*errors, "use resource_transfer to credit a reserved amount to stock"]
+                        delta = reserved_quantities[key]
+                    value = float(before_value or 0) + float(delta or 0)
                     if isinstance(resolved_effect.get("minimum"), (int, float)):
                         value = max(float(resolved_effect["minimum"]), value)
                     if isinstance(resolved_effect.get("maximum"), (int, float)):

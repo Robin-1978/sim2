@@ -108,6 +108,8 @@ def _effect_text(action: dict[str, Any], recipe: dict[str, Any] | None = None, p
     parameters = parameters or {}
 
     def resolved(value: Any) -> Any:
+        if isinstance(value, str) and value.startswith("reserved."):
+            return (action.get("costs", {}).get("reserve") or {}).get(value.removeprefix("reserved."), value)
         if isinstance(value, str) and value.startswith("context."):
             return parameters.get(value.removeprefix("context."), value)
         if isinstance(value, str) and value in parameters:
@@ -121,7 +123,7 @@ def _effect_text(action: dict[str, Any], recipe: dict[str, Any] | None = None, p
         elif effect_type == "state_delta":
             impacts.append(f"{_display_item(effect.get('state', 'state')).title()} {float(effect.get('delta', 0)):g}")
         elif effect_type == "inventory_add":
-            impacts.append(f"Inventory +{effect.get('quantity', 1)} {_display_item(resolved(effect.get('item', 'item')))}")
+            impacts.append(f"Inventory +{_display_number(resolved(effect.get('quantity', 1)))} {_display_item(resolved(effect.get('item', 'item')))}")
         elif effect_type in {"inventory_remove", "inventory.consume_item"}:
             impacts.append(f"Inventory -{effect.get('quantity', 1)} {_display_item(resolved(effect.get('item', 'item')))}")
         elif effect_type in {"attribute_delta", "attribute_set"}:
@@ -137,7 +139,7 @@ def _effect_text(action: dict[str, Any], recipe: dict[str, Any] | None = None, p
             impacts.append("Arrive at the selected location")
         elif effect_type == "world_property_delta":
             prop_label = _display_item(effect.get("label") or effect.get("property", "property"))
-            impacts.append(f"{prop_label} changes by {effect.get('delta', effect.get('value', 0))}")
+            impacts.append(f"{prop_label} changes by {_display_number(resolved(effect.get('delta', effect.get('value', 0))))}")
         elif effect_type == "world_property_set":
             prop_label = _display_item(effect.get("label") or effect.get("property", "property"))
             impacts.append(f"{prop_label} becomes {effect.get('value')}")
@@ -154,9 +156,10 @@ def _effect_text(action: dict[str, Any], recipe: dict[str, Any] | None = None, p
                 impacts.append(f"Withdraw {amount:g} {_display_item(item)} from shared stock")
         elif effect_type == "resource_transfer":
             quantity = effect.get("quantity_parameter")
-            amount = _safe_number(resolved(parameters.get(str(quantity))) if quantity else resolved(effect.get("quantity", effect.get("amount", 1))))
-            item = resolved(effect.get("source_item") or effect.get("source_item_parameter") or "item")
-            impacts.append(f"Deposit {amount:g} {_display_item(item)} into shared stock")
+            item = resolved(effect.get("source_resource") or effect.get("source_item") or effect.get("source_item_parameter") or "item")
+            amount = parameters.get(str(quantity)) if quantity else effect.get("quantity", effect.get("amount", 1))
+            amount = resolved(f"reserved.{item}" if amount == "reserved" else amount)
+            impacts.append(f"Deposit {_display_number(amount)} {_display_item(item)} into shared stock")
         elif effect_type == "entity_state_set":
             # The world-property delta and the action title already describe
             # the visible facility change; raw entity/state flags are noise.

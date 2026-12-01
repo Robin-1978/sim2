@@ -334,3 +334,16 @@ def test_world_package_rejects_the_same_malformed_cost_as_a_model_proposal():
     package_errors = validate_world_template(template)["errors"]
     assert any("costs.reserve.coin requires a positive quantity" in error for error in proposal_errors)
     assert any("costs.reserve.coin requires a positive quantity" in error for error in package_errors)
+
+
+def test_named_transfer_requires_its_scoped_hold_and_rejects_duplicate_spending():
+    transfer = {"type": "resource_transfer", "source_item": "tokens", "resource_id": "context.account", "quantity": "reserved"}
+    action = {"costs": {"reserve": {"tokens": {"formula": "3", "scope": "agent"}}}, "effects": [transfer]}
+    errors = []
+    _check_resource_transfers(action, errors)
+    assert not errors
+    _check_resource_transfers({**action, "effects": [transfer, transfer]}, errors)
+    assert "a reservation can only fund one resource_transfer" in errors
+    errors.clear()
+    _check_resource_transfers({**action, "costs": {"reserve": {}}}, errors)
+    assert any("matching scoped reservation" in reason for reason in errors)

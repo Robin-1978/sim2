@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from ..behavior.plan import compile_behavior_plan, wait_minutes
+from ..world.action_variants import bind_action_kind
 from ..world.bindings import iter_behavior_effects
 from ..world.definition_compiler import compile_definition_shape, condition_syntax_error, definition_slug
 from ..world.time import validate_day_phase_duration
@@ -695,12 +696,30 @@ def _check_resource_transfers(definition: dict[str, Any], errors: list[str]) -> 
         errors.append(
             "resource_transfer success condition cannot inspect actor.inventory after reservation; use actor.alive or an observable world/target result"
         )
+    # A named, scoped reservation may be settled in full without a dynamic item selector.
+    dynamic = []
+    spent = set()
+    for effect in resource_transfer_effects:
+        source = effect.get("source_item") or effect.get("source_resource")
+        if not isinstance(source, str) or effect.get("quantity") != "reserved":
+            dynamic.append(effect)
+            continue
+        scope = "world" if "source_resource" in effect else "agent"
+        hold = reserve.get(source)
+        if (not isinstance(hold, dict) or hold.get("scope", "world") != scope
+                or "source_item_parameter" in effect or "quantity_parameter" in effect):
+            errors.append(f"resource_transfer requires a matching scoped reservation for {source}")
+        if (scope, source) in spent:
+            errors.append("a reservation can only fund one resource_transfer")
+        spent.add((scope, source))
+    if not dynamic:
+        return
     item_parameter = reserve.get("item_parameter") if isinstance(reserve, dict) else None
     if not item_parameter:
         errors.append("resource_transfer requires costs.reserve.item_parameter so the transfer is conserved")
     elif not isinstance(definition.get("parameters"), dict) or str(item_parameter) not in definition["parameters"]:
         errors.append(f"resource_transfer item_parameter {item_parameter!r} must be declared in action.parameters")
-    for effect in resource_transfer_effects:
+    for effect in dynamic:
         _check_transfer_effect(definition, reserve, item_parameter, effect, errors)
 
 
@@ -831,6 +850,11 @@ class BehaviorNodeNormalizer:
             parameters = node_copy.get("parameters") if isinstance(node_copy.get("parameters"), dict) else {}
             parameters = self._normalize_action_parameters(resolved, action, parameters)
             node_copy["parameters"] = parameters
+            if "variants" in action:
+                try:
+                    action = bind_action_kind(action, parameters)
+                except ValueError as error:
+                    self.errors.append(f"node {path}: {error}; registered kinds: {', '.join(action['variants'])}")
             self._check_action_parameters(resolved, path, action, parameters)
         node_copy.pop("action", None)
         node_copy.pop("name", None)
