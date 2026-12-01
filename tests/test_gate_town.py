@@ -903,6 +903,32 @@ def test_inn_research_and_two_urns_change_actual_production_and_trade(town: Cont
     assert cash_total(town) == 20000
 
 
+@pytest.mark.parametrize("failed_at", [0, 100])
+def test_failed_resident_schedule_reconsiders_its_branches_after_its_idle_interval(town, failed_at):
+    platform = town.platform
+    actor = "miner_guhe"
+    repo = platform.store.repositories
+    with platform.store.transaction():
+        agent = repo.entities.get_agent(actor)
+        agent["initial_state"]["status"] = "failed"
+        agent["initial_state"]["blocked_behaviors"] = {
+            "resident_routine": {"result": "An earlier shift was denied.", "failed_at": failed_at},
+            "drink": {"result": "A drink was unavailable.", "failed_at": failed_at},
+        }
+        repo.entities.update_agent(actor, agent)
+        repo.metadata.set("world_minute", failed_at + 49)
+
+    def attempt(behavior, *, schedule=False):
+        intent = BehaviorIntent.from_json({"behavior_ref": f"behavior:{behavior}"}, actor_id=actor)
+        return platform.submit_behavior(intent, configured_routine=schedule)
+
+    assert attempt("resident_routine", schedule=True)["failed_check"] == "failed_behavior_blocked"
+    with platform.store.transaction():
+        repo.metadata.set("world_minute", failed_at + 50)
+    assert attempt("drink")["failed_check"] == "failed_behavior_blocked"
+    assert attempt("resident_routine", schedule=True)["status"] == "accepted"
+
+
 def test_gate_town_shares_routines_and_bounds_model_action_context(town: ControlService) -> None:
     store = town.platform.store
     actors = {row["id"]: row for row in store.repositories.entities.list_agents() if row["id"] != PLAYER}

@@ -5,11 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 
-def routine_nodes(config: dict[str, Any], actor_id: str) -> list[dict[str, Any]]:
-    groups = config.get("groups") or {}
+def routine_profile(config: dict[str, Any], actor_id: str) -> dict[str, Any]:
     profiles = config.get("profiles") or {}
     default = config.get("default", "default")
-    profile = profiles.get((config.get("members") or {}).get(actor_id, default)) or {}
+    return profiles.get((config.get("members") or {}).get(actor_id, default)) or {}
+
+
+def routine_nodes(config: dict[str, Any], actor_id: str) -> list[dict[str, Any]]:
+    groups = config.get("groups") or {}
+    profile = routine_profile(config, actor_id)
     children = []
     for part in profile.get("activities", []):
         if isinstance(part, dict) and "action" in part:

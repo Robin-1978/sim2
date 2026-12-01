@@ -281,6 +281,36 @@ def test_accepted_rule_is_registered_and_guards_against_repeats(platform: Platfo
     assert len(platform.rule_compiler.all_rules()) == count + 1
 
 
+def test_denial_with_unsupported_target_cannot_block_unrelated_actions(platform: Platform) -> None:
+    rule = {"id": "grain_receipt", "condition": "world.fog_level >= 0",
+            "effect": {"type": "deny", "target": "public_grain_issue"}}
+    proposal = {"change_type": "rule", "summary": "Require a receipt to issue grain.", "rule": rule}
+    result = platform.submit_world_change("god", proposal)
+    assert result["failed_check"] == "rule_schema"
+    assert "action_names" in result["message"]
+
+    # Reopen the same rule configuration an old executable could have accepted.
+    rules = platform.store.repositories.metadata.rules()
+    rules["world_rules"] = [rule]
+    set_metadata(platform, "rules", rules)
+    compiler = platform._services["api"].new_rule_compiler()
+    context = {"agent": {}, "target": None, "world": {"fog_level": 1}, "context": {}}
+    actions = platform.store.repositories.entities.get_definitions("action_def")
+    first, second = actions[:2]
+    assert compiler.denial(action=first, **context) is None
+    assert compiler.denial(action=second, **context) is None
+    assert platform.store.repositories.metadata.rules()["world_rules"] == [rule]
+
+    explicit = {**rule, "effect": {"type": "deny"}, "action_names": [first["id"]]}
+    assert compiler.validate(explicit) == (True, "")
+    compiler.rules = {"world_rules": [explicit]}
+    assert compiler.denial(action=first, **context)["rule"] == "grain_receipt"
+    assert compiler.denial(action=second, **context) is None
+    # An intentional global denial still covers both actions.
+    compiler.rules = {"world_rules": [{**rule, "effect": "deny"}]}
+    assert all(compiler.denial(action=action, **context) for action in (first, second))
+
+
 @pytest.mark.parametrize(("window", "minutes"), [(None, 1440), (0, 1440), (-5, 1), (90, 90), (10**9, 43200)])
 def test_evaluation_window_is_bounded(platform: Platform, window: int | None, minutes: int) -> None:
     world_minute = int(platform.store.repositories.metadata.get("world_minute", 0))

@@ -78,8 +78,17 @@ class RuleCompiler:
             "raw": dict(rule),
         }
 
-    @staticmethod
-    def _valid_shape(rule: dict[str, Any]) -> bool:
+    @classmethod
+    def _unsupported_denial_target(cls, rule: dict[str, Any]) -> bool:
+        effect = rule.get("effect", rule.get("enforcement"))
+        return isinstance(effect, dict) and "target" in effect and str(effect.get("type")).casefold() in cls._DENY_EFFECTS
+
+    @classmethod
+    def _valid_shape(cls, rule: dict[str, Any]) -> bool:
+        # Older saves may contain a scoped denial that used an unsupported selector.
+        # Exclude it from enforcement so it cannot turn into a global action ban.
+        if cls._unsupported_denial_target(rule):
+            return False
         return bool(str(rule.get("id") or rule.get("name") or "").strip()) and bool(str(rule.get("condition", rule.get("when", ""))).strip()) and bool(rule.get("effect", rule.get("enforcement")))
 
     def validate(self, rule: dict[str, Any]) -> tuple[bool, str]:
@@ -94,6 +103,8 @@ class RuleCompiler:
         effect = rule.get("effect", rule.get("enforcement"))
         if not isinstance(effect, (str, dict)) or (isinstance(effect, str) and not effect.strip()):
             return False, "A rule needs a string or object effect."
+        if self._unsupported_denial_target(rule):
+            return False, "A denial cannot use effect.target. Use rule.behavior_names or rule.action_names with the exact registered names to block."
         normalized = self.compile(rule)
         behavior_selectors = normalized["behavior_ids"] + normalized["behavior_names"]
         action_selectors = list(rule.get("action_names") or normalized["effect"].get("action_names") or [])

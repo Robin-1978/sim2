@@ -16,6 +16,7 @@ from ..actions.pacing import generated_action_unavailable
 from ..actions.catalogs import entry_cost_available, entry_location, entry_requirements, entry_resource_available, resolve_catalog_entry
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..behavior.controllers import controller_mode
+from ..behavior.routines import routine_profile
 from ..behavior.recovery import failure_block_recovered
 from ..intents.models import BehaviorIntent
 from ..world.execution_recipes import recipe_snapshots
@@ -452,6 +453,13 @@ class BehaviorIntentService(PlatformService):
                 "status": "rejected", "message": "The actor already has an active behavior; wait for its result or an interrupt.", "failed_check": "active_behavior", "retryable": False,
             }
         blocked = (state.get("blocked_behaviors") or {}).get(str(submission.behavior_id)) if isinstance(state, dict) else None
+        if isinstance(blocked, dict) and submission.configured_routine and submission.behavior.get("routine_profiled"):
+            # One failed branch of a work schedule must not suspend every other activity.
+            config = self.store.repositories.metadata.rules().get("resident_routines") or {}
+            profile = routine_profile(config, submission.agent["id"])
+            next_round = int(blocked.get("failed_at") or 0) + int(profile.get("idle_minutes", 50))
+            if submission.world_minute >= next_round:
+                return None
         if isinstance(blocked, dict) and not failure_block_recovered(self.store, blocked):
             return {
                 "status": "rejected",

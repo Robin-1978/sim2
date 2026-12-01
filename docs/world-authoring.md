@@ -106,6 +106,11 @@ enable both `god` and `director` when using it. `roles: {}` switches off all
 three. Existing nonempty evolution configurations without `roles` use their
 previous behavior. The switches govern Agent execution and task creation.
 Authored goals, endings, world rules and NPC control use their own configuration.
+Scope a denial with `behavior_names`, `behavior_ids` or `action_names`.
+A denial that omits selectors applies to all actions. The platform rejects
+`effect.target` on a denial because resource authorization uses that field
+for a different purpose. Existing saves keep these malformed rules in their
+history and omit them from enforcement.
 
 ### Time-sensitive decisions
 
@@ -1045,6 +1050,9 @@ A behavior whose last run did not complete is blocked for that actor: its choice
 is not offered (the view says to wait for a configured recovery event) and a
 direct submission is rejected as `failed_behavior_blocked`. The block lifts when
 an event from the recovery list is recorded at a later world minute.
+A scheduled, profiled resident routine can also reconsider its branches after
+the profile's configured `idle_minutes`. The individual activities still run
+their ordinary admission and authorization checks.
 `rules.failure_recovery_events` is that list, written as event types:
 
 ```yaml

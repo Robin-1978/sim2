@@ -31,7 +31,8 @@ def failure_block_recovered(store: Any, block: dict[str, Any] | None) -> bool:
 
     if not isinstance(block, dict):
         return True
-    failed_at = int(block.get("failed_at", -1) or -1)
+    timestamp = block.get("failed_at")
+    failed_at = int(timestamp) if timestamp is not None else -1
     if failed_at < 0:
         return True
     events = failure_recovery_events(store)
