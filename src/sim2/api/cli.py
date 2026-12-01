@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import json
 import logging
+import signal
+import socket
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -21,7 +23,7 @@ from .text import TextWorldSession
 from .http import ControlHTTPServer
 from .instances import InstanceRegistry
 from .map_view import render_topology_map
-from .play_session import play_slot, serve_until_replaced
+from .play_session import play_listener, play_slot, serve_until_replaced
 
 
 def _ensure_player(platform: Platform, player_id: str, origin: str | None, name: str | None) -> None:
@@ -172,7 +174,7 @@ def _add_serve_command(sub: argparse._SubParsersAction[argparse.ArgumentParser])
     play_source.add_argument("--instance-id", help="world instance id under the runtime root")
     play.add_argument("--runtime-root", type=Path, default=Path.home() / ".sim2", help="runtime root containing instances/ and current_instance.json")
     play.add_argument("--host", default="127.0.0.1")
-    play.add_argument("--port", type=int, default=8080)
+    play.add_argument("--port", type=int, help="require this port; by default try 8080, then an available port")
     play.add_argument("--authoring-root", type=Path, help="optional directory containing packages the web editor may open")
     play.add_argument("--operator-token", help="local token for runtime control and instance switching")
     play.add_argument("--no-browser", action="store_true", help="print the URL instead of opening a browser")
@@ -395,7 +397,7 @@ def _run_simulate(args: argparse.Namespace) -> None:
 
 def _run_serve(
     args: argparse.Namespace, *, open_browser: bool = False, upgrade_bundled: bool = False,
-    play_stop: Path | None = None,
+    play_stop: Path | None = None, listener: socket.socket | None = None,
 ) -> None:
     db_path = args.db
     if db_path is None:
@@ -423,21 +425,26 @@ def _run_serve(
     }
     if db_path is None:
         server_kwargs["runtime_root"] = args.runtime_root
+    if listener is not None:
+        server_kwargs["listener"] = listener
+    port = listener.getsockname()[1] if listener is not None else args.port
     server = ControlHTTPServer(
-        (args.host, args.port),
+        (args.host, port),
         db_path,
         **server_kwargs,
     )
-    base_url = f"http://{args.host}:{args.port}"
+    base_url = f"http://{args.host}:{port}"
     if open_browser:
-        import threading
         import webbrowser
 
         browser_host = "127.0.0.1" if str(args.host) in {"0.0.0.0", "::"} else str(args.host)
-        browser_url = f"http://{browser_host}:{args.port}/#owner={server.operator_token}"
+        browser_url = f"http://{browser_host}:{port}/#owner={server.operator_token}"
         # The fragment never reaches the server log and is stripped by the
         # page after it exchanges the one-time owner link for a local session.
         threading.Timer(0.6, lambda: webbrowser.open(browser_url)).start()
+    handle_term = threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+    if handle_term:
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         print(json.dumps({
             "status": "listening",
@@ -453,17 +460,16 @@ def _run_serve(
     except KeyboardInterrupt:
         pass
     finally:
-        server.close_after_serve_forever()
+        try:
+            server.close_after_serve_forever()
+        finally:
+            if handle_term:
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 def _run_play(args: argparse.Namespace) -> None:
-    with play_slot(args.runtime_root) as request:
-        try:
-            _run_serve(args, open_browser=not args.no_browser, upgrade_bundled=True, play_stop=request)
-        except OSError as exc:
-            if exc.errno == errno.EADDRINUSE:
-                raise SystemExit(f"{args.host}:{args.port} is already in use. Choose a free --port.") from exc
-            raise
+    with play_slot(args.runtime_root) as request, play_listener(args.host, args.port) as listener:
+        _run_serve(args, open_browser=not args.no_browser, upgrade_bundled=True, play_stop=request, listener=listener)
 
 
 def _sync_player_template(platform: Platform, args: argparse.Namespace) -> Any:

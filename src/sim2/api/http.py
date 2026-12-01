@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import time
 from collections.abc import Callable
 from threading import RLock, Thread
@@ -240,6 +241,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
         operator_token: str | None = None,
         runtime_provider_factory: Any | None = None,
         runtime_root: Path | None = None,
+        listener: socket.socket | None = None,
     ):
         resolved_db = Path(db_path).expanduser().resolve() if db_path is not None else None
         self._control_lock = RLock()
@@ -285,7 +287,14 @@ class ControlHTTPServer(ThreadingHTTPServer):
         self._dialogue_reply_lock = RLock()
         self._dialogue_threads_lock = RLock()
         self._dialogue_threads: set[Thread] = set()
-        super().__init__(address, _Handler)
+        super().__init__(address, _Handler, bind_and_activate=listener is None)
+        if listener is not None:
+            # The play launcher reserved this socket before opening or upgrading the save.
+            self.socket.close()
+            self.socket = listener
+            self.server_address = listener.getsockname()
+            self.server_name = socket.getfqdn(self.server_address[0])
+            self.server_port = self.server_address[1]
 
     def session_context(self, token: str) -> dict[str, str]:
         """Describe a session without ever exposing the token."""
