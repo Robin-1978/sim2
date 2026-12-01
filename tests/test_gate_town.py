@@ -563,6 +563,33 @@ def test_signal_cannot_stand_in_for_a_generated_enforceable_rule(town):
     assert cash_total(town) == 20000
 
 
+def test_unknown_rule_behavior_offers_registered_names_without_changing_the_rule(town):
+    platform = town.platform
+    rule = {"id": "lease_when_beds_available", "condition": "world.migration_beds == 0",
+            "effect": {"type": "behavior_constraint"}, "behavior_names": ["长租床占床"]}
+    proposal = {"change_type": "rule", "summary": "余床用尽时不能再预订长租床。", "rule": rule}
+    rejected = platform.submit_world_change("god", proposal, origin_role="god")
+    assert rejected["status"] == "rejected" and rejected["failed_check"] == "rule_schema"
+    assert "顾禾自付长租床钱" in rejected["message"]
+    assert rule["id"] not in {item["id"] for item in platform.rule_compiler.all_rules()}
+    rule["behavior_names"] = ["顾禾自付长租床钱"]
+    accepted = platform.submit_world_change("god", proposal, origin_role="god")
+    assert accepted["status"] == "accepted", accepted
+
+
+def test_rule_planning_catalog_shows_behaviors_for_the_actual_objective(town):
+    platform = town.platform
+    metadata = platform.store.repositories.metadata
+    for objective, expected in [("明确长租床的分配、登记与入住办法", "顾禾自付长租床钱"),
+                                ("到石湾验收矿料、交付修具", "把已锁款的矿送到石湾")]:
+        with platform.store.transaction():
+            metadata.set("season_plan", {"target_cell": "rule", "status": "active", "mainline": {"objective": objective}})
+        view = platform.view.build_decision_view("god", role="god")
+        offered = [item["name"] for item in view["world_index"]["behaviors"][:6]]
+        assert expected in offered, offered
+        assert len(view["world_index"]["behaviors"]) <= view["world_index"]["limit"]
+
+
 def test_generated_action_cannot_release_a_paid_cargo_slot(town):
     result = town.platform.submit_definition_proposal("god", {
         "definition_type": "action", "name": "装货时直接增加货位",

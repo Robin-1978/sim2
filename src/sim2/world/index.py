@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..text_features import lexical_tokens
+
 CELL_TYPES: dict[str, tuple[str, ...]] = {
     "place": ("location",),
     "social": ("agent", "faction", "institution"),
@@ -215,7 +217,7 @@ def _recent_changes(store: Any, limit: int = 4) -> list[dict[str, Any]]:
     return changes
 
 
-def build_world_index(store: Any, *, target_cell: str = "", limit: int = 8) -> dict[str, Any]:
+def build_world_index(store: Any, *, target_cell: str = "", limit: int = 8, objective: str = "") -> dict[str, Any]:
     """Build the bounded structural index rendered into the God prompt."""
 
     cap = max(1, min(int(limit), 12))
@@ -226,6 +228,7 @@ def build_world_index(store: Any, *, target_cell: str = "", limit: int = 8) -> d
         if cell in counts:
             counts[cell] += 1
     target = str(target_cell or "").strip().casefold()
+    rule_terms = lexical_tokens(objective) if target == "rule" else set()
     target_items = [item for item in items if not target or item.get("cell") == target]
     target_names = {
         str(item.get("name") or "").casefold()
@@ -242,6 +245,17 @@ def build_world_index(store: Any, *, target_cell: str = "", limit: int = 8) -> d
         return any(name and name in haystack for name in target_names)
 
     def pick(kind: str) -> list[dict[str, Any]]:
+        # A rule governs an existing activity. Those definitions live in the verb cell.
+        if rule_terms and kind in ("behavior", "action"):
+            scores = []
+            for item in items:
+                if item.get("kind") == kind:
+                    score = 2 * len(rule_terms & lexical_tokens(item["name"])) + len(rule_terms & lexical_tokens(item["summary"]))
+                    if score:
+                        scores.append((score, item))
+            if scores:
+                scores.sort(key=lambda pair: (-pair[0], pair[1]["name"], pair[1]["ref"]))
+                return [item for _, item in scores[:cap]]
         candidates = [item for item in items if item.get("kind") == kind and relevant(item)]
         candidates.sort(key=lambda item: (item.get("cell") != target, str(item.get("name") or "")))
         return candidates[:cap]

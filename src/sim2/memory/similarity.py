@@ -16,23 +16,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
 
-
-_STOPWORDS = {
-    "a", "an", "and", "are", "at", "be", "before", "by", "for", "from", "in", "is", "it", "of", "on", "one", "or", "the", "to", "was", "were", "with", "you",
-}
-
-
-def _tokens(text: str) -> set[str]:
-    """Return small multilingual lexical units for the no-model fallback."""
-
-    lowered = text.casefold()
-    tokens = {token for token in re.findall(r"[a-z0-9]+", lowered) if len(token) > 1 and token not in _STOPWORDS}
-    # A character fallback keeps Chinese/Japanese/Korean memory usable when
-    # the optional embedding model is not installed.  Bigrams reduce matches
-    # on isolated common characters while remaining deterministic.
-    cjk = "".join(re.findall(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]", lowered))
-    tokens.update(cjk[index:index + 2] for index in range(max(0, len(cjk) - 1)))
-    return tokens
+from ..text_features import lexical_tokens
 
 
 @dataclass(frozen=True)
@@ -277,7 +261,7 @@ class ExperienceSimilarity:
                     return max(0.0, min(1.0, float(sum(a * b for a, b in zip(vectors[0], vectors[1])))))
             except Exception:
                 pass
-        a, b = _tokens(left), _tokens(right)
+        a, b = lexical_tokens(left), lexical_tokens(right)
         if not a or not b:
             return 0.0
         # Cosine over binary lexical features is less sensitive to a long
@@ -292,7 +276,7 @@ class ExperienceSimilarity:
             return 1.0
         text = self.memory_text(memory)
         semantic = self.score(query, text)
-        query_tokens, memory_tokens = _tokens(query), _tokens(text)
+        query_tokens, memory_tokens = lexical_tokens(query), lexical_tokens(text)
         lexical = len(query_tokens & memory_tokens) / max(1.0, (len(query_tokens) * len(memory_tokens)) ** 0.5) if query_tokens and memory_tokens else 0.0
         return max(semantic, lexical)
 
@@ -356,10 +340,10 @@ class ExperienceSimilarity:
         # and can still win through lexical/importance signals.
         candidate_indices = list(range(len(memories)))
         if self._model and self._method.startswith("embedding_cosine") and len(candidate_indices) > self._embedding_candidate_limit:
-            query_tokens = _tokens(query)
+            query_tokens = lexical_tokens(query)
             scored = []
             for index, memory in enumerate(memories):
-                memory_tokens = _tokens(texts[index])
+                memory_tokens = lexical_tokens(texts[index])
                 lexical = len(query_tokens & memory_tokens) / max(1.0, (len(query_tokens) * len(memory_tokens)) ** 0.5) if query_tokens and memory_tokens else 0.0
                 stable = lexical + 0.08 * float(memory.get("importance", 0.5) or 0) + 0.05 * float(memory.get("salience", 0.5) or 0)
                 scored.append((stable, index))
@@ -371,7 +355,7 @@ class ExperienceSimilarity:
         for index, memory in enumerate(memories):
             text = self.memory_text(memory)
             semantic = semantic_scores.get(index, 0.0) if candidate_scores is not None else self.score(query, text)
-            query_tokens, memory_tokens = _tokens(query), _tokens(text)
+            query_tokens, memory_tokens = lexical_tokens(query), lexical_tokens(text)
             lexical = len(query_tokens & memory_tokens) / max(1.0, (len(query_tokens) * len(memory_tokens)) ** 0.5) if query_tokens and memory_tokens else 0.0
             quality = 0.55 * semantic + 0.20 * lexical
             quality += 0.12 * float(memory.get("importance", 0.5) or 0)

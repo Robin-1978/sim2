@@ -9,6 +9,8 @@ the configured behavior that follows the signal owns that mutation.
 """
 
 import re
+from collections import Counter
+from difflib import get_close_matches
 from typing import Any, Protocol
 
 
@@ -114,7 +116,13 @@ class RuleCompiler:
                 return False, "A resource_access authorization rule needs a scope."
         unknown_behaviors = [value for value in behavior_selectors if not self._known_behavior(value)]
         if unknown_behaviors:
-            return False, f"Unknown behavior follow-up: {', '.join(unknown_behaviors)}."
+            labels = Counter(item["agent_label"] for item in self.known_behaviors if item.get("agent_label"))
+            unique = sorted(label for label, count in labels.items() if count == 1)
+            choices = get_close_matches(unknown_behaviors[0], unique, n=3, cutoff=0.4)
+            hint = " Inspect a registered behavior and copy its exact visible name into rule.behavior_names."
+            if choices:
+                hint += " Related registered behaviors: " + ", ".join(choices) + "."
+            return False, f"Unknown behavior follow-up: {', '.join(unknown_behaviors)}." + hint
         unknown_actions = [value for value in action_selectors if not self._known_action(value)]
         if unknown_actions:
             return False, f"Unknown action follow-up: {', '.join(unknown_actions)}."

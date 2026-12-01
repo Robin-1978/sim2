@@ -255,7 +255,8 @@ class WorldViewMixin:
         # A structural God prompt receives a relevance-scoped index instead of
         # every entity, Action, behavior and rule.  Story and character roles
         # keep their own evidence projections.
-        world_index = build_world_index(self.store, target_cell=target_cell) if role == "god" else {}
+        objective = str((season_plan.get("mainline") or {}).get("objective") or "") if target_cell else ""
+        world_index = build_world_index(self.store, target_cell=target_cell, objective=objective) if role == "god" else {}
         return {
             "context_version": "1",
             "role": role,
