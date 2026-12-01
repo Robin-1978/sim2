@@ -178,7 +178,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "The exact visible Action, behavior tree or rule name."},
-                "kind": {"type": "string", "enum": ["any", "action", "behavior", "rule"]},
+                "kind": {"type": "string", "enum": ["any", "action", "behavior", "intent", "offer", "bt_template", "rule"]},
                 "variant": {"type": "string", "description": "Read one registered Action kind with its settlement terms."},
                 "variant_offset": {"type": "integer", "minimum": 0, "description": "Page through the registered kind names."},
             },
@@ -392,6 +392,8 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                 "location": {"type": "string", "description": "A visible location name."},
                 "state": {"type": "object", "description": "Initial state. A location must include non-empty routes naming existing locations and may include positive route_distances; Platform creates reciprocal route links atomically. For an agent, include role, ultimate_goal, initial_bt_ids, capabilities, needs, inventory, and initial_state with a visible location and status. Platform initializes configured defaults and validates every reference."},
                 "description": {"type": "string"},
+                "interactions": {"type": "array", "items": {"type": "string"},
+                                 "description": "Optional interaction profiles from this world's entity creation catalog."},
             },
             "required": ["entity_type", "name"],
             "additionalProperties": False,

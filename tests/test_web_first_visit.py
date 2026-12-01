@@ -350,7 +350,7 @@ def test_gate_town_phone_explains_trade_and_construction_before_spending(tmp_pat
             pw.expect(purchase).to_contain_text("两卷能卖给缺布的南巷诊所")
             purchase.get_by_role("button", name="买一卷布").click()
             pw.expect(page.locator("#summary-stats")).to_contain_text("570 分", timeout=30000)
-            pw.expect(page.locator("#result-detail")).to_contain_text("一卷布进了背包", timeout=30000)
+            pw.expect(page.locator("#result-detail")).to_contain_text("所购布卷已进背包", timeout=30000)
             purchase.get_by_role("button", name="买一卷布").click()
             pw.expect(page.locator("#summary-stats")).to_contain_text("540 分", timeout=30000)
             purchase.get_by_role("button", name="把石湾的布卖给南巷诊所").click()
@@ -1028,6 +1028,9 @@ def test_world_and_default_portraits_follow_a_resident_and_the_player(tmp_path, 
             assert nearby[0].startswith("/world-art/") and nearby[1:] == [448, 448]
             page.locator("#scene-encounter button").first.click()
             assert portrait("#character-avatar") == nearby
+            page.locator("#character-avatar").evaluate("""avatar => Promise.all(
+                avatar.closest('.character-sheet').getAnimations().map(animation => animation.finished)
+            )""")
             for width in (1366, 390, 320):
                 page.set_viewport_size({"width": width, "height": 844})
                 face = page.locator("#character-avatar").bounding_box()

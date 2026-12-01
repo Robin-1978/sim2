@@ -13,6 +13,7 @@ dependencies = [
   "httpx>=0.27",
   "pydantic>=2.0",
   "PyYAML>=6.0",
+  "jsonschema>=4.18",
   "textual>=1.0",
 ]
 
@@ -31,7 +32,7 @@ include = ["sim2*", "worlds", "worlds.*"]
 exclude = ["artifacts*", "docs*", "examples*", "scripts*", "tests*"]
 
 [tool.setuptools.package-data]
-sim2 = ["world/growth_evidence.yaml", "world_builder/*.yaml", "web/*.html", "web/*.css", "assets/portraits/*.webp", "web/*.js", "web/js/*.js"]
+sim2 = ["world/growth_evidence.yaml", "world/library/*.yaml", "world_builder/*.yaml", "web/*.html", "web/*.css", "assets/portraits/*.webp", "web/*.js", "web/js/*.js"]
 "worlds.starter_village" = ["*.yaml", "prompts/*.yaml"]
 "worlds.three_lanterns_town" = ["*.yaml"]
 "worlds.aster_relay" = ["*.yaml"]
@@ -41,7 +42,7 @@ sim2 = ["world/growth_evidence.yaml", "world_builder/*.yaml", "web/*.html", "web
 "worlds.windward_skyfall" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 "worlds.gate_cities" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 "worlds.gate_cities_sandbox" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
-"worlds.gate_town" = ["*.yaml", "content/*.yaml", "prompts/*.yaml", "assets/*.webp"]
+"worlds.gate_town" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

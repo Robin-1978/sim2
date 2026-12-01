@@ -1,153 +1,69 @@
-# buy_goods 从 content/retail.yaml 注册商品。其余交易种类见 variant_includes。
-variant_includes: [content/trade-kinds.yaml, content/consumables.yaml]
-includes:
-- content/livelihood-actions.yaml
-- content/construction-actions.yaml
-- content/freight-actions.yaml
-- content/lodging-actions.yaml
-- content/commerce-actions.yaml
-- content/town-actions.yaml
-action_defaults: {kind: atomic, executor: effect_pipeline, interrupt_policy: cancel, interaction_policy: allow}
-actions:
-- id: travel_to
-  version: 1
-  verb: move
-  description: 沿小镇的路前往目的地
-  parameters: {location_id: string}
-  preconditions:
-  - actor.alive
-  - route.known
-  - actor.mobile
-  - destination.reachable
-  duration: {mode: route_distance}
-  costs:
-    reserve: {}
-    per_minute: {stamina: 0.1}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - {type: location_set, location_id: context.location_id}
-  success: {condition: actor.alive, result: travel_to}
-  failure: {condition: actor.incapacitated, result: interrupted}
-  requires_destination: true
-  completion: {if_already_at_destination: true}
-- id: rest
-  version: 1
-  verb: rest
-  description: 在安全处歇半小时
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - location.safe
-  - actor.state.stamina < 80
-  duration: {minutes: 30}
-  costs:
-    reserve: {}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - {type: attribute_delta, attribute: stamina, delta: 28}
-  success: {condition: actor.alive, result: rest}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: sleep
-  version: 1
-  verb: rest
-  description: 回登记的住处过夜
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - context.day_phase == 'night'
-  - actor.state.location_id == actor.state.home_location
-  duration: {minutes: 240}
-  costs:
-    reserve: {}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - {type: attribute_delta, attribute: stamina, delta: 56}
-  - {type: attribute_delta, attribute: integrity, delta: 6}
-  success: {condition: actor.alive, result: sleep}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: first_night
-  version: 1
-  verb: rest
-  description: 用临时床票住一夜
-  parameters: {}
-  preconditions:
-  - actor.alive
-  - actor.state.location_id == 'south_inn'
-  - context.day_phase == 'night'
-  - actor.inventory.bed_ticket >= 1
-  duration: {minutes: 240}
-  costs:
-    reserve: {bed_ticket: 1}
-    per_minute: {}
-    on_success: {}
-    on_failure: {}
-    refund: {}
-  effects:
-  - {type: attribute_delta, attribute: stamina, delta: 72}
-  - {type: attribute_delta, attribute: integrity, delta: 8}
-  success: {condition: actor.alive, result: first_night}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: buy_goods
-  version: 1
-  verb: trade
-  description: 按商品报价购买并交货
-  parameters: {kind: {type: string, required: true}, quantity: {type: integer, minimum: 1}}
-  parameter_defaults: {quantity: 1}
-  preconditions: ["actor.alive"]
-  duration: {minutes: 4}
-  costs: {reserve: {}}
-  effects: []
-  success: {condition: actor.alive, result: buy_goods}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: sell_goods
-  version: 1
-  verb: trade
-  description: 向收货方出售随身货物
-  parameters: {kind: {type: string, required: true}}
-  preconditions: [actor.alive, "actor.role == 'player'"]
-  duration: {minutes: 4}
-  costs: {reserve: {}}
-  effects: []
-  success: {condition: actor.alive, result: sell_goods}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: deposit_account
-  version: 1
-  verb: trade
-  description: 向已开设的产业账户存款
-  parameters: {kind: {type: string, required: true}}
-  preconditions: [actor.alive, "actor.role == 'player'"]
-  duration: {minutes: 2}
-  costs: {reserve: {}}
-  effects: []
-  success: {condition: actor.alive, result: deposit_account}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: withdraw_account
-  version: 1
-  verb: trade
-  description: 从已开设的产业账户取款
-  parameters: {kind: {type: string, required: true}}
-  preconditions: [actor.alive, "actor.role == 'player'"]
-  duration: {minutes: 2}
-  costs: {reserve: {}}
-  effects: []
-  success: {condition: actor.alive, result: withdraw_account}
-  failure: {condition: actor.incapacitated, result: interrupted}
-- id: use_item
-  version: 1
-  verb: consume
-  description: 使用一份随身物品
-  parameters: {kind: {type: string, required: true}}
-  preconditions: [actor.alive]
-  duration: {minutes: 1}
-  costs: {reserve: {}}
-  effects: []
-  success: {condition: actor.alive, result: item_used}
-  failure: {condition: actor.incapacitated, result: interrupted}
+common_actions:
+  travel_to:
+    description: 沿小镇的路前往目的地
+    costs:
+      reserve: {}
+      per_minute: {stamina: 0.1}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+  buy_goods:
+    description: 按商品报价购买并交货
+    duration: {minutes: 4}
+    costs:
+      reserve: {}
+  sell_goods:
+    description: 向收货方出售随身货物
+    duration: {minutes: 4}
+    costs:
+      reserve: {}
+  deposit_account:
+    description: 向已开设的产业账户存款
+    duration: {minutes: 2}
+    costs:
+      reserve: {}
+  withdraw_account:
+    description: 从已开设的产业账户取款
+    duration: {minutes: 2}
+    costs:
+      reserve: {}
+  use_item:
+    description: 使用一份随身物品
+    success: {condition: actor.alive, result: item_used}
+    costs:
+      reserve: {}
+  transfer_stock: {}
+  freight_load:
+    description: 从货源装货并预留运费
+    duration: {minutes: 4}
+  freight_receive:
+    description: 验收在途货物并付清货款与工资
+    duration: {minutes: 3}
+  freight_return:
+    description: 原路退货并退还托管款
+    duration: {minutes: 3}
+  work_shift: {}
+  craft_goods: {}
+  manage_contract: {}
+  gather: {description: 在可用的采集点采集物品}
+  book_stay: {}
+  produce_to_order: {}
+  fund_assignment: {}
+  operate_catalog: {}
+  inspect_stock: {}
+  procure_stock: {}
+  reserve_order: {}
+  build_facility: {}
+  use_service: {}
+  cross_route: {}
+  handoff_cargo: {}
+  research: {}
+  settle_order: {}
+  refund_order: {}
+  record_decision: {}
+variant_includes:
+- {intent_terms: intents.yaml}
+- intents.yaml#shared_kinds
+- {family: intents.yaml#freight}
+- {family: intents.yaml#gathering}
+- {family: intents.yaml#production}

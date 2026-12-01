@@ -193,7 +193,7 @@ class WorldViewMixin:
             str(item.get("event_type") or "") for item in recent_world_changes[:4]
         )
         god_memories = [self._humanize_record(item) for item in role_memory_query(self.store, "god", god_memory_query, limit=6)]
-        bt_defs = {item["id"]: item for item in self._definitions("bt_def")}
+        bt_defs = self.entities_repo.behavior_catalog()
         for outcome in recent_agent_outcomes:
             behavior = bt_defs.get(str(outcome.get("behavior_id", "")), {})
             outcome["behavior_choice"] = behavior.get("agent_label") or behavior.get("summary") or behavior.get("description") or "a behavior"
@@ -292,6 +292,12 @@ class WorldViewMixin:
             condition_fields.sort(key=lambda field: field["condition"] not in first)
         return {
             "context_version": "1",
+            "entity_interactions": [
+                {"name": key, "types": profile["entity_types"], "automatic": bool(profile.get("automatic")),
+                 "auto_when": profile.get("auto_when", {}), "match": profile.get("match", {}),
+                 "exclude": profile.get("exclude", {}), "requires": profile.get("requires_args", [])}
+                for key, profile in (self.store.repositories.metadata.rules().get("entity_intents") or {}).items()
+            ] if role == "god" else [],
             "role": role,
             "prompt_protocol": prompt_protocol,
             "platform_rules": platform_rules,

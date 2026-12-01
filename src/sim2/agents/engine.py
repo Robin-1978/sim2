@@ -288,6 +288,8 @@ class AgentEngine:
             source_event_ids=compiled.event_ids,
             observed_world_revision=context.get("world_revision"),
             observed_agent_revision=context.get("agent_revision"),
+            visible_choices=[*context.get("executable_behaviors", []),
+                             *(item for item in context.get("blocked_behaviors", []) if item.get("attemptable"))],
             evolution_contract=compiled.trigger_contract if isinstance(compiled.trigger_contract, dict) else None,
         )
         initial_context = copy.deepcopy(context)

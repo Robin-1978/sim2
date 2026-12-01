@@ -178,7 +178,7 @@ function renderActionGuide() {
         const button = el("button", "button ghost", entry.button);
         button.type = "button";
         button.disabled = state.busy || Boolean(task?.bt || task?.action);
-        button.addEventListener("click", () => beginAction(action, button));
+        button.addEventListener("click", () => beginAction(entry.parameters ? { ...action, parameters: entry.parameters } : action, button));
         footer.append(button);
         if (entry.time) footer.append(el("small", "guide-place", translateTime(entry.time)));
         row.append(footer);
@@ -1034,6 +1034,21 @@ export function openActionDialog(action) {
         fields.append(label);
         continue;
       }
+      if (kind.includes("integer") || kind.includes("number")) {
+        const schema = action.numeric_parameters?.[name] || {};
+        const label = el("label", "", description || name);
+        const input = document.createElement("input");
+        input.type = "number";
+        input.step = kind.includes("integer") ? "1" : "any";
+        input.dataset.param = name;
+        input.required = kind.includes("required");
+        if (schema.minimum != null) input.min = schema.minimum;
+        if (schema.maximum != null) input.max = schema.maximum;
+        if (schema.default != null) input.value = schema.default;
+        label.append(input);
+        fields.append(label);
+        continue;
+      }
       if (kind.includes("string") || name === "message" || name === "topic") {
         const fieldLabels = { message: "消息", topic: "话题", shop_name: "店名" };
         const label = el("label", "", fieldLabels[name] || description || name);
@@ -1066,12 +1081,12 @@ export function openActionDialog(action) {
       const parameters = {};
       for (const node of fields.querySelectorAll("[data-param]")) {
         const value = String(node.value || "").trim();
-        if (node.required && !value) {
+        if (!node.checkValidity()) {
           node.reportValidity();
           node.focus();
           return;
         }
-        if (value) parameters[node.dataset.param] = value;
+        if (value) parameters[node.dataset.param] = node.type === "number" ? node.valueAsNumber : value;
       }
       if (action.target_required && !parameters.message) {
         toast("请填写一条消息。", "error");

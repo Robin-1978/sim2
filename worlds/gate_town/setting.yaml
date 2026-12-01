@@ -216,7 +216,7 @@ ui:
           night: 河水擦着窗下的石头。灶膛还透着一点红，长案边堆着待洗的粗瓷碗。
         receipts:
         - type: town.food_delivered
-          actions: [cook_and_serve_first, serve_first]
+          actions: [{action: produce_to_order, kind: cook_and_serve_first}, {action: settle_order, kind: serve_first}]
           text: 六份预购的饭已经做好，饭钱也结进了你的钱袋。下回见到荀莲，可以问问她准备怎么做下一笼。
       north_shed:
         host: carrier_ruansheng
@@ -233,7 +233,7 @@ ui:
         description: 磅秤就架在货栈檐下。布铺的窗板挑得很高，站在坡口能望回镇上的旧门。
         receipts:
         - type: town.ore_delivered
-          actions: [unload_first_ore, sell_regular_ore, close_credit]
+          actions: [{action: freight_receive, kind: unload_first_ore}, {action: sell_goods, kind: sell_regular_ore}, {action: settle_order, kind: close_credit}]
           text: 你拉来的矿已经过了这杆秤。货款也结了，回镇时再不用推着一车沉货。
       south_inn:
         host: host_hefeng
@@ -257,7 +257,7 @@ ui:
           night: 从巷口就能看见驿舍门里的灯。门边两只空木盆留给夜里到的人洗脚。
         receipts:
         - type: town.holding_opened
-          actions: [open_inn]
+          actions: [{action: build_facility, kind: open_inn}]
           text: 两张床和两份吃食已经备好。便条上写着，得等外埠的人亲自进门，桌上的单子才算数。
         - type: town.stay_settled
           text: 两位客人确实在这里歇过。钥匙和收条都交回了柜台，首夜的房钱已经结清。
@@ -281,7 +281,7 @@ ui:
         description: 井口的石栏被桶绳磨出一道印。净水归一边，公粮归另一边，两边都要过账。
         receipts:
         - type: town.construction
-          actions: [build_canal]
+          actions: [{action: build_facility, kind: build_canal}]
           text: 你接上的支渠已经验收。等下一轮引水，药畦就有了自己的来水。
       reed_fields:
         host: grower_xujie
@@ -295,7 +295,7 @@ ui:
         - type: town.herb_bed_planted
           text: 你把两把药分成了一排根，浇完最后一点水，把空壶系回了腰间。
         - type: town.construction
-          actions: [build_clinic_path]
+          actions: [{action: build_facility, kind: build_clinic_path}]
           text: 新便道从田埂直接通到诊所。以后带着药草过去，走八分钟就到。
       south_clinic:
         host: medic_qinyi
@@ -368,14 +368,14 @@ ui:
       label: 补足炊坊周转差额
       button: 补足荀莲这一班
       purpose: 把行囊里的差额转进炊坊账。水庭需要饭时，荀莲可自行采购原料、开炉和交割。
-      actions: [top_up_farm_shift]
+      actions: [{action: deposit_account, kind: top_up_farm_shift}]
       places: [river_kitchen]
     - behavior: start_freight
       group: earn
       label: 首单 · 把北棚的矿卖给石湾
       button: 接下首车矿单
       purpose: 石湾货栈已经预付首车货款。你在北棚买矿装车，走陆路，到石湾过秤后收钱。
-      actions: [load_own_ore, unload_first_ore]
+      actions: [{action: freight_load, kind: load_own_ore}, {action: freight_receive, kind: unload_first_ore}]
       places: [north_shed, stone_bay]
       done_when: world.first_freight == 1
       receipt: 石湾已验收首车矿，货款进了你的钱袋。以后可以按货栈的库存和现款接单。
@@ -385,28 +385,28 @@ ui:
       label: 交班给阮生的小车
       button: 留 115 分并安排小车
       purpose: 两份矿先由石湾锁 130 分，结算扣货价和车夫 35 分后净回 15 分。库满退货会退矿退钱，但仍付车夫实际工资。
-      actions: [delegate_freight_small]
+      actions: [{action: fund_assignment, kind: delegate_freight_small}]
       places: [north_shed]
     - behavior: inn_offer_budget
       group: business
       label: 歇脚床 · 55 分
       button: 挂便宜的歇脚床价牌
       purpose: 接付得起 55 分的住客，只备一份水。由何风补水花 15 分时，房费净余 40 分，尚未计入床位和租金成本。
-      actions: [set_inn_offer]
+      actions: [{action: record_decision, kind: set_inn_offer}]
       places: [south_inn]
     - behavior: inn_offer_full
       group: business
       label: 热饭房 · 95 分
       button: 挂热饭房的牌子
       purpose: 热饭住客实付 95 分，消耗一饭一水。由何风补齐需 55 分，房费净余 40 分，尚未计入床位和租金成本。少一样都不能接待。
-      actions: [set_inn_offer]
+      actions: [{action: record_decision, kind: set_inn_offer}]
       places: [south_inn]
     - behavior: filter_water
       group: earn
       label: 替公仓滤水，领工钱
       button: 去水庭滤水
       purpose: 水庭出原水、柴和工钱。滤好的水留给居民买饮水和领救济。
-      actions: [filter_water]
+      actions: [{action: work_shift, kind: filter_water}]
       places: [water_court]
       receipt: 水已入公仓，水庭把这班工钱结给了你。
     - behavior: build_clinic_path
@@ -414,7 +414,7 @@ ui:
       label: 铺药圃到诊所的便道
       button: 开工铺诊所便道
       purpose: 以前送草药要绕经河滩、广场和驿舍。修好后，送药的居民和你都能走田埂近路。
-      actions: [build_clinic_path]
+      actions: [{action: build_facility, kind: build_clinic_path}]
       places: [reed_fields]
       done_when: world.clinic_path == 1
       receipt: 新便道已加入地图。下次从药圃去诊所，可以走新增的那条路。
@@ -424,9 +424,9 @@ ui:
       label: 修通北棚到石湾的货门
       button: 开工修货门
       purpose: 经常去石湾时，可以付费走货门省时。陆路仍可免费通行，门费存进维修专款。
-      actions: [restore_gate]
+      actions: [{action: build_facility, kind: restore_gate}]
       places: [north_shed]
-      crossing: {action: cross_freight_gate, kind: outbound}
+      crossing: {action: cross_route, kind: cross_freight_gate_outbound}
       usual_label: 陆路
       crossing_label: 货门
       done_when: world.gate_status >= 1 and world.lane_closed == 0
@@ -437,7 +437,7 @@ ui:
       label: 给水庭留一口备用池
       button: 修建蓄水池
       purpose: 井水富余时最多存下 48 份原水。遇到缺水就补给滤台，最多续两班。
-      actions: [build_cistern]
+      actions: [{action: build_facility, kind: build_cistern}]
       places: [water_court]
       done_when: world.cistern_built == 1
       receipt: 备用池已完工。可亲手存水，也可等水庭工人有余水时存。
@@ -447,7 +447,7 @@ ui:
       label: 在门前木棚短租柜台
       button: 花 20 分试卖两小时
       purpose: 可以把随身的饭或药先上架。有人亲自来买才有收款，余货和营业收入可在期满后带走。
-      actions: [trial_gate_plot]
+      actions: [{action: manage_contract, kind: trial_gate_plot}]
       places: [gate_shop_plot]
       related: [claim_gate_plot]
     - behavior: claim_gate_plot
@@ -455,28 +455,28 @@ ui:
       label: 给自己的铺面办长期登记
       button: 登记门前铺地 · 180 分
       purpose: 先拿到单独的使用权，再用一件修具、两卷布和 60 分木工费实际开店。完工前仍可继续做别的生意。
-      actions: [claim_gate_plot]
+      actions: [{action: manage_contract, kind: claim_gate_plot}]
       places: [gate_shop_plot]
     - behavior: store_cistern_water
       group: build
       label: 存一批余水
       button: 把 24 份原水存进备用池
       purpose: 只有井里和柜上都有余水、备用池也还有空间时才存。
-      actions: [store_cistern_water]
+      actions: [{action: transfer_stock, kind: store_cistern_water}]
       places: [water_court]
     - behavior: release_cistern_water
       group: build
       label: 给滤台补一班原水
       button: 从备用池放 24 份原水
       purpose: 原水还不够一班时，将存下的原水放回滤台。
-      actions: [release_cistern_water]
+      actions: [{action: transfer_stock, kind: release_cistern_water}]
       places: [water_court]
     - behavior: supply_clinic_cloth
       group: earn
       label: 把石湾的布卖给南巷诊所
       button: 带布去诊所交货
       purpose: 秦医用布和草药配药。先在石湾凑两卷布，诊所缺布且账上有钱时才收。也可留给驿舍加床。
-      actions: [supply_clinic_cloth]
+      actions: [{action: sell_goods, kind: supply_clinic_cloth}]
       places: [south_clinic]
       purchase: {action: buy_goods, kind: buy_cloth}
       receipt: 两卷布已放进诊所药房，货款已进你的钱袋。
@@ -486,10 +486,10 @@ ui:
       label: 把饭卖给水庭公仓
       button: 带四份饭去交货
       purpose: 有自家灶位并带着四份饭时，可以补公仓口粮。公仓存量过多或账上没钱时会停收。
-      actions: [sell_own_meals]
+      actions: [{action: sell_goods, kind: sell_own_meals}]
       places: [water_court]
-      purchase: cook_own
-      purchase_variant: {when: world.kiln_upgrade == 1, action: cook_own_upgraded}
+      purchase: {action: craft_goods, kind: cook_own}
+      purchase_variant: {when: world.kiln_upgrade == 1, action: {action: craft_goods, kind: cook_own_upgraded}}
       allocate_batch_cost: true
       related: [sell_inn_meals, cook_own]
       receipt: 四份饭已入公仓，货款已进你的钱袋。
@@ -498,10 +498,10 @@ ui:
       label: 把两份温饭交给何风
       button: 去南巷卖现货
       purpose: 两份现货当场收 80 分，库存足够则停收。初次交割会积累何风的信任，为下次预支开门。
-      actions: [sell_inn_meals]
+      actions: [{action: sell_goods, kind: sell_inn_meals}]
       places: [south_inn]
-      purchase: cook_own
-      purchase_variant: {when: world.kiln_upgrade == 1, action: cook_own_upgraded}
+      purchase: {action: craft_goods, kind: cook_own}
+      purchase_variant: {when: world.kiln_upgrade == 1, action: {action: craft_goods, kind: cook_own_upgraded}}
       allocate_batch_cost: true
       related: [sell_own_meals, reserve_inn_meals]
     - behavior: reserve_inn_meals
@@ -509,7 +509,7 @@ ui:
       label: 让何风预支一笔饭钱
       button: 查预支条件
       purpose: 有履约记录、柜台缺货且何风账够时，先领 60 分，交四份再领 100 分。退单退回 60 分，并损失信任；预支不计营业收入。
-      actions: [reserve_inn_meals]
+      actions: [{action: reserve_order, kind: reserve_inn_meals}]
       places: [south_inn]
       related: [sell_inn_meals, deliver_inn_meals]
     - behavior: deliver_inn_meals
@@ -517,7 +517,7 @@ ui:
       label: 结清何风的预订饭
       button: 带四份预订饭去验收
       purpose: 四份实物到柜后再收 100 分，先前的 60 分计入这单总额。
-      actions: [deliver_inn_meals]
+      actions: [{action: settle_order, kind: deliver_inn_meals}]
       places: [south_inn]
       related: [refund_inn_meals, cook_own]
     - behavior: refund_inn_meals
@@ -525,16 +525,16 @@ ui:
       label: 把预支还给何风
       button: 去南巷结清预支
       purpose: 退还已经到账的 60 分后，托管的 100 分也回到何风账里。退单会影响信任。
-      actions: [refund_inn_meals]
+      actions: [{action: refund_order, kind: refund_inn_meals}]
       places: [south_inn]
     - behavior: cook_own
       group: business
       label: 自己开下一锅
       button: 回炊坊准备下一炉
       purpose: 一锅材料 110 分，普通灶出八份、扩建后十份。出锅后可以分别送给何风和水庭，也可以自留补给。
-      actions: [cook_own]
+      actions: [{action: craft_goods, kind: cook_own}]
       places: [river_kitchen]
-      action_variant: {when: world.kiln_upgrade == 1, action: cook_own_upgraded}
+      action_variant: {when: world.kiln_upgrade == 1, action: {action: craft_goods, kind: cook_own_upgraded}}
       related: [carry_kitchen_fuel, sell_own_meals]
     - behavior: carry_kitchen_fuel
       group: business
@@ -557,7 +557,7 @@ ui:
       label: 荀莲替你做一炉公仓饭
       button: 留 235 分并授权
       purpose: 材料 110、厨工 100、管事 25。水庭确认缺粮后预留 280 分，实交八份才到账，一炉净回 45 分。仓位不足会等候。
-      actions: [delegate_farm_small]
+      actions: [{action: fund_assignment, kind: delegate_farm_small}]
       places: [river_kitchen]
       related: [sell_own_meals]
     - behavior: forge_shift
@@ -565,7 +565,7 @@ ui:
       label: 给旧站打一班修具，领工钱
       button: 去旧站上工
       purpose: 旧站备矿和柴。打好的两件修具归旧站柜台，可以补上工程所需的货源。
-      actions: [forge_shift]
+      actions: [{action: work_shift, kind: forge_shift}]
       places: [old_workshop]
       receipt: 两件修具已上架，这班工钱已经结清。
       related: [buy_tool]
@@ -574,7 +574,7 @@ ui:
       label: 去松坳采柴，领工钱
       button: 去松坳上工
       purpose: 给合作社扎六束柴，送到松坳的柴架。这些柴随后能送往炊坊、滤水台或旧站。
-      actions: [chop_fuel]
+      actions: [{action: work_shift, kind: chop_fuel}]
       places: [pine_grove]
       receipt: 柴已经上架，合作社把工钱结给了你。
     - behavior: ship_again
@@ -582,7 +582,7 @@ ui:
       label: 再跑一车石湾矿单
       button: 装货并送往石湾
       purpose: 先在北棚垫付矿钱，再到石湾过秤收款。货栈装满或没钱就不接单。
-      actions: [load_own_ore, sell_regular_ore]
+      actions: [{action: freight_load, kind: load_own_ore}, {action: sell_goods, kind: sell_regular_ore}]
       places: [north_shed, stone_bay]
       receipt: 石湾已验收这车矿，货款进了你的钱袋。
       related: [restore_gate]
@@ -591,7 +591,7 @@ ui:
       label: 从芦岸运谷，卖给缺粮的芦田
       button: 把谷交给芦田
       purpose: 小镇按公仓保粮议约办事、芦田缺粮且救济金够用时，芦田会出钱收谷。
-      actions: [import_emergency_grain]
+      actions: [{action: buy_goods, kind: import_emergency_grain}]
       places: [reed_fields]
       purchase: {action: buy_goods, kind: buy_reed_grain}
       receipt: 谷已入芦田粮仓，救济金已结给你。
@@ -601,7 +601,7 @@ ui:
       label: 把一件修具卖给芦岸渡口
       button: 把修具送到芦岸
       purpose: 小镇采用开放货运议约后，芦岸有钱且仓里缺修具才收货。修具也可以留着修路。
-      actions: [export_repair]
+      actions: [{action: sell_goods, kind: export_repair}]
       places: [reed_bank]
       purchase: {action: buy_goods, kind: buy_tool}
       receipt: 修具已交给芦岸渡口，货款进了你的钱袋。
@@ -611,7 +611,7 @@ ui:
       label: 一阶 · 追猎芦团兽
       button: 去芦田追猎
       purpose: 入门猎物。耗 12 点精力，受 4 点伤，练 1 点猎技。猎肉可以带回河滩炊坊换钱。
-      actions: [hunt_reed_beast]
+      actions: [{action: gather, kind: hunt_reed_beast}]
       places: [reed_fields]
       receipt: 猎肉已经收进背包，你也更熟悉了芦团兽的踪迹。
       related: [sell_game_meat, hunt_ridge_beast]
@@ -620,7 +620,7 @@ ui:
       label: 二阶 · 追猎灰脊兽
       button: 去松坳追猎
       purpose: 需要猎技 2、精力 65、健康 70。出手耗 26 点精力、受 18 点伤，猎肉有三份。
-      actions: [hunt_ridge_beast]
+      actions: [{action: gather, kind: hunt_ridge_beast}]
       places: [pine_grove]
       receipt: 这次得到三份猎肉。下次进松坳前记得看伤势和精力。
       related: [sell_game_meat, brew_field_medicine]
@@ -629,7 +629,7 @@ ui:
       label: 到芦田边采野生药草
       button: 去芦田采药
       purpose: 采下两份药草。看诊所缺不缺药材，也可以留着给自己配一份疗剂。
-      actions: [{action: forage_wild, kind: herb}]
+      actions: [{action: gather, kind: herb}]
       places: [reed_fields]
       related: [sell_wild_herbs, brew_field_medicine, plant_herb_bed]
     - behavior: plant_herb_bed
@@ -637,7 +637,7 @@ ui:
       label: 在芦田给许芥留一床药根
       button: 种下母药
       purpose: 第一茬缓苗后，许芥白天剪叶入仓。合作社每次出一份灌溉水和 20 分工钱，药根留到下一茬。
-      actions: [plant_herb_bed]
+      actions: [{action: craft_goods, kind: plant_herb_bed}]
       places: [reed_fields]
       related: [gather_wild_herbs, buy_water]
       done_when: world.herb_bed_planted == 1
@@ -664,7 +664,7 @@ ui:
       label: 留药草给自己配疗剂
       button: 去诊所配一份疗剂
       purpose: 带上两份药草和一份净水配疗剂。放在背包里，受伤时可以通过「使用疗剂」恢复健康。
-      actions: [brew_field_medicine]
+      actions: [{action: craft_goods, kind: brew_field_medicine}]
       places: [south_clinic]
       related: [gather_wild_herbs, buy_water]
     - behavior: buy_water
@@ -695,6 +695,7 @@ ui:
       group: shop
       label: 到石湾买布卷
       button: 买一卷布
+      parameters: {quantity: 1}
       purpose: 两卷能卖给缺布的南巷诊所。留四卷，可以用来给自家驿舍加两张长租床。
       actions: [{action: buy_goods, kind: buy_cloth}]
       places: [stone_bay]
@@ -729,7 +730,7 @@ ui:
       label: 给药圃引水
       button: 开工接引水渠
       purpose: 水庭原水充足时，新渠每日给药圃多送四份灌溉水，用来播种谷子和草药。
-      actions: [build_canal]
+      actions: [{action: build_facility, kind: build_canal}]
       places: [water_court]
       done_when: world.canal_upgrade == 1
       receipt: 引水渠已接通。每日原水够用时，药圃会多收到灌溉水。
@@ -739,7 +740,7 @@ ui:
       label: 给自家驿舍加长租床
       button: 开工改长租房
       purpose: 把储物房改成两张长租床，给申请在镇里落脚的居民使用。
-      actions: [build_inn]
+      actions: [{action: build_facility, kind: build_inn}]
       places: [south_inn]
       done_when: world.inn_upgrade == 1
       receipt: 两张长租床已经备好，可以给申请落脚的人安排住处。
@@ -749,7 +750,7 @@ ui:
       label: 让自家炊坊一炉多做两份
       button: 开工改灶
       purpose: 同样的开炉材料，改灶前出八份饭，改好后一炉十份。想经常开炉卖饭时更划算。
-      actions: [upgrade_kiln]
+      actions: [{action: build_facility, kind: upgrade_kiln}]
       places: [river_kitchen]
       done_when: world.kiln_upgrade == 1
       receipt: 新灶已验收。下一炉可以用原来的材料做十份饭。
@@ -1184,11 +1185,11 @@ ui:
         - {when: world.kiln_upgrade == 1, label: 新灶扩为十份, next: 准备修具、柴和工钱扩炉。}
         ledger:
           town.market_delivery: {label: 当班温饭交割, amount: paid, buyer: buyer_id, match: {holding: farm}}
-          town.food_delivered: {label: 饭食交割, amount: paid, actions: [serve_first, cook_and_serve_first, sell_own_meals]}
+          town.food_delivered: {label: 饭食交割, amount: paid, actions: [{action: settle_order, kind: serve_first}, {action: produce_to_order, kind: cook_and_serve_first}, {action: sell_goods, kind: sell_own_meals}]}
           town.inn_meal_sale: {label: 南巷柜台到账, amount: balance, buyer: buyer_id}
           town.inn_meal_order: {label: 收到预支，待交货, amount: advance, buyer: buyer_id}
           town.inn_meal_refund: {label: 退还预支, amount: refunded, buyer: buyer_id, expense: true}
-          town.management_settled: {label: 代做订单净利, amount: profit, actions: [close_commission, close_commission_small]}
+          town.management_settled: {label: 代做订单净利, amount: profit, actions: [{action: settle_order, kind: close_commission}, {action: settle_order, kind: close_commission_small}]}
     - id: freight
       name: 北棚货运
       brief_actions: [close_credit, sell_regular_ore, open_credit, delegate_freight_small, restore_gate]
@@ -1235,7 +1236,7 @@ ui:
         groups: [{id: main, label: 交货与担保}, {id: staff, label: 班组与转账}, {id: expansion, label: 货门}]
         milestones:
         - {when: world.first_freight == 1, label: 首车过秤, next: 到石湾完成一车实际交割。}
-        - {event: town.ore_delivered, actions: [haul_receive, haul_small_receive], label: 班组独立运货, next: 给阮生留工钱和货款，等石湾验收。}
+        - {event: town.ore_delivered, actions: [{action: freight_receive, kind: haul_receive}, {action: freight_receive, kind: haul_small_receive}], label: 班组独立运货, next: 给阮生留工钱和货款，等石湾验收。}
         - {when: world.gate_status >= 1, label: 石湾货门修通, next: 修好货门，让班组多一条可用路线。}
         notes:
         - {when: world.bay_cash < 130, text: '石湾现有 {bay_cash} 分，两份矿要 130 分。可转看旧站的两份矿单。'}

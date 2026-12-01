@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from string import Formatter
 from typing import Annotated, Any, Literal
 
 import yaml
+
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+
+from ..world.common_actions import import_common_actions
+from .families import bind_row, expand_family
+
+
+SAFE_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 class ContentError(ValueError):
@@ -224,7 +233,7 @@ def placement_entries(layout: Layout) -> list[dict]:
     return entries
 
 
-TARGETS = {"actions.yaml": "actions", "behavior_trees.yaml": "behavior_bindings",
+TARGETS = {"intents.yaml": "offers", "offers.yaml": "offers", "actions.yaml": "actions", "behavior_trees.yaml": "behavior_bindings",
            "rules.yaml": "rules", "player_template.yaml": "initial_bt_ids"}
 
 
@@ -243,16 +252,57 @@ def _merge_rules(body: dict, fragment: dict) -> None:
             body[key] = value
 
 
+@lru_cache(maxsize=24)
+def _parse_yaml(text: str) -> Any:
+    return yaml.load(text, Loader=SAFE_YAML_LOADER)
+
+
+def read_package_yaml(path: Path, section: str | None = None) -> Any:
+    document = _parse_yaml(path.read_text(encoding="utf-8"))
+    if section is not None:
+        if not isinstance(document, dict) or section not in document:
+            raise ValueError(f"{path.name}: unknown section {section}")
+        document = document[section]
+    return deepcopy(document)
+
+
 def _read_fragment(root: Path, source: str, declared: list[str]) -> dict:
-    path = root / source
-    if (Path(source).is_absolute() or ".." in Path(source).parts or source not in declared
+    filename, marker, section = source.partition("#")
+    path = root / filename
+    if (Path(filename).is_absolute() or ".." in Path(filename).parts or filename not in declared
             or not path.resolve().is_relative_to(root.resolve()) or path.suffix != ".yaml"):
         raise ValueError("expected a declared YAML file inside the package")
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    fragment = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+    fragment = read_package_yaml(path, section if marker else None)
     if not isinstance(fragment, dict):
         raise ValueError("expected a mapping")
     return fragment
+
+
+def _book_rows(book: dict) -> tuple[list[dict], dict]:
+    """Extract executable offerings and register the terms authored beside their calls."""
+    rows = list(book.get("offers", []))
+    for table in book.get("tables", []):
+        rows.extend(expand_family(table, "offers")["offers"])
+    choices = []
+    variants = {}
+    for raw in rows:
+        choice = dict(raw)
+        settlement = choice.pop("settlement", None)
+        if settlement:
+            if not isinstance(settlement, dict) or set(settlement) != {"port", "terms"}:
+                raise ValueError(f"intent {choice.get('id')}: settlement needs a call port and terms")
+            terms = settlement["terms"]
+            if not isinstance(terms, dict):
+                raise ValueError(f"intent {choice.get('id')}: expected settlement terms")
+            if terms:
+                call = choice["args"][settlement["port"]]
+                kinds = variants.setdefault(call["action"], {})
+                key = call["params"]["kind"]
+                if key in kinds:
+                    raise ValueError(f"duplicate settlement for {call['action']}.{key}")
+                kinds[key] = terms
+        choices.append(choice)
+    return choices, variants
 
 
 def _register_variants(body: dict, action_id: str, entries: dict) -> None:
@@ -266,7 +316,14 @@ def _register_variants(body: dict, action_id: str, entries: dict) -> None:
 
 
 def _merge_fragment(body: dict, target: str, kind: str, fragment: dict) -> None:
-    if kind == "placements":
+    if kind == "actions" and "action_kinds" in fragment:
+        if fragment.keys() - {"actions", "action_kinds"}:
+            raise ValueError("expected actions or action_kinds in Action source")
+        if "actions" in fragment:
+            _merge_fragment(body, target, kind, {"actions": fragment["actions"]})
+        for action, terms in fragment["action_kinds"].items():
+            _register_variants(body, action, terms)
+    elif kind == "placements":
         layout = Layout.model_validate(fragment)
         _merge_rules(body, {"action_catalogs": {layout.catalog: placement_entries(layout)}})
     elif kind == "rules":
@@ -307,21 +364,62 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
         sources = Sources.model_validate(manifest.get("content", {}))
         source = name
         groups = {}
-        if target in {"actions", "behavior_bindings", "rules"}:
+        if target == "actions":
+            body.setdefault("actions", []).extend(import_common_actions(body.pop("common_actions", {})))
+        if target in {"actions", "behavior_bindings", "offers", "rules"}:
             groups[target] = body.pop("includes", [])
         if target == "actions":
             groups["action_variants"] = body.pop("variant_includes", [])
         if target == "rules":
             groups["placements"] = body.pop("placements", [])
-        else:
+        elif target == "offers":
+            body["offers"], _ = _book_rows(body)
+            body.pop("tables", None)
+            families = body.pop("families", [])
+            for family in families:
+                if set(family) != {"from", "offer"} or family["from"] != "retail.products":
+                    raise ValueError("expected a retail.products offer family")
+                for source in sources.retail:
+                    retail = Retail.model_validate(_read_fragment(root, source, manifest.get("files", [])))
+                    for location, shop in retail.shops.items():
+                        for product in shop.products:
+                            binding = _purchase_binding(product, location, retail.purchase_action)
+                            params = binding.get("parameters", {})
+                            inputs = binding.get("agent_parameters", {})
+                            if product.max_quantity is not None:
+                                inputs["quantity"].update(minimum=1, maximum=product.max_quantity)
+                            row = {**product.model_dump(), "location": location, "quantity_input": inputs,
+                                   "quantity_binding": params.get("quantity", 1)}
+                            offer = bind_row(family["offer"], row)
+                            if binding.get("parameter_defaults"):
+                                offer["parameter_defaults"] = binding["parameter_defaults"]
+                            body.setdefault("offers", []).append(offer)
+        elif target != "behavior_bindings" or not any((root / file).is_file() for file in ("intents.yaml", "offers.yaml")):
             groups["retail"] = sources.retail
         for kind, paths in groups.items():
             source = name
-            if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            if not isinstance(paths, list):
                 raise ValueError(f"{kind} sources must be a list of file paths")
-            for source in paths:
+            for entry in paths:
+                source = name
+                if kind == "action_variants" and isinstance(entry, dict) and entry.keys() == {"intent_terms"}:
+                    source = entry["intent_terms"]
+                    _, variants = _book_rows(_read_fragment(root, source, manifest.get("files", [])))
+                    for action_id, terms in variants.items():
+                        _register_variants(body, action_id, terms)
+                    continue
+                family = isinstance(entry, dict) and entry.keys() == {"family"} and kind in {"action_variants", "behavior_bindings", "offers"}
+                path = entry["family"] if family else entry
+                if not isinstance(path, str):
+                    raise ValueError(f"invalid {kind} source {entry!r}")
+                source = path
                 fragment = _read_fragment(root, source, manifest.get("files", []))
+                if family:
+                    fragment = expand_family(fragment, kind)
                 _merge_fragment(body, target, kind, fragment)
+        if target == "actions":
+            for action, entries in body.pop("action_kinds", {}).items():
+                _register_variants(body, action, entries)
         if target == "actions" and "action_defaults" in body:
             source = name
             defaults = body.pop("action_defaults")

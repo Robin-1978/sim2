@@ -7,6 +7,7 @@ from typing import Any, TYPE_CHECKING
 from uuid import uuid4
 
 from ..intents.models import BehaviorIntent
+from ..agent_view.action_text import choice_key
 from ..agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS, validate_tool_arguments
 from ..world.index import inspect_definition, query_world_index
 from .reflection_policy import MEANINGFUL_REFLECTION_EVENTS
@@ -38,6 +39,7 @@ class AgentToolExecutor:
         observed_world_revision: int | None = None,
         observed_agent_revision: int | None = None,
         evolution_contract: dict[str, Any] | None = None,
+        visible_choices: list[dict] | None = None,
     ):
         self.platform = platform
         self.role = role
@@ -46,6 +48,8 @@ class AgentToolExecutor:
         self.observed_world_revision = observed_world_revision
         self.observed_agent_revision = observed_agent_revision
         self.evolution_contract = dict(evolution_contract or {})
+        self.choice_refs = {choice_key(item["choice"]): item["ref"] for item in visible_choices or []
+                            if item.get("choice") and item.get("ref")}
         self.behavior_submission: dict[str, Any] | None = None
         self.allowed = set(ROLE_TOOLS.get(role, []))
         task_tools = self.evolution_contract.get("allowed_tools", self.evolution_contract.get("tools"))
@@ -76,6 +80,9 @@ class AgentToolExecutor:
             return {"status": "ok", "tool": name, "result": result}
         result.setdefault("tool", name)
         public = self._publicize(result)
+        if name == "propose_entity" and result.get("registered_intents"):
+            entries = self.platform.store.repositories.entities.behavior_catalog().entries
+            public["registered_intents"] = [entries[key]["agent_label"] for key in result["registered_intents"]]
         # The model must not see implementation identifiers, but the
         # scheduler still needs a stable signal that a zero-minute interaction
         # committed successfully so it can apply the configured cooldown.
@@ -260,7 +267,11 @@ class AgentToolExecutor:
         action_defs = {} if compact else {str(item.get("id")): item for item in entities.get_definitions("action_def")}
         terms = [term for term in str(query or "").casefold().split() if term]
         matches = []
-        for definition in entities.get_definitions("bt_def"):
+        catalog = entities.behavior_catalog()
+        offered = set(catalog.granted_ids(offered))
+        for definition in (catalog.entries.values() if compact else catalog.values()):
+            if compact and definition.get("bt") and definition.get("id") not in offered:
+                continue
             if definition.get("controller_only"):
                 continue
             label = str(definition.get("agent_label") or definition.get("name") or definition.get("id") or "")
@@ -297,7 +308,7 @@ class AgentToolExecutor:
         }
 
     def _preview_behavior(self, choice: str, target: dict[str, Any] | None = None) -> dict[str, Any]:
-        behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, choice)
+        behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, self.choice_refs.get(choice_key(choice), choice))
         if error:
             return error
         # Do not echo the internal reference in a model-facing tool result.
@@ -312,7 +323,7 @@ class AgentToolExecutor:
         reason: str = "",
         confidence: float = 0.0,
     ) -> dict[str, Any]:
-        behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, choice)
+        behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, self.choice_refs.get(choice_key(choice), choice))
         if error:
             return error
         intent = BehaviorIntent(
@@ -480,6 +491,7 @@ class AgentToolExecutor:
         location: str = "",
         state: dict[str, Any] | None = None,
         description: str = "",
+        interactions: list[str] | None = None,
     ) -> dict[str, Any]:
         location_id = self.platform.targets.canonical_id(location) if location else ""
         if location and not location_id:
@@ -491,6 +503,7 @@ class AgentToolExecutor:
             "location_id": location_id,
             "state": dict(state or {}),
             "description": description,
+            "interactions": interactions or [],
         }
         return self.platform.submit_entity_proposal(self.actor_id, proposal)
 

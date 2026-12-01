@@ -37,15 +37,12 @@ class ActivityRuntimeMixin:
     def _action_definition(self, action_info: dict[str, Any]) -> dict[str, Any] | None:
         if "definition_snapshot" in action_info:
             return action_info["definition_snapshot"]
-        return next(
-            (item for item in self.store.repositories.entities.get_definitions("action_def") if item.get("id") == action_info.get("action_id")),
-            None,
-        )
+        return self.store.repositories.entities.action_definition(action_info.get("action_id"))
 
     def _behavior_definition(self, bt_data: dict[str, Any], behavior_id: str) -> dict[str, Any]:
         if "behavior_snapshot" in bt_data:
             return bt_data["behavior_snapshot"]
-        return next((item for item in self.store.repositories.entities.get_definitions("bt_def") if item.get("id") == behavior_id), {})
+        return self.store.repositories.entities.behavior_definition(behavior_id) or {}
 
     def _start_action(
         self, agent: dict[str, Any], execution_id: str, action_info: dict[str, Any], bt_data: dict[str, Any], minute: int,
@@ -292,7 +289,7 @@ class ActivityRuntimeMixin:
                 state = dict(agent.get("initial_state") or {})
                 state["last_action_result"] = action_result
                 agent["initial_state"] = state
-                self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": entry["action_id"], "parallel_group": group, "result": action_result})
+                self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": entry["action_id"], "parallel_group": group, "parameters": entry["parameters"], "result": action_result})
                 completed_count += 1
             entry["remaining"] = remaining
         remaining_values = [int(entry["remaining"]) for entry in active.values()]
@@ -522,7 +519,7 @@ class ActivityRuntimeMixin:
         state = dict(agent.get("initial_state") or {})
         state["last_action_result"] = action_result
         agent["initial_state"] = state
-        self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "result": action_result})
+        self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "parameters": action_parameters, "result": action_result})
         if action.get("verb") in {"move", "travel"} and departure != state.get("location_id"):
             self._record_route_use(agent, departure, duration, minute)
         # Effects may update location, health, inventory or needs; retain that
@@ -1786,7 +1783,7 @@ class ActivityRuntimeMixin:
             return
         story_root = self.store.repositories.metadata.get("story", {}) or {}
         story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
-        definitions = {str(item.get("id")): item for item in self.store.repositories.entities.get_definitions("bt_def")}
+        definitions = self.store.repositories.entities.behavior_catalog()
         beats = {str(item.get("id")): item for item in (story_root.get("beats", []) or []) if isinstance(item, dict)}
         beats.update({str(item.get("id")): item for item in (state.get("emergent_beats", []) or []) if isinstance(item, dict) and item.get("id")})
 
@@ -1860,7 +1857,7 @@ class ActivityRuntimeMixin:
         for item in state.get("emergent_beats", []) or []:
             if isinstance(item, dict) and item.get("id"):
                 package_beats.setdefault(str(item["id"]), item)
-        definitions = {str(item.get("id")): item for item in self.store.repositories.entities.get_definitions("bt_def")}
+        definitions = self.store.repositories.entities.behavior_catalog()
 
         def declared_followups(beat_id: str) -> list[str] | None:
             beat = package_beats.get(str(beat_id))

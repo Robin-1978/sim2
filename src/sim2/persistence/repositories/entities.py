@@ -6,6 +6,7 @@ import sqlite3
 from typing import Any
 
 from ...behavior.bindings import expand_behavior_binding
+from ...behavior.offers import BehaviorCatalog, bind_offer
 from ..store import json_dumps
 
 
@@ -75,7 +76,7 @@ class EntitiesRepository:
         )
 
     def put_definition(self, table: str, definition_id: str, data: dict[str, Any]) -> None:
-        if table not in {"action_def", "bt_def", "recipe_def", "capability_def"}:
+        if table not in {"action_def", "bt_def", "offer_def", "recipe_def", "capability_def"}:
             raise ValueError(f"unsupported definition table: {table}")
         data = dict(data)
         definition_version = int(data.get("definition_version", data.get("version", 1)) or 1)
@@ -221,11 +222,35 @@ class EntitiesRepository:
         return [row["id"] for row in rows]
 
     def get_definitions(self, table: str) -> list[dict[str, Any]]:
-        if table not in {"action_def", "bt_def", "recipe_def", "capability_def"}:
+        if table not in {"action_def", "bt_def", "offer_def", "recipe_def", "capability_def"}:
             raise ValueError(f"unsupported definition table: {table}")
-        rows = self.store.connection.execute(f"SELECT data_json FROM {table} ORDER BY id").fetchall()
-        decoded = [json.loads(row["data_json"]) for row in rows]
-        return [expand_behavior_binding(row) for row in decoded] if table == "bt_def" else decoded
+        if table == "bt_def":
+            return list(self.behavior_catalog().values())
+        return self._definition_rows(table)
+
+    def _definition_rows(self, table: str) -> list[dict]:
+        return [json.loads(row[0]) for row in self.store.connection.execute(f"SELECT data_json FROM {table} ORDER BY id")]
+
+    def behavior_catalog(self) -> BehaviorCatalog:
+        return BehaviorCatalog(self._definition_rows("bt_def"), self._definition_rows("offer_def"))
+
+    def action_definition(self, name: str) -> dict | None:
+        row = self.store.connection.execute("SELECT data_json FROM action_def WHERE id=?", (name,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def behavior_definition(self, name: str) -> dict | None:
+        row = self.store.connection.execute(
+            "SELECT o.data_json, t.data_json FROM offer_def o JOIN bt_def t "
+            "ON t.id=json_extract(o.data_json,'$.bt') WHERE o.id=?", (name,),
+        ).fetchone()
+        if row:
+            return bind_offer(json.loads(row[0]), json.loads(row[1]))
+        row = self.store.connection.execute("SELECT data_json FROM bt_def WHERE id=?", (name,)).fetchone()
+        if row:
+            definition = json.loads(row[0])
+            if not definition.get("template_only"):
+                return expand_behavior_binding(definition)
+        return None
 
     def get_generated_actions(self) -> list[dict[str, Any]]:
         return [json.loads(row[0]) for row in self.store.connection.execute(

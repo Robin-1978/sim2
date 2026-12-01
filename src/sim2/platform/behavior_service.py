@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import ChainMap
+
 from functools import partial
 import json
 from typing import Any
@@ -7,7 +9,8 @@ from typing import Any
 from ..actions.capacity import check_action_capacity
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..behavior.plan import compile_behavior_plan
-from ..behavior.routines import routine_nodes
+from ..behavior.offers import bind_offer
+from ..behavior.routines import routine_arguments
 from ..world.context import calendar_context, configured_context_values, conflict_context
 from ..world.navigation import movement_speed, reachable_locations, route_minutes
 from ..world.execution_recipes import execution_recipe
@@ -91,12 +94,15 @@ class BehaviorExecutionService(PlatformService):
     def compile_behavior_actions(self, behavior_id: str, agent: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Pin every branch's Action definitions at admission."""
 
-        definitions = {item["id"]: item for item in self.store.repositories.entities.get_definitions("bt_def")}
+        definitions = self.store.repositories.entities.behavior_catalog()
         actions = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
         definition = definitions.get(behavior_id) or {}
         if definition.get("routine_profiled"):
             config = self.store.repositories.metadata.rules().get("resident_routines") or {}
-            definitions[behavior_id] = {**definition, "nodes": routine_nodes(config, str((agent or {}).get("id", "")))}
+            offer = definitions.entries[behavior_id]
+            args = {**offer.get("args", {}), **routine_arguments(config, str((agent or {}).get("id", "")))}
+            bound = bind_offer(dict(offer, args=args), definitions.templates[offer["bt"]])
+            definitions = ChainMap({behavior_id: bound}, definitions)
         return compile_behavior_plan(behavior_id, definitions, actions)
 
     @staticmethod

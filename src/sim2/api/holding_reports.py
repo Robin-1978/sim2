@@ -89,7 +89,9 @@ def holding_reports(
         since = world.get(plot["receipt_after_property"]) if plot.get("receipt_after_property") else None
         for event in repositories.events.recent_events_by_types(list(ledger), limit=16, since_minute=since):
             spec = ledger[event["event_type"]]
-            if spec.get("actions") and event.get("action_id") not in spec["actions"]:
+            selectors = spec.get("actions") or []
+            action_ref = {"action": event.get("action_id"), "kind": (event.get("parameters") or {}).get("kind")}
+            if selectors and event.get("action_id") not in selectors and action_ref not in selectors:
                 continue
             if any(event.get(key) != value for key, value in (spec.get("match") or {}).items()):
                 continue

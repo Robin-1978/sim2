@@ -17,7 +17,7 @@ resident_conversations:
         field_water:
           question: 药圃的水怎么安排？
           lines:
-          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+          - speaker_receipt: {type: town.construction, actions: [{action: build_facility, kind: build_canal}]}
             text: 是你接的那条支渠，我认得验收单。滤台得先留饮用水，余下的等下一轮就能引去药圃。
           - text: 井水先留给喝水的人。药圃想少提几趟桶，就得有条够细、也能关得住的支渠。
     freight_broker:
@@ -28,7 +28,7 @@ resident_conversations:
           lines:
           - speaker_receipt: {type: town.credit_opened}
             text: 我替你签过那车担保。以后你在北棚装货，记得把石湾的回执带回来，我好认这笔账。
-          - speaker_receipt: {type: town.ore_delivered, actions: [unload_first_ore, sell_regular_ore, close_credit]}
+          - speaker_receipt: {type: town.ore_delivered, actions: [{action: freight_receive, kind: unload_first_ore}, {action: sell_goods, kind: sell_regular_ore}, {action: settle_order, kind: close_credit}]}
             text: 石湾账上有你交过的矿。你下回来北棚，我会先看看过去的回执，再算这一车怎么垫本钱。
           - text: 矿送到石湾才过我的账。你先跑一趟，把磅单带回来，我们再商量垫本钱的事。
     workshop_master:
@@ -37,7 +37,7 @@ resident_conversations:
         tools:
           question: 修具该留给哪件事？
           lines:
-          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+          - speaker_receipt: {type: town.construction, actions: [{action: build_facility, kind: build_canal}]}
             text: 你已经给水庭接好了渠。再有修具，我倒想留两件给芦田那条诊所便道，往后送药就少走几步。
           - text: 缺水就先想支渠。若你天天要往林里跑，把修具整成采集工具也行。你要拿主意，我先把零件给你摊开看。
     innkeeper:
@@ -116,7 +116,7 @@ resident_conversations:
         stone_road:
           question: 石湾的路好走吗？
           lines:
-          - speaker_receipt: {type: town.ore_delivered, actions: [unload_first_ore, sell_regular_ore, close_credit]}
+          - speaker_receipt: {type: town.ore_delivered, actions: [{action: freight_receive, kind: unload_first_ore}, {action: sell_goods, kind: sell_regular_ore}, {action: settle_order, kind: close_credit}]}
             text: 你的矿单我在北棚账上见过。下回车过石湾那段斜坡，给车尾多绕半圈绳，回空车就轻松了。
           - text: 出棚往东。头一回推重车，到了石湾坡口停停脚，别跟空车抢路。
         work:
@@ -203,7 +203,7 @@ resident_conversations:
         first_basket:
           question: 那六份预订呢？
           lines:
-          - speaker_receipt: {type: town.food_delivered, actions: [cook_and_serve_first, serve_first]}
+          - speaker_receipt: {type: town.food_delivered, actions: [{action: produce_to_order, kind: cook_and_serve_first}, {action: settle_order, kind: serve_first}]}
             text: 我看见首炉收条上写的是你的名字。下一笼我想给夜班留点热的。你还自己开火，还是愿意把灶交我管一班？
           - text: 那六份饭要留给早班的人。靠河这口灶还空着，长案上的粗瓷碗你可以用。
         work:
@@ -249,7 +249,7 @@ resident_conversations:
           lines:
           - speaker_receipt: {type: town.stay_settled}
             text: 两位都歇过了，你经手的首夜房钱也清了。临街屋腾出来后，我倒想给晚班的伙计留一间长住。
-          - speaker_receipt: {type: town.holding_opened, actions: [open_inn]}
+          - speaker_receipt: {type: town.holding_opened, actions: [{action: build_facility, kind: open_inn}]}
             text: 你备下的饭水有登记。傍晚有人到了，先看床票，再领过去。屋里还空着时别急着结账。
           - text: 是芦岸的乔穗和石湾的闻鹭。前一个从渡口来，后一个走驮道。看天色，他们多半赶在入夜前后进门。
         work:
@@ -298,9 +298,9 @@ resident_conversations:
         people:
           question: 你在等哪项公共工程？
           lines:
-          - speaker_receipt: {type: town.construction, actions: [build_clinic_path]}
+          - speaker_receipt: {type: town.construction, actions: [{action: build_facility, kind: build_clinic_path}]}
             text: 你铺的路我认得。背着药篓沿田埂走，八分钟就能进诊所。以后药圃有新药，这条路就用得上。
-          - speaker_receipt: {type: town.construction, actions: [build_canal]}
+          - speaker_receipt: {type: town.construction, actions: [{action: build_facility, kind: build_canal}]}
             text: 你接的支渠已经验收了。等下一轮放水，许芥就不用再一桶桶喂那畦药。送进诊所的路还绕，我还想找宋桥谈谈田埂那一段。
           - text: 我想修芦田到诊所的路。两端都点头，我愿帮宋桥拉第一车修具。
     medic_qinyi:
@@ -649,7 +649,8 @@ resident_routines:
       - cook_commission
       - manage_food
       - manage_food_small
-      - action: brew_kitchen_tea
+      - action: craft_goods
+        parameters: {kind: brew_kitchen_tea}
       - cook_game_meat
       - cook_upgraded_shift
       - cook_shift

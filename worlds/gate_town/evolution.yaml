@@ -76,7 +76,7 @@ director:
   evidence:
     place:
     - registered: [{event: entity.created, key: [entity_id], label: name, when: "event.entity_type == 'location'"}]
-      used: [{event: town.waystation_used, key: [location_id]}, {event: town.ore_deposited, key: [location_id], when: "event.action_id == 'handoff_small_ore'"}, {event: town.ore_collected, key: [location_id], when: "event.action_id == 'handoff_small_ore'"}]
+      used: [{event: town.waystation_used, key: [location_id]}, {event: town.ore_deposited, key: [location_id], when: "event.action_id == 'handoff_cargo'"}, {event: town.ore_collected, key: [location_id], when: "event.action_id == 'handoff_cargo'"}]
       minimum_uses: 2
       distinct_by: actor_id
     social: social_activity

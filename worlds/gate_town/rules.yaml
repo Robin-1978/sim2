@@ -1,7 +1,8 @@
 includes:
-- content/residents.yaml
-- content/markets.yaml
-placements: [content/furniture.yaml]
+- intents.yaml#creation
+- residents.yaml
+- intents.yaml#market
+placements: [intents.yaml#furniture]
 vital_attribute: integrity
 capacity_attribute: stamina
 incapacitation:

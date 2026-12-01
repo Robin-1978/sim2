@@ -363,14 +363,18 @@ def inspect_definition(
     requested = str(kind or "any").strip().casefold()
     if not needle:
         return {"status": "rejected", "failed_check": "definition_name", "retryable": True, "message": "name is required."}
-    if requested not in {"any", "action", "behavior", "rule"}:
-        return {"status": "rejected", "failed_check": "definition_kind", "retryable": True, "message": "kind must be any, action, behavior or rule."}
+    if requested not in {"any", "action", "behavior", "intent", "offer", "bt_template", "rule"}:
+        return {"status": "rejected", "failed_check": "definition_kind", "retryable": True, "message": "Unknown definition kind."}
 
     candidates: list[tuple[str, dict[str, Any]]] = []
     if requested in {"any", "action"}:
         candidates.extend(("action", item) for item in store.repositories.entities.get_definitions("action_def"))
     if requested in {"any", "behavior"}:
         candidates.extend(("behavior", item) for item in store.repositories.entities.get_definitions("bt_def"))
+    if requested in {"intent", "offer", "bt_template"}:
+        catalog = store.repositories.entities.behavior_catalog()
+        rows = (item for item in catalog.entries.values() if "bt" in item) if requested in {"offer", "intent"} else catalog.templates.values()
+        candidates.extend((requested, item) for item in rows)
     if requested in {"any", "rule"}:
         for rule in (store.repositories.metadata.get("rules", {}) or {}).get("world_rules", []) or []:
             if isinstance(rule, dict):

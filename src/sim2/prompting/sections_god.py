@@ -144,6 +144,15 @@ def _catalog_lines(context: dict[str, Any]) -> list[str]:
     """Rule condition fields and the registered behavior and action catalogs."""
 
     lines: list[str] = []
+    profiles = context.get("entity_interactions") or []
+    if profiles:
+        lines.append("<entity_interactions>")
+        for profile in profiles[:12]:
+            lines.append(f"  {profile['name']} ({', '.join(profile['types'])}): automatic={profile['automatic']}, "
+                         f"auto_when={profile['auto_when']}, match={profile['match']}, exclude={profile['exclude']}, "
+                         f"requires={profile['requires']}")
+        lines.append("  Use propose_entity.interactions for optional profiles. Platform binds them to the created entity.")
+        lines.append("</entity_interactions>")
     lines.append("<rule_condition_fields>")
     fields = context.get("rule_condition_fields") or []
     if _staged(context):

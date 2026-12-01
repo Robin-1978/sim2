@@ -174,7 +174,7 @@ def test_grower_brings_harvest_and_player_keeps_the_exchanged_tool(town):
     assert after["inventory"]["repair_kit"] == before["inventory"].get("repair_kit", 0) + 1
     assert after["world_properties"]["workshop_ore"] == before["world_properties"]["workshop_ore"] + 2
     receipt = store.repositories.events.recent_events_by_types(["town.fair_sale"])[0]
-    assert (receipt["principal_id"], receipt["parameters"]["kind"]) == ("workshop_master", "carried_ore")
+    assert (receipt["principal_id"], receipt["parameters"]["kind"]) == ("workshop_master", "settle_fair_lot_carried_ore")
     assert store.repositories.entities.get_agent("workshop_master")["initial_state"]["location_id"] != "gate_square"
     assert after["world_properties"]["shed_tools"] == 0
     assert after["street_scene"]["gathering"]["count"] == 2 and cash_total(town) == 20000

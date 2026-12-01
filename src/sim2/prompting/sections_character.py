@@ -309,6 +309,17 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
     compact = type(limit) is int and limit > 0
     omitted = 0
     if compact:
+        # A held delivery can coexist with an urgent personal need. Keep both visible.
+        urgent = behaviors[:1] if behaviors and priority(behaviors[0]) > 0 else []
+        continuing = [item for item in behaviors if item.get("continuation")]
+        seen = set()
+        ranked = []
+        for item in [*urgent, *continuing, *behaviors]:
+            key = item.get("choice_group") or item.get("ref") or item.get("choice")
+            if key is None or key not in seen:
+                ranked.append(item)
+                seen.add(key)
+        behaviors = ranked
         omitted = max(0, len(behaviors) - limit)
         behaviors = behaviors[:limit]
     full_count = max(1, int(context.get("behavior_full_choices", 5) or 5))

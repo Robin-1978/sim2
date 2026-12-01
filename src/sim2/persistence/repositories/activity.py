@@ -86,7 +86,7 @@ class ActivityRepository:
         if not rows:
             return
         definitions = self.store.repositories.entities
-        behaviors = {row["id"]: row for row in definitions.get_definitions("bt_def")}
+        behaviors = definitions.behavior_catalog()
         actions = {row["id"]: row for row in definitions.get_definitions("action_def")}
         for row in rows:
             data = json.loads(row["data_json"])

@@ -29,13 +29,74 @@ arrival location and locks the stock and price when the order starts.
 
 Start at `actions.yaml` for basic Actions and its `includes` list for
 domain-specific Actions. Start at `behavior_trees.yaml` for sequences and
-their compact travel-and-act bindings. An included Action or binding file has
+their compact travel-and-act bindings. An ordinary included Action or binding file has
 one collection, named `actions` or `behavior_bindings`. Each path is relative
 to the package root and must appear in `manifest.yaml` under `files`.
 `action_defaults` can supply `kind`, `executor`, `interrupt_policy` and
 `interaction_policy`. An explicit field on an Action takes precedence.
 A binding with `inherit_action_conditions: true` derives its departure checks
 from its Action. The Action checks the full conditions again on arrival.
+
+### Shared Actions, BT templates and semantic offers
+
+Gate Town keeps its playable interactions in one [intent book](../worlds/gate_town/intents.yaml).
+A table row binds its BT and named parameters. The row can register its own
+settlement under `terms`. Multiple offers can share a kind or route. A
+declared YAML file can reference one section with `filename.yaml#section`.
+The loader preserves exact row types and rejects duplicate Action kinds.
+
+The book's `creation.entity_intents` section is also read by the running
+world. Each profile declares entity types, the source behavior grant, the
+offer template and optional settlement. `automatic` or matching `auto_when`
+fields enroll the entity on creation. God may request optional profiles by
+name in `propose_entity.interactions`. The binding receives `entity_id`,
+`entity_name` and `location_id`. If a binding fails, the entity and all
+changes to routes, offers and Action kinds roll back together. The instance
+records the resulting intent IDs and exposes their labels to God. Use
+`inspect_definition` with kind `intent` for the binding, then inspect its
+Action kind for the settlement. The player and resident views use their
+existing grants when querying generated choices.
+
+Gate Town imports its operations in `actions.yaml` and its shared flows in
+`behavior_trees.yaml`. A world can also define a flow locally by supplying
+an ID, named JSON Schema ports and ordinary BT nodes. The common library
+defines its flows with this same syntax. Use `{arg: path}` to substitute a
+typed argument, `for_each/as/emit` to expand a list and `if_present/then/else`
+to select a node shape during binding. Runtime conditions remain ordinary
+DSL condition nodes. [Shared BT definitions](../src/sim2/world/library/behavior_trees.yaml)
+
+```yaml
+# behavior_trees.yaml
+templates:
+  - {id: common.go_and_act, from: common}
+```
+
+```yaml
+# intents.yaml
+travel_action: travel_to
+offers:
+  - id: buy_water
+    label: 到水庭买水
+    bt: common.go_and_act
+    inherit_action_conditions: true
+    args:
+      destination: water_court
+      operation: {action: buy_goods, params: {kind: buy_water, quantity: 1}}
+```
+
+Grant `buy_water` to the intended actors. An offer fixes its operation and
+location. Its `inputs` declare which values a client can supply. Goods that
+use the same commercial terms can use a row family to generate these offers.
+A resident's schedule may reference the same ID. The registered BT and the
+chosen Action kind are bound before execution. [Gate Town offers](../worlds/gate_town/intents.yaml)
+
+For personal gathering, import `gather` and reference the same family file
+from Action `variant_includes` and offer `includes`. A file with
+`extends: gathering` supplies rows with the stock, item, location, units
+and duration for each site. The common family reserves the source stock and
+delivers the held quantity to the actor. Paid work shifts and freight routes
+declare their own payers and stock destinations.
+[Gathering family](../src/sim2/world/library/families.yaml) · [Gate Town sites](../worlds/gate_town/intents.yaml)
 
 For a shop that buys from world stock using the player's currency, register a
 retail table once in the manifest, for example
@@ -56,9 +117,8 @@ shops:
     - {id: buy_reed_grain, label: 从芦岸购两袋谷, item: grain, stock: reed_grain, price: 70, pack: 2}
 ```
 
-Declare the shared `buy_goods` Action in `actions.yaml` with the literal
-`kind` parameter, an integer `quantity` defaulting to 1, the base alive
-condition, duration and outcomes. A package using the earlier individual
+Import the shared contract in `actions.yaml` with `common_actions: {buy_goods: {}}`.
+It accepts a registered literal kind and an integer quantity defaulting to 1. A package using the earlier individual
 Action form can still supply `minutes` in its retail table.
 
 Here 70 buys the entire two-bag pack. For orders with a selectable number of
@@ -76,6 +136,28 @@ choices all bind one `use_item` Action. Their kinds consume different carried
 items and change hydration, satiety or integrity. Buying at a counter also
 involves a payer and a payee and uses its own settlement contract.
 
+When several Action kinds and travel options share the same parameters, a
+package can declare them together in a section of its intent book. Gate Town
+references `{family: intents.yaml#freight}` in `actions.yaml.variant_includes`
+and in the top-level `includes` of `intents.yaml`. The package manifest lists
+the book once. Include order determines the order of the compiled entries.
+
+A family declares named `parameters` of type `id`, `integer`, `string` or
+`list`, optional `defaults`, and keyed `rows`. Each row supplies the values
+for its Action variant and behavior binding templates. Use `${key}` for the
+row ID. An entire `${units}` value retains its integer type. Inside text or
+a mapping key, scalar substitutions build strings such as `world.${stock}`.
+A list item `{splice: extra_conditions}` inserts the contents of a list
+parameter in order. Values supplied by a row are literal. Runtime references
+such as `context.quantity` and `reserved.coin` are evaluated by their usual
+DSL consumers. Package validation checks the expanded definitions.
+
+The `freight` table in Gate Town's `intents.yaml` binds each regular route to the
+three registered Actions for loading, receiving and returning a parcel. A
+route supplies stock, locations, amounts and labels once. Its three choices
+retain independent conditions and cooldowns. Grant those behavior IDs to the
+appropriate actors when making a new route playable.
+
 NPCs choose from projected executable behaviors. A shared Action can therefore
 have several labeled BT choices with different entry conditions or audiences.
 A God structural review can page a large list of registered kinds with
@@ -84,7 +166,7 @@ with `variant=...`.
 
 In `rules.yaml`, `includes` accepts files containing named rule sections.
 Each section or named action catalog has one owner. `placements` accepts
-layout files such as Gate Town's `content/furniture.yaml`. A layout declares
+layout files such as Gate Town's `intents.yaml#furniture`. A layout declares
 items, the world properties recording their positions, the available slots
 and the world-authored wording. Adding one slot creates a place and a move
 choice for every item. A fixture can grant one unit of capacity on placement

@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS bt_def (
   id TEXT PRIMARY KEY,
   data_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS offer_def (
+  id TEXT PRIMARY KEY,
+  data_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS recipe_def (
   id TEXT PRIMARY KEY,
   data_json TEXT NOT NULL

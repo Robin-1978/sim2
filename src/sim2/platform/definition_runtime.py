@@ -87,7 +87,7 @@ class DefinitionRuntimeMixin:
         reachability are judged by the same code that later offers the choice.
         """
 
-        definitions = {str(item["id"]): item for item in self.store.repositories.entities.get_definitions("bt_def")}
+        definitions = self.store.repositories.entities.behavior_catalog()
         marker = "|source_id="
         problems: list[str] = []
         for agent_id, visible_name in assignees:

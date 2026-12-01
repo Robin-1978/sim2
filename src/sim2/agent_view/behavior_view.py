@@ -40,7 +40,7 @@ class BehaviorViewMixin:
 
     def _decision_frame(self, agent_id: str, agent: dict[str, Any], rules: dict[str, Any]) -> DecisionFrame:
         configured_context = configured_context_values(rules, agent)
-        bt_defs = {x["id"]: x for x in self._definitions("bt_def")}
+        bt_defs = self.entities_repo.behavior_catalog()
         action_defs = {x["id"]: x for x in self._definitions("action_def")}
         recipe_defs = {x["id"]: x for x in self._definitions("recipe_def")}
         estimator = BehaviorDurationEstimator(
@@ -53,11 +53,11 @@ class BehaviorViewMixin:
             phase_duration=partial(day_phase_duration, self.store),
         )
         fallback_ids = rules.get("fallback_behavior_ids", [])
-        catalog_ids = list(dict.fromkeys(
+        catalog_ids = bt_defs.granted_ids(
             list(agent.get("initial_bt_ids", []))
             + list(agent.get("unlocked_bt_ids", []))
             + list(fallback_ids)
-        ))
+        )
         state = agent.get("initial_state", {})
         location_id = state.get("location_id")
         safe_location_id = nearest_safe_location(self.store, location_id)
@@ -902,7 +902,7 @@ class BehaviorViewMixin:
         if not effect:
             return None
         resource_id = str(effect.get("resource_id") or effect.get("resource") or "")
-        if resource_id.startswith("context."):
+        if not resource_id or resource_id.startswith("context."):
             # A generic take binds the stock at execution time.  Use the
             # nearest visible resource for the pre-choice risk view; the
             # actual intent still resolves the submitted parameter.
@@ -956,8 +956,15 @@ class BehaviorViewMixin:
             if len(steps) == 1 and destination and destination != location_id and not bt.get("agent_parameters")
             else {}
         )
+        defaults = bt.get("parameter_defaults") or {}
+        numeric_parameters = {
+            key: {**spec, **({"default": defaults[key]} if key in defaults else {})}
+            for key, spec in (bt.get("agent_parameters") or {}).items()
+            if isinstance(spec, dict) and spec.get("type") in {"number", "integer"}
+        }
         return {
             **route,
+            **({"numeric_parameters": numeric_parameters} if numeric_parameters else {}),
             "ref": f"behavior:{bt_id}",
             "registration": "platform_validated",
             "catalog_source": bt.get("kind", "configured"),
@@ -988,6 +995,8 @@ class BehaviorViewMixin:
             "goal_tags": bt.get("goal_tags", []),
             "drive_tags": bt.get("drive_tags", []),
             "supports_drive_tags": bt.get("supports_drive_tags", []),
+            **({"continuation": True} if bt.get("continuation") else {}),
+            **({"choice_group": bt["choice_group"]} if bt.get("choice_group") else {}),
         }
 
     @staticmethod
@@ -1039,6 +1048,6 @@ class BehaviorViewMixin:
     def _iter_behavior_actions(self, behavior_id: str, *, seen: set[str] | None = None):
         """Yield configured Action nodes from any BT control-flow shape."""
 
-        definitions = {item["id"]: item for item in self._definitions("bt_def")}
+        definitions = self.entities_repo.behavior_catalog()
         if behavior_id not in (seen or ()) and behavior_id in definitions:
             yield from iter_bound_action_nodes(definitions[behavior_id], definitions, seen=seen)

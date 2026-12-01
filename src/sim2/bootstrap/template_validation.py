@@ -42,6 +42,44 @@ def validate_world_template(template: dict[str, Any]) -> dict[str, Any]:
 
     if not isinstance(template, dict):
         return {"valid": False, "errors": ["template must be an object"]}
+    if isinstance(template.get("rules"), dict) and template["rules"].get("entity_intents") and "offers" not in template:
+        return {"valid": False, "errors": ["entity_intents requires an intent catalog and registered BT templates"]}
+    if "offers" in template:
+        from .offers import bind_entity_profile, compile_offers
+        from ..behavior.offers import BehaviorCatalog
+
+        try:
+            locations = {item["id"] for item in template.get("locations", [])}
+            plans, choices = compile_offers(template, template.get("bt_templates", []), template.get("actions", []), locations)
+            profiles = (template.get("rules") or {}).get("entity_intents", {})
+            if not isinstance(profiles, dict):
+                raise ValueError("entity_intents must map names to creation profiles")
+            catalog = BehaviorCatalog(plans, choices)
+            grants = {**{row["id"]: row for row in template.get("behavior_trees", [])}, **catalog.entries}
+            actions = {a["id"]: a for a in template.get("actions", [])}
+            samples = []
+            for name, profile in profiles.items():
+                if (not isinstance(profile, dict) or not isinstance(profile.get("entity_types"), list)
+                        or not profile["entity_types"] or not all(isinstance(v, str) for v in profile["entity_types"])
+                        or profile.get("grant_from") not in grants or grants[profile["grant_from"]].get("controller_only")
+                        or not all(isinstance(profile.get(key, {}), dict) for key in ("match", "exclude", "auto_when"))
+                        or not isinstance(profile.get("automatic", False), bool)
+                        or not isinstance(profile.get("requires_args", []), list)
+                        or set(profile.get("requires_args", [])) - {"entity_id", "entity_name", "location_id"}):
+                    raise ValueError(f"invalid entity intent profile {name}")
+                sample = "__creation_sample_" + name
+                args = {"entity_id": sample, "entity_name": "sample", "location_id": next(iter(locations), sample)}
+                offer, changed = bind_entity_profile(profile, args, actions, catalog.templates, locations | {sample})
+                samples.append(offer)
+                if changed:
+                    actions[changed["id"]] = changed
+            if profiles:
+                # Check the generated Action effects and BT nodes with the same validators as authored content.
+                template = {**template, "actions": list(actions.values())}
+                choices = [*choices, *samples]
+            template = {**template, "behavior_trees": [*template.get("behavior_trees", []), *BehaviorCatalog(plans, choices).values()]}
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            return {"valid": False, "errors": [f"offers: {exc}"]}
     return _TemplateChecks(template).run()
 
 
@@ -305,6 +343,14 @@ class _TemplateChecks:
                     if isinstance(distance, bool) or not isinstance(distance, (int, float)) or float(distance) <= 0:
                         errors.append(f"location {location.get('id')} route distance for {route} must be positive")
 
+    def valid_receipt_action(self, ref: Any) -> bool:
+        if isinstance(ref, str):
+            return ref in self.action_ids
+        if isinstance(ref, dict) and set(ref) == {"action", "kind"}:
+            return any(row["id"] == ref["action"] and isinstance(ref["kind"], str) and ref["kind"] in row.get("variants", {})
+                       for row in self.collections["actions"])
+        return False
+
     def check_action_guide(self, value: Any) -> None:
         groups = value.get("groups") if isinstance(value, dict) else None
         entries = value.get("entries") if isinstance(value, dict) else None
@@ -349,8 +395,11 @@ class _TemplateChecks:
                 variant = entry.get(field)
                 if field not in entry:
                     continue
-                if (not isinstance(variant, dict) or not isinstance(variant.get("action"), str)
-                        or variant["action"] not in self.action_ids or not isinstance(variant.get("when"), str)):
+                try:
+                    known_action = isinstance(variant, dict) and resolve_action_reference(actions_by_id, variant.get("action"))
+                except ValueError:
+                    known_action = False
+                if not known_action or not isinstance(variant.get("when"), str):
                     self.errors.append(f"action_guide {behavior_id}.{field} needs a known action and condition")
                     continue
                 self.check_expression(variant["when"], f"action_guide {behavior_id}.{field}")
@@ -489,7 +538,7 @@ class _TemplateChecks:
                 if (not isinstance(receipt, dict) or not all(isinstance(receipt.get(field), str) and receipt[field]
                                                             for field in ("type", "text"))
                         or not isinstance(receipt.get("actions", []), list)
-                        or any(not isinstance(action, str) or action not in self.action_ids for action in receipt.get("actions", []))):
+                        or any(not self.valid_receipt_action(ref) for ref in receipt.get("actions", []))):
                     self.errors.append(f"street_scene.places.{location_id} needs receipt types, text and known actions")
         offers = value.get("offers", {})
         if not isinstance(offers, dict):

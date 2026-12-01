@@ -14,6 +14,7 @@ from uuid import uuid4
 from ..actions.resources import ResourceLedger
 from ..evolution.memory import remember_role
 from ..world.navigation import location_is_open
+from .entity_intents import EntityIntentError, register_entity_intents
 from .entity_proposal_validation import EntitySubmission, entity_failed_check
 from .proposal_errors import _ResidentAdmissionError, _UnreachableProposal
 
@@ -120,7 +121,9 @@ class EntityProposalRuntimeMixin:
                     self._write_agent(entity_id, proposal, plan.agent_state, world_minute)
                 else:
                     self._write_structure(submission, plan, world_minute)
-                event_id = self._context.services["events"].publish("entity.created", actor_id, world_minute, {"intent_id": intent_id, "entity_id": entity_id, "entity_type": plan.entity_type, "name": proposal.get("name"), "summary": proposal.get("description", "")}, wake="configured")
+                registered = register_entity_intents(self.store, entity_id, plan.entity_type, proposal, plan.entity_data)
+                interactions = {"registered_intents": registered} if registered else {}
+                event_id = self._context.services["events"].publish("entity.created", actor_id, world_minute, {**interactions, "intent_id": intent_id, "entity_id": entity_id, "entity_type": plan.entity_type, "name": proposal.get("name"), "summary": proposal.get("description", "")}, wake="configured")
                 if plan.entity_type == "location":
                     self._context.services["events"].publish(
                         "world.location.created", actor_id, world_minute,
@@ -140,8 +143,10 @@ class EntityProposalRuntimeMixin:
                         "entity_id": entity_id,
                         "status": "accepted",
                     }, memory_key=f"god:entity:{intent_id}", source_event_id=event_id)
-                result = {"status": "accepted", "intent_id": intent_id, "entity_id": entity_id, "event_id": event_id, "applied": True}
+                result = {**interactions, "status": "accepted", "intent_id": intent_id, "entity_id": entity_id, "event_id": event_id, "applied": True}
                 self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
+        except EntityIntentError as exc:
+            return self._reject_entity(submission, str(exc), "entity_interactions", [str(exc)])
         except _UnreachableProposal as exc:
             # The transaction has rolled back: nothing of the proposal exists.
             return self._reject_entity(submission, "The proposed research source would be unreachable for its assignees; nothing was created.", "entity_unreachable", exc.errors)

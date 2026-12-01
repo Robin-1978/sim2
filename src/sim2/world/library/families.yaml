@@ -1,0 +1,39 @@
+gathering:
+  parameters:
+    offer: id
+    label: string
+    summary: string
+    at: id
+    stock: id
+    item: id
+    units: positive_integer
+    minutes: positive_integer
+    requires: list
+    effects: list
+    goals: list
+    version: positive_integer
+  defaults: {requires: [], effects: [], goals: [], version: 1}
+  action_variants:
+    gather:
+      description: ${label}
+      result: ${offer}
+      minutes: ${minutes}
+      requires:
+        - {splice: requires}
+        - "actor.state.location_id == '${at}'"
+        - "world.${stock} >= ${units}"
+      reserve:
+        ${stock}: {scope: world, formula: '(${units})'}
+      effects:
+        - {splice: effects}
+        - {type: inventory_add, item: '${item}', quantity: 'reserved.${stock}'}
+  offers:
+    - id: ${offer}
+      label: ${label}
+      summary: ${summary}
+      version: ${version}
+      goals: ${goals}
+      cooldown_minutes: 0
+      inherit_action_conditions: true
+      bt: common.go_and_act
+      args: {destination: '${at}', operation: {action: gather, params: {kind: '${key}'}}}

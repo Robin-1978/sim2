@@ -1,0 +1,119 @@
+# Anchors reuse port schemas and ordinary BT nodes across templates.
+types:
+  reference: &reference {type: string, minLength: 1}
+  minutes: &minutes {type: integer, minimum: 1}
+  operation: &operation
+    type: object
+    required: [action]
+    additionalProperties: false
+    properties:
+      action: *reference
+      params: {type: object}
+  operations: &operations {type: array, minItems: 1, items: *operation}
+  route: &route
+    oneOf:
+      - type: object
+        required: [offer]
+        additionalProperties: false
+        properties: {offer: *reference}
+      - type: object
+        required: [when, destination, operations]
+        additionalProperties: false
+        properties: {when: *reference, destination: *reference, operations: *operations}
+
+nodes:
+  move: &move
+    type: action
+    action_id: {arg: travel_action}
+    parameters: {location_id: {arg: destination}}
+  call: &call
+    type: action
+    action_id: {arg: operation.action}
+    parameters: {arg: operation.params, default: {}}
+  wait: &wait {type: wait, minutes: {arg: minutes}}
+
+templates:
+  common.act:
+    admission: {call: operation}
+    ports: {operation: *operation}
+    nodes: [*call]
+  common.go_and_act:
+    admission: {call: operation, destination: destination}
+    ports: {destination: *reference, operation: *operation}
+    nodes: [*move, *call]
+  common.go_and_try:
+    ports: {destination: *reference, preferred: *operation, fallback: *operation}
+    nodes:
+      - *move
+      - type: selector
+        children:
+          - {type: action, action_id: {arg: preferred.action}, parameters: {arg: preferred.params, default: {}}}
+          - {type: action, action_id: {arg: fallback.action}, parameters: {arg: fallback.params, default: {}}}
+  common.delegate:
+    ports: {choice: *reference}
+    nodes: [{type: behavior, behavior_id: {arg: choice}}]
+  common.prepare_and_deliver:
+    ports: {preparation: *reference, destination: *reference, operation: *operation}
+    nodes:
+      - {type: behavior, behavior_id: {arg: preparation}}
+      - *move
+      - *call
+  common.choose_at:
+    ports: {destination: *reference, operations: *operations}
+    nodes:
+      - *move
+      - type: selector
+        children:
+          - {for_each: operations, as: operation, emit: *call}
+  common.choose_route:
+    ports: {branches: {type: array, minItems: 1, items: *route}}
+    nodes:
+      - type: selector
+        children:
+          - for_each: branches
+            as: branch
+            emit:
+              if_present: branch.offer
+              then: {type: behavior, behavior_id: {arg: branch.offer}}
+              else:
+                type: sequence
+                children:
+                  - {type: condition, expression: {arg: branch.when}}
+                  - {type: action, action_id: {arg: travel_action}, parameters: {location_id: {arg: branch.destination}}}
+                  - if_present: branch.operations.1
+                    then:
+                      type: selector
+                      children:
+                        - {for_each: branch.operations, as: operation, emit: *call}
+                    else:
+                      type: action
+                      action_id: {arg: branch.operations.0.action}
+                      parameters: {arg: branch.operations.0.params, default: {}}
+  common.wait:
+    ports: {minutes: *minutes}
+    nodes: [*wait]
+  common.routine:
+    ports:
+      minutes: *minutes
+      activities: {type: array, items: {type: object}}
+    defaults: {activities: []}
+    nodes:
+      - type: selector
+        children:
+          - for_each: activities
+            as: activity
+            emit:
+              if_present: activity.action
+              then:
+                type: action
+                action_id: {arg: activity.action}
+                parameters: {arg: activity.parameters, default: {}}
+              else:
+                if_present: activity.when
+                then:
+                  type: sequence
+                  children:
+                    - {type: condition, expression: {arg: activity.when}}
+                    - &activity {type: behavior, behavior_id: {arg: activity.behavior}}
+                else: *activity
+          - *wait

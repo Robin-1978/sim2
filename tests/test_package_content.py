@@ -15,9 +15,12 @@ from worlds import world_path
 
 def test_one_product_row_reaches_player_and_settles_at_the_shop(tmp_path):
     package = copytree(world_path("gate_town"), tmp_path / "town")
-    retail = package / "content/retail.yaml"
-    with retail.open("a", encoding="utf-8") as stream:
-        stream.write("    - {id: buy_test_grain, label: 一小袋谷, item: grain, stock: reed_grain, price: 11}\n")
+    book = package / "intents.yaml"
+    source = yaml.safe_load(book.read_text())
+    source["retail"]["shops"]["reed_bank"]["products"].append({
+        "id": "buy_test_grain", "label": "一小袋谷", "item": "grain", "stock": "reed_grain", "price": 11,
+    })
+    book.write_text(yaml.safe_dump(source, allow_unicode=True))
     db = create_instance(package, "test", tmp_path)
     with closing(ControlService(db)) as service:
         assert service.enter_player("hero", "entrepreneur", "旅人")["status"] == "accepted"
@@ -40,9 +43,9 @@ def test_one_product_row_reaches_player_and_settles_at_the_shop(tmp_path):
 
 def test_layout_adds_a_slot_and_round_trips_through_flat_package(tmp_path):
     package = copytree(world_path("gate_town"), tmp_path / "town")
-    furniture = package / "content/furniture.yaml"
+    furniture = package / "intents.yaml"
     source = yaml.safe_load(furniture.read_text())
-    source["slots"]["garden"] = "院里"
+    source["furniture"]["slots"]["garden"] = "院里"
     furniture.write_text(yaml.safe_dump(source, allow_unicode=True))
     template = world_package_template(package)
     entries = template["rules"]["action_catalogs"]["inn_furnishings"]
@@ -56,7 +59,7 @@ def test_layout_adds_a_slot_and_round_trips_through_flat_package(tmp_path):
     flat = write_world_package_from_template(template, tmp_path / "flat")
     assert validate_config(flat)["valid"]
     saved = world_package_template(flat)
-    for key in ("actions", "behavior_trees", "rules", "player_template"):
+    for key in ("actions", "behavior_trees", "bt_templates", "offers", "travel_action", "rules", "player_template"):
         assert saved[key] == template[key]
 
 
@@ -108,3 +111,87 @@ def test_item_kind_rejects_invalid_duration(minutes):
 
     with pytest.raises(ValueError, match="positive integer"):
         bind_action_kind({"id": "use_item", "variants": {"drink": {"minutes": minutes}}}, {"kind": "drink"})
+
+
+def test_family_row_binds_both_the_action_and_its_travel_option(tmp_path):
+    (tmp_path / "manifest.yaml").write_text("files: [shelves.yaml]\n")
+    (tmp_path / "actions.yaml").write_text(
+        "variant_includes: [{family: shelves.yaml}]\nactions: [{id: take_sample}]\n"
+    )
+    (tmp_path / "behavior_trees.yaml").write_text("includes: [{family: shelves.yaml}]\n")
+    (tmp_path / "shelves.yaml").write_text("""
+parameters: {stock: id, site: id, units: integer, checks: list}
+defaults: {units: 1, checks: []}
+rows:
+  basalt: {stock: rock, site: lab}
+  water: {stock: ice, site: freezer, units: 3, checks: [actor.mobile]}
+action_variants:
+  take_sample:
+    requires: ["world.${stock} >= ${units}", {splice: checks}]
+    reserve: {"${stock}": "${units}"}
+behavior_bindings:
+- id: "collect_${key}"
+  at: "${site}"
+  action: take_sample
+  parameters: {kind: "${key}", destination: context.destination}
+""")
+    action, = load_yaml(tmp_path, "actions.yaml", {})["actions"]
+    assert action["variants"] == {
+        "basalt": {"requires": ["world.rock >= 1"], "reserve": {"rock": 1}},
+        "water": {"requires": ["world.ice >= 3", "actor.mobile"], "reserve": {"ice": 3}},
+    }
+    options = load_yaml(tmp_path, "behavior_trees.yaml", {})["behavior_bindings"]
+    assert [(o["id"], o["at"], o["parameters"]) for o in options] == [
+        ("collect_basalt", "lab", {"kind": "basalt", "destination": "context.destination"}),
+        ("collect_water", "freezer", {"kind": "water", "destination": "context.destination"}),
+    ]
+
+
+@pytest.mark.parametrize(("row", "terms", "error"), [
+    ({}, {}, "missing parameters"),
+    ({"quantity": True}, {}, "quantity must be integer"),
+    ({"quantity": 1, "qantity": 2}, {}, "unexpected parameters"),
+    ({"quantity": 1}, {"result": "${typo}"}, "unknown or malformed parameter"),
+    ({"quantity": 1}, {"effects": [{"splice": "quantity"}]}, "splice requires"),
+    ({"quantity": 1}, {"reserve": {"rock": 1, "${key}": 2}}, "duplicate field"),
+])
+def test_invalid_family_reports_source_and_row(tmp_path, row, terms, error):
+    (tmp_path / "manifest.yaml").write_text("files: [samples.yaml]\n")
+    (tmp_path / "actions.yaml").write_text(
+        "variant_includes: [{family: samples.yaml}]\nactions: [{id: take_sample}]\n"
+    )
+    (tmp_path / "samples.yaml").write_text(yaml.safe_dump({
+        "parameters": {"quantity": "integer"}, "rows": {"rock": row},
+        "action_variants": {"take_sample": terms},
+    }))
+    with pytest.raises(ValueError, match=f"samples.yaml: row rock: .*{error}"):
+        load_yaml(tmp_path, "actions.yaml", {})
+
+
+def test_changed_freight_row_drives_text_client_loading_and_payment(tmp_path):
+    package = copytree(world_path("gate_town"), tmp_path / "town")
+    routes = package / "intents.yaml"
+    table = yaml.safe_load(routes.read_text())
+    table["freight"]["rows"]["kitchen_fuel"].update(units=2, payment=85, wage=25, label="给炊坊送两束柴")
+    routes.write_text(yaml.safe_dump(table, allow_unicode=True))
+    db = create_instance(package, "test", tmp_path)
+    with closing(ControlService(db)) as service:
+        assert service.enter_player("hero", "entrepreneur", "旅人")["status"] == "accepted"
+        platform = service.platform
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property("kitchen_fuel", 1)
+        before = service.player_view("hero")
+        session = TextWorldSession(platform, player_id="hero")
+        assert session.execute("do behavior:carry_kitchen_fuel").startswith("status=accepted")
+        session.execute("wait 60")
+        loaded = service.player_view("hero")
+        assert loaded["inventory"]["parcel_kitchen_fuel"] == 2
+        assert loaded["world_properties"]["carry_kitchen_fuel_escrow"] == 85
+        assert loaded["world_properties"]["kitchen_cash"] == before["world_properties"]["kitchen_cash"] - 85
+        assert session.execute("do behavior:carry_kitchen_fuel_resume").startswith("status=accepted")
+        session.execute("wait 60")
+        paid = service.player_view("hero")
+        assert paid["world_properties"]["carry_kitchen_fuel_escrow"] == 0
+        assert paid["world_properties"]["kitchen_fuel"] == 3
+        assert paid["inventory"]["coin"] == before["inventory"]["coin"] + 25
+        assert paid["world_properties"]["coop_cash"] == before["world_properties"]["coop_cash"] + 60

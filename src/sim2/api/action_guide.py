@@ -69,6 +69,7 @@ def build_action_guide(
             "ref": ref, "group": spec["group"], "label": spec["label"], "button": spec["button"],
             "purpose": spec["purpose"], "receipt": spec.get("receipt", ""),
             "places": [visible_places[place]["name"] for place in spec["places"]],
+            **({"parameters": spec["parameters"]} if "parameters" in spec else {}),
             "terms": [], "related": [f"behavior:{key}" for key in spec.get("related", [])],
             "reasons": reasons.get(ref, [])[:3], "done": done,
             "time": ready.get(ref, {}).get("time", ""),

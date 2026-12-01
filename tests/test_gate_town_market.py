@@ -206,7 +206,7 @@ def test_planting_returns_the_cuttings_if_the_bed_is_taken_mid_shift(town):
     start(town, "plant_herb_bed")
     store = town.platform.store
     for _ in range(10):
-        if store.repositories.entities.get_agent(PLAYER)["initial_state"].get("active_action") == "plant_herb_bed":
+        if store.repositories.entities.get_agent(PLAYER)["initial_state"].get("active_action") == "craft_goods":
             break
         town.platform.step()
     reserved = town.player_view(PLAYER)["inventory"]
@@ -481,7 +481,9 @@ def test_shift_tea_binds_the_same_site_and_stock_at_admission_and_execution(
     with platform.store.transaction():
         platform._services["tick"].set_world_property(stock, 1)
     assert offered()
-    start(town, behavior, actor, parameters={"tea_stock": other_stock})
+    forged = BehaviorIntent.from_json({"behavior_ref": behavior, "parameters": {"tea_stock": other_stock}}, actor_id=actor)
+    assert platform.submit_behavior(forged)["failed_check"] == "parameters"
+    start(town, behavior, actor)
     settled = finish(town, actor)["world_properties"]
     assert (settled[stock], settled[other_stock]) == (0, 2)
     receipt, = repo.events.recent_events_by_types(["town.market_supply_used"])
@@ -513,9 +515,9 @@ def test_day_guest_kind_holds_one_seat_and_settles_the_quoted_service(town, kind
     for _ in range(3):
         platform.step()
         state = repo.entities.get_agent(actor)["initial_state"]
-        if state.get("active_action") == "serve_inn_day_guest":
+        if state.get("active_action") == "use_service":
             break
-    assert state["active_action_parameters"]["kind"] == kind
+    assert state["active_action_parameters"]["kind"] == f"serve_inn_day_guest_{kind}"
     held = repo.metadata.world_properties()
     assert (held["inn_day_seats"], held[stock], held["holding_inn_cash"]) == (0, 0, 0)
     assert repo.entities.get_agent(actor)["inventory"]["coin"] == wallet - price

@@ -234,7 +234,7 @@ class EventsRepository:
 
     def recent_events_by_types(
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
-        location_id: str | None = None, action_ids: list[str] | tuple[str, ...] = (),
+        location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
         since_minute: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return the newest events of the given types, newest first."""
@@ -254,8 +254,17 @@ class EventsRepository:
             clauses.append("json_extract(data_json,'$.location_id')=?")
             parameters.append(location_id)
         if action_ids:
-            clauses.append(f"json_extract(data_json,'$.action_id') IN ({','.join('?' for _ in action_ids)})")
-            parameters.extend(action_ids)
+            filters = []
+            for ref in action_ids:
+                if isinstance(ref, str):
+                    filters.append("json_extract(data_json,'$.action_id')=?")
+                    parameters.append(ref)
+                elif isinstance(ref, dict) and set(ref) == {"action", "kind"}:
+                    filters.append("(json_extract(data_json,'$.action_id')=? AND json_extract(data_json,'$.parameters.kind')=?)")
+                    parameters.extend((ref["action"], ref["kind"]))
+                else:
+                    raise ValueError("invalid receipt Action reference")
+            clauses.append("(" + " OR ".join(filters) + ")")
         where = " AND ".join(clauses)
         rows = self.store.connection.execute(
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "

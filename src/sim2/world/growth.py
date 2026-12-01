@@ -37,7 +37,7 @@ def growth_count(store: Any, cell: str, *, behavior_action: str | None = None, l
     """Count a plan's configured unit, or the default structural cell unit."""
 
     if cell == "verb" and behavior_action:
-        definitions = {item["id"]: item for item in store.repositories.entities.get_definitions("bt_def")}
+        definitions = store.repositories.entities.behavior_catalog()
         actions = {item["id"]: item for item in store.repositories.entities.get_definitions("action_def")}
         return sum(
             any(action.get("id") == behavior_action for action, _ in iter_behavior_actions(definition, actions, definitions))

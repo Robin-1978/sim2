@@ -9,6 +9,8 @@ with ``DefinitionRuntimeMixin``, which registers what passes.
 
 from __future__ import annotations
 
+from collections import ChainMap
+
 import copy
 import re
 from typing import Any
@@ -203,7 +205,9 @@ class DefinitionValidationMixin:
         table = DEFINITION_TABLES[kind]
         explicit_id = str(definition.get("id") or "").strip()
         definition_id = explicit_id or definition_slug(name) or f"definition_{uuid4().hex[:10]}"
-        if any(str(item.get("id")) == definition_id for item in self.store.repositories.entities.get_definitions(table)):
+        entities = self.store.repositories.entities
+        if (table == "bt_def" and definition_id in entities.behavior_catalog().templates
+                or any(str(item.get("id")) == definition_id for item in entities.get_definitions(table))):
             errors.append(f"definition already exists: {definition_id}")
         if any(self._definition_name_key(name) in {self._definition_name_key(item.get(field)) for field in ("name", "label", "agent_label", "summary", "description") if item.get(field)} for item in self.store.repositories.entities.get_definitions(table)):
             errors.append(f"definition name already exists: {name}")
@@ -517,8 +521,8 @@ class DefinitionValidationMixin:
             action_defs[str(extra_action["id"])] = extra_action
         plan = []
         if not errors:
-            behavior_defs = {str(item["id"]): item for item in self.store.repositories.entities.get_definitions("bt_def")}
-            behavior_defs[definition_id] = definition
+            behavior_defs = self.store.repositories.entities.behavior_catalog()
+            behavior_defs = ChainMap({definition_id: definition}, behavior_defs)
             try:
                 plan = compile_behavior_plan(definition_id, behavior_defs, action_defs)
             except ValueError as error:

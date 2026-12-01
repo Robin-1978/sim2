@@ -1,0 +1,55 @@
+defaults:
+  version: 1
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+  preconditions: [actor.alive]
+  duration: {minutes: 1}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects: []
+  failure: {condition: actor.incapacitated, result: interrupted}
+kind_defaults:
+  parameters: {kind: {type: string, required: true}}
+  variants: {}
+actions:
+  travel_to:
+    verb: move
+    dispatch: direct
+    parameters: {location_id: string}
+    duration: {mode: route_distance}
+    preconditions: [actor.alive, route.known, actor.mobile, destination.reachable]
+    effects: [{type: location_set, location_id: context.location_id}]
+    completion: {if_already_at_destination: true}
+    requires_destination: true
+  buy_goods:
+    verb: trade
+    parameters: {kind: {type: string, required: true}, quantity: {type: integer, minimum: 1}}
+    parameter_defaults: {quantity: 1}
+  book_stay: {verb: rest}
+  build_facility: {verb: build}
+  craft_goods: {verb: craft}
+  cross_route: {verb: move}
+  deposit_account: {verb: trade}
+  freight_load: {verb: trade}
+  freight_receive: {verb: trade}
+  freight_return: {verb: trade}
+  fund_assignment: {verb: negotiate}
+  gather: {verb: gather}
+  handoff_cargo: {verb: trade}
+  inspect_stock: {verb: trade}
+  manage_contract: {verb: negotiate}
+  operate_catalog: {verb: trade}
+  procure_stock: {verb: trade}
+  produce_to_order: {verb: craft}
+  record_decision: {verb: decide}
+  refund_order: {verb: trade}
+  research: {verb: research}
+  reserve_order: {verb: negotiate}
+  sell_goods: {verb: trade}
+  settle_order: {verb: trade}
+  transfer_stock: {verb: allocate}
+  use_item: {verb: consume}
+  use_service: {verb: rest}
+  withdraw_account: {verb: trade}
+  work_shift: {verb: work}

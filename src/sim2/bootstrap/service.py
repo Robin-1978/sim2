@@ -23,7 +23,9 @@ from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .catalog_validation import validate_action_catalogs
-from .content import TARGETS, ContentError, expand_content
+from .content import TARGETS, ContentError, expand_content, read_package_yaml
+from .offers import compile_offers
+from ..behavior.offers import BehaviorCatalog
 from .template_validation import validate_world_template
 
 
@@ -354,7 +356,10 @@ def world_template_schema() -> dict[str, Any]:
             "capabilities": {"type": "array", "items": identified},
             "actions": {"type": "array", "minItems": 1, "items": action},
             "recipes": {"type": "array", "items": recipe},
-            "behavior_trees": {"type": "array", "minItems": 1, "items": behavior},
+            "behavior_trees": {"type": "array", "items": behavior},
+            "bt_templates": {"type": "array", "items": identified},
+            "offers": {"type": "array", "items": identified},
+            "travel_action": {"type": ["string", "null"]},
             "relationships": {"type": "array", "items": {"type": "object"}},
             "rules": rules_schema,
             "evolution": {"type": "object", "properties": {"roles": {
@@ -401,7 +406,12 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
             counts["behavior_bindings"] = len(bindings)
         locations = load_yaml(config_dir, "locations.yaml", {}) or {}
         counts["resources"] = len(locations.get("resources", []) or [])
-    except ContentError:
+        if sources := package_offer_sources(config_dir):
+            plans, offers = compile_offers(sources, sources["bt_templates"], load_yaml(config_dir, "actions.yaml", {})["actions"],
+                                           {loc["id"] for loc in locations.get("locations", [])})
+            counts["behavior_trees"] += len(plans)
+            counts["offers"] = len(offers)
+    except (ValueError, KeyError, TypeError, AttributeError):
         counts = {}  # The validation report identifies the broken source.
     return {
         "valid": validation["valid"],
@@ -456,7 +466,8 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
 
     prompts = _package_prompts(config_dir)
     actions = collection("actions.yaml", "actions")
-    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir, actions)]
+    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir, actions, legacy_only=True)]
+    semantics = package_offer_sources(config_dir)
     return {
         "template_version": str(manifest.get("config_version", "draft-1")),
         "world": world,
@@ -469,6 +480,7 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
         "capabilities": collection("capabilities.yaml", "capabilities"),
         "actions": actions,
         "behavior_trees": behavior_trees,
+        **semantics,
         "recipes": collection("recipes.yaml", "recipes"),
         "relationships": [dict(item) for item in (factions_file.get("relationships", []) or []) if isinstance(item, dict)],
         "rules": load_yaml(config_dir, "rules.yaml", {}) or {},
@@ -482,11 +494,11 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
 
 def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
     path = config_dir / name
-    body = (yaml.safe_load(path.read_text(encoding="utf-8")) or default) if path.exists() else default
+    body = (read_package_yaml(path) or default) if path.exists() else default
     if name in TARGETS:
         manifest = load_yaml(config_dir, "manifest.yaml", {})
         has_sources = isinstance(body, dict) and (
-            "includes" in body or name == "actions.yaml" and ("action_defaults" in body or "variant_includes" in body)
+            "includes" in body or "families" in body or "tables" in body or name == "actions.yaml" and ("action_defaults" in body or "variant_includes" in body or "common_actions" in body)
             or name == "rules.yaml" and "placements" in body
         )
         if isinstance(manifest, dict) and ("content" in manifest or has_sources):
@@ -496,8 +508,17 @@ def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
     return body
 
 
+def package_offer_sources(config_dir: Path) -> dict:
+    filename = next((name for name in ("intents.yaml", "offers.yaml") if (config_dir / name).is_file()), None)
+    if not filename:
+        return {}
+    sources = load_yaml(config_dir, filename, {})
+    return {"offers": sources.get("offers", []), "travel_action": sources.get("travel_action"),
+            "bt_templates": load_yaml(config_dir, "behavior_trees.yaml", {}).get("templates", [])}
+
+
 def _package_behavior_definitions(
-    config_dir: Path, action_rows: list[dict[str, Any]], errors: list[str] | None = None,
+    config_dir: Path, action_rows: list[dict[str, Any]], errors: list[str] | None = None, *, raw: bool = False, legacy_only: bool = False,
 ) -> list[dict[str, Any]]:
     issues = errors if errors is not None else []
     actions = {row["id"]: row for row in action_rows if isinstance(row, dict) and row.get("id")}
@@ -551,6 +572,13 @@ def _package_behavior_definitions(
                 ]
             item["binding"] = binding
             result.append(item)
+    if not legacy_only and (sources := package_offer_sources(config_dir)):
+        try:
+            locations = {item["id"] for item in load_yaml(config_dir, "locations.yaml", {}).get("locations", [])}
+            plans, offers = compile_offers(sources, sources["bt_templates"], action_rows, locations)
+            result.extend([*plans, *offers] if raw else BehaviorCatalog(plans, offers).values())
+        except (TypeError, KeyError, AttributeError, ValueError) as exc:
+            issues.append(f"semantic offers: {exc}")
     if errors is None and issues:
         raise ValueError("; ".join(issues))
     return result
@@ -1060,10 +1088,10 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                 ("recipe_def", "recipes.yaml", "recipes"),
                 ("capability_def", "capabilities.yaml", "capabilities"),
             ]:
-                definitions = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def")) if table == "bt_def"
+                definitions = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def"), raw=True) if table == "bt_def"
                                else load_yaml(config_dir, filename, {}).get(key, []))
                 for definition in definitions:
-                    store.repositories.entities.put_definition(table, definition["id"], definition)
+                    store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in definition else table, definition["id"], definition)
             for role, prompt in _package_prompts(config_dir).items():
                 store.repositories.memory.put_prompt(role, prompt)
             for event in load_yaml(config_dir, "opening_events.yaml", {}).get("opening_events", []):
@@ -1157,7 +1185,11 @@ def write_world_package_from_template(
         ("capabilities.yaml", "capabilities"),
         ("attributes.yaml", "attributes"),
     ):
-        write(filename, {key: collections[key]})
+        body = {key: collections[key]}
+        if key == "behavior_trees" and "offers" in template:
+            body["templates"] = values("bt_templates")
+            write("intents.yaml", {"offers": values("offers"), "travel_action": template.get("travel_action")})
+        write(filename, body)
     rules = template.get("rules", {})
     write("rules.yaml", dict(rules) if isinstance(rules, dict) else {"world_rules": list(rules or [])})
     write("opening_events.yaml", {"opening_events": values("initial_events") or values("opening_events")})
@@ -1347,11 +1379,11 @@ def upgrade_instance(
                 ("actions.yaml", "actions", "action_def"),
                 ("behavior_trees.yaml", "behavior_trees", "bt_def"),
             ):
-                items = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def")) if table == "bt_def"
+                items = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def"), raw=True) if table == "bt_def"
                          else load_yaml(config_dir, filename, {}).get(key, []))
                 for item in items:
                     if isinstance(item, dict) and item.get("id"):
-                        store.repositories.entities.put_definition(table, str(item["id"]), item)
+                        store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in item else table, str(item["id"]), item)
                         if table == "bt_def":
                             authored_behavior_ids.add(str(item["id"]))
                 counts[table] = len(items)

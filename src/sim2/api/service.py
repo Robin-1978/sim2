@@ -581,7 +581,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     # ids are not valid listeners and used to surface as "participant does not
     # exist" when a player picked them from the target dropdown.
     nearby = list(decision.get("nearby_entities", []) or [])
-    bt_defs = {str(item.get("id")): item for item in platform.store.repositories.entities.get_definitions("bt_def")}
+    bt_defs = platform.store.repositories.entities.behavior_catalog()
 
     rules = platform.store.repositories.metadata.get("rules", {}) or {}
     world_properties = platform.store.repositories.metadata.get("world_properties", {}) or {}

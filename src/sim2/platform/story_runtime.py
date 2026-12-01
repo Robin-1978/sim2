@@ -324,7 +324,7 @@ class StoryRuntimeMixin:
         source_event_id = int(source_event.get("event_id", 0) or 0)
         followup_event_types = {str(item) for item in (claim_guard.get("followup_event_types") or [])}
         followup_behavior_tags = {str(item) for item in (claim_guard.get("followup_behavior_tags") or [])}
-        behaviors = {str(item.get("id")): item for item in self.store.repositories.entities.get_definitions("bt_def")}
+        behaviors = self.store.repositories.entities.behavior_catalog()
 
         def supports_claim(item: dict[str, Any]) -> bool:
             if str(item.get("event_type", "")) in followup_event_types:

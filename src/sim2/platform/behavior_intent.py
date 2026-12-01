@@ -155,11 +155,11 @@ class BehaviorIntentService(PlatformService):
         )
 
     def _validate_behavior_parameters(self, behavior_id: str, parameters: dict[str, Any]) -> list[str]:
-        bt = next((item for item in self.store.repositories.entities.get_definitions("bt_def") if item.get("id") == behavior_id), None)
+        bt = self.store.repositories.entities.behavior_definition(behavior_id)
         if not bt:
             return ["behavior is not registered"]
         allowed: set[str] = set()
-        if parameters:
+        if parameters and "bt" not in bt:
             action_defs = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
             for node in self.view._iter_behavior_actions(behavior_id):
                 action = action_defs.get(node.get("action_id"), {})
@@ -187,6 +187,9 @@ class BehaviorIntentService(PlatformService):
             expected = str(spec.get("type", ""))
             if expected in type_checks and not type_checks[expected](value):
                 errors.append(f"behavior parameter {name} must be {expected}")
+            if type(value) in (int, float):
+                if ("minimum" in spec and value < spec["minimum"]) or ("maximum" in spec and value > spec["maximum"]):
+                    errors.append(f"behavior parameter {name} is outside its allowed range")
             max_length = spec.get("max_length", spec.get("maxLength"))
             if isinstance(value, str) and isinstance(max_length, int) and len(value) > max_length:
                 errors.append(f"behavior parameter {name} is too long")
@@ -390,11 +393,11 @@ class BehaviorIntentService(PlatformService):
         is_player_travel = behavior_id == "travel" and str(submission.agent.get("role") or "") == "player"
         if is_player_travel and not generic_player_travel_enabled(self.store):
             return {"status": "rejected", "message": "Choose an available authored route.", "failed_check": "travel_policy", "retryable": True}
-        available_defs = {x["id"]: x for x in self.store.repositories.entities.get_definitions("bt_def")}
+        available_defs = self.store.repositories.entities.behavior_catalog()
         if behavior_id not in available_defs and is_player_travel:
             registered = self._ensure_generic_travel_behavior()
             if registered is not None:
-                available_defs[behavior_id] = registered
+                available_defs = self.store.repositories.entities.behavior_catalog()
         submission.definitions = available_defs
         if behavior_id not in available_defs:
             return {
@@ -428,7 +431,8 @@ class BehaviorIntentService(PlatformService):
             # already projected by build_player_view and are validated here by
             # travel_to's route.known / destination.reachable preconditions.
             allowed.add("travel")
-        if behavior_id not in allowed:
+        grant_from = submission.behavior.get("grant_from") if "bt" in submission.behavior else None
+        if behavior_id not in allowed and grant_from not in allowed:
             return {
                 "status": "rejected", "message": "This behavior is not available to this character.", "failed_check": "capability", "retryable": True,
             }
@@ -436,6 +440,13 @@ class BehaviorIntentService(PlatformService):
 
     def _check_parameters(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
         parameter_errors = self._validate_behavior_parameters(submission.behavior_id, submission.parameters)
+        if "bt" in submission.behavior:
+            aliases = {"id": "target_id", "entity_id": "target_id", "destination": "location_id",
+                       "destination_id": "location_id", "location": "location_id"}
+            exposed = submission.behavior.get("agent_parameters") or {}
+            for key in submission.intent.target:
+                if aliases.get(key, key) not in exposed:
+                    parameter_errors.append(f"unknown behavior target: {key}")
         if parameter_errors:
             return {
                 "status": "rejected", "message": "Behavior parameters must match the registered Action schema.", "failed_check": "parameters", "errors": parameter_errors, "retryable": True,

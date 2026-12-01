@@ -50,7 +50,7 @@ class ChoiceMixin:
         """
 
         view = self.build_decision_view(agent_id, role="agent_decision", include_diagnostics=True)
-        definitions = bt_defs if bt_defs is not None else {str(item["id"]): item for item in self._definitions("bt_def")}
+        definitions = bt_defs if bt_defs is not None else self.entities_repo.behavior_catalog()
         options: set[str] = set()
         structure: set[str] = set()
         choices: list[str] = []

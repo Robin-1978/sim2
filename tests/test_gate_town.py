@@ -246,7 +246,7 @@ def test_small_freight_budget_can_pay_for_real_autonomous_delivery(town):
     deliveries = []
     for _ in range(12):
         runner.run(12)
-        deliveries = events.recent_events_by_types(["town.ore_delivered"], action_ids=["haul_small_receive"])
+        deliveries = events.recent_events_by_types(["town.ore_delivered"], action_ids=[{"action": "freight_receive", "kind": "haul_small_receive"}])
         if deliveries:
             break
     receipt, = deliveries
@@ -668,7 +668,7 @@ def test_kitchen_recognizes_the_players_own_receipt_on_a_return_visit(town):
     store = town.platform.store
     with store.transaction():
         store.repositories.events.append_event("town.food_delivered", cook, 0, {
-            "location_id": "river_kitchen", "action_id": "serve_first", "summary": "另一笔饭款已经结清。",
+            "location_id": "river_kitchen", "action_id": "settle_order", "parameters": {"kind": "serve_first"}, "summary": "另一笔饭款已经结清。",
         })
 
     def visit(location_id):
@@ -951,11 +951,10 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
     actors = {row["id"]: row for row in store.repositories.entities.list_agents() if row["id"] != PLAYER}
     assert len(actors) == 26
     assert {row["routine_bt_id"] for row in actors.values()} == {"resident_routine"}
-    explicit, bindings = store.connection.execute(
-        "SELECT sum(json_type(data_json, '$.nodes') IS NOT NULL), "
-        "sum(json_type(data_json, '$.binding') IS NOT NULL) FROM bt_def",
-    ).fetchone()
-    assert (explicit, bindings) == (19, 209)
+    catalog = store.repositories.entities.behavior_catalog()
+    assert len(catalog.templates) == 9 and len(catalog.entries) == 228
+    assert all("nodes" not in entry for entry in catalog.entries.values())
+    assert catalog.entries["buy_water"]["bt"] == "common.go_and_act"
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
         context = town.platform.decision_view(agent)
         prompt, _ = render_context_with_metrics(context, "Choose your next action.", protect_required=True)
@@ -1166,7 +1165,7 @@ def test_freight_gate_charges_both_directions_and_reports_the_actual_destination
         assert view["world_properties"]["gate_crossings"] == count
         assert view["inventory"]["coin"] == before["inventory"]["coin"] - count * 25
         receipt = repo.events.recent_events_by_types(["town.gate_crossed"])[0]
-        assert (receipt["action_id"], receipt["location_id"]) == ("cross_freight_gate", destination)
+        assert (receipt["action_id"], receipt["location_id"]) == ("cross_route", destination)
 
 
 def test_paid_public_works_changes_the_actual_route(town):
@@ -1414,7 +1413,7 @@ def test_seed_and_tool_change_real_production(town: ControlService) -> None:
         view = finish(town)
     assert view["inventory"]["tool_charge"] == 1
     operations = store.repositories.events.recent_events_by_types(["action.completed"], limit=25)
-    assert {event.get("action_id") for event in operations} >= {
+    assert {event["parameters"]["kind"] for event in operations if event["action_id"] == "work_shift"} >= {
         "mine_shift_with_tool", "harvest_herbs_with_tool", "chop_fuel_with_tool",
     }
 
@@ -1498,7 +1497,7 @@ def test_bound_resident_can_finish_an_assigned_new_behavior(town):
             "id": "new_grain_shift",
             "agent_label": "为芦田收第一份可验的新谷",
             "summary": "在芦田采收熟谷并按合作社资金领取工钱。",
-            "nodes": [{"type": "action", "action_id": "harvest_grain"}],
+            "nodes": [{"type": "action", "action_id": "work_shift", "parameters": {"kind": "harvest_grain"}}],
         },
         "assign_to": ["何汀"],
     })
@@ -1831,7 +1830,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
             "entry_conditions": ["actor.state.stamina < 80"],
             "nodes": [
                 {"type": "action", "action_id": "travel_to", "parameters": {"location_id": place}},
-                {"type": "action", "action_id": "rest_at_waystation", "parameters": {"location_id": place}},
+                {"type": "action", "action_id": "use_service", "parameters": {"kind": "rest_at_waystation", "location_id": place}},
             ],
         },
         "assign_to": ["荀莲"],
@@ -1882,7 +1881,7 @@ def test_waystation_construction_has_to_be_funded(town):
             "id": "build_hill_foot_shelter",
             "nodes": [
                 {"type": "action", "action_id": "travel_to", "parameters": {"location_id": place}},
-                {"type": "action", "action_id": "build_funded_waystation", "parameters": {"location_id": place}},
+                {"type": "action", "action_id": "build_facility", "parameters": {"kind": "build_funded_waystation", "location_id": place}},
             ],
         },
         "assign_to": ["宋桥"],
