@@ -20,7 +20,6 @@ resources:
 - id: energy_reserve
   type: resource
   name: Public Energy Reserve
-  location_id: relay_lab
-  initial_state:
-    location_id: relay_lab
-    quantity: 0
+  at: relay_lab
+  initial_state: {quantity: 0}
+  project: true

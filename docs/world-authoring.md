@@ -32,21 +32,51 @@ domain-specific Actions. Start at `behavior_trees.yaml` for sequences and
 their compact travel-and-act bindings. An ordinary included Action or binding file has
 one collection, named `actions` or `behavior_bindings`. Each path is relative
 to the package root and must appear in `manifest.yaml` under `files`.
-`action_defaults` can supply `kind`, `executor`, `interrupt_policy` and
-`interaction_policy`. An explicit field on an Action takes precedence.
+`action_defaults` can supply `kind`, `executor`, `interrupt_policy`,
+`interaction_policy`, `version`, `parameters` and the standard `failure`.
+An explicit field on an Action takes precedence. Omit empty cost sections.
+A one-operation BT can declare `binding: {action_id: use_item}`. Add
+`location` and `travel_action` to travel before the call. `behavior_defaults`
+can supply the shared version, cooldown, and a `copy_label` list containing
+`summary` or `description`.
 A binding with `inherit_action_conditions: true` derives its departure checks
 from its Action. The Action checks the full conditions again on arrival.
 
+### Where a definition belongs
+
+| Definition | Owns | Gate Town entry |
+| --- | --- | --- |
+| Action | Admission at the site, duration, reservations, settlement and receipts | [`actions.yaml`](../worlds/gate_town/actions.yaml), [`actions/kinds.yaml`](../worlds/gate_town/actions/kinds.yaml) |
+| Behavior tree | Execution order, branches, waits and fallback | [`behavior_trees.yaml`](../worlds/gate_town/behavior_trees.yaml) |
+| Intent | Option ID, label, audience-facing conditions, BT arguments and allowed inputs | [`intents.yaml`](../worlds/gate_town/intents.yaml) |
+| Rules | World-wide policies such as resource limits, timed effects, resident schedules and progression | [`rules.yaml`](../worlds/gate_town/rules.yaml) |
+| Entities and starting state | Item and facility definitions, sites and routes, starting stock and accounts, and initial world properties | [`objects.yaml`](../worlds/gate_town/objects.yaml), [`locations.yaml`](../worlds/gate_town/locations.yaml), [`resources.yaml`](../worlds/gate_town/resources.yaml), [`world_state.yaml`](../worlds/gate_town/world_state.yaml) |
+
+`locations.yaml` can include declared files with a `resources` list. An `at`
+field records the initial location. `project: true` makes the resource's
+numeric initial amount the sole source for the same-named world property.
+`limits` records the resource bounds on that same row. Use Rules for timed
+replenishment and for projections with a different name. The compiler reports
+a duplicate source for an initial amount, projection or limit.
+
+`agents.yaml` may declare `agent_defaults` for a shared `routine_bt_id` and
+`initial_bt_ids`. List profession-specific grants on each resident. Shared
+grants are appended during loading.
+
 ### Shared Actions, BT templates and semantic offers
 
-Gate Town keeps its playable interactions in one [intent book](../worlds/gate_town/intents.yaml).
-A table row binds its BT and named parameters. The row can register its own
-settlement under `terms`. Multiple offers can share a kind or route. A
-declared YAML file can reference one section with `filename.yaml#section`.
-The loader preserves exact row types and rejects duplicate Action kinds.
+Gate Town's intent index includes files by business domain. Plain `includes`
+entries accept `offers`, `tables` or both. `travel_intents` binds a table of
+choices to `common.go_and_act`. `local_intents` binds choices to `common.act`.
+Write explicit `offers` for other flows. A row can supply its own Action terms
+under `terms`; `{intent_terms: intents.yaml}` in `actions.yaml` registers those
+terms from the index and its plain includes. Put a kind shared across domains
+in the Action kind file and reference its name. The loader preserves row types
+and rejects duplicate kinds. A declared YAML file can reference one section
+with `filename.yaml#section`.
 
-The book's `creation.entity_intents` section is also read by the running
-world. Each profile declares entity types, the source behavior grant, the
+The `entity_intents` rule section is also read by the running world. Each
+profile declares entity types, the source behavior grant, the
 offer template and optional settlement. `automatic` or matching `auto_when`
 fields enroll the entity on creation. God may request optional profiles by
 name in `propose_entity.interactions`. The binding receives `entity_id`,
@@ -96,7 +126,7 @@ from Action `variant_includes` and offer `includes`. A file with
 and duration for each site. The common family reserves the source stock and
 delivers the held quantity to the actor. Paid work shifts and freight routes
 declare their own payers and stock destinations.
-[Gathering family](../src/sim2/world/library/families.yaml) · [Gate Town sites](../worlds/gate_town/intents.yaml)
+[Gathering family](../src/sim2/world/library/families.yaml) · [Gate Town sites](../worlds/gate_town/intents/gathering_sites.yaml)
 
 For a shop that buys from world stock using the player's currency, register a
 retail table once in the manifest, for example
@@ -137,10 +167,10 @@ items and change hydration, satiety or integrity. Buying at a counter also
 involves a payer and a payee and uses its own settlement contract.
 
 When several Action kinds and travel options share the same parameters, a
-package can declare them together in a section of its intent book. Gate Town
-references `{family: intents.yaml#freight}` in `actions.yaml.variant_includes`
-and in the top-level `includes` of `intents.yaml`. The package manifest lists
-the book once. Include order determines the order of the compiled entries.
+package can declare them together in a family file. Gate Town references
+`{family: intents/freight_routes.yaml}` in `actions.yaml.variant_includes` and
+in `intents.yaml.includes`. The manifest lists the family file once. Include
+order determines the order of the compiled entries.
 
 A family declares named `parameters` of type `id`, `integer`, `string` or
 `list`, optional `defaults`, and keyed `rows`. Each row supplies the values
@@ -151,8 +181,12 @@ A list item `{splice: extra_conditions}` inserts the contents of a list
 parameter in order. Values supplied by a row are literal. Runtime references
 such as `context.quantity` and `reserved.coin` are evaluated by their usual
 DSL consumers. Package validation checks the expanded definitions.
+`computed` can derive integer fields from `row.<field>` arithmetic and `checks`
+can constrain the combined row. A list item with `when` and `emit` includes
+the bound entry only when the named row field is truthy. The regular freight
+family computes the supplier's share from the total less the carrier's wage.
 
-The `freight` table in Gate Town's `intents.yaml` binds each regular route to the
+The `intents/freight_routes.yaml` table in Gate Town binds each regular route to the
 three registered Actions for loading, receiving and returning a parcel. A
 route supplies stock, locations, amounts and labels once. Its three choices
 retain independent conditions and cooldowns. Grant those behavior IDs to the
@@ -165,8 +199,10 @@ A God structural review can page a large list of registered kinds with
 with `variant=...`.
 
 In `rules.yaml`, `includes` accepts files containing named rule sections.
-Each section or named action catalog has one owner. `placements` accepts
-layout files such as Gate Town's `intents.yaml#furniture`. A layout declares
+Each section or named action catalog has one owner. `catalog_tables` maps
+catalog IDs to a declared family source with a `catalog_entries` template
+list. Night Pawnshop shares 21 case rows between appraisal and trade. `placements` accepts
+layout files such as Gate Town's `rules/inn_furnishings.yaml`. A layout declares
 items, the world properties recording their positions, the available slots
 and the world-authored wording. Adding one slot creates a place and a move
 choice for every item. A fixture can grant one unit of capacity on placement
@@ -176,6 +212,12 @@ can use explicit catalog `entries` alongside the generated choices.
 Package validation, initialization and save upgrades use the expanded
 definitions. Export to a unified template also expands the tables. A package
 rebuilt from that export contains the full Actions, trees and rules.
+
+The browser workbench opens existing packages in **YAML 源文件** mode. Its
+check, smoke, publish and export commands use the edited source files,
+including family tables. The JSON and form modes edit the expanded unified
+template separately. Source exports contain `package_files` and `artwork` for
+the same workbench build API.
 
 ## Authoring commands
 

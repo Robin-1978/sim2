@@ -20,7 +20,6 @@ world_state:
     galley_level: 0
     garden_level: 0
     cistern_level: 0
-    camp_herbs: 0
     infirmary_level: 0
     beacon_frame: 0
     beacon_cores: 0
@@ -37,8 +36,6 @@ world_state:
     storm_hit_seen: 0
     storm_critical_seen: 0
     crash_seen: 0
-    ration: 6
-    water: 10
   initial_facts:
   - id: windward_afloat
     subject: windward

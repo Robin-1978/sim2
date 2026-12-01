@@ -63,7 +63,7 @@ common_actions:
   record_decision: {}
 variant_includes:
 - {intent_terms: intents.yaml}
-- intents.yaml#shared_kinds
-- {family: intents.yaml#freight}
-- {family: intents.yaml#gathering}
-- {family: intents.yaml#production}
+- actions/kinds.yaml
+- {family: intents/freight_routes.yaml}
+- {family: intents/gathering_sites.yaml}
+- {family: actions/production_orders.yaml}

@@ -22,11 +22,6 @@ world_state:
     inn_till: 20
     market_till: 36
     relief_fund: 12
-    smithy_stock: 6
-    tavern_stock: 6
-    clinic_stock: 4
-    inn_stock: 4
-    market_stock: 8
   initial_facts:
   - id: broken_bridge
     subject: riverbend_bridge

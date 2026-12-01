@@ -1,0 +1,717 @@
+resources:
+- id: haul_relay_ore
+  name: 小车交接棚暂存矿料
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
+  project: true
+- id: haul_small_buyer
+  name: 小批矿单货款托管
+  at: stone_bay
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 130}
+  project: true
+- id: haul_small_cost
+  name: 小批矿单料款与工资托管
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 115}
+  project: true
+- id: cistern_raw
+  name: 水庭备用池原水
+  at: water_court
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 48}
+  project: true
+- id: cistern_construction
+  name: 备用池施工位
+  at: water_court
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: plot_key
+  name: 门前铺地使用权
+  at: gate_shop_plot
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: plot_funds
+  name: 门前铺面钱柜
+  at: gate_shop_plot
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: plot_shift_slot
+  name: 铺面备货班席位
+  at: gate_shop_plot
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: hefeng_deposit
+  name: 何风包饭托款
+  at: gate_shop_plot
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 80}
+  project: true
+- id: fair_counter
+  name: 赶集交割席位
+  at: gate_square
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: shed_tools
+  name: 北棚修具柜
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
+  project: true
+- id: plot_checkout
+  name: 门前铺面收银位
+  at: gate_shop_plot
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: plot_meals
+  name: 铺面温饭
+  at: gate_shop_plot
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
+- id: plot_medicine
+  name: 铺面疗剂
+  at: gate_shop_plot
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
+- id: reed_beasts
+  name: 芦团兽种群
+  at: reed_fields
+  initial_state: {quantity: 5}
+  limits: {min: 0, max: 6}
+  project: true
+- id: ridge_beasts
+  name: 灰脊兽种群
+  at: pine_grove
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 3}
+  project: true
+- id: wild_herbs
+  name: 野生药草
+  at: reed_fields
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 8}
+  project: true
+- id: kitchen_game
+  name: 炊坊收进的猎肉
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 5}
+  project: true
+- id: public_cash
+  name: 水庭公账
+  at: water_court
+  initial_state: {quantity: 3000}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: relief_cash
+  name: 救济专款
+  at: water_court
+  initial_state: {quantity: 1200}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: relief_slot
+  name: 救济采购席位
+  at: water_court
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: coop_cash
+  name: 井田合作社账
+  at: water_court
+  initial_state: {quantity: 2400}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: kitchen_cash
+  name: 炊坊现款
+  at: river_kitchen
+  initial_state: {quantity: 1200}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: workshop_cash
+  name: 修具台现款
+  at: old_workshop
+  initial_state: {quantity: 1400}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: inn_cash
+  name: 驿舍现款
+  at: south_inn
+  initial_state: {quantity: 1000}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: freight_cash
+  name: 商会现款
+  at: north_shed
+  initial_state: {quantity: 1200}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: clinic_cash
+  name: 诊所现款
+  at: south_clinic
+  initial_state: {quantity: 800}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: reed_cash
+  name: 芦岸行商可用款
+  at: reed_bank
+  initial_state: {quantity: 1105}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: bay_cash
+  name: 石湾货栈可用款
+  at: stone_bay
+  initial_state: {quantity: 845}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: opening_meal_funds
+  name: 六位邻居的饭款
+  at: river_kitchen
+  initial_state: {quantity: 210}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: opening_ore_funds
+  name: 石湾首单托管
+  at: stone_bay
+  initial_state: {quantity: 260}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: reed_guest_funds
+  name: 乔穗旅床预付
+  at: south_inn
+  initial_state: {quantity: 95}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: bay_guest_funds
+  name: 闻鹭旅床预付
+  at: south_inn
+  initial_state: {quantity: 95}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: holding_farm_cash
+  name: 自家炊坊经营金
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: holding_inn_cash
+  name: 自家旅床经营金
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: holding_freight_cash
+  name: 自家货运行金
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: toll_cash
+  name: 货门维修专项
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: mutual_cash
+  name: 南巷互助会账
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: work_escrow
+  name: 托管的班组工钱
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: water_stock
+  name: 公仓净水
+  at: water_court
+  initial_state: {quantity: 48}
+  limits: {min: 0, max: 96}
+  project: true
+- id: raw_water
+  name: 今日可滤原水
+  at: water_court
+  initial_state: {quantity: 72}
+  limits: {min: 0, max: 72}
+  project: true
+- id: public_food
+  name: 公仓口粮
+  at: water_court
+  initial_state: {quantity: 8}
+  limits: {min: 0, max: 24}
+  project: true
+- id: court_fuel
+  name: 水庭燃料
+  at: water_court
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 18}
+  project: true
+- id: irrigation
+  name: 药圃灌溉水
+  at: reed_fields
+  initial_state: {quantity: 12}
+  limits: {min: 0, max: 24}
+  project: true
+- id: grain_stock
+  name: 芦田谷仓
+  at: reed_fields
+  initial_state: {quantity: 14}
+  limits: {min: 0, max: 36}
+  project: true
+- id: herb_stock
+  name: 晒好的草药
+  at: reed_fields
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 20}
+  project: true
+- id: grain_slots
+  name: 当日熟谷工位
+  at: reed_fields
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 2}
+  project: true
+- id: herb_slots
+  name: 当日药畦工位
+  at: reed_fields
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: forest_stock
+  name: 松坳可采木柴
+  at: pine_grove
+  initial_state: {quantity: 12}
+  limits: {min: 0, max: 18}
+  project: true
+- id: fuel_stock
+  name: 松坳已采柴束
+  at: pine_grove
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 24}
+  project: true
+- id: ore_seam
+  name: 松坳可采浅矿
+  at: pine_grove
+  initial_state: {quantity: 16}
+  limits: {min: 0, max: 24}
+  project: true
+- id: grove_ore
+  name: 矿口已装矿袋
+  at: pine_grove
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 24}
+  project: true
+- id: shed_ore
+  name: 北棚矿料
+  at: north_shed
+  initial_state: {quantity: 12}
+  limits: {min: 0, max: 40}
+  project: true
+- id: kitchen_grain
+  name: 炊坊用谷
+  at: river_kitchen
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 18}
+  project: true
+- id: kitchen_fuel
+  name: 炊坊柴束
+  at: river_kitchen
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 14}
+  project: true
+- id: kitchen_water
+  name: 炊坊净水
+  at: river_kitchen
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 18}
+  project: true
+- id: kitchen_meals
+  name: 炊坊餐食
+  at: river_kitchen
+  initial_state: {quantity: 8}
+  limits: {min: 0, max: 24}
+  project: true
+- id: opening_meals
+  name: 已付款的首批饭
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 6}
+  project: true
+- id: stove_slot
+  name: 可租灶位
+  at: river_kitchen
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: workshop_ore
+  name: 修具台矿袋
+  at: old_workshop
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 20}
+  project: true
+- id: workshop_fuel
+  name: 修具台柴束
+  at: old_workshop
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 12}
+  project: true
+- id: workshop_tools
+  name: 修具台成品
+  at: old_workshop
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 8}
+  project: true
+- id: clinic_cloth
+  name: 诊所布卷
+  at: south_clinic
+  initial_state: {quantity: 3}
+  limits: {min: 0, max: 16}
+  project: true
+- id: clinic_herbs
+  name: 诊所草药
+  at: south_clinic
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 16}
+  project: true
+- id: clinic_water
+  name: 诊所净水
+  at: south_clinic
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 12}
+  project: true
+- id: clinic_medicine
+  name: 诊所疗剂
+  at: south_clinic
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 12}
+  project: true
+- id: inn_food
+  name: 驿舍柜台饭
+  at: south_inn
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 16}
+  project: true
+- id: inn_water
+  name: 驿舍柜台水
+  at: south_inn
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 16}
+  project: true
+- id: inn_beds
+  name: 可租旅床
+  at: south_inn
+  initial_state: {quantity: 2}
+  limits: {min: 0, max: 12}
+  project: true
+- id: migration_beds
+  name: 可入籍的长租床
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
+- id: inn_guest_food
+  name: 自家待客饭
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
+- id: inn_guest_water
+  name: 自家待客水
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
+- id: reed_grain
+  name: 芦岸外埠谷仓
+  at: reed_bank
+  initial_state: {quantity: 16}
+  limits: {min: 0, max: 24}
+  project: true
+- id: reed_fuel
+  name: 芦岸外埠柴架
+  at: reed_bank
+  initial_state: {quantity: 8}
+  limits: {min: 0, max: 18}
+  project: true
+- id: bay_cloth
+  name: 石湾布卷
+  at: stone_bay
+  initial_state: {quantity: 12}
+  limits: {min: 0, max: 24}
+  project: true
+- id: bay_ore
+  name: 石湾已验矿料
+  at: stone_bay
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 24}
+  project: true
+- id: bay_tools
+  name: 石湾待发修具
+  at: stone_bay
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true
+- id: bay_tool_lot
+  name: 石湾修具运单位
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: bay_tool_escrow
+  name: 芦岸预付修具款
+  at: stone_bay
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 270}
+  project: true
+- id: freight_slots
+  name: 北棚车位
+  at: north_shed
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: freight_license
+  name: 北棚代收授权位
+  at: north_shed
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: public_request_slot
+  name: 议事登记位
+  at: gate_square
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: grain_sown
+  name: 芦田留种谷已播种的地块
+  at: reed_fields
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
+  project: true
+- id: herb_sown
+  name: 药畦留种草药已播种的地块
+  at: reed_fields
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1}
+  project: true
+- id: carry_grain_escrow
+  name: 炊坊用谷的运单托管
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_kitchen_fuel_escrow
+  name: 炊坊柴束的运单托管
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_court_fuel_escrow
+  name: 水庭燃料的运单托管
+  at: water_court
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_shop_fuel_escrow
+  name: 修具台柴束的运单托管
+  at: old_workshop
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_kitchen_water_escrow
+  name: 炊坊净水的运单托管
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_clinic_water_escrow
+  name: 诊所净水的运单托管
+  at: south_clinic
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_herbs_escrow
+  name: 诊所草药的运单托管
+  at: south_clinic
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_ore_escrow
+  name: 北棚矿料的运单托管
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: carry_shop_ore_escrow
+  name: 修具台矿袋的运单托管
+  at: old_workshop
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: farm_buyer_escrow
+  name: 水庭已托管饭款
+  at: water_court
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: farm_inn_remaining
+  name: 南巷托管饭款
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 100}
+  project: true
+- id: farm_inn_order_slot
+  name: 南巷预支名额
+  at: south_inn
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: farm_manager_escrow
+  name: 委托管事已托管班费
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: commission_batches
+  name: 当下可开炉的已付款工班
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
+  project: true
+- id: commission_food
+  name: 待验收的委托饭
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 16}
+  project: true
+- id: commission_grain
+  name: 给已付工班预留的谷
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
+  project: true
+- id: commission_fuel
+  name: 给已付工班预留的柴
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
+  project: true
+- id: commission_water
+  name: 给已付工班预留的水
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
+  project: true
+- id: reed_tools
+  name: 芦岸渡口已到修具
+  at: reed_bank
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true
+- id: haul_buyer_escrow
+  name: 长期矿单货款托管
+  at: stone_bay
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: haul_pay_escrow
+  name: 在途运力工资托管
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: haul_cost_escrow
+  name: 在途矿款及运输准备金
+  at: north_shed
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: credit_receipt
+  name: 白砾的赊货凭证
+  at: north_shed
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: credit_buyer_escrow
+  name: 担保矿单的实际货款
+  at: stone_bay
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 20000}
+  project: true
+- id: inn_day_water
+  name: 昼柜饮水
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true
+- id: inn_day_tea
+  name: 昼柜热茶
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true
+- id: inn_day_meals
+  name: 昼柜简餐
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true
+- id: inn_day_seats
+  name: 可用白日席位
+  at: south_inn
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 2}
+  project: true
+- id: inn_lockers
+  name: 可用寄存位
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1}
+  project: true
+- id: inn_wash_slot
+  name: 洗漱台
+  at: south_inn
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1}
+  project: true
+- id: inn_bench_offer
+  name: 宋桥备好的长凳
+  at: south_inn
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
+- id: workshop_boards
+  name: 旧站木板
+  at: old_workshop
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 12}
+  project: true
+- id: kitchen_tea
+  name: 炊坊热茶
+  at: river_kitchen
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
+  project: true
+- id: shed_staff_tea
+  type: resource
+  name: 北棚班组茶箱
+  location_id: north_shed
+  amount: 0
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
+  project: true
+- id: workshop_staff_tea
+  type: resource
+  name: 旧站班组茶箱
+  location_id: old_workshop
+  amount: 0
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
+  project: true

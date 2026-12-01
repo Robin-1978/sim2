@@ -1,0 +1,638 @@
+# 每条案件资料同时生成鉴定、收当、归还、转卖、赎回和举报。
+appraisal:
+  parameters: &columns
+    number: positive_integer
+    client: string
+    item: string
+    item_name: string
+    first: positive_integer
+    last: positive_integer
+    redeem_from: positive_integer
+    pawn_price: positive_integer
+    low_price: positive_integer
+    high_price: positive_integer
+    redeem_price: positive_integer
+    buyer: string
+    buyer_place: string
+    buyer_faction: string
+    reputation: string
+    trust: string
+    clue: string
+    key_event: boolean
+  defaults: &defaults {key_event: false}
+  rows: &cases
+    case_1:
+      number: 1
+      client: 苏晚
+      item: silver_thimble
+      item_name: 银顶针
+      first: 1
+      last: 3
+      redeem_from: 5
+      pawn_price: 10
+      low_price: 18
+      high_price: 30
+      redeem_price: 15
+      buyer: 灰袍修会
+      buyer_place: grey_chapel
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_su_wan
+      clue: 顶针内侧刻着“晚”字，和姑妈账本上的签名是同一种写法。
+    case_2:
+      number: 2
+      client: 顾沉
+      item: captains_compass
+      item_name: 船长罗盘
+      first: 2
+      last: 4
+      redeem_from: 6
+      pawn_price: 14
+      low_price: 24
+      high_price: 38
+      redeem_price: 20
+      buyer: 港务局
+      buyer_place: watchhouse
+      buyer_faction: harbor_watch
+      reputation: watch_rep
+      trust: trust_gu_chen
+      clue: 罗盘背面刻着港务局的旧编号，说明它不属于顾沉。
+    case_3:
+      number: 3
+      client: 白鹭
+      item: medicine_bottle
+      item_name: 药瓶
+      first: 3
+      last: 5
+      redeem_from: 7
+      pawn_price: 12
+      low_price: 22
+      high_price: 35
+      redeem_price: 18
+      buyer: 灰袍修会
+      buyer_place: grey_chapel
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_bai_lu
+      clue: 药瓶标签被撕掉一半，剩下“灰袍”二字，和修会的旧药方一致。
+    case_4:
+      number: 4
+      client: 罗七
+      item: glass_eye
+      item_name: 玻璃眼
+      first: 4
+      last: 6
+      redeem_from: 8
+      pawn_price: 16
+      low_price: 28
+      high_price: 44
+      redeem_price: 24
+      buyer: 收藏家
+      buyer_place: collector_salon
+      buyer_faction: collector_circle
+      reputation: collector_rep
+      trust: trust_luo_qi
+      clue: 玻璃眼背面有收藏家的印记，罗七不是第一个持有人。
+    case_5:
+      number: 5
+      client: 沈先生
+      item: missing_ledger
+      item_name: 缺页账本
+      first: 5
+      last: 7
+      redeem_from: 9
+      pawn_price: 15
+      low_price: 26
+      high_price: 40
+      redeem_price: 22
+      buyer: 港务局
+      buyer_place: watchhouse
+      buyer_faction: harbor_watch
+      reputation: watch_rep
+      trust: trust_shen
+      clue: 缺页账本的纸边和姑妈账本吻合，缺的正是最后一页。
+    case_6:
+      number: 6
+      client: 阿雾
+      item: chart_fragment
+      item_name: 海图残页
+      first: 6
+      last: 8
+      redeem_from: 10
+      pawn_price: 18
+      low_price: 30
+      high_price: 48
+      redeem_price: 26
+      buyer: 灰袍修会
+      buyer_place: pier
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_a_wu
+      clue: 海图残页标出一条绕过审计的暗礁航线，终点是旧灯塔。
+    case_7:
+      number: 7
+      client: 无名客
+      item: silver_ship
+      item_name: 银船模型
+      first: 7
+      last: 9
+      redeem_from: 11
+      pawn_price: 20
+      low_price: 34
+      high_price: 54
+      redeem_price: 30
+      buyer: 收藏家
+      buyer_place: collector_salon
+      buyer_faction: collector_circle
+      reputation: collector_rep
+      trust: trust_stranger
+      clue: 船底刻着当铺的旧地址，模型是姑妈做的。
+    case_8:
+      number: 8
+      client: 苏晚
+      item: wedding_ring
+      item_name: 婚礼戒指
+      first: 8
+      last: 10
+      redeem_from: 12
+      pawn_price: 18
+      low_price: 30
+      high_price: 48
+      redeem_price: 26
+      buyer: 灰袍修会
+      buyer_place: grey_chapel
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_su_wan
+      clue: 戒指内圈刻着沉船日期，正是姑妈失踪的那一晚。
+    case_9:
+      number: 9
+      client: 顾沉
+      item: brass_leg
+      item_name: 铜制义肢
+      first: 9
+      last: 11
+      redeem_from: 13
+      pawn_price: 20
+      low_price: 32
+      high_price: 50
+      redeem_price: 28
+      buyer: 港务局
+      buyer_place: watchhouse
+      buyer_faction: harbor_watch
+      reputation: watch_rep
+      trust: trust_gu_chen
+      clue: 义肢关节里藏着一枚当票，日期是姑妈失踪前一周。
+    case_10:
+      number: 10
+      client: 白鹭
+      item: tide_bell
+      item_name: 潮汐钟
+      first: 10
+      last: 12
+      redeem_from: 14
+      pawn_price: 18
+      low_price: 30
+      high_price: 48
+      redeem_price: 26
+      buyer: 灰袍修会
+      buyer_place: grey_chapel
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_bai_lu
+      clue: 钟内刻着七个名字，其中一个是姑妈；另外六个都是闭港前的失踪者。
+    case_11:
+      number: 11
+      client: 罗七
+      item: smuggling_manifest
+      item_name: 走私货单
+      first: 11
+      last: 13
+      redeem_from: 15
+      pawn_price: 22
+      low_price: 36
+      high_price: 58
+      redeem_price: 32
+      buyer: 收藏家
+      buyer_place: collector_salon
+      buyer_faction: collector_circle
+      reputation: collector_rep
+      trust: trust_luo_qi
+      clue: 货单上有一批“灯油”从未入港，收货人写着姑妈的名字。
+    case_12:
+      number: 12
+      client: 沈先生
+      item: gambling_note
+      item_name: 赌债借据
+      first: 12
+      last: 14
+      redeem_from: 16
+      pawn_price: 20
+      low_price: 34
+      high_price: 54
+      redeem_price: 30
+      buyer: 港务局
+      buyer_place: watchhouse
+      buyer_faction: harbor_watch
+      reputation: watch_rep
+      trust: trust_shen
+      clue: 借据上的担保人签名是港务局副局长的笔迹。
+    case_13:
+      number: 13
+      client: 阿雾
+      item: lamp_oil
+      item_name: 灯油样本
+      first: 13
+      last: 15
+      redeem_from: 17
+      pawn_price: 22
+      low_price: 36
+      high_price: 58
+      redeem_price: 32
+      buyer: 灰袍修会
+      buyer_place: pier
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_a_wu
+      clue: 灯油里混着海盐，说明旧灯塔还在被人使用。
+    case_14:
+      number: 14
+      client: 无名客
+      item: old_watch
+      item_name: 旧怀表
+      first: 14
+      last: 16
+      redeem_from: 18
+      pawn_price: 24
+      low_price: 38
+      high_price: 60
+      redeem_price: 34
+      buyer: 收藏家
+      buyer_place: collector_salon
+      buyer_faction: collector_circle
+      reputation: collector_rep
+      trust: trust_stranger
+      clue: 怀表盖里是姑妈和一个小女孩的合影；照片背面写着“别让她回来”。
+    case_15:
+      number: 15
+      client: 苏晚
+      item: sea_glass
+      item_name: 海玻璃
+      first: 15
+      last: 17
+      redeem_from: 19
+      pawn_price: 12
+      low_price: 22
+      high_price: 36
+      redeem_price: 18
+      buyer: 灰袍修会
+      buyer_place: grey_chapel
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_su_wan
+      clue: 海玻璃里夹着一小片灯油纸，来自旧灯塔。
+    case_16:
+      number: 16
+      client: 顾沉
+      item: tide_watch
+      item_name: 潮汐怀表
+      first: 16
+      last: 18
+      redeem_from: 20
+      pawn_price: 22
+      low_price: 36
+      high_price: 56
+      redeem_price: 32
+      buyer: 港务局
+      buyer_place: watchhouse
+      buyer_faction: harbor_watch
+      reputation: watch_rep
+      trust: trust_gu_chen
+      clue: 怀表停在凌晨两点十七分，和姑妈离开的时间一致。
+    case_17:
+      number: 17
+      client: 白鹭
+      item: ebony_comb
+      item_name: 黑檀梳
+      first: 17
+      last: 19
+      redeem_from: 21
+      pawn_price: 24
+      low_price: 38
+      high_price: 60
+      redeem_price: 34
+      buyer: 灰袍修会
+      buyer_place: grey_chapel
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_bai_lu
+      clue: 梳齿间缠着一根灰白头发，属于一位还活着的人。
+    case_18:
+      number: 18
+      client: 罗七
+      item: raven_mask
+      item_name: 鸦羽面具
+      first: 18
+      last: 20
+      redeem_from: 21
+      pawn_price: 26
+      low_price: 42
+      high_price: 68
+      redeem_price: 38
+      buyer: 收藏家
+      buyer_place: collector_salon
+      buyer_faction: collector_circle
+      reputation: collector_rep
+      trust: trust_luo_qi
+      clue: 面具内侧缝着姑妈的旧手帕，手帕上有一盏灯的绣纹。
+    case_19:
+      number: 19
+      client: 沈先生
+      item: blank_ticket
+      item_name: 空白当票
+      first: 19
+      last: 21
+      redeem_from: 21
+      pawn_price: 24
+      low_price: 40
+      high_price: 64
+      redeem_price: 36
+      buyer: 港务局
+      buyer_place: watchhouse
+      buyer_faction: harbor_watch
+      reputation: watch_rep
+      trust: trust_shen
+      clue: 空白当票的水印是当铺旧版，只有姑妈会用。
+    case_20:
+      number: 20
+      client: 阿雾
+      item: sealed_letter
+      item_name: 封蜡信
+      first: 20
+      last: 21
+      redeem_from: 21
+      pawn_price: 26
+      low_price: 42
+      high_price: 68
+      redeem_price: 38
+      buyer: 灰袍修会
+      buyer_place: pier
+      buyer_faction: grey_order
+      reputation: chapel_rep
+      trust: trust_a_wu
+      clue: 信上是姑妈的笔迹，收信人写着“给还愿意点灯的人”。
+    case_21:
+      number: 21
+      client: 无名客
+      item: brass_key
+      item_name: 铜钥匙
+      first: 21
+      last: 21
+      redeem_from: 21
+      pawn_price: 30
+      low_price: 48
+      high_price: 78
+      redeem_price: 42
+      buyer: 收藏家
+      buyer_place: collector_salon
+      buyer_faction: collector_circle
+      reputation: collector_rep
+      trust: trust_stranger
+      clue: 钥匙齿纹和旧灯塔的锁孔一致；无名客说“她让我把它交给你”。
+      key_event: true
+  catalog_entries:
+  - id: appraise_${number}
+    label: 鉴定${client}的${item_name}，看清它的来历。
+    location: pawnshop_backroom
+    requires:
+    - world.case_${number} == 0
+    - world.appraised_${number} < 1
+    - world.night_actions >= 1
+    - world.night >= ${first}
+    - world.night <= ${last}
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: world_property_delta, property: 'appraised_${number}', delta: 1, maximum: 1}
+    - {type: world_property_delta, property: clues, delta: 1, maximum: 10}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    event_type: case.appraised
+    event_data:
+      case: ${number}
+      client: ${client}
+      item: ${item_name}
+      clue: ${clue}
+      summary: 你鉴定了${client}的${item_name}：${clue}
+trade:
+  parameters: *columns
+  defaults: *defaults
+  rows: *cases
+  catalog_entries:
+  - id: pawn_${number}
+    label: 先付 ${pawn_price} 枚金币，收下${client}的${item_name}。
+    location: pawnshop
+    requires:
+    - world.case_${number} == 0
+    - world.night >= ${first}
+    - world.night <= ${last}
+    - world.night_actions >= 1
+    - actor.inventory.coin >= ${pawn_price}
+    costs:
+      reserve: {coin: '${pawn_price}'}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: inventory_add, item: '${item}', quantity: 1}
+    - {type: world_property_delta, property: 'case_${number}', delta: 1, maximum: 9}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    - {type: world_property_delta, property: suspicion, delta: 0.01, maximum: 1}
+    - type: public_event
+      event: case.pawned
+      summary: 你收下${client}的${item_name}，把 ${pawn_price} 枚金币推过柜台。
+      data: {case: '${number}', client: '${client}', item: '${item_name}'}
+    - when: key_event
+      emit:
+        type: public_event
+        event: key.pawned
+        summary: 铜钥匙进了当铺的抽屉。无名客没有回头。
+        data: {case: '${number}', item: '${item_name}'}
+    event_type: case.pawned
+    event_data: {case: '${number}', client: '${client}', item: '${item_name}', price: '${pawn_price}', summary: '收下${client}的${item_name}。'}
+  - id: return_${number}
+    label: 把${item_name}还给${client}，不收当金。
+    location: pawnshop
+    requires:
+    - world.case_${number} == 0
+    - world.night >= ${first}
+    - world.night <= ${last}
+    - world.night_actions >= 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: world_property_delta, property: 'case_${number}', delta: 2, maximum: 9}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    - {type: world_property_delta, property: '${reputation}', delta: 0.04, maximum: 1}
+    - {type: world_property_delta, property: suspicion, delta: -0.02, minimum: 0}
+    - {type: world_property_delta, property: '${trust}', delta: 1, maximum: 3}
+    - type: public_event
+      event: case.resolved
+      summary: ${client}把${item_name}抱了回去；你没有收当金。
+      data:
+        case: ${number}
+        client: ${client}
+        item: ${item_name}
+        outcome: returned
+        summary: ${client}把${item_name}抱了回去；你没有收当金。
+    event_type: case.returned
+    event_data: {case: '${number}', client: '${client}', item: '${item_name}', summary: '归还${item_name}给${client}。'}
+  - id: sell_low_${number}
+    label: 把${item_name}低价转给${buyer}，换 ${low_price} 枚金币。
+    location: ${buyer_place}
+    requires:
+    - world.case_${number} == 1
+    - world.night_actions >= 1
+    - actor.inventory.${item} >= 1
+    costs:
+      reserve: {'${item}': 1}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: world_property_delta, property: 'case_${number}', delta: 2, maximum: 9}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    - {type: inventory_add, item: coin, quantity: '${low_price}'}
+    - {type: world_property_delta, property: '${reputation}', delta: 0.02, maximum: 1}
+    - {type: world_property_delta, property: suspicion, delta: 0.03, maximum: 1}
+    - type: public_event
+      event: case.resolved
+      summary: ${item_name}低价转给了${buyer}，换回 ${low_price} 枚金币。
+      data:
+        case: ${number}
+        client: ${client}
+        item: ${item_name}
+        outcome: sold_low
+        summary: ${item_name}低价转给了${buyer}，换回 ${low_price} 枚金币。
+    event_type: case.sold
+    event_data:
+      case: ${number}
+      client: ${client}
+      item: ${item_name}
+      faction: ${buyer_faction}
+      price: ${low_price}
+      summary: 低价卖出${item_name}。
+  - id: sell_high_${number}
+    label: 按鉴定价把${item_name}卖给${buyer}，换 ${high_price} 枚金币。
+    location: ${buyer_place}
+    requires:
+    - world.case_${number} == 1
+    - world.appraised_${number} >= 1
+    - world.night_actions >= 1
+    - actor.inventory.${item} >= 1
+    costs:
+      reserve: {'${item}': 1}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: world_property_delta, property: 'case_${number}', delta: 2, maximum: 9}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    - {type: inventory_add, item: coin, quantity: '${high_price}'}
+    - {type: world_property_delta, property: '${reputation}', delta: 0.06, maximum: 1}
+    - {type: world_property_delta, property: suspicion, delta: 0.05, maximum: 1}
+    - type: public_event
+      event: case.resolved
+      summary: ${item_name}按鉴定价卖给${buyer}，换回 ${high_price} 枚金币。
+      data:
+        case: ${number}
+        client: ${client}
+        item: ${item_name}
+        outcome: sold_high
+        summary: ${item_name}按鉴定价卖给${buyer}，换回 ${high_price} 枚金币。
+    event_type: case.sold
+    event_data:
+      case: ${number}
+      client: ${client}
+      item: ${item_name}
+      faction: ${buyer_faction}
+      price: ${high_price}
+      summary: 高价卖出${item_name}。
+  - id: redeem_${number}
+    label: 让${client}赎回${item_name}，收 ${redeem_price} 枚金币。
+    location: pawnshop
+    requires:
+    - world.case_${number} == 1
+    - world.night >= ${redeem_from}
+    - world.night_actions >= 1
+    - actor.inventory.${item} >= 1
+    costs:
+      reserve: {'${item}': 1}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: world_property_delta, property: 'case_${number}', delta: 4, maximum: 9}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    - {type: inventory_add, item: coin, quantity: '${redeem_price}'}
+    - {type: world_property_delta, property: '${reputation}', delta: 0.03, maximum: 1}
+    - {type: world_property_delta, property: suspicion, delta: -0.01, minimum: 0}
+    - {type: world_property_delta, property: '${trust}', delta: 1, maximum: 3}
+    - type: public_event
+      event: case.resolved
+      summary: ${client}赎回${item_name}，留下 ${redeem_price} 枚金币。
+      data:
+        case: ${number}
+        client: ${client}
+        item: ${item_name}
+        outcome: redeemed
+        summary: ${client}赎回${item_name}，留下 ${redeem_price} 枚金币。
+    event_type: case.redeemed
+    event_data:
+      case: ${number}
+      client: ${client}
+      item: ${item_name}
+      price: ${redeem_price}
+      summary: ${client}赎回${item_name}。
+  - id: report_${number}
+    label: 把${client}和${item_name}的事报给港务局。
+    location: watchhouse
+    requires:
+    - world.case_${number} == 0
+    - world.night >= ${first}
+    - world.night <= ${last}
+    - world.night_actions >= 1
+    costs:
+      reserve: {}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: world_property_delta, property: 'case_${number}', delta: 4, maximum: 9}
+    - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
+    - {type: world_property_delta, property: watch_rep, delta: 0.08, maximum: 1}
+    - {type: world_property_delta, property: suspicion, delta: -0.05, minimum: 0}
+    - {type: world_property_delta, property: '${trust}', delta: -1, minimum: 0}
+    - type: public_event
+      event: case.resolved
+      summary: ${client}和${item_name}的事进了港务局的记录。
+      data:
+        case: ${number}
+        client: ${client}
+        item: ${item_name}
+        outcome: reported
+        summary: ${client}和${item_name}的事进了港务局的记录。
+    event_type: case.reported
+    event_data: {case: '${number}', client: '${client}', item: '${item_name}', summary: '举报${client}的${item_name}。'}

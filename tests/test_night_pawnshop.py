@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance, describe_config, validate_config
+from sim2.bootstrap.service import create_instance, describe_config, load_yaml, validate_config
 from sim2.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
@@ -82,7 +82,7 @@ def test_night_pawnshop_is_a_complete_seed_package(tmp_path: Path) -> None:
     assert description["counts"]["actions"] == 31
     assert description["counts"]["behavior_trees"] == 29
 
-    rules = yaml.safe_load((WORLD / "rules.yaml").read_text(encoding="utf-8"))
+    rules = load_yaml(WORLD, "rules.yaml", {})
     assert rules["item_labels"]["brass_key"] == "铜钥匙"
     assert "打开旧灯塔海门" in rules["item_uses"]["brass_key"]
     offers = rules["action_catalogs"]["trade_offers"]
@@ -277,7 +277,7 @@ def test_director_and_god_drive_living_world_growth() -> None:
     assert "case.pawned_dynamic" in wakes["god_after_dynamic_pawn"]["on"]
     assert "god_on_stagnation" in wakes
 
-    rules = yaml.safe_load((WORLD / "rules.yaml").read_text(encoding="utf-8"))
+    rules = load_yaml(WORLD, "rules.yaml", {})
     labels = rules["world_property_labels"]
     assert labels["season"]["label"] == "第几季"
     assert all(f"dyn_case_{slot}" in rules["world_property_labels"] for slot in range(1, 6))

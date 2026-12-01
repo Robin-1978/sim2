@@ -1,0 +1,244 @@
+progression:
+- id: food_start
+  label: 让河滩的第二口灶开火
+  summary: 第一炉找得到六位预付的邻居，材料和租金都列在开工前。
+  priority: 0.93
+  visible_when: world.first_food == 0 and world.opening_expired == 0 and (world.farm_open == 1 or (world.freight_open == 0 and world.inn_open == 0))
+  target_behaviors:
+  - start_food
+  - serve_first
+  support_behaviors:
+  - lease_stove
+  - cook_own
+  complete_when:
+    event_type: town.food_delivered
+    count: 1
+- id: freight_start
+  label: 给石湾交第一车矿
+  summary: 把矿真正送到石湾验收。旧货门没开，陆路现在能走。
+  priority: 0.92
+  visible_when: world.first_freight == 0 and world.opening_expired == 0 and (world.freight_open == 1 or actor.inventory.ore >= 4 or (world.farm_open == 0 and world.inn_open == 0))
+  target_behaviors:
+  - start_freight
+  - unload_first_ore
+  support_behaviors:
+  - load_own_ore
+  complete_when:
+    event_type: town.ore_delivered
+    count: 1
+- id: inn_start
+  label: 开昼柜，经营南巷驿舍
+  summary: 先开柜做白天生意。傍晚用另外预留的饭水接两位订床客人。
+  priority: 0.91
+  visible_when: world.first_stay == 0 and world.opening_expired == 0 and (world.inn_open == 1 or (world.farm_open == 0 and world.freight_open == 0))
+  target_behaviors:
+  - close_first_stay
+  - inn_operate
+  - inn_fittings
+  - study_inn_thermal
+  - open_inn
+  support_behaviors:
+  - wait_for_guests
+  complete_when:
+    event_type: town.stay_settled
+    count: 1
+- id: town_assembly
+  label: 让水庭和商会定近期用钱办法
+  summary: 荀莲看公仓余粮，白砾查货门，冯禾核床位。到广场联署后可选对应拨款。结算时缺口已补上，预留款就退回镇账。
+  priority: 1.05
+  visible_when: world.charter_stage == 1
+  target_behaviors:
+  - charter_commons
+  - charter_trade
+  - charter_housing
+- id: town_agenda
+  label: 找相关的人开一场议事
+  summary: 收入、库存和路权都在变化。到广场把眼下有依据的事公开。
+  priority: 0.86
+  visible_when: world.charter_stage == 0 and (world.first_food == 1 or world.first_freight == 1 or world.first_stay == 1 or world.hall_notice
+    == 1)
+  target_behaviors:
+  - call_meeting
+- id: farm_follow
+  label: 接着经营河滩炊坊
+  summary: 两份余饭可以现卖给何风。再开一炉可以送公仓，或留一班周转金给荀莲。
+  priority: 1.11
+  visible_when: world.farm_open == 1 and (world.first_food == 1 or world.opening_expired == 1)
+  target_behaviors:
+  - deliver_inn_meals
+  - sell_inn_meals
+  - reserve_inn_meals
+  - sell_own_meals
+  - cook_own
+  - delegate_farm_small
+  - hire_manager
+  - upgrade_kiln
+  support_behaviors:
+  - carry_kitchen_fuel_resume
+  - carry_kitchen_fuel
+  - carry_kitchen_water_resume
+  - carry_kitchen_water
+  - fund_farm_small
+- id: freight_follow
+  label: 让石湾线长期有货可走
+  summary: 小批可以手推自走。也可以做修具、修货门或扩大下一份合约。
+  priority: 1.10
+  visible_when: world.freight_open == 1 and (world.first_freight == 1 or world.opening_expired == 1)
+  target_behaviors:
+  - close_credit
+  - sell_regular_ore
+  - open_credit
+  - ship_again
+  - delegate_freight_small
+  - hire_hauler
+  - restore_gate
+  support_behaviors:
+  - fund_freight
+  - buy_tool
+- id: inn_follow
+  label: 留住客人或给邻居腾床
+  summary: 柜台、床票和开工所需物资都能在产业页核对。
+  priority: 1.09
+  visible_when: world.inn_open == 1 and (world.first_stay == 1 or world.opening_expired == 1)
+  target_behaviors:
+  - inn_operate
+  - inn_fittings
+  - study_inn_thermal
+  - close_late_stay
+  - inn_offer_budget
+  - inn_offer_full
+  - hire_inn_host
+  - stock_inn_water
+  - stock_inn
+  - build_inn
+  - sponsor_resident
+  support_behaviors:
+  - buy_tool
+  - buy_cloth
+- id: across_town
+  label: 打开一条双向生意
+  summary: 议约决定哪边出钱。芦岸用修具修渡口，缺粮时可以从芦岸补谷，石湾的布能卖给诊所。
+  priority: 0.65
+  visible_when: world.charter_stage == 2
+  target_behaviors:
+  - export_repair
+  - import_emergency_grain
+  - supply_clinic_cloth
+  support_behaviors:
+  - buy_tool
+  - buy_reed_grain
+  - buy_cloth
+- id: town_work
+  label: 找一班有工钱的活
+  summary: 工班会先核对原料、体力和已经可用的工资。
+  priority: 0.55
+  visible_when: 1 == 1
+  target_behaviors:
+  - filter_water
+  - sow_grain
+  - harvest_grain
+  - sow_herb
+  - harvest_herbs
+  - chop_fuel
+  - mine_shift
+  - forge_shift
+  - brew_shift
+  support_behaviors:
+  - fit_gathering_tools
+  - buy_tool
+- id: public_works
+  label: 修路、引水或到旧站学手艺
+  summary: 改造可减少送药时间，也能把余水分给农圃。
+  priority: 0.57
+  visible_when: world.charter_stage == 2
+  target_behaviors:
+  - build_canal
+  - build_clinic_path
+  - restore_gate
+  - apprentice
+  - suspend_gate
+  - reopen_gate
+  support_behaviors:
+  - buy_tool
+- id: choose_business
+  label: 第一份生意怎么做
+  summary: 河滩有人付了饭钱，两位住客傍晚到南巷，石湾等着一车矿。
+  priority: 1.15
+  visible_when: world.opening_expired == 0 and world.farm_open == 0 and world.freight_open == 0 and world.inn_open == 0
+  target_behaviors:
+  - start_food
+  - start_freight
+  - open_inn
+player_requirement_hints:
+  required resource plot_checkout is unavailable: 柜台正在交割，等这位客人办完再来摆桌。
+  required resource plot_shift_slot is unavailable: 店员正在备货，等这一锅或这一批药结算后再改安排。
+  required resource fair_counter is unavailable: 摊上正在交割，等这笔交易办完再看货。
+  world.plot_meals > world.plot_meal_floor: 柜上可零卖的饭已经卖完，店主留给夜班的份数另算。
+  world.plot_staff_limit < 0 or world.plot_staff_spent + 125 <= world.plot_staff_limit: 备饭还需一百二十五分授权，店主可回铺重新写下本轮额度。
+  world.plot_staff_limit < 0 or world.plot_staff_spent + 115 <= world.plot_staff_limit: 配药还需一百一十五分授权，店主可回铺重新写下本轮额度。
+  world.plot_staff_limit < 0 or world.plot_staff_spent + 65 <= world.plot_staff_limit: 小锅还需六十五分授权，回铺翻开店簿可以重新核准。
+  world.hefeng_deposit == 0: 先办完何风已经付订的那两份饭，或把托款退回。
+  world.plot_meals >= world.plot_meal_floor + 2: 还须两份可出售的饭，给夜班留的饭不能拿来交单。
+  world.fair_counter == 1: 摊上有人在交割，稍等几分钟。
+  world.shed_tools >= 1: 北棚还没有集上换回的修具。
+  world.inn_day_visits >= 2: 先让昼柜完成两次实付服务，才有可验证的试烧需求。
+  world.kitchen_fuel >= 1: 炉边缺一束柴。可走松坳的送柴单，把实际柴束带回炊坊。
+  world.inn_cash >= 80: 何风的柜台预算不足八十分。
+  world.inn_cash >= 160: 何风目前不能留出一百六十分的订餐款。
+  world.inn_food <= 4: 驿舍柜台的饭足够，何风暂时不收现货。
+  world.inn_food <= 6: 何风的柜台还有饭，暂时不用预订。
+  world.inn_food <= 12: 南巷柜台暂时放不下四份预订饭。
+  world.farm_inn_order_slot == 1: 南巷已有一份预支订单，请先交货或退还预支。
+  context.counterparty_trust >= 0.2: 何风想先看一次实物交割再预支。可送两份当天现货给他。
+  world.holding_freight_cash >= 115: 店账至少留一趟小车的 115 分，班组才有工钱和货钱。
+  world.holding_farm_cash >= 235: 炊坊的经营现金还不够准备一炉，请存入周转金。
+  world.plot_owner == actor.id: 由持有门前铺地使用权的业主办理。
+  world.plot_meals + world.plot_medicine < world.plot_capacity: 柜台已经摆满，可以先收回余货，或换成储物架。
+  world.plot_shift_slot == 1: 店里的备货班还在忙，等工钱和库存结算后再操作。
+  world.plot_checkout == 1: 有一位客人正在结账，等这一笔完成后再操作。
+  world.plot_has_workbench == 1: 要先保留两格加工工台。
+  world.plot_stage == 2: 需要先登记长期使用权，再开始施工。
+  world.plot_key == 1: 这块地已有使用人，等短租柜交还后再登记。
+  actor.state.hunting >= 2: 猎技至少要 2。每次完成一次芦团兽狩猎会练到 1 点猎技。
+  world.reed_beasts >= 1: 这片芦田已经没有芦团兽可以捕猎，种群会在下一次换日恢复。
+  world.ridge_beasts >= 1: 松坳的灰脊兽暂时找不到，种群会慢慢恢复。
+  world.wild_herbs >= 2: 野草药还没长够一批，等它再长一茬。
+  world.kitchen_game < 5: 炊坊暂时收满了猎肉，等厨工开锅再来。
+  world.clinic_herbs <= 6: 诊所药柜里的草药够用，暂时不收。
+  world.holding_inn_cash >= 100: 店账里至少有 100 分时可以取钱。没满一百的零钱留着下一次补货。
+  world.inn_guest_water >= 1: 驿舍的待客饮水已用完。
+  world.inn_guest_food >= 1: 热饭住宿需要一份待客饭。
+  world.public_food <= 16: 公仓的存粮超过十六份，当前够用。
+  world.gate_status < 2 or world.first_freight == 1: 货门状况尚可，石湾首单也还没有交割，暂缓拨款。
+  world.migration_beds < 2: 还有至少两张长租床可以分配，暂缓添床。
+  world.charter_support_commons == 1: 等荀莲核对公仓余粮，到广场为口粮联署。
+  world.charter_support_trade == 1: 等白砾核对货门和货单，到广场为维修联署。
+  world.charter_support_housing == 1: 等冯禾核对可分床位，到广场为夜班联署。
+  world.first_stay >= 1: 先结清或释放首夜预订的床位。
+  world.first_freight == 1: 先完成石湾第一车矿单。
+  world.bay_ore < 8 or world.bay_cash >= 230: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
+  world.bay_ore < 8 or world.bay_cash >= 360: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
+  world.bay_ore < 8 or world.bay_cash >= 620: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
+  world.bay_cash >= 260: 石湾货栈现钱不够，暂时不收常规矿单。
+  world.bay_ore <= 20: 石湾的货仓剩余空间不足，等货栈腾出地方再来。
+  world.clinic_cash >= 78: 诊所现钱不够，暂时收不了布。
+  world.clinic_cloth <= 4: 诊所手上的布够用，暂时不收新布。
+  world.town_charter == 1: 要等广场议定「先保公粮」后，芦田才会收外埠谷。
+  world.town_charter == 2: 要等广场议定「开放货运」后，芦岸渡口才会收修具。
+  world.relief_cash >= 100: 此时救济金不够支付芦田的谷款。
+  world.grain_stock <= 7: 芦田粮仓还有存粮，暂时不收外埠谷。
+  world.public_food <= 12: 水庭现有口粮够用，暂不收饭。
+  world.water_stock >= 1: 公仓净水已经卖完，可以等滤水工班补货。
+  world.water_stock <= 54: 公仓水桶还够用，暂时不开新一班滤水。
+  world.workshop_tools >= 1: 唐真的柜台还没有修具可卖，等旧站开炉补货。
+  world.bay_cloth >= context.quantity: 石湾布铺的存货不够这笔订单。
+  world.inn_open == 1: 先在南巷开办自家驿舍。
+  context.day_phase != 'night': 夜里不开工班，等到清晨再来。
+  world.guest_deposits == 2: 等两位外埠客人傍晚到店并核销床票后才能结款。
+  world.farm_open == 1: 先在河滩支付 80 分租下灶位。
+  world.farm_managed == 1: 先在河滩炊坊把一班生意交给荀莲，再给她补周转金。
+  world.freight_open == 1: 先到北棚装第一车矿。接下石湾首车矿单也会替你开办货运。
+  world.holding_farm_cash >= 470: 代管两炉需要账上有 470 分。可以先存入经营金。
+  world.apprenticeship == 1: 先到旧站跟唐真学完一班手艺。
+  context.counterparty_trust >= 0.66: 白砾需要先核验两次已结清的矿单。也可以自己垫付矿钱。
+  context.day_phase == 'night': 这项行动要等入夜。

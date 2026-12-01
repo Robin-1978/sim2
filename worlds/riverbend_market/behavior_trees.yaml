@@ -1,217 +1,104 @@
+behavior_defaults:
+  cooldown_minutes: 0
+  copy_label: [summary]
 behavior_trees:
 - id: travel
   agent_label: 移动
-  summary: 移动
   description: 沿已知路线前往一个相连的地点。
   purpose: 从当前地点走到另一个已知地点。
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   estimated_minutes: 1
-  cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: context.location_id
-  success_results:
-  - arrived
-  failure_results:
-  - route_unknown
-  - blocked
-  goal_tags:
-  - movement
-  drive_tags:
-  - autonomy
+  success_results: [arrived]
+  failure_results: [route_unknown, blocked]
+  goal_tags: [movement]
+  drive_tags: [autonomy]
   agent_parameters:
-    location_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 从当前路线列表中选择一个相连的已知地点。
+    location_id: {type: string, required: true, max_length: 120, description: 从当前路线列表中选择一个相连的已知地点。}
+  binding:
+    action_id: travel_to
+    parameters: {location_id: context.location_id}
 - id: drink_water
   agent_label: 喝水
-  summary: 喝水
   description: 在河边、旅店或井边喝水，恢复水分。
   purpose: 先把水喝够，再谈赚钱。
-  entry_conditions:
-  - actor.alive
-  - location.tag.water
+  inherit_action_conditions: true
   estimated_minutes: 10
-  cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: drink_water
-    parameters: {}
-  success_results:
-  - water_drunk
-  failure_results:
-  - drinking_failed
-  goal_tags:
-  - recovery
-  drive_tags:
-  - autonomy
+  success_results: [water_drunk]
+  failure_results: [drinking_failed]
+  goal_tags: [recovery]
+  drive_tags: [autonomy]
+  binding: {action_id: drink_water}
 - id: rest_rough
   agent_label: 将就睡一晚
-  summary: 将就睡一晚
   description: 在镇口或安全地点将就睡一晚；恢复精力，但会受凉。
   purpose: 没钱住店时，先保住明天的力气。
-  entry_conditions:
-  - actor.alive
-  - location.tag.safe
-  - actor.state.stamina < 55
+  entry_conditions: [actor.alive, location.tag.safe, actor.state.stamina < 55]
   estimated_minutes: 360
-  cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: rest_rough
-    parameters: {}
-  success_results:
-  - rested
-  failure_results:
-  - rest_failed
-  goal_tags:
-  - recovery
-  drive_tags:
-  - autonomy
+  success_results: [rested]
+  failure_results: [rest_failed]
+  goal_tags: [recovery]
+  drive_tags: [autonomy]
+  binding: {action_id: rest_rough}
 - id: rest_at_inn
   agent_label: 在旅店睡一晚
-  summary: 在旅店睡一晚
   description: 花五枚金币在老陶的旅店睡一晚，恢复精力和体力。
   purpose: 用金币换一个完整的夜晚。
-  entry_conditions:
-  - actor.alive
-  - location.tag.inn
-  - actor.state.stamina < 70
-  - actor.inventory.coin >= 5
+  entry_conditions: [actor.alive, location.tag.inn, actor.state.stamina < 70, actor.inventory.coin >= 5]
   estimated_minutes: 480
-  cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: rest_at_inn
-    parameters: {}
-  success_results:
-  - rested
-  failure_results:
-  - rest_failed
-  - interrupted
-  goal_tags:
-  - recovery
-  - social
-  drive_tags:
-  - autonomy
-  - belonging
+  success_results: [rested]
+  failure_results: [rest_failed, interrupted]
+  goal_tags: [recovery, social]
+  drive_tags: [autonomy, belonging]
+  binding: {action_id: rest_at_inn}
 - id: treat
   agent_label: 在医馆治疗
-  summary: 在医馆治疗
   description: 花六枚金币接受白芷的治疗，恢复体力。
   purpose: 把伤口处理掉，别让一场小伤拖垮桥市。
-  entry_conditions:
-  - actor.alive
-  - location.tag.clinic
-  - world.clinic_stock >= 1
-  - actor.inventory.coin >= 6
-  - actor.state.integrity < 70
+  entry_conditions: [actor.alive, location.tag.clinic, world.clinic_stock >= 1, actor.inventory.coin >= 6, actor.state.integrity < 70]
   estimated_minutes: 90
-  cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: treat
-    parameters: {}
-  success_results:
-  - treated
-  failure_results:
-  - treatment_failed
-  - interrupted
-  goal_tags:
-  - recovery
-  - health
-  drive_tags:
-  - autonomy
-  - belonging
+  success_results: [treated]
+  failure_results: [treatment_failed, interrupted]
+  goal_tags: [recovery, health]
+  drive_tags: [autonomy, belonging]
+  binding: {action_id: treat}
 - id: work_tavern
   agent_label: 在食铺帮工
-  summary: 在食铺帮工
   description: 在食铺帮工两小时，换三枚金币和一份热饭。
   purpose: 没钱时先挣一顿饭，再谈桥市。
-  entry_conditions:
-  - actor.alive
-  - location.tag.tavern
-  - world.tavern_till >= 3
-  - actor.state.stamina > 25
+  entry_conditions: [actor.alive, location.tag.tavern, world.tavern_till >= 3, actor.state.stamina > 25]
   estimated_minutes: 120
   cooldown_minutes: 120
-  nodes:
-  - type: action
-    action_id: work_tavern
-    parameters: {}
-  success_results:
-  - worked
-  failure_results:
-  - work_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - social
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [worked]
+  failure_results: [work_failed, interrupted]
+  goal_tags: [trade, social]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: work_tavern}
 - id: work_inn
   agent_label: 在旅店帮工
-  summary: 在旅店帮工
   description: 在旅店帮工两个半小时，换三枚金币。
   purpose: 用体力换今晚的饭钱。
-  entry_conditions:
-  - actor.alive
-  - location.tag.inn
-  - world.inn_till >= 3
-  - actor.state.stamina > 25
+  entry_conditions: [actor.alive, location.tag.inn, world.inn_till >= 3, actor.state.stamina > 25]
   estimated_minutes: 150
   cooldown_minutes: 150
-  nodes:
-  - type: action
-    action_id: work_inn
-    parameters: {}
-  success_results:
-  - worked
-  failure_results:
-  - work_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - social
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [worked]
+  failure_results: [work_failed, interrupted]
+  goal_tags: [trade, social]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: work_inn}
 - id: work_market
   agent_label: 在集市做短工
-  summary: 在集市做短工
   description: 在集市做两小时短工，从救济金换两枚金币；这是没钱时的保底。
   purpose: 没钱也没货时，用两小时劳动换回起步金币。
-  entry_conditions:
-  - actor.alive
-  - location.tag.market
-  - world.relief_fund >= 2
-  - actor.state.stamina > 20
+  entry_conditions: [actor.alive, location.tag.market, world.relief_fund >= 2, actor.state.stamina > 20]
   estimated_minutes: 120
   cooldown_minutes: 120
-  nodes:
-  - type: action
-    action_id: work_market
-    parameters: {}
-  success_results:
-  - worked
-  failure_results:
-  - work_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - public
-  drive_tags:
-  - purpose
-  - belonging
+  success_results: [worked]
+  failure_results: [work_failed, interrupted]
+  goal_tags: [trade, public]
+  drive_tags: [purpose, belonging]
+  binding: {action_id: work_market}
 - id: assemble_fair_crate
   agent_label: 组装桥市礼箱
-  summary: 组装桥市礼箱
   description: 在集市把铁锭、药剂、炖菜、麦酒、香料和十枚金币装进桥市礼箱；旅店也要备好床位。
   purpose: 把五家店的成果装进一只箱子，交给商队验货。
   entry_conditions:
@@ -227,464 +114,216 @@ behavior_trees:
   - actor.inventory.spice >= 1
   - actor.inventory.coin >= 10
   estimated_minutes: 130
-  cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: market_square
-  - type: action
-    action_id: assemble_fair_crate
-    parameters: {}
-  success_results:
-  - crate_assembled
-  failure_results:
-  - trade_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - fair
-  - public
-  drive_tags:
-  - purpose
-  - belonging
+  success_results: [crate_assembled]
+  failure_results: [trade_failed, interrupted]
+  goal_tags: [trade, fair, public]
+  drive_tags: [purpose, belonging]
+  binding: {action_id: assemble_fair_crate, location: market_square, travel_action: travel_to}
 - id: collect_smithy_income
   agent_label: 领取铁匠铺收入
-  summary: 领取铁匠铺收入
   description: 从铁匠铺的钱柜领取三枚金币，作为今天的店主收入。
   purpose: 让店主个人也有现金周转，避免店铺活着、店主却没钱吃饭。
-  entry_conditions:
-  - actor.alive
-  - world.smithy_till >= 3
+  entry_conditions: [actor.alive, world.smithy_till >= 3]
   estimated_minutes: 10
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: smithy
-  - type: action
-    action_id: collect_smithy_income
-    parameters: {}
-  success_results:
-  - income_collected
-  failure_results:
-  - income_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - shop
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [income_collected]
+  failure_results: [income_failed, interrupted]
+  goal_tags: [trade, shop]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: collect_smithy_income, location: smithy, travel_action: travel_to}
 - id: collect_tavern_income
   agent_label: 领取食铺收入
-  summary: 领取食铺收入
   description: 从食铺的钱柜领取三枚金币，作为今天的店主收入。
   purpose: 让店主个人也有现金周转，避免店铺活着、店主却没钱吃饭。
-  entry_conditions:
-  - actor.alive
-  - world.tavern_till >= 3
+  entry_conditions: [actor.alive, world.tavern_till >= 3]
   estimated_minutes: 10
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: tavern
-  - type: action
-    action_id: collect_tavern_income
-    parameters: {}
-  success_results:
-  - income_collected
-  failure_results:
-  - income_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - shop
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [income_collected]
+  failure_results: [income_failed, interrupted]
+  goal_tags: [trade, shop]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: collect_tavern_income, location: tavern, travel_action: travel_to}
 - id: collect_clinic_income
   agent_label: 领取医馆收入
-  summary: 领取医馆收入
   description: 从医馆的钱柜领取三枚金币，作为今天的店主收入。
   purpose: 让店主个人也有现金周转，避免店铺活着、店主却没钱吃饭。
-  entry_conditions:
-  - actor.alive
-  - world.clinic_till >= 3
+  entry_conditions: [actor.alive, world.clinic_till >= 3]
   estimated_minutes: 10
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: clinic
-  - type: action
-    action_id: collect_clinic_income
-    parameters: {}
-  success_results:
-  - income_collected
-  failure_results:
-  - income_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - shop
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [income_collected]
+  failure_results: [income_failed, interrupted]
+  goal_tags: [trade, shop]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: collect_clinic_income, location: clinic, travel_action: travel_to}
 - id: collect_inn_income
   agent_label: 领取旅店收入
-  summary: 领取旅店收入
   description: 从旅店的钱柜领取三枚金币，作为今天的店主收入。
   purpose: 让店主个人也有现金周转，避免店铺活着、店主却没钱吃饭。
-  entry_conditions:
-  - actor.alive
-  - world.inn_till >= 3
+  entry_conditions: [actor.alive, world.inn_till >= 3]
   estimated_minutes: 10
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: inn
-  - type: action
-    action_id: collect_inn_income
-    parameters: {}
-  success_results:
-  - income_collected
-  failure_results:
-  - income_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - shop
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [income_collected]
+  failure_results: [income_failed, interrupted]
+  goal_tags: [trade, shop]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: collect_inn_income, location: inn, travel_action: travel_to}
 - id: collect_market_income
   agent_label: 领取集市收入
-  summary: 领取集市收入
   description: 从集市的钱柜领取三枚金币，作为今天的店主收入。
   purpose: 让店主个人也有现金周转，避免店铺活着、店主却没钱吃饭。
-  entry_conditions:
-  - actor.alive
-  - world.market_till >= 3
+  entry_conditions: [actor.alive, world.market_till >= 3]
   estimated_minutes: 10
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: market_square
-  - type: action
-    action_id: collect_market_income
-    parameters: {}
-  success_results:
-  - income_collected
-  failure_results:
-  - income_failed
-  - interrupted
-  goal_tags:
-  - trade
-  - shop
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [income_collected]
+  failure_results: [income_failed, interrupted]
+  goal_tags: [trade, shop]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: collect_market_income, location: market_square, travel_action: travel_to}
 - id: trade_smithy
   agent_label: 铁匠铺交易
   summary: 在铁匠铺买卖矿石、煤和工具
   description: 把矿石或煤卖给周铁山，买工具和铁锭。
-  entry_conditions:
-  - actor.alive
-  - location.tag.smithy
+  entry_conditions: [actor.alive, location.tag.smithy]
   estimated_minutes: 10
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: trade_offer
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - trade_completed
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [trade_completed]
+  failure_results: [action_failed, interrupted]
   catalog: trade_offers
   tier: ''
-  goal_tags:
-  - trade
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [trade, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: trade_offer
+    parameters: {entry_id: context.entry_id}
 - id: trade_tavern
   agent_label: 食铺交易
   summary: 在食铺买卖食材、热饭和麦酒
   description: 把麦子或河鱼卖给阿芹，买热饭、炖菜和麦酒。
-  entry_conditions:
-  - actor.alive
-  - location.tag.tavern
+  entry_conditions: [actor.alive, location.tag.tavern]
   estimated_minutes: 10
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: trade_offer
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - trade_completed
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [trade_completed]
+  failure_results: [action_failed, interrupted]
   catalog: trade_offers
   tier: ''
-  goal_tags:
-  - trade
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [trade, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: trade_offer
+    parameters: {entry_id: context.entry_id}
 - id: trade_clinic
   agent_label: 医馆交易
   summary: 在医馆买卖草药和药剂
   description: 把草药卖给白芷，买药剂。
-  entry_conditions:
-  - actor.alive
-  - location.tag.clinic
+  entry_conditions: [actor.alive, location.tag.clinic]
   estimated_minutes: 10
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: trade_offer
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - trade_completed
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [trade_completed]
+  failure_results: [action_failed, interrupted]
   catalog: trade_offers
   tier: ''
-  goal_tags:
-  - trade
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [trade, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: trade_offer
+    parameters: {entry_id: context.entry_id}
 - id: trade_inn
   agent_label: 旅店交易
   summary: 在旅店买卖柴火和麦酒
   description: 把柴火或麦酒卖给老陶。
-  entry_conditions:
-  - actor.alive
-  - location.tag.inn
+  entry_conditions: [actor.alive, location.tag.inn]
   estimated_minutes: 10
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: trade_offer
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - trade_completed
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [trade_completed]
+  failure_results: [action_failed, interrupted]
   catalog: trade_offers
   tier: ''
-  goal_tags:
-  - trade
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [trade, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: trade_offer
+    parameters: {entry_id: context.entry_id}
 - id: trade_market
   agent_label: 集市交易
   summary: 在集市买卖桥市货物
   description: 在金算盘的摊位买卖桥市货物；香料、铁锭和成品都能在这里找到买家。
-  entry_conditions:
-  - actor.alive
-  - location.tag.market
+  entry_conditions: [actor.alive, location.tag.market]
   estimated_minutes: 10
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: trade_offer
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - trade_completed
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [trade_completed]
+  failure_results: [action_failed, interrupted]
   catalog: trade_offers
   tier: ''
-  goal_tags:
-  - trade
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [trade, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: trade_offer
+    parameters: {entry_id: context.entry_id}
 - id: gather
   agent_label: 采集
-  summary: 采集
   description: 在当前资源点选择一份普通采集目标。
-  entry_conditions:
-  - actor.alive
-  - location.tag.resource
+  entry_conditions: [actor.alive, location.tag.resource]
   estimated_minutes: 60
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: gather
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - resource_gathered
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [resource_gathered]
+  failure_results: [action_failed, interrupted]
   catalog: gather
   tier: surface
-  goal_tags:
-  - gathering
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [gathering, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: gather
+    parameters: {entry_id: context.entry_id}
 - id: deep_gather
   agent_label: 深采
-  summary: 深采
   description: 在当前资源点选择一份深采目标；通常需要工具并消耗体力。
-  entry_conditions:
-  - actor.alive
-  - location.tag.resource
+  entry_conditions: [actor.alive, location.tag.resource]
   estimated_minutes: 75
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: deep_gather
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - resource_gathered
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [resource_gathered]
+  failure_results: [action_failed, interrupted]
   catalog: gather
   tier: deep
-  goal_tags:
-  - gathering
-  - risk
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [gathering, risk]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: deep_gather
+    parameters: {entry_id: context.entry_id}
 - id: consume
   agent_label: 使用随身物品
-  summary: 使用随身物品
   description: 选择一份随身食物、饮料或药剂。
-  entry_conditions:
-  - actor.alive
+  inherit_action_conditions: true
   estimated_minutes: 10
-  cooldown_minutes: 0
   agent_parameters:
-    entry_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可见的报价或目标。
-  nodes:
-  - type: action
-    action_id: consume
-    parameters:
-      entry_id: context.entry_id
-  success_results:
-  - consumed
-  failure_results:
-  - action_failed
-  - interrupted
+    entry_id: {type: string, required: true, max_length: 120, description: 选择一个当前可见的报价或目标。}
+  success_results: [consumed]
+  failure_results: [action_failed, interrupted]
   catalog: consume
   tier: ''
-  goal_tags:
-  - recovery
-  drive_tags:
-  - purpose
-  - autonomy
+  goal_tags: [recovery]
+  drive_tags: [purpose, autonomy]
+  binding:
+    action_id: consume
+    parameters: {entry_id: context.entry_id}
 - id: craft
   agent_label: 制作
-  summary: 制作
   description: 在当前工作台选择一个可见配方制作。
   purpose: 把原料变成食物、工具、药剂或成品。
-  entry_conditions:
-  - actor.can_craft
-  - actor.alive
-  - location.tag.craft
+  entry_conditions: [actor.can_craft, actor.alive, location.tag.craft]
   estimated_minutes: 30
-  cooldown_minutes: 0
   agent_parameters:
-    recipe_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 选择一个当前可制作的配方。
-  nodes:
-  - type: action
+    recipe_id: {type: string, required: true, max_length: 120, description: 选择一个当前可制作的配方。}
+  success_results: [recipe_completed]
+  failure_results: [crafting_failed, interrupted]
+  goal_tags: [crafting, supply]
+  drive_tags: [purpose, autonomy]
+  binding:
     action_id: craft_recipe
-    parameters:
-      recipe_id: context.recipe_id
-  success_results:
-  - recipe_completed
-  failure_results:
-  - crafting_failed
-  - interrupted
-  goal_tags:
-  - crafting
-  - supply
-  drive_tags:
-  - purpose
-  - autonomy
+    parameters: {recipe_id: context.recipe_id}

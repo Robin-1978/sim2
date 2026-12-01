@@ -37,3 +37,54 @@ gathering:
       inherit_action_conditions: true
       bt: common.go_and_act
       args: {destination: '${at}', operation: {action: gather, params: {kind: '${key}'}}}
+
+travel_intents:
+  parameters: {label: string, action: id, kind: id, params: mapping, goals: list, version: positive_integer, inherit: boolean, details: mapping,
+    at: string, terms: mapping}
+  defaults:
+    version: 1
+    inherit: true
+    goals: []
+    kind: ${key}
+    params: {}
+    details: {}
+    terms: {}
+  offers:
+  - merge: details
+    id: ${key}
+    label: ${label}
+    bt: common.go_and_act
+    version: ${version}
+    goals: ${goals}
+    inherit_action_conditions: ${inherit}
+    args:
+      destination: ${at}
+      operation:
+        action: ${action}
+        params: {kind: '${kind}', merge: params}
+    settlement: {port: operation, terms: '${terms}'}
+
+local_intents:
+  parameters: {label: string, action: id, kind: id, params: mapping, goals: list, version: positive_integer, inherit: boolean, details: mapping,
+    terms: mapping}
+  defaults:
+    version: 1
+    inherit: true
+    goals: []
+    kind: ${key}
+    params: {}
+    details: {}
+    terms: {}
+  offers:
+  - merge: details
+    id: ${key}
+    label: ${label}
+    bt: common.act
+    version: ${version}
+    goals: ${goals}
+    inherit_action_conditions: ${inherit}
+    args:
+      operation:
+        action: ${action}
+        params: {kind: '${kind}', merge: params}
+    settlement: {port: operation, terms: '${terms}'}

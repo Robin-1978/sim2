@@ -6,10 +6,18 @@ time_unit: minute
 start_world_minute: 0
 random_seed: 6141
 content:
-  retail: [intents.yaml#retail]
-files: [intents.yaml, residents.yaml, actions.yaml, agents.yaml, attributes.yaml, behavior_trees.yaml, capabilities.yaml, evolution.yaml, factions.yaml,
+  retail: [intents/retail.yaml]
+files: [intents.yaml, actions.yaml, agents.yaml, attributes.yaml, behavior_trees.yaml, capabilities.yaml, evolution.yaml, factions.yaml,
   locations.yaml, objects.yaml, opening_events.yaml, player_template.yaml, prompts/agent.yaml, recipes.yaml, rules.yaml, setting.yaml, story.yaml,
-  world_state.yaml, assets/gate-square.webp, assets/freight-gate.webp, assets/river-kitchen.webp, assets/reed-fields.webp, assets/shop-interior.webp,
+  world_state.yaml,
+  resources.yaml, actions/kinds.yaml, actions/production_orders.yaml, intents/civic.yaml, intents/everyday.yaml,
+  intents/freight.yaml, intents/freight_routes.yaml, intents/gathering_sites.yaml, intents/inn.yaml,
+  intents/kitchen.yaml, intents/livelihoods.yaml, intents/retail.yaml, intents/storefront.yaml, rules/economy.yaml,
+  rules/entity_creation.yaml, rules/inn_furnishings.yaml, rules/inn_services.yaml, rules/labels.yaml,
+  rules/markets.yaml, rules/minute_effects.yaml, rules/progression.yaml,
+  rules/resident_dialogue.yaml, rules/resident_routines.yaml, rules/residents_policy.yaml, rules/resources.yaml,
+  rules/shift_tea.yaml, rules/survival.yaml,
+  assets/gate-square.webp, assets/freight-gate.webp, assets/river-kitchen.webp, assets/reed-fields.webp, assets/shop-interior.webp,
   assets/shop-supper.webp, assets/north-shed.webp, assets/south-inn.webp, assets/portrait-town_steward.webp, assets/portrait-workshop_master.webp,
   assets/portrait-freight_broker.webp, assets/portrait-innkeeper.webp, assets/portrait-farmer_heting.webp, assets/portrait-grower_xujie.webp,
   assets/portrait-water_yequ.webp, assets/portrait-pump_sutao.webp, assets/portrait-wood_wuzhi.webp, assets/portrait-carrier_ruansheng.webp,

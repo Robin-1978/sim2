@@ -227,6 +227,7 @@
               <div class="editor-mode-tabs" aria-label="编辑模式">
                 <button id="guided-mode" type="button" class="text-button active">表单</button>
                 <button id="raw-mode" type="button" class="text-button">JSON</button>
+                <button id="source-mode" type="button" class="text-button" hidden>YAML 源文件</button>
                 <button id="format-draft" type="button" class="text-button">格式化</button>
               </div>
             </div>
@@ -240,7 +241,11 @@
             </div>
             <div id="guided-editor" class="guided-editor"></div>
             <textarea id="template-editor" class="code-editor hidden" spellcheck="false" aria-label="世界模板 JSON"></textarea>
-            <div class="editor-footer"><span id="authoring-source">未保存的草稿</span><span>JSON 输入，服务端导出 YAML 世界包</span></div>
+            <div id="package-source-editor" class="hidden">
+              <select id="package-source-file" aria-label="世界包文件"></select>
+              <textarea id="package-source-text" class="code-editor" spellcheck="false" aria-label="YAML 源文件"></textarea>
+            </div>
+            <div class="editor-footer"><span id="authoring-source">未保存的草稿</span><span id="authoring-format">JSON 输入，服务端导出 YAML 世界包</span></div>
           </section>
 
           <aside class="panel write-check">

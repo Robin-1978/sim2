@@ -215,77 +215,71 @@ resources:
 - id: iron_vein
   type: resource
   name: 北山铁矿
-  location_id: north_mine
-  initial_state:
-    location_id: north_mine
-    quantity: 40
+  at: north_mine
+  initial_state: {quantity: 40}
+  limits: {max: 60, min: 0}
 - id: coal_seam
   type: resource
   name: 北山煤层
-  location_id: north_mine
-  initial_state:
-    location_id: north_mine
-    quantity: 30
+  at: north_mine
+  initial_state: {quantity: 30}
+  limits: {max: 50, min: 0}
 - id: herb_patch
   type: resource
   name: 草药丛
-  location_id: herb_marsh
-  initial_state:
-    location_id: herb_marsh
-    quantity: 30
+  at: herb_marsh
+  initial_state: {quantity: 30}
+  limits: {max: 50, min: 0}
 - id: grain_field
   type: resource
   name: 麦田
-  location_id: barley_field
-  initial_state:
-    location_id: barley_field
-    quantity: 40
+  at: barley_field
+  initial_state: {quantity: 40}
+  limits: {max: 60, min: 0}
 - id: river_fish
   type: resource
   name: 河鱼滩
-  location_id: riverbank
-  initial_state:
-    location_id: riverbank
-    quantity: 30
+  at: riverbank
+  initial_state: {quantity: 30}
+  limits: {max: 50, min: 0}
 - id: driftwood
   type: resource
   name: 浮木滩
-  location_id: riverbank
-  initial_state:
-    location_id: riverbank
-    quantity: 30
+  at: riverbank
+  initial_state: {quantity: 30}
+  limits: {max: 50, min: 0}
 - id: smithy_stock
   type: resource
   name: 铁匠铺原料
-  location_id: smithy
-  initial_state:
-    location_id: smithy
-    quantity: 6
+  at: smithy
+  initial_state: {quantity: 6}
+  limits: {max: 30, min: 0}
+  project: true
 - id: tavern_stock
   type: resource
   name: 食铺食材
-  location_id: tavern
-  initial_state:
-    location_id: tavern
-    quantity: 6
+  at: tavern
+  initial_state: {quantity: 6}
+  limits: {max: 30, min: 0}
+  project: true
 - id: clinic_stock
   type: resource
   name: 医馆药材
-  location_id: clinic
-  initial_state:
-    location_id: clinic
-    quantity: 4
+  at: clinic
+  initial_state: {quantity: 4}
+  limits: {max: 30, min: 0}
+  project: true
 - id: inn_stock
   type: resource
   name: 旅店柴酒
-  location_id: inn
-  initial_state:
-    location_id: inn
-    quantity: 4
+  at: inn
+  initial_state: {quantity: 4}
+  limits: {max: 30, min: 0}
+  project: true
 - id: market_stock
   type: resource
   name: 集市存货
-  location_id: market_square
-  initial_state:
-    location_id: market_square
-    quantity: 8
+  at: market_square
+  initial_state: {quantity: 8}
+  limits: {max: 30, min: 0}
+  project: true

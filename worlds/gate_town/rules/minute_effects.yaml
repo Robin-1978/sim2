@@ -1,0 +1,168 @@
+minute_effects:
+- id: open_square_fair
+  scope: world
+  every_minutes: 1
+  condition: world.fair_window == 0 and context.minute_of_day >= world.fair_start and context.minute_of_day < world.fair_end
+  effects:
+  - {type: world_property_set, property: fair_window, value: 1}
+  - {type: world_property_set, property: fair_today, value: 0}
+  - {type: world_property_delta, property: fair_sessions, delta: 1}
+  event_type: town.fair_opened
+  event_summary: 门前广场开集，药筐和换修具的空位摆出来了。
+  event_data: {location_id: gate_square}
+- id: close_square_fair
+  scope: world
+  every_minutes: 1
+  condition: world.fair_window == 1 and (context.minute_of_day < world.fair_start or context.minute_of_day >= world.fair_end)
+  effects: [{type: world_property_set, property: fair_window, value: 0}]
+  event_type: town.fair_closed
+  event_summary: 广场已经散集，下一集仍在明早。交过手的钱货由各家带回。
+  event_data: {location_id: gate_square}
+- id: wild_regrowth
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: reed_beasts, delta: 3}
+  - {type: world_resource_delta, resource_id: ridge_beasts, delta: 1}
+  - {type: world_resource_delta, resource_id: wild_herbs, delta: 4}
+- id: hydration_decay
+  scope: agent
+  every_minutes: 60
+  effect: {type: need_delta, need: hydration, delta: -4}
+- id: satiety_decay
+  scope: agent
+  every_minutes: 60
+  effect: {type: need_delta, need: satiety, delta: -3}
+- id: exhaustion
+  scope: agent
+  every_minutes: 120
+  effect: {type: attribute_delta, attribute: integrity, delta: -6}
+  condition: actor.need.hydration < 12 or actor.need.satiety < 10
+- id: rain_and_spring
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: raw_water, delta: 72}
+  - {type: world_resource_delta, resource_id: irrigation, delta: 6}
+- id: grain_ripening_0
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: grain_sown, delta: -1}
+  - {type: world_resource_delta, resource_id: grain_slots, delta: 1}
+  condition: world.grain_sown >= 1 and world.grain_slots < 2
+- id: grain_ripening_1
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: grain_sown, delta: -1}
+  - {type: world_resource_delta, resource_id: grain_slots, delta: 1}
+  condition: world.grain_sown >= 1 and world.grain_slots < 2
+- id: herb_ripening_0
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: herb_sown, delta: -1}
+  - {type: world_resource_delta, resource_id: herb_slots, delta: 1}
+  condition: world.herb_sown >= 1 and world.herb_slots < 1
+- id: limbs_regrow
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: forest_stock, delta: 12}
+- id: shallow_face
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: ore_seam, delta: 8}
+- id: canal_sends_water
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: irrigation, delta: 4}
+  condition: world.canal_upgrade == 1 and world.raw_water >= 24
+- id: gate_wear
+  scope: world
+  every_minutes: 1
+  effects:
+  - {type: world_property_delta, property: gate_status, delta: -3}
+  - {type: world_property_delta, property: gate_crossings, delta: -10}
+  condition: world.gate_status >= 3 and world.gate_crossings >= 10
+  event_type: town.gate_worn
+  event_summary: 十次通行后，货门磨损三格。
+- id: gate_last_wear
+  scope: world
+  every_minutes: 1
+  effects:
+  - {type: world_property_set, property: gate_status, value: 0}
+  - {type: world_property_set, property: gate_crossings, value: 0}
+  condition: world.gate_status > 0 and world.gate_status < 3 and world.gate_crossings >= 10
+  event_type: town.gate_worn
+  event_summary: 货门已耗尽保养，货队改走陆路。
+- id: reed_repairs
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: reed_tools, delta: -1}
+  condition: world.reed_tools >= 1
+  event_type: town.ferry_serviced
+  event_summary: 芦岸从渡口仓领一件修具保养船台，随后会按库存和现金决定是否续买。
+  event_data: {location_id: reed_bank, units: 1}
+- id: mark_supply_pressure
+  scope: world
+  every_minutes: 60
+  condition: world.supply_alert_streak < 2 and (world.public_food <= world.relief_alert_stock or world.water_stock < world.floor_water)
+  effects: [{type: world_property_delta, property: supply_alert_streak, delta: 1}]
+- id: recheck_public_need
+  scope: world
+  every_minutes: 60
+  effects:
+  - {type: world_property_set, property: hall_notice, value: 1}
+  - {type: world_property_set, property: supply_alert_streak, value: 3}
+  condition: world.supply_alert_streak == 2
+  event_type: town.shortage
+  event_summary: 水庭连续巡查确认口粮或净水接近用完，布告栏可以召集议事。
+  event_data: {location_id: water_court}
+- id: reset_supply_pressure
+  scope: world
+  every_minutes: 60
+  condition: world.supply_alert_streak > 0 and world.public_food > world.relief_alert_stock and world.water_stock >= world.floor_water
+  effects: [{type: world_property_set, property: supply_alert_streak, value: 0}]
+- id: season_book
+  scope: world
+  every_minutes: 20160
+  effects:
+  - {type: world_property_delta, property: season_number, delta: 1}
+  - {type: world_property_set, property: charter_stage, value: 0}
+  - {type: world_property_set, property: hall_notice, value: 0}
+  event_type: town.season_closed
+  event_summary: 一季走完，货物、未结款、工坊和关系留在本镇账里。
+- id: first_pledges_expire
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_property_set, property: opening_expired, value: 1}
+  condition: world.opening_expired == 0
+  event_type: town.opening_closed
+  event_summary: 第一日接受的预订窗口已结束。未交割的钱可以退回付款方。
+- id: expiry_mine
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: opening_ore_funds, delta: -260}
+  - {type: world_resource_delta, resource_id: bay_cash, delta: 260}
+  condition: world.opening_expired == 1 and world.opening_ore_funds >= 260
+- id: refund_reed_bed
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: reed_guest_funds, delta: -95}
+  - {type: world_resource_delta, resource_id: reed_cash, delta: 95}
+  condition: world.opening_expired == 1 and world.reed_guest == 0 and world.reed_guest_funds >= 95
+- id: refund_bay_bed
+  scope: world
+  every_minutes: 1440
+  effects:
+  - {type: world_resource_delta, resource_id: bay_guest_funds, delta: -95}
+  - {type: world_resource_delta, resource_id: bay_cash, delta: 95}
+  condition: world.opening_expired == 1 and world.bay_guest == 0 and world.bay_guest_funds >= 95

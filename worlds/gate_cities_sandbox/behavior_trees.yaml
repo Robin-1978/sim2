@@ -1,194 +1,83 @@
+behavior_defaults:
+  version: 1
+  cooldown_minutes: 0
+  copy_label: [summary]
 behavior_trees:
 - id: travel
-  version: 1
   agent_label: 步行到相邻地点
-  summary: 步行到相邻地点
   description: 步行到相邻地点
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive]
+  goal_tags: [movement]
+  binding:
     action_id: travel_to
     parameters: {location_id: context.location_id}
-  cooldown_minutes: 0
-  goal_tags:
-  - movement
 - id: survey_exchange
-  version: 1
   agent_label: 前往灰脊勘测门端
   summary: 确认灰脊集口的施工位置，解锁两座城的建门许可。
   description: 前往灰脊勘测门端
-  entry_conditions:
-  - actor.alive
-  - world.site_surveyed == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: survey_exchange
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: survey_exchange, location: mine_exchange, travel_action: travel_to}
 - id: survey_bridge
-  version: 1
   agent_label: 前往北栈桥勘测步道
   summary: 先开一条通往矿口的步道，留作施工和限行时的备用路。
   description: 前往北栈桥勘测步道
-  entry_conditions:
-  - actor.alive
-  - world.bridge_surveyed == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: north_trestle}
-  - type: action
-    action_id: survey_bridge
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: survey_bridge, location: north_trestle, travel_action: travel_to}
 - id: improve_bridge
-  version: 1
   agent_label: 加固北栈桥货路
   summary: 用两份框架件开通重货路线，保留门芯。
   description: 加固北栈桥货路
-  entry_conditions:
-  - actor.alive
-  - world.bridge_surveyed == 1
-  - world.bridge_improved == 0
-  - actor.inventory.frame >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: north_trestle}
-  - type: action
-    action_id: improve_bridge
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.bridge_surveyed == 1, world.bridge_improved == 0, actor.inventory.frame >= 2]
+  binding: {action_id: improve_bridge, location: north_trestle, travel_action: travel_to}
 - id: permit_market
-  version: 1
   agent_label: 向低城坊市申请建门
   summary: 把灰脊矿料直接送进坊市，支持低城订单、岗位与迁居。
   description: 向低城坊市申请建门
-  entry_conditions:
-  - actor.alive
-  - world.site_surveyed == 1
-  - world.market_permit == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_market}
-  - type: action
-    action_id: permit_market
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: permit_market, location: low_market, travel_action: travel_to}
 - id: fit_market_city
-  version: 1
   agent_label: 安装低城坊市门端
-  summary: 安装低城坊市门端
   description: 安装低城坊市门端
-  entry_conditions:
-  - actor.alive
-  - world.market_permit == 1
-  - world.market_city == 0
-  - actor.inventory.frame >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_market}
-  - type: action
-    action_id: fit_market_city
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.market_permit == 1, world.market_city == 0, actor.inventory.frame >= 2]
+  binding: {action_id: fit_market_city, location: low_market, travel_action: travel_to}
 - id: fit_market_mine
-  version: 1
   agent_label: 安装灰脊集口门端（去低城坊市）
-  summary: 安装灰脊集口门端（去低城坊市）
   description: 安装灰脊集口门端（去低城坊市）
-  entry_conditions:
-  - actor.alive
-  - world.market_permit == 1
-  - world.market_mine == 0
-  - actor.inventory.frame >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: fit_market_mine
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.market_permit == 1, world.market_mine == 0, actor.inventory.frame >= 2]
+  binding: {action_id: fit_market_mine, location: mine_exchange, travel_action: travel_to}
 - id: pair_market
-  version: 1
   agent_label: 开启灰脊—低城坊市门线
-  summary: 开启灰脊—低城坊市门线
   description: 开启灰脊—低城坊市门线
-  entry_conditions:
-  - actor.alive
-  - world.market_city == 1
-  - world.market_mine == 1
-  - world.market_link == 0
-  - actor.inventory.gate_core >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: pair_market
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.market_city == 1, world.market_mine == 1, world.market_link == 0, actor.inventory.gate_core
+      >= 1]
+  binding: {action_id: pair_market, location: mine_exchange, travel_action: travel_to}
 - id: cross_market_out
-  version: 1
   agent_label: 通门直达低城坊市
-  summary: 通门直达低城坊市
   description: 通门直达低城坊市
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive]
+  goal_tags: [movement]
+  binding:
     action_id: cross_market_out
     parameters: {destination_id: low_market}
-  cooldown_minutes: 0
-  goal_tags:
-  - movement
 - id: cross_market_back
-  version: 1
   agent_label: 通门直达灰脊集口
-  summary: 通门直达灰脊集口
   description: 通门直达灰脊集口
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive]
+  goal_tags: [movement]
+  binding:
     action_id: cross_market_back
     parameters: {destination_id: mine_exchange}
-  cooldown_minutes: 0
-  goal_tags:
-  - movement
 - id: repair_market
-  version: 1
   agent_label: 维护低城坊市门线
-  summary: 维护低城坊市门线
   description: 维护低城坊市门线
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: repair_market
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: repair_market}
 - id: sell_market
-  version: 1
   agent_label: 向低城坊市交付一份矿料
-  summary: 向低城坊市交付一份矿料
   description: 向低城坊市交付一份矿料
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: sell_market
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: sell_market}
 - id: ship_market
-  version: 1
   agent_label: 经门向低城坊市运矿
   summary: 一份矿料卖一枚城币。公开竞争时，划货位需二十五分门费。
   description: 经门向低城坊市运矿
@@ -207,145 +96,60 @@ behavior_trees:
     parameters: {location_id: mine_exchange}
   - type: selector
     children:
-    - type: action
-      action_id: load_market_fee
-      parameters: {}
-    - type: action
-      action_id: load_market
-      parameters: {}
+    - {type: action, action_id: load_market_fee, parameters: {}}
+    - {type: action, action_id: load_market, parameters: {}}
   - type: action
     action_id: cross_market_out
     parameters: {destination_id: low_market}
-  - type: action
-    action_id: sell_market
-    parameters: {}
-  cooldown_minutes: 0
+  - {type: action, action_id: sell_market, parameters: {}}
 - id: permit_yard
-  version: 1
   agent_label: 向铁轨货场申请建门
   summary: 把矿料直送旧站货场，为工坊争取订单和原料。
   description: 向铁轨货场申请建门
-  entry_conditions:
-  - actor.alive
-  - world.site_surveyed == 1
-  - world.yard_permit == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: old_yard}
-  - type: action
-    action_id: permit_yard
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: permit_yard, location: old_yard, travel_action: travel_to}
 - id: fit_yard_city
-  version: 1
   agent_label: 安装铁轨货场门端
-  summary: 安装铁轨货场门端
   description: 安装铁轨货场门端
-  entry_conditions:
-  - actor.alive
-  - world.yard_permit == 1
-  - world.yard_city == 0
-  - actor.inventory.frame >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: old_yard}
-  - type: action
-    action_id: fit_yard_city
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.yard_permit == 1, world.yard_city == 0, actor.inventory.frame >= 2]
+  binding: {action_id: fit_yard_city, location: old_yard, travel_action: travel_to}
 - id: fit_yard_mine
-  version: 1
   agent_label: 安装灰脊集口门端（去铁轨货场）
-  summary: 安装灰脊集口门端（去铁轨货场）
   description: 安装灰脊集口门端（去铁轨货场）
-  entry_conditions:
-  - actor.alive
-  - world.yard_permit == 1
-  - world.yard_mine == 0
-  - actor.inventory.frame >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: fit_yard_mine
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.yard_permit == 1, world.yard_mine == 0, actor.inventory.frame >= 2]
+  binding: {action_id: fit_yard_mine, location: mine_exchange, travel_action: travel_to}
 - id: pair_yard
-  version: 1
   agent_label: 开启灰脊—铁轨货场门线
-  summary: 开启灰脊—铁轨货场门线
   description: 开启灰脊—铁轨货场门线
-  entry_conditions:
-  - actor.alive
-  - world.yard_city == 1
-  - world.yard_mine == 1
-  - world.yard_link == 0
-  - actor.inventory.gate_core >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: pair_yard
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.yard_city == 1, world.yard_mine == 1, world.yard_link == 0, actor.inventory.gate_core >= 1]
+  binding: {action_id: pair_yard, location: mine_exchange, travel_action: travel_to}
 - id: cross_yard_out
-  version: 1
   agent_label: 通门直达铁轨货场
-  summary: 通门直达铁轨货场
   description: 通门直达铁轨货场
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive]
+  goal_tags: [movement]
+  binding:
     action_id: cross_yard_out
     parameters: {destination_id: old_yard}
-  cooldown_minutes: 0
-  goal_tags:
-  - movement
 - id: cross_yard_back
-  version: 1
   agent_label: 通门直达灰脊集口
-  summary: 通门直达灰脊集口
   description: 通门直达灰脊集口
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive]
+  goal_tags: [movement]
+  binding:
     action_id: cross_yard_back
     parameters: {destination_id: mine_exchange}
-  cooldown_minutes: 0
-  goal_tags:
-  - movement
 - id: repair_yard
-  version: 1
   agent_label: 维护铁轨货场门线
-  summary: 维护铁轨货场门线
   description: 维护铁轨货场门线
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: repair_yard
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: repair_yard}
 - id: sell_yard
-  version: 1
   agent_label: 向铁轨货场交付一份矿料
-  summary: 向铁轨货场交付一份矿料
   description: 向铁轨货场交付一份矿料
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: sell_yard
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: sell_yard}
 - id: ship_yard
-  version: 1
   agent_label: 经门向铁轨货场运矿
   summary: 一份矿料卖一枚城币。公开竞争时，划货位需二十五分门费。
   description: 经门向铁轨货场运矿
@@ -364,30 +168,16 @@ behavior_trees:
     parameters: {location_id: mine_exchange}
   - type: selector
     children:
-    - type: action
-      action_id: load_yard_fee
-      parameters: {}
-    - type: action
-      action_id: load_yard
-      parameters: {}
+    - {type: action, action_id: load_yard_fee, parameters: {}}
+    - {type: action, action_id: load_yard, parameters: {}}
   - type: action
     action_id: cross_yard_out
     parameters: {destination_id: old_yard}
-  - type: action
-    action_id: sell_yard
-    parameters: {}
-  cooldown_minutes: 0
+  - {type: action, action_id: sell_yard, parameters: {}}
 - id: ground_trade
-  version: 1
   agent_label: 走主干线把矿运到旧站
-  summary: 走主干线把矿运到旧站
   description: 走主干线把矿运到旧站
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.ore < 1
-  - world.mine_ore > 0
-  - world.yard_ore < 35
-  - world.yard_wages > 0
+  entry_conditions: [actor.alive, actor.inventory.ore < 1, world.mine_ore > 0, world.yard_ore < 35, world.yard_wages > 0]
   nodes:
   - type: action
     action_id: travel_to
@@ -398,22 +188,12 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: old_yard}
-  - type: action
-    action_id: sell_yard
-    parameters: {}
-  cooldown_minutes: 0
+  - {type: action, action_id: sell_yard, parameters: {}}
 - id: bridge_trade
-  version: 1
   agent_label: 走北栈桥把矿送往低城
-  summary: 走北栈桥把矿送往低城
   description: 走北栈桥把矿送往低城
-  entry_conditions:
-  - actor.alive
-  - world.bridge_improved == 1
-  - actor.inventory.ore < 1
-  - world.mine_ore > 0
-  - world.market_ore < 35
-  - world.low_wages > 0
+  entry_conditions: [actor.alive, world.bridge_improved == 1, actor.inventory.ore < 1, world.mine_ore > 0, world.market_ore < 35, world.low_wages
+      > 0]
   nodes:
   - type: action
     action_id: travel_to
@@ -424,94 +204,45 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_market}
-  - type: action
-    action_id: sell_market
-    parameters: {}
-  cooldown_minutes: 0
+  - {type: action, action_id: sell_market, parameters: {}}
 - id: buy_ore
-  version: 1
   agent_label: 买一份原矿
-  summary: 买一份原矿
   description: 买一份原矿
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_ore
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_ore}
 - id: buy_fuel
-  version: 1
   agent_label: 购买燃料枝条
-  summary: 购买燃料枝条
   description: 购买燃料枝条
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_fuel
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_fuel}
 - id: buy_crystal
-  version: 1
   agent_label: 购买一枚门芯晶片
-  summary: 购买一枚门芯晶片
   description: 购买一枚门芯晶片
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_crystal
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_crystal}
 - id: craft_smelt
-  version: 1
   agent_label: 冶炼金属
-  summary: 冶炼金属
   description: 冶炼金属
-  entry_conditions:
-  - actor.alive
-  - location.tag.craft
-  - actor.inventory.ore >= 2
-  - actor.inventory.fuel >= 1
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive, location.tag.craft, actor.inventory.ore >= 2, actor.inventory.fuel >= 1]
+  binding:
     action_id: fabricate
     parameters: {recipe_id: smelt}
-  cooldown_minutes: 0
 - id: craft_frame
-  version: 1
   agent_label: 制作三份框架件
-  summary: 制作三份框架件
   description: 制作三份框架件
-  entry_conditions:
-  - actor.alive
-  - location.tag.craft
-  - actor.inventory.metal >= 2
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive, location.tag.craft, actor.inventory.metal >= 2]
+  binding:
     action_id: fabricate
     parameters: {recipe_id: frame}
-  cooldown_minutes: 0
 - id: craft_core
-  version: 1
   agent_label: 制作一枚新门芯
-  summary: 制作一枚新门芯
   description: 制作一枚新门芯
-  entry_conditions:
-  - actor.alive
-  - location.tag.craft
-  - actor.inventory.metal >= 2
-  - actor.inventory.crystal >= 1
-  nodes:
-  - type: action
+  entry_conditions: [actor.alive, location.tag.craft, actor.inventory.metal >= 2, actor.inventory.crystal >= 1]
+  binding:
     action_id: fabricate
     parameters: {recipe_id: core}
-  cooldown_minutes: 0
 - id: carry_leftover_market
-  version: 1
   agent_label: 交付尚在手上的矿料
-  summary: 交付尚在手上的矿料
   description: 交付尚在手上的矿料
   entry_conditions:
   - actor.alive
@@ -520,18 +251,9 @@ behavior_trees:
   - world.low_wages >= 1
   - world.market_link == 1 or world.bridge_improved == 1
   - actor.state.job_region != 'mine' or actor.state.is_porter == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_market}
-  - type: action
-    action_id: sell_market
-    parameters: {}
-  cooldown_minutes: 0
+  binding: {action_id: sell_market, location: low_market, travel_action: travel_to}
 - id: carry_leftover_yard
-  version: 1
   agent_label: 交付尚在手上的矿料
-  summary: 交付尚在手上的矿料
   description: 交付尚在手上的矿料
   entry_conditions:
   - actor.alive
@@ -540,161 +262,62 @@ behavior_trees:
   - world.yard_wages >= 1
   - actor.alive
   - actor.state.job_region != 'mine' or actor.state.is_porter == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: old_yard}
-  - type: action
-    action_id: sell_yard
-    parameters: {}
-  cooldown_minutes: 0
+  binding: {action_id: sell_yard, location: old_yard, travel_action: travel_to}
 - id: sign_public_access
-  version: 1
   agent_label: 三城共担维护与应急通行
   summary: 拨两枚钱进入公共维护基金，恢复被限制的门线。
   description: 三城共担维护与应急通行
-  entry_conditions:
-  - actor.alive
-  - world.connected_count >= 1 or world.bridge_improved == 1
-  - world.trade_policy != 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_city}
-  - type: action
-    action_id: sign_public_access
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: sign_public_access, location: low_city, travel_action: travel_to}
 - id: sign_open_market
-  version: 1
   agent_label: 登记公开竞争与平价通行
   summary: 经门发货每趟付一枚钱，费用归对应门线的维护账。
   description: 登记公开竞争与平价通行
-  entry_conditions:
-  - actor.alive
-  - world.connected_count >= 1 or world.bridge_improved == 1
-  - world.trade_policy != 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_city}
-  - type: action
-    action_id: sign_open_market
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: sign_open_market, location: low_city, travel_action: travel_to}
 - id: sign_embargo
-  version: 1
   agent_label: 送达一班后生效的货门限制通知
   summary: 60 分钟后关闭门线，生效前可以改签议约撤回。
   description: 送达一班后生效的货门限制通知
-  entry_conditions:
-  - actor.alive
-  - world.connected_count >= 1 or world.bridge_improved == 1
-  - world.trade_policy != 3
-  - world.market_sales >= 1 or world.yard_sales >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_city}
-  - type: action
-    action_id: sign_embargo
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: sign_embargo, location: low_city, travel_action: travel_to}
 - id: sip
-  version: 1
   agent_label: 喝随身净水
-  summary: 喝随身净水
   description: 喝随身净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  entry_conditions: [actor.alive]
+  drive_tags: [hydration]
+  binding: {action_id: sip}
 - id: eat
-  version: 1
   agent_label: 吃随身饭食
-  summary: 吃随身饭食
   description: 吃随身饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  entry_conditions: [actor.alive]
+  drive_tags: [satiety]
+  binding: {action_id: eat}
 - id: rest_short
-  version: 1
   agent_label: 短歇恢复精力
-  summary: 短歇恢复精力
   description: 短歇恢复精力
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: rest_short
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - rest
+  entry_conditions: [actor.alive]
+  drive_tags: [rest]
+  binding: {action_id: rest_short}
 - id: sleep_home
-  version: 1
   agent_label: 回住所休息
-  summary: 回住所休息
   description: 回住所休息
-  entry_conditions:
-  - actor.alive
-  - actor.state.stamina < context.stamina_recovery
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: context.home_location}
-  - type: action
-    action_id: sleep_home
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - rest
+  entry_conditions: [actor.alive, actor.state.stamina < context.stamina_recovery]
+  drive_tags: [rest]
+  binding: {action_id: sleep_home, location: context.home_location, travel_action: travel_to}
 - id: visit_clinic
-  version: 1
   agent_label: 去低城诊所治疗
-  summary: 去低城诊所治疗
   description: 去低城诊所治疗
-  entry_conditions:
-  - actor.alive
-  - actor.state.integrity < context.clinic_threshold
-  - world.clinic_supplies >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_clinic}
-  - type: action
-    action_id: visit_clinic
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - health
+  entry_conditions: [actor.alive, actor.state.integrity < context.clinic_threshold, world.clinic_supplies >= 1]
+  drive_tags: [health]
+  binding: {action_id: visit_clinic, location: low_clinic, travel_action: travel_to}
 - id: buy_high_water
-  version: 1
   agent_label: 购买高地净水
-  summary: 购买高地净水
   description: 购买高地净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_high_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_high_water}
 - id: buy_needed_high_water
-  version: 1
   agent_label: 用工资购买净水
-  summary: 用工资购买净水
   description: 用工资购买净水
   entry_conditions:
   - actor.alive
@@ -708,31 +331,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: high_gate}
-  - type: action
-    action_id: buy_high_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: buy_high_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: provision_high_water
-  version: 1
   agent_label: 取用高地净水
-  summary: 取用高地净水
   description: 取用高地净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_high_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_high_water}
 - id: seek_high_water
-  version: 1
   agent_label: 去高地补充净水
-  summary: 去高地补充净水
   description: 去高地补充净水
   entry_conditions:
   - actor.alive
@@ -744,31 +352,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: high_gate}
-  - type: action
-    action_id: provision_high_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: provision_high_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: buy_high_food
-  version: 1
   agent_label: 购买高地饭食
-  summary: 购买高地饭食
   description: 购买高地饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_high_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_high_food}
 - id: buy_needed_high_food
-  version: 1
   agent_label: 用工资购买饭食
-  summary: 用工资购买饭食
   description: 用工资购买饭食
   entry_conditions:
   - actor.alive
@@ -782,31 +375,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: high_gate}
-  - type: action
-    action_id: buy_high_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: buy_high_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: provision_high_food
-  version: 1
   agent_label: 取用高地饭食
-  summary: 取用高地饭食
   description: 取用高地饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_high_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_high_food}
 - id: seek_high_food
-  version: 1
   agent_label: 去高地补充饭食
-  summary: 去高地补充饭食
   description: 去高地补充饭食
   entry_conditions:
   - actor.alive
@@ -818,19 +396,11 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: high_gate}
-  - type: action
-    action_id: provision_high_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: provision_high_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: work_high
-  version: 1
   agent_label: 高地日常班次
-  summary: 高地日常班次
   description: 高地日常班次
   entry_conditions:
   - actor.alive
@@ -843,30 +413,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: high_gate}
-  - type: action
-    action_id: work_high
-    parameters: {}
+  - {type: action, action_id: work_high, parameters: {}}
   - {type: wait, minutes: 35}
-  cooldown_minutes: 0
-  drive_tags:
-  - livelihood
-  - ambition
+  drive_tags: [livelihood, ambition]
 - id: buy_low_water
-  version: 1
   agent_label: 购买低城净水
-  summary: 购买低城净水
   description: 购买低城净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_low_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_low_water}
 - id: buy_needed_low_water
-  version: 1
   agent_label: 用工资购买净水
-  summary: 用工资购买净水
   description: 用工资购买净水
   entry_conditions:
   - actor.alive
@@ -880,31 +436,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_city}
-  - type: action
-    action_id: buy_low_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: buy_low_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: provision_low_water
-  version: 1
   agent_label: 取用低城净水
-  summary: 取用低城净水
   description: 取用低城净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_low_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_low_water}
 - id: seek_low_water
-  version: 1
   agent_label: 去低城补充净水
-  summary: 去低城补充净水
   description: 去低城补充净水
   entry_conditions:
   - actor.alive
@@ -916,31 +457,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_city}
-  - type: action
-    action_id: provision_low_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: provision_low_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: buy_low_food
-  version: 1
   agent_label: 购买低城饭食
-  summary: 购买低城饭食
   description: 购买低城饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_low_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_low_food}
 - id: buy_needed_low_food
-  version: 1
   agent_label: 用工资购买饭食
-  summary: 用工资购买饭食
   description: 用工资购买饭食
   entry_conditions:
   - actor.alive
@@ -954,31 +480,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_city}
-  - type: action
-    action_id: buy_low_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: buy_low_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: provision_low_food
-  version: 1
   agent_label: 取用低城饭食
-  summary: 取用低城饭食
   description: 取用低城饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_low_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_low_food}
 - id: seek_low_food
-  version: 1
   agent_label: 去低城补充饭食
-  summary: 去低城补充饭食
   description: 去低城补充饭食
   entry_conditions:
   - actor.alive
@@ -990,19 +501,11 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_city}
-  - type: action
-    action_id: provision_low_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: provision_low_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: work_low
-  version: 1
   agent_label: 低城日常班次
-  summary: 低城日常班次
   description: 低城日常班次
   entry_conditions:
   - actor.alive
@@ -1016,30 +519,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_fields}
-  - type: action
-    action_id: work_low
-    parameters: {}
+  - {type: action, action_id: work_low, parameters: {}}
   - {type: wait, minutes: 35}
-  cooldown_minutes: 0
-  drive_tags:
-  - livelihood
-  - ambition
+  drive_tags: [livelihood, ambition]
 - id: buy_yard_water
-  version: 1
   agent_label: 购买旧站净水
-  summary: 购买旧站净水
   description: 购买旧站净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_yard_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_yard_water}
 - id: buy_needed_yard_water
-  version: 1
   agent_label: 用工资购买净水
-  summary: 用工资购买净水
   description: 用工资购买净水
   entry_conditions:
   - actor.alive
@@ -1053,31 +542,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: old_yard}
-  - type: action
-    action_id: buy_yard_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: buy_yard_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: provision_yard_water
-  version: 1
   agent_label: 取用旧站净水
-  summary: 取用旧站净水
   description: 取用旧站净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_yard_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_yard_water}
 - id: seek_yard_water
-  version: 1
   agent_label: 去旧站补充净水
-  summary: 去旧站补充净水
   description: 去旧站补充净水
   entry_conditions:
   - actor.alive
@@ -1089,31 +563,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: old_yard}
-  - type: action
-    action_id: provision_yard_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: provision_yard_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: buy_yard_food
-  version: 1
   agent_label: 购买旧站饭食
-  summary: 购买旧站饭食
   description: 购买旧站饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_yard_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_yard_food}
 - id: buy_needed_yard_food
-  version: 1
   agent_label: 用工资购买饭食
-  summary: 用工资购买饭食
   description: 用工资购买饭食
   entry_conditions:
   - actor.alive
@@ -1127,31 +586,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: old_yard}
-  - type: action
-    action_id: buy_yard_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: buy_yard_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: provision_yard_food
-  version: 1
   agent_label: 取用旧站饭食
-  summary: 取用旧站饭食
   description: 取用旧站饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_yard_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_yard_food}
 - id: seek_yard_food
-  version: 1
   agent_label: 去旧站补充饭食
-  summary: 去旧站补充饭食
   description: 去旧站补充饭食
   entry_conditions:
   - actor.alive
@@ -1163,19 +607,11 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: old_yard}
-  - type: action
-    action_id: provision_yard_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: provision_yard_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: work_yard
-  version: 1
   agent_label: 旧站日常班次
-  summary: 旧站日常班次
   description: 旧站日常班次
   entry_conditions:
   - actor.alive
@@ -1188,30 +624,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: old_station}
-  - type: action
-    action_id: work_yard
-    parameters: {}
+  - {type: action, action_id: work_yard, parameters: {}}
   - {type: wait, minutes: 35}
-  cooldown_minutes: 0
-  drive_tags:
-  - livelihood
-  - ambition
+  drive_tags: [livelihood, ambition]
 - id: buy_mine_water
-  version: 1
   agent_label: 购买灰脊净水
-  summary: 购买灰脊净水
   description: 购买灰脊净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_mine_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_mine_water}
 - id: buy_needed_mine_water
-  version: 1
   agent_label: 用工资购买净水
-  summary: 用工资购买净水
   description: 用工资购买净水
   entry_conditions:
   - actor.alive
@@ -1225,31 +647,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: buy_mine_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: buy_mine_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: provision_mine_water
-  version: 1
   agent_label: 取用灰脊净水
-  summary: 取用灰脊净水
   description: 取用灰脊净水
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_mine_water
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_mine_water}
 - id: seek_mine_water
-  version: 1
   agent_label: 去灰脊补充净水
-  summary: 去灰脊补充净水
   description: 去灰脊补充净水
   entry_conditions:
   - actor.alive
@@ -1261,31 +668,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: provision_mine_water
-    parameters: {}
-  - type: action
-    action_id: sip
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - hydration
+  - {type: action, action_id: provision_mine_water, parameters: {}}
+  - {type: action, action_id: sip, parameters: {}}
+  drive_tags: [hydration]
 - id: buy_mine_food
-  version: 1
   agent_label: 购买灰脊饭食
-  summary: 购买灰脊饭食
   description: 购买灰脊饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: buy_mine_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: buy_mine_food}
 - id: buy_needed_mine_food
-  version: 1
   agent_label: 用工资购买饭食
-  summary: 用工资购买饭食
   description: 用工资购买饭食
   entry_conditions:
   - actor.alive
@@ -1299,31 +691,16 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: buy_mine_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: buy_mine_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: provision_mine_food
-  version: 1
   agent_label: 取用灰脊饭食
-  summary: 取用灰脊饭食
   description: 取用灰脊饭食
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: provision_mine_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: provision_mine_food}
 - id: seek_mine_food
-  version: 1
   agent_label: 去灰脊补充饭食
-  summary: 去灰脊补充饭食
   description: 去灰脊补充饭食
   entry_conditions:
   - actor.alive
@@ -1335,19 +712,11 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: provision_mine_food
-    parameters: {}
-  - type: action
-    action_id: eat
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - satiety
+  - {type: action, action_id: provision_mine_food, parameters: {}}
+  - {type: action, action_id: eat, parameters: {}}
+  drive_tags: [satiety]
 - id: work_mine
-  version: 1
   agent_label: 灰脊日常班次
-  summary: 灰脊日常班次
   description: 灰脊日常班次
   entry_conditions:
   - actor.alive
@@ -1361,61 +730,30 @@ behavior_trees:
   - type: action
     action_id: travel_to
     parameters: {location_id: mine_pit}
-  - type: action
-    action_id: work_mine
-    parameters: {}
+  - {type: action, action_id: work_mine, parameters: {}}
   - type: action
     action_id: travel_to
     parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: stock_mine
-    parameters: {}
+  - {type: action, action_id: stock_mine, parameters: {}}
   - {type: wait, minutes: 35}
-  cooldown_minutes: 0
-  drive_tags:
-  - livelihood
-  - ambition
+  drive_tags: [livelihood, ambition]
 - id: stock_mine
-  version: 1
   agent_label: 给灰脊货架补上矿料
-  summary: 给灰脊货架补上矿料
   description: 给灰脊货架补上矿料
-  entry_conditions:
-  - actor.alive
-  - actor.state.job_region == 'mine'
-  - actor.inventory.ore >= 1
-  - world.mine_ore < 45
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: mine_exchange}
-  - type: action
-    action_id: stock_mine
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, actor.state.job_region == 'mine', actor.inventory.ore >= 1, world.mine_ore < 45]
+  binding: {action_id: stock_mine, location: mine_exchange, travel_action: travel_to}
 - id: market_shift
-  version: 1
   agent_label: 在坊市工作
-  summary: 在坊市工作
   description: 在坊市工作
-  entry_conditions:
-  - actor.alive
-  - actor.state.job_region == 'market'
-  - world.low_wages >= 1
-  - context.day_phase == 'workday'
+  entry_conditions: [actor.alive, actor.state.job_region == 'market', world.low_wages >= 1, context.day_phase == 'workday']
   nodes:
   - type: action
     action_id: travel_to
     parameters: {location_id: low_market}
-  - type: action
-    action_id: market_shift
-    parameters: {}
+  - {type: action, action_id: market_shift, parameters: {}}
   - {type: wait, minutes: 35}
-  cooldown_minutes: 0
 - id: move_market
-  version: 1
   agent_label: 接受坊市工作并搬入低城
-  summary: 接受坊市工作并搬入低城
   description: 接受坊市工作并搬入低城
   entry_conditions:
   - actor.alive
@@ -1425,195 +763,67 @@ behavior_trees:
   - world.low_beds >= 1
   - world.market_orders >= 1
   - world.market_link == 1 or world.bridge_improved == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: low_market}
-  - type: action
-    action_id: move_market
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - safety
-  - livelihood
+  drive_tags: [safety, livelihood]
+  binding: {action_id: move_market, location: low_market, travel_action: travel_to}
 - id: train
-  version: 1
   agent_label: 跟工匠练习制件
-  summary: 跟工匠练习制件
   description: 跟工匠练习制件
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: train
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - ambition
-  - standing
+  entry_conditions: [actor.alive]
+  drive_tags: [ambition, standing]
+  binding: {action_id: train}
 - id: share_meal
-  version: 1
   agent_label: 为应急饭库留一份饭
-  summary: 为应急饭库留一份饭
   description: 为应急饭库留一份饭
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: share_meal
-    parameters: {}
-  cooldown_minutes: 0
-  drive_tags:
-  - belonging
+  entry_conditions: [actor.alive]
+  drive_tags: [belonging]
+  binding: {action_id: share_meal}
 - id: substitute
-  version: 1
   agent_label: 跑完枢门代班
-  summary: 跑完枢门代班
   description: 跑完枢门代班
-  entry_conditions:
-  - actor.alive
-  - actor.state.is_candidate == 1
-  - world.merit_count < 3
-  - world.substitute_shift >= 1
-  - world.high_wages >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: substitute
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, actor.state.is_candidate == 1, world.merit_count < 3, world.substitute_shift >= 1, world.high_wages
+      >= 1]
+  binding: {action_id: substitute, location: high_gate, travel_action: travel_to}
 - id: endorse_warden
-  version: 1
   agent_label: 在枢门提交班长推荐
-  summary: 在枢门提交班长推荐
   description: 在枢门提交班长推荐
-  entry_conditions:
-  - actor.alive
-  - actor.role == '枢门调度员'
-  - world.merit_count >= 3
-  - world.high_warden_vote >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: endorse_warden
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: endorse_warden, location: high_gate, travel_action: travel_to}
 - id: endorse_foreman
-  version: 1
   agent_label: 在枢门提交班长推荐
-  summary: 在枢门提交班长推荐
   description: 在枢门提交班长推荐
-  entry_conditions:
-  - actor.alive
-  - actor.role == '旧站工头'
-  - world.merit_count >= 3
-  - world.old_foreman_vote >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: endorse_foreman
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: endorse_foreman, location: high_gate, travel_action: travel_to}
 - id: authorize_appointment
-  version: 1
   agent_label: 前往枢门邀请白砾担任班长
-  summary: 前往枢门邀请白砾担任班长
   description: 前往枢门邀请白砾担任班长
-  entry_conditions:
-  - actor.alive
-  - world.merit_count >= 3
-  - world.service_votes >= 2
-  - world.appointment == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: authorize_appointment
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.merit_count >= 3, world.service_votes >= 2, world.appointment == 0]
+  binding: {action_id: authorize_appointment, location: high_gate, travel_action: travel_to}
 - id: accept_appointment
-  version: 1
   agent_label: 接受枢门班长岗位
-  summary: 接受枢门班长岗位
   description: 接受枢门班长岗位
-  entry_conditions:
-  - actor.alive
-  - actor.state.is_candidate == 1
-  - actor.state.office == 0
-  - world.appointment == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: accept_appointment
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: accept_appointment, location: high_gate, travel_action: travel_to}
 - id: demobilize
-  version: 1
   agent_label: 交还班长岗位
-  summary: 交还班长岗位
   description: 交还班长岗位
-  entry_conditions:
-  - actor.alive
-  - actor.state.office == 1
-  - world.appointment == 3
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: demobilize
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: demobilize, location: high_gate, travel_action: travel_to}
 - id: close_office
-  version: 1
   agent_label: 办理班长卸任
-  summary: 办理班长卸任
   description: 办理班长卸任
-  entry_conditions:
-  - actor.alive
-  nodes:
-  - type: action
-    action_id: close_office
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive]
+  binding: {action_id: close_office}
 - id: captain_dispatch
-  version: 1
   agent_label: 留出公共通行名额
-  summary: 留出公共通行名额
   description: 留出公共通行名额
-  entry_conditions:
-  - actor.alive
-  - actor.state.office == 1
-  - world.trade_policy == 1
-  - world.public_contract_deliveries < 3
-  - world.market_link == 1
-  - world.market_freight > 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters: {location_id: high_gate}
-  - type: action
-    action_id: captain_dispatch
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
+  binding: {action_id: captain_dispatch, location: high_gate, travel_action: travel_to}
 - id: urgent_recovery
-  version: 1
   agent_label: 先离开危险或补充生存物资
-  summary: 先离开危险或补充生存物资
   description: 先离开危险或补充生存物资
   entry_conditions:
   - actor.alive
-  - actor.need.hydration <= context.hard_survival or actor.need.satiety <= context.hard_survival or actor.state.integrity
-    < context.clinic_threshold
+  - actor.need.hydration <= context.hard_survival or actor.need.satiety <= context.hard_survival or actor.state.integrity < context.clinic_threshold
   nodes:
   - type: selector
     children:
@@ -1629,14 +839,10 @@ behavior_trees:
     - {type: behavior, behavior_id: seek_yard_food}
     - {type: behavior, behavior_id: seek_mine_food}
     - {type: wait, minutes: 8}
-  cooldown_minutes: 0
 - id: routine_resident
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1679,14 +885,10 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: routine_porter
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1726,14 +928,10 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: routine_candidate
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1772,14 +970,10 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: routine_warden
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1813,14 +1007,10 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: routine_foreman
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1854,14 +1044,10 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: routine_steward
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1895,14 +1081,10 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: routine_representative
-  version: 1
   agent_label: 居民的生活与工作常驻树
-  summary: 居民的生活与工作常驻树
   description: 居民的生活与工作常驻树
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -1935,9 +1117,7 @@ behavior_trees:
         parameters: {location_id: context.home_location}
     - {type: behavior, behavior_id: sleep_home}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
 - id: retarget_market_to_yard
-  version: 1
   agent_label: 把灰脊门端改接铁轨货场
   summary: 沿用灰脊现有门端，改接铁轨货场。无需追加框架件。
   description: 沿用灰脊现有门端，改接铁轨货场。无需追加框架件。
@@ -1949,19 +1129,9 @@ behavior_trees:
   - world.market_link == 0
   - world.market_link_slot == 1
   - world.yard_link == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: mine_exchange
-  - type: action
-    action_id: retarget_market_to_yard
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  goal_tags: [infrastructure]
+  binding: {action_id: retarget_market_to_yard, location: mine_exchange, travel_action: travel_to}
 - id: retarget_yard_to_market
-  version: 1
   agent_label: 把灰脊门端改接低城坊市
   summary: 沿用灰脊现有门端，改接低城坊市。无需追加框架件。
   description: 沿用灰脊现有门端，改接低城坊市。无需追加框架件。
@@ -1973,165 +1143,58 @@ behavior_trees:
   - world.yard_link == 0
   - world.yard_link_slot == 1
   - world.market_link == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: mine_exchange
-  - type: action
-    action_id: retarget_yard_to_market
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  goal_tags: [infrastructure]
+  binding: {action_id: retarget_yard_to_market, location: mine_exchange, travel_action: travel_to}
 - id: reclaim_market_city
-  version: 1
   agent_label: 拆回低城坊市门端
   summary: 拆回两份框架件，留给另一座城或北栈桥。
   description: 拆回两份框架件，留给另一座城或北栈桥。
-  entry_conditions:
-  - actor.alive
-  - world.market_city == 1
-  - world.market_link == 0
-  - world.market_link_slot == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: reclaim_market_city
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  entry_conditions: [actor.alive, world.market_city == 1, world.market_link == 0, world.market_link_slot == 1]
+  goal_tags: [infrastructure]
+  binding: {action_id: reclaim_market_city, location: low_market, travel_action: travel_to}
 - id: reclaim_yard_city
-  version: 1
   agent_label: 拆回铁轨货场门端
   summary: 拆回两份框架件，留给另一座城或北栈桥。
   description: 拆回两份框架件，留给另一座城或北栈桥。
-  entry_conditions:
-  - actor.alive
-  - world.yard_city == 1
-  - world.yard_link == 0
-  - world.yard_link_slot == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: old_yard
-  - type: action
-    action_id: reclaim_yard_city
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  entry_conditions: [actor.alive, world.yard_city == 1, world.yard_link == 0, world.yard_link_slot == 1]
+  goal_tags: [infrastructure]
+  binding: {action_id: reclaim_yard_city, location: old_yard, travel_action: travel_to}
 - id: reclaim_market_mine
-  version: 1
   agent_label: 拆回灰脊门端（原接低城）
   summary: 从灰脊集口拆回两份框架件，可用于另一端或北栈桥。
   description: 从灰脊集口拆回两份框架件，可用于另一端或北栈桥。
-  entry_conditions:
-  - actor.alive
-  - world.market_mine == 1
-  - world.market_link == 0
-  - world.market_link_slot == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: mine_exchange
-  - type: action
-    action_id: reclaim_market_mine
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  entry_conditions: [actor.alive, world.market_mine == 1, world.market_link == 0, world.market_link_slot == 1]
+  goal_tags: [infrastructure]
+  binding: {action_id: reclaim_market_mine, location: mine_exchange, travel_action: travel_to}
 - id: reclaim_yard_mine
-  version: 1
   agent_label: 拆回灰脊门端（原接旧站）
   summary: 从灰脊集口拆回两份框架件，可用于另一端或北栈桥。
   description: 从灰脊集口拆回两份框架件，可用于另一端或北栈桥。
-  entry_conditions:
-  - actor.alive
-  - world.yard_mine == 1
-  - world.yard_link == 0
-  - world.yard_link_slot == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: mine_exchange
-  - type: action
-    action_id: reclaim_yard_mine
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  entry_conditions: [actor.alive, world.yard_mine == 1, world.yard_link == 0, world.yard_link_slot == 1]
+  goal_tags: [infrastructure]
+  binding: {action_id: reclaim_yard_mine, location: mine_exchange, travel_action: travel_to}
 - id: open_paving_shop
-  version: 1
   agent_label: 投入两枚钱开工坊
   summary: 接水庭的路石订单。每批货款三枚，先扣采购和工钱。
   description: 接水庭的路石订单。每批货款三枚，先扣采购和工钱。
-  entry_conditions:
-  - actor.alive
-  - world.shop_open == 0
-  - actor.inventory.coin >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: open_paving_shop
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
-  - decision
+  entry_conditions: [actor.alive, world.shop_open == 0, actor.inventory.coin >= 2]
+  goal_tags: [trade, decision]
+  binding: {action_id: open_paving_shop, location: low_market, travel_action: travel_to}
 - id: appoint_shop_crew
-  version: 1
   agent_label: 委托坊市班组
   summary: 班组之后按需求采购、加工并结账，你可以继续建门或等一班查看账本。
   description: 班组之后按需求采购、加工并结账，你可以继续建门或等一班查看账本。
-  entry_conditions:
-  - actor.alive
-  - world.shop_open == 1
-  - world.shop_staffed == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: appoint_shop_crew
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - decision
+  entry_conditions: [actor.alive, world.shop_open == 1, world.shop_staffed == 0]
+  goal_tags: [decision]
+  binding: {action_id: appoint_shop_crew, location: low_market, travel_action: travel_to}
 - id: pause_shop_crew
-  version: 1
   agent_label: 暂停新委托
   summary: 保留工坊和周转金，在途货照常入仓。
   description: 保留工坊和周转金，在途货照常入仓。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 0
-  - world.shop_open == 1
-  - world.shop_staffed == 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: pause_shop_crew
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - decision
+  entry_conditions: [actor.alive, world.tender_mode == 0, world.shop_open == 1, world.shop_staffed == 1]
+  goal_tags: [decision]
+  binding: {action_id: pause_shop_crew, location: low_market, travel_action: travel_to}
 - id: shop_supply
-  version: 1
   agent_label: 亲自采购两份矿料
   summary: 从工坊账付一枚钱，把两份料从灰脊送入坊市。门线可用时会走快路。
   description: 从工坊账付一枚钱，把两份料从灰脊送入坊市。门线可用时会走快路。
@@ -2147,33 +1210,22 @@ behavior_trees:
   - world.paving_stock <= 4
   - world.low_wages >= 3
   - actor.inventory.paving_ore == 0
-  nodes: &id001
+  nodes:
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: mine_exchange
-  - type: action
-    action_id: shop_purchase_ore
-    parameters: {}
-  - &id002
-    type: selector
+    parameters: {location_id: mine_exchange}
+  - {type: action, action_id: shop_purchase_ore, parameters: {}}
+  - type: selector
     children:
     - type: action
       action_id: cross_market_out
-      parameters:
-        destination_id: low_market
+      parameters: {destination_id: low_market}
     - type: action
       action_id: travel_to
-      parameters:
-        location_id: low_market
-  - type: action
-    action_id: shop_receive_ore
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
+      parameters: {location_id: low_market}
+  - {type: action, action_id: shop_receive_ore, parameters: {}}
+  goal_tags: [trade]
 - id: shop_supply_crew
-  version: 1
   agent_label: 替坊市工坊采购
   summary: 按已出资订单买矿并送入坊市。
   description: 按已出资订单买矿并送入坊市。
@@ -2191,29 +1243,38 @@ behavior_trees:
   - actor.inventory.paving_ore == 0
   - world.shop_staffed == 1
   - (actor.state.job_region == 'low' or actor.state.job_region == 'market')
-  nodes: *id001
-  cooldown_minutes: 0
+  nodes:
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: mine_exchange}
+  - {type: action, action_id: shop_purchase_ore, parameters: {}}
+  - type: selector
+    children:
+    - type: action
+      action_id: cross_market_out
+      parameters: {destination_id: low_market}
+    - type: action
+      action_id: travel_to
+      parameters: {location_id: low_market}
+  - {type: action, action_id: shop_receive_ore, parameters: {}}
   goal_tags: []
 - id: shop_receive
-  version: 1
   agent_label: 带着已购矿料回仓
   summary: 把已付钱的货送入坊市，释放下一趟货位。
   description: 把已付钱的货送入坊市，释放下一趟货位。
-  entry_conditions:
-  - actor.alive
-  - world.shop_open == 1
-  - actor.inventory.paving_ore >= 2
-  - world.market_ore <= 33
+  entry_conditions: [actor.alive, world.shop_open == 1, actor.inventory.paving_ore >= 2, world.market_ore <= 33]
   nodes:
-  - *id002
-  - type: action
-    action_id: shop_receive_ore
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
+  - type: selector
+    children:
+    - type: action
+      action_id: cross_market_out
+      parameters: {destination_id: low_market}
+    - type: action
+      action_id: travel_to
+      parameters: {location_id: low_market}
+  - {type: action, action_id: shop_receive_ore, parameters: {}}
+  goal_tags: [trade]
 - id: shop_receive_crew
-  version: 1
   agent_label: 继续交付在途矿料
   summary: 把已付钱的货送入坊市，释放下一趟货位。
   description: 把已付钱的货送入坊市，释放下一趟货位。
@@ -2224,15 +1285,17 @@ behavior_trees:
   - world.market_ore <= 33
   - (actor.state.job_region == 'low' or actor.state.job_region == 'market')
   nodes:
-  - *id002
-  - type: action
-    action_id: shop_receive_ore
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
+  - type: selector
+    children:
+    - type: action
+      action_id: cross_market_out
+      parameters: {destination_id: low_market}
+    - type: action
+      action_id: travel_to
+      parameters: {location_id: low_market}
+  - {type: action, action_id: shop_receive_ore, parameters: {}}
+  goal_tags: [trade]
 - id: shop_process
-  version: 1
   agent_label: 加工并卖出一批路石
   summary: 消耗两份矿料。水庭付三枚钱，你领一枚工钱。
   description: 消耗两份矿料。水庭付三枚钱，你领一枚工钱。
@@ -2245,19 +1308,9 @@ behavior_trees:
   - world.low_wages >= 3
   - world.paving_stock <= 4
   - world.shop_bench >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: shop_fabricate_paving
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - craft
+  goal_tags: [craft]
+  binding: {action_id: shop_fabricate_paving, location: low_market, travel_action: travel_to}
 - id: shop_process_crew
-  version: 1
   agent_label: 替工坊加工路石
   summary: 使用当前订单和账面材料完成一批。
   description: 使用当前订单和账面材料完成一批。
@@ -2272,199 +1325,91 @@ behavior_trees:
   - world.shop_bench >= 1
   - world.shop_staffed == 1
   - (actor.state.job_region == 'low' or actor.state.job_region == 'market')
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: shop_fabricate_paving
-    parameters: {}
-  cooldown_minutes: 0
   goal_tags: []
+  binding: {action_id: shop_fabricate_paving, location: low_market, travel_action: travel_to}
 - id: shop_pay_dividend
-  version: 1
   agent_label: 领取一枚分红
   summary: 从工坊账领取一枚已赚到的钱，仍留两枚以上周转。
   description: 从工坊账领取一枚已赚到的钱，仍留两枚以上周转。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 0
-  - world.shop_open == 1
-  - world.shop_cash >= 3
-  - world.shop_dividends < world.shop_batches
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: shop_pay_dividend
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
+  entry_conditions: [actor.alive, world.tender_mode == 0, world.shop_open == 1, world.shop_cash >= 3, world.shop_dividends < world.shop_batches]
+  goal_tags: [trade]
+  binding: {action_id: shop_pay_dividend, location: low_market, travel_action: travel_to}
 - id: shop_pave_market_road
-  version: 1
   agent_label: 用两批路石铺坊市短路
   summary: 把账上的订单变成一条真正缩短的公共道路，居民也能走。
   description: 把账上的订单变成一条真正缩短的公共道路，居民也能走。
-  entry_conditions:
-  - actor.alive
-  - world.paving_stock >= 4
-  - world.shop_road == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: shop_pave_market_road
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  entry_conditions: [actor.alive, world.paving_stock >= 4, world.shop_road == 0]
+  goal_tags: [infrastructure]
+  binding: {action_id: shop_pave_market_road, location: low_market, travel_action: travel_to}
 - id: shop_use_paving_stock
-  version: 1
   agent_label: 用路石维护低城门端
   summary: 腾出成品储位，恢复三点门况。
   description: 腾出成品储位，恢复三点门况。
-  entry_conditions:
-  - actor.alive
-  - world.market_link == 1
-  - world.market_maintenance <= 8
-  - world.paving_stock >= 2
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: shop_use_paving_stock
-    parameters: {}
-  cooldown_minutes: 0
-  goal_tags:
-  - infrastructure
+  entry_conditions: [actor.alive, world.market_link == 1, world.market_maintenance <= 8, world.paving_stock >= 2]
+  goal_tags: [infrastructure]
+  binding: {action_id: shop_use_paving_stock, location: low_market, travel_action: travel_to}
 - id: wait_for_shop
-  version: 1
   agent_label: 让世界运转一班
   summary: 推进六十分钟，查看班组是否送货、加工或完成结款。
   description: 推进六十分钟，查看班组是否送货、加工或完成结款。
-  entry_conditions:
-  - actor.alive
-  - world.shop_open == 1
-  - world.shop_staffed == 1
+  entry_conditions: [actor.alive, world.shop_open == 1, world.shop_staffed == 1]
   nodes:
-  - type: wait
-    minutes: 60
-  cooldown_minutes: 0
-  goal_tags:
-  - trade
+  - {type: wait, minutes: 60}
+  goal_tags: [trade]
 - id: routine_shop_carrier
-  version: 1
   agent_label: 照料自己并工作
   summary: 根据工坊账面和在途货决定是否上工。
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
-    - type: behavior
-      behavior_id: urgent_recovery
-    - type: behavior
-      behavior_id: visit_clinic
-    - type: behavior
-      behavior_id: crew_supper
-    - type: behavior
-      behavior_id: sip
-    - type: behavior
-      behavior_id: eat
-    - type: behavior
-      behavior_id: rest_short
-    - type: behavior
-      behavior_id: shop_receive_crew
-    - type: behavior
-      behavior_id: tender_unload
-    - type: behavior
-      behavior_id: tender_receive_yard
-    - type: behavior
-      behavior_id: tender_haul
-    - type: behavior
-      behavior_id: tender_supply
-    - type: behavior
-      behavior_id: shop_supply_crew
-    - type: behavior
-      behavior_id: routine_resident
-    - type: wait
-      minutes: 25
-  cooldown_minutes: 0
+    - {type: behavior, behavior_id: urgent_recovery}
+    - {type: behavior, behavior_id: visit_clinic}
+    - {type: behavior, behavior_id: crew_supper}
+    - {type: behavior, behavior_id: sip}
+    - {type: behavior, behavior_id: eat}
+    - {type: behavior, behavior_id: rest_short}
+    - {type: behavior, behavior_id: shop_receive_crew}
+    - {type: behavior, behavior_id: tender_unload}
+    - {type: behavior, behavior_id: tender_receive_yard}
+    - {type: behavior, behavior_id: tender_haul}
+    - {type: behavior, behavior_id: tender_supply}
+    - {type: behavior, behavior_id: shop_supply_crew}
+    - {type: behavior, behavior_id: routine_resident}
+    - {type: wait, minutes: 25}
 - id: routine_shop_mason
-  version: 1
   agent_label: 照料自己并工作
   summary: 根据工坊账面和在途货决定是否上工。
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
-    - type: behavior
-      behavior_id: urgent_recovery
-    - type: behavior
-      behavior_id: visit_clinic
-    - type: behavior
-      behavior_id: crew_supper
-    - type: behavior
-      behavior_id: sip
-    - type: behavior
-      behavior_id: eat
-    - type: behavior
-      behavior_id: rest_short
-    - type: behavior
-      behavior_id: tender_mason_court
-    - type: behavior
-      behavior_id: tender_mason_yard
-    - type: behavior
-      behavior_id: shop_process_crew
-    - type: behavior
-      behavior_id: routine_resident
-    - type: wait
-      minutes: 25
-  cooldown_minutes: 0
-
+    - {type: behavior, behavior_id: urgent_recovery}
+    - {type: behavior, behavior_id: visit_clinic}
+    - {type: behavior, behavior_id: crew_supper}
+    - {type: behavior, behavior_id: sip}
+    - {type: behavior, behavior_id: eat}
+    - {type: behavior, behavior_id: rest_short}
+    - {type: behavior, behavior_id: tender_mason_court}
+    - {type: behavior, behavior_id: tender_mason_yard}
+    - {type: behavior, behavior_id: shop_process_crew}
+    - {type: behavior, behavior_id: routine_resident}
+    - {type: wait, minutes: 25}
 - id: set_up_crew_table
-  version: 1
   agent_label: 给班组搭张长桌
   summary: 花两枚钱。以后班组能在坊市吃饭，少跑一趟水庭。
   description: 花两枚钱。以后班组能在坊市吃饭，少跑一趟水庭。
-  entry_conditions:
-  - actor.alive
-  - world.crew_table == 0
-  - world.shop_open == 1
-  - world.low_wages <= 168
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: set_up_crew_table, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.crew_table == 0, world.shop_open == 1, world.low_wages <= 168]
   goal_tags: [building]
-
+  binding: {action_id: set_up_crew_table, location: low_market, travel_action: travel_to}
 - id: crew_supper
-  version: 1
   agent_label: 在工坊长桌吃饭
   summary: 从水庭饭食配给取一份，恢复饱足和归属感。
   description: 从水庭饭食配给取一份，恢复饱足和归属感。
-  entry_conditions:
-  - actor.alive
-  - world.crew_table == 1
-  - world.low_food >= 4
-  - actor.need.satiety < 65
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: crew_supper, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: []
-
+  binding: {action_id: crew_supper, location: low_market, travel_action: travel_to}
 - id: sign_court_tender
-  version: 1
   agent_label: 水庭公共采购
   summary: 预付三枚，后两批每批三枚。就地验收，石料留给水庭。420 分钟内交齐，另付一枚。
   description: 预付三枚，后两批每批三枚。就地验收，石料留给水庭。420 分钟内交齐，另付一枚。
@@ -2477,14 +1422,9 @@ behavior_trees:
   - world.court_tender_stones <= 12
   - world.tender_sign_slot == 1
   - world.low_wages >= 10
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: sign_court_tender, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: sign_court_tender, location: low_market, travel_action: travel_to}
 - id: sign_yard_tender
-  version: 1
   agent_label: 旧站联合采购
   summary: 预付四枚，后两批每批三枚。须把石料送到货场，附带一枚招工津贴。420 分钟内交齐另付一枚。
   description: 预付四枚，后两批每批三枚。须把石料送到货场，附带一枚招工津贴。420 分钟内交齐另付一枚。
@@ -2498,14 +1438,9 @@ behavior_trees:
   - world.tender_sign_slot == 1
   - world.yard_wages >= 2
   - world.settlement_fund >= 10
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: sign_yard_tender, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: sign_yard_tender, location: low_market, travel_action: travel_to}
 - id: tender_supply
-  version: 1
   agent_label: 买六份合同矿料
   summary: 从工坊账付三枚，运回三批路石所需的矿料。
   description: 从工坊账付三枚，运回三批路石所需的矿料。
@@ -2521,56 +1456,44 @@ behavior_trees:
   - actor.inventory.tender_ore == 0
   - (actor.role == 'player' or world.shop_staffed == 1)
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: mine_exchange}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: mine_exchange}
   - {type: action, action_id: tender_buy_ore, parameters: {}}
   - type: selector
     children:
-    - {type: action, action_id: cross_market_out, parameters: {destination_id: low_market}}
-    - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
+    - type: action
+      action_id: cross_market_out
+      parameters: {destination_id: low_market}
+    - type: action
+      action_id: travel_to
+      parameters: {location_id: low_market}
   - {type: action, action_id: tender_unload_ore, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [trade]
-
 - id: tender_unload
-  version: 1
   agent_label: 把矿料送回坊市
   summary: 已付款的货先入仓，释放采购名额。
   description: 已付款的货先入仓，释放采购名额。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.tender_ore >= 6
-  - world.market_ore <= 29
+  entry_conditions: [actor.alive, actor.inventory.tender_ore >= 6, world.market_ore <= 29]
   nodes:
   - type: selector
     children:
-    - {type: action, action_id: cross_market_out, parameters: {destination_id: low_market}}
-    - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
+    - type: action
+      action_id: cross_market_out
+      parameters: {destination_id: low_market}
+    - type: action
+      action_id: travel_to
+      parameters: {location_id: low_market}
   - {type: action, action_id: tender_unload_ore, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [trade]
-
 - id: tender_mason_yard
-  version: 1
   agent_label: 打制一箱旧站路石
   summary: 用两份坊市矿，工人领一枚。成品装箱后等人送往旧站。
   description: 用两份坊市矿，工人领一枚。成品装箱后等人送往旧站。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 2
-  - world.tender_yard_ready < 3
-  - world.market_ore >= 2
-  - world.shop_cash >= 1
-  - world.shop_bench >= 1
-  - world.tender_batches_due >= 1
-  - (actor.role == 'player' or world.shop_staffed == 1)
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: tender_pack_stones, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: [craft]
-
+  binding: {action_id: tender_pack_stones, location: low_market, travel_action: travel_to}
 - id: tender_mason_court
-  version: 1
   agent_label: 加工并交给水庭
   summary: 用两份矿打一批路石，在工坊完成验收。
   description: 用两份矿打一批路石，在工坊完成验收。
@@ -2583,16 +1506,15 @@ behavior_trees:
   - world.tender_batches_due >= 1
   - (actor.role == 'player' or world.shop_staffed == 1)
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: low_market}
   - type: selector
     children:
     - {type: action, action_id: tender_court_advance, parameters: {}}
     - {type: action, action_id: tender_court_payment, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [craft]
-
 - id: tender_haul
-  version: 1
   agent_label: 把一箱路石运到旧站
   summary: 实物抵达铁轨货场才计交货。
   description: 实物抵达铁轨货场才计交货。
@@ -2603,125 +1525,82 @@ behavior_trees:
   - actor.inventory.tender_yard_crate == 0
   - (actor.role == 'player' or world.shop_staffed == 1)
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: low_market}
   - {type: action, action_id: tender_load_stones, parameters: {}}
-  - {type: action, action_id: travel_to, parameters: {location_id: old_yard}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: old_yard}
   - type: selector
     children:
     - {type: action, action_id: tender_yard_advance, parameters: {}}
     - {type: action, action_id: tender_yard_payment, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [trade]
-
 - id: tender_receive_yard
-  version: 1
   agent_label: 送达随身路石
   summary: 把已经装车的路石交到铁轨货场。
   description: 把已经装车的路石交到铁轨货场。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 2
-  - actor.inventory.tender_yard_crate >= 1
-  - (actor.role == 'player' or world.shop_staffed == 1)
+  entry_conditions: [actor.alive, world.tender_mode == 2, actor.inventory.tender_yard_crate >= 1, (actor.role == 'player' or world.shop_staffed
+      == 1)]
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_yard}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: old_yard}
   - type: selector
     children:
     - {type: action, action_id: tender_yard_advance, parameters: {}}
     - {type: action, action_id: tender_yard_payment, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [trade]
-
 - id: tender_hire
-  version: 1
   agent_label: 到坊市接新工位
   summary: 带着旧站的招工约定，到坊市领工钱。
   description: 带着旧站的招工约定，到坊市领工钱。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 2
-  - world.tender_hired == 0
-  - world.tender_hiring_fund == 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: tender_hire, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: []
-
+  binding: {action_id: tender_hire, location: low_market, travel_action: travel_to}
 - id: tender_wait
-  version: 1
   agent_label: 让班组运转一小时
   summary: 班组自己处理在途货和工位。你也可以去别处处理自己的事。
   description: 班组自己处理在途货和工位。你也可以去别处处理自己的事。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode > 0
-  - world.tender_delivered < 3
-  - world.shop_staffed == 1
+  entry_conditions: [actor.alive, world.tender_mode > 0, world.tender_delivered < 3, world.shop_staffed == 1]
   nodes:
   - {type: wait, minutes: 60}
-  cooldown_minutes: 0
   goal_tags: [work]
-
 - id: tender_close
-  version: 1
   agent_label: 结清合同
   summary: 三批已验收，结清奖款，交出的路石可以投入公共工程。
   description: 三批已验收，结清奖款，交出的路石可以投入公共工程。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode > 0
-  - world.tender_delivered == 3
-  - world.tender_bonus == 1
+  entry_conditions: [actor.alive, world.tender_mode > 0, world.tender_delivered == 3, world.tender_bonus == 1]
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: low_market}
   - type: selector
     children:
     - {type: action, action_id: tender_close_court_ontime, parameters: {}}
     - {type: action, action_id: tender_close_court_late, parameters: {}}
     - {type: action, action_id: tender_close_yard_ontime, parameters: {}}
     - {type: action, action_id: tender_close_yard_late, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [trade]
-
 - id: tender_irrigate
-  version: 1
   agent_label: 替农圃砌引水渠
   summary: 用六份水庭路石砌渠。此后水庭有余水时，每小时向农圃调两份。
   description: 用六份水庭路石砌渠。此后水庭有余水时，每小时向农圃调两份。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 0
-  - world.court_tender_stones >= 6
-  - world.tender_irrigate == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_fields}}
-  - {type: action, action_id: tender_irrigate, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.tender_mode == 0, world.court_tender_stones >= 6, world.tender_irrigate == 0]
   goal_tags: [building]
-
+  binding: {action_id: tender_irrigate, location: low_fields, travel_action: travel_to}
 - id: tender_resurface
-  version: 1
   agent_label: 铺通旧站装货道
   summary: 用六份旧站路石铺装货道。铁轨货场到旧站只需两分钟。
   description: 用六份旧站路石铺装货道。铁轨货场到旧站只需两分钟。
-  entry_conditions:
-  - actor.alive
-  - world.tender_mode == 0
-  - world.yard_tender_stones >= 6
-  - world.tender_resurface == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: old_yard}}
-  - {type: action, action_id: tender_resurface, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.tender_mode == 0, world.yard_tender_stones >= 6, world.tender_resurface == 0]
   goal_tags: [building]
-
+  binding: {action_id: tender_resurface, location: old_yard, travel_action: travel_to}
 - id: routine_yard_artisan
-  version: 1
   agent_label: 在货场或坊市当班
   summary: 有合同便到坊市上工，其余时间照顾生活并在旧站出工。
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   nodes:
   - type: selector
     children:
@@ -2731,10 +1610,7 @@ behavior_trees:
     - {type: behavior, behavior_id: tender_mason_yard}
     - {type: behavior, behavior_id: routine_resident}
     - {type: wait, minutes: 25}
-  cooldown_minutes: 0
-
 - id: relief_buy_yard
-  version: 1
   agent_label: 向旧站买十份饭
   summary: 低城薪金库付 6 枚，旧站留下至少 10 份饭。拿到的 10 份够放饭和开工两件事。
   description: 低城薪金库付 6 枚，旧站留下至少 10 份饭。拿到的 10 份够放饭和开工两件事。
@@ -2749,14 +1625,9 @@ behavior_trees:
   - world.yard_food >= 20
   - world.low_wages >= 6
   - world.yard_wages <= 164
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_buy_yard, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: relief_buy_yard, location: low_city, travel_action: travel_to}
 - id: relief_early_harvest
-  version: 1
   agent_label: 用井水催收六份饭
   summary: 用 4 份井水和 2 份燃料抢收，筹出 6 份饭。保住薪金，只够优先做一件事。
   description: 用 4 份井水和 2 份燃料抢收，筹出 6 份饭。保住薪金，只够优先做一件事。
@@ -2771,32 +1642,17 @@ behavior_trees:
   - world.low_water >= 18
   - world.field_fuel >= 2
   - world.farm_water <= 22
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_early_harvest, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: relief_early_harvest, location: low_city, travel_action: travel_to}
 - id: relief_feed_neighborhood
-  version: 1
   agent_label: 先给街坊开饭
   summary: 把储备的 6 份饭放进水庭公粮。居民可以马上领取。
   description: 把储备的 6 份饭放进水庭公粮。居民可以马上领取。
-  entry_conditions:
-  - actor.alive
-  - world.relief_phase == 1
-  - world.relief_desk >= 1
-  - world.relief_handout == 0
-  - world.relief_food >= 6
-  - world.low_food <= 42
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_feed_neighborhood, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.relief_phase == 1, world.relief_desk >= 1, world.relief_handout == 0, world.relief_food >= 6,
+    world.low_food <= 42]
   goal_tags: [decision]
-
+  binding: {action_id: relief_feed_neighborhood, location: low_city, travel_action: travel_to}
 - id: relief_commission_path
-  version: 1
   agent_label: 留四份饭换农圃近路
   summary: 留足两个有饭吃的工班。工班完工后，坊市到农圃由 6 分钟缩至 2 分钟。
   description: 留足两个有饭吃的工班。工班完工后，坊市到农圃由 6 分钟缩至 2 分钟。
@@ -2810,52 +1666,23 @@ behavior_trees:
   - world.relief_jobs == 0
   - world.relief_path_shifts == 0
   - world.relief_crew_food == 0
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_commission_path, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: relief_commission_path, location: low_city, travel_action: travel_to}
 - id: relief_path_first
-  version: 1
   agent_label: 铺农圃近路
   summary: 领两份饭，和班组铺出农圃小路。
   description: 领两份饭，和班组铺出农圃小路。
-  entry_conditions:
-  - actor.alive
-  - actor.state.job_region == 'low'
-  - world.relief_jobs >= 1
-  - world.relief_crew_food >= 2
-  - world.relief_path == 0
-  - world.relief_path_shifts == 0
-  - world.relief_worksite >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: relief_path_first, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: []
-
+  binding: {action_id: relief_path_first, location: low_market, travel_action: travel_to}
 - id: relief_path_finish
-  version: 1
   agent_label: 铺农圃近路
   summary: 领两份饭，和班组铺出农圃小路。
   description: 领两份饭，和班组铺出农圃小路。
-  entry_conditions:
-  - actor.alive
-  - actor.state.job_region == 'low'
-  - world.relief_jobs >= 1
-  - world.relief_crew_food >= 2
-  - world.relief_path == 0
-  - world.relief_path_shifts == 1
-  - world.relief_worksite >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: relief_path_finish, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: []
-
+  binding: {action_id: relief_path_finish, location: low_market, travel_action: travel_to}
 - id: relief_ratify_trade
-  version: 1
   agent_label: 订两城互济契约
   summary: 低城再付 2 枚先换 3 份饭。以后低城缺饭、两地有余资时按同价续换。
   description: 低城再付 2 枚先换 3 份饭。以后低城缺饭、两地有余资时按同价续换。
@@ -2868,66 +1695,32 @@ behavior_trees:
   - world.yard_wages <= 168
   - world.yard_food >= 13
   - world.low_food <= 45
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_ratify_trade, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: relief_ratify_trade, location: low_city, travel_action: travel_to}
 - id: relief_ratify_growers
-  version: 1
   agent_label: 让农圃接管余水
   summary: 先拨 3 份井水给农圃。以后缺饭时，农圃用有余的水和燃料补收。
   description: 先拨 3 份井水给农圃。以后缺饭时，农圃用有余的水和燃料补收。
-  entry_conditions:
-  - actor.alive
-  - world.relief_phase == 1
-  - world.relief_decisions > 0
-  - world.relief_desk >= 1
-  - world.low_water >= 16
-  - world.farm_water <= 21
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_ratify_growers, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.relief_phase == 1, world.relief_decisions > 0, world.relief_desk >= 1, world.low_water >= 16,
+    world.farm_water <= 21]
   goal_tags: [decision]
-
+  binding: {action_id: relief_ratify_growers, location: low_city, travel_action: travel_to}
 - id: relief_keep_reserves
-  version: 1
   agent_label: 先结案，下次再议
   summary: 把没用完的饭逐份退回水庭公粮，沿用现行长期安排。
   description: 把没用完的饭逐份退回水庭公粮，沿用现行长期安排。
-  entry_conditions:
-  - actor.alive
-  - world.relief_phase == 1
-  - world.relief_decisions > 0
-  - world.relief_desk >= 1
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_city}}
-  - {type: action, action_id: relief_keep_reserves, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.relief_phase == 1, world.relief_decisions > 0, world.relief_desk >= 1]
   goal_tags: [decision]
-
+  binding: {action_id: relief_keep_reserves, location: low_city, travel_action: travel_to}
 - id: relief_path_market
-  version: 1
   agent_label: 给农圃留出早摊
   summary: 出两枚钱设摊。公粮偏低时，用一份水庭余水补三份饭。
   description: 出两枚钱设摊。公粮偏低时，用一份水庭余水补三份饭。
-  entry_conditions:
-  - actor.alive
-  - world.relief_phase == 0
-  - world.relief_path == 1
-  - world.relief_path_use == 0
-  - world.relief_desk >= 1
-  - world.low_wages <= 168
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: relief_path_market, parameters: {}}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.relief_phase == 0, world.relief_path == 1, world.relief_path_use == 0, world.relief_desk >=
+      1, world.low_wages <= 168]
   goal_tags: [decision]
-
+  binding: {action_id: relief_path_market, location: low_market, travel_action: travel_to}
 - id: relief_path_freight
-  version: 1
   agent_label: 给工坊开备料点
   summary: 从工坊付一枚钱。坊市缺矿时，旧站有余料便补两份。
   description: 从工坊付一枚钱。坊市缺矿时，旧站有余料便补两份。
@@ -2940,58 +1733,25 @@ behavior_trees:
   - world.shop_open == 1
   - world.shop_cash >= 1
   - world.low_wages <= 169
-  nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_market}}
-  - {type: action, action_id: relief_path_freight, parameters: {}}
-  cooldown_minutes: 0
   goal_tags: [decision]
-
+  binding: {action_id: relief_path_freight, location: low_market, travel_action: travel_to}
 - id: holding_open_farm
-  version: 1
   agent_label: 开办河滩炊坊
   summary: 给地块付一枚钱，其余 2 枚记入自己的经营金。
   description: 给地块付一枚钱，其余 2 枚记入自己的经营金。
-  entry_conditions:
-  - actor.alive
-  - world.holding_farm == 0
-  - world.holding_farm_plot >= 1
-  - world.holding_fund <= 38
-  - world.farm_till <= 119
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_fields
-  - type: action
-    action_id: holding_open_farm
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_farm == 0, world.holding_farm_plot >= 1, world.holding_fund <= 38, world.farm_till <=
+      119]
   goal_tags: [building]
-
+  binding: {action_id: holding_open_farm, location: low_fields, travel_action: travel_to}
 - id: holding_open_yard
-  version: 1
   agent_label: 开办旧站修具台
   summary: 给地块付一枚钱，其余 2 枚记入自己的经营金。
   description: 给地块付一枚钱，其余 2 枚记入自己的经营金。
-  entry_conditions:
-  - actor.alive
-  - world.holding_yard == 0
-  - world.holding_yard_plot >= 1
-  - world.holding_fund <= 38
-  - world.yard_wages <= 169
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: old_station
-  - type: action
-    action_id: holding_open_yard
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_yard == 0, world.holding_yard_plot >= 1, world.holding_fund <= 38, world.yard_wages
+      <= 169]
   goal_tags: [building]
-
+  binding: {action_id: holding_open_yard, location: old_station, travel_action: travel_to}
 - id: holding_open_inn
-  version: 1
   agent_label: 开办高地驿舍
   summary: 给地块付一枚钱，其余 1 枚记入自己的经营金。占用一个宿铺床位，可接待住客。
   description: 给地块付一枚钱，其余 1 枚记入自己的经营金。占用一个宿铺床位，可接待住客。
@@ -3002,100 +1762,46 @@ behavior_trees:
   - world.holding_fund <= 39
   - world.high_wages <= 169
   - world.high_beds >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: high_lodges
-  - type: action
-    action_id: holding_open_inn
-    parameters: {}
-  cooldown_minutes: 0
   goal_tags: [building]
-
+  binding: {action_id: holding_open_inn, location: high_lodges, travel_action: travel_to}
 - id: holding_reinvest
-  version: 1
   agent_label: 存一枚进经营账
   summary: 把一枚随身钱存入三处产业共用的经营账。
   description: 把一枚随身钱存入三处产业共用的经营账。
-  entry_conditions:
-  - actor.alive
-  - location.safe
-  - (world.holding_farm == 1 or world.holding_yard == 1 or world.holding_inn == 1)
-  - world.holding_fund < 40
-  nodes:
-  - type: action
-    action_id: holding_reinvest
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, location.safe, (world.holding_farm == 1 or world.holding_yard == 1 or world.holding_inn == 1), world.holding_fund
+      < 40]
   goal_tags: [trade]
-
+  binding: {action_id: holding_reinvest}
 - id: holding_draw
-  version: 1
   agent_label: 取一枚经营金
   summary: 从经营账拿回一枚，账上至少保留两枚。
   description: 从经营账拿回一枚，账上至少保留两枚。
-  entry_conditions:
-  - actor.alive
-  - location.safe
-  - (world.holding_farm == 1 or world.holding_yard == 1 or world.holding_inn == 1)
-  - world.holding_fund >= 3
-  nodes:
-  - type: action
-    action_id: holding_draw
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, location.safe, (world.holding_farm == 1 or world.holding_yard == 1 or world.holding_inn == 1), world.holding_fund
+      >= 3]
   goal_tags: [trade]
-
+  binding: {action_id: holding_draw}
 - id: holding_cook
-  version: 1
   agent_label: 开一炉饭
   summary: 出一枚经营金和一份水。普通炉用一份燃料做三份，改炉后免燃料可做五份。
   description: 出一枚经营金和一份水。普通炉用一份燃料做三份，改炉后免燃料可做五份。
-  entry_conditions:
-  - actor.alive
-  - world.holding_farm == 1
-  - world.holding_fund >= 1
-  - world.low_water >= 17
-  - world.farm_till < 120
+  entry_conditions: [actor.alive, world.holding_farm == 1, world.holding_fund >= 1, world.low_water >= 17, world.farm_till < 120]
   nodes:
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: low_fields
+    parameters: {location_id: low_fields}
   - type: selector
     children:
-    - type: action
-      action_id: holding_cook_1
-      parameters: {}
-    - type: action
-      action_id: holding_cook_0
-      parameters: {}
-  cooldown_minutes: 0
+    - {type: action, action_id: holding_cook_1, parameters: {}}
+    - {type: action, action_id: holding_cook_0, parameters: {}}
   goal_tags: [craft]
-
 - id: holding_take_meal
-  version: 1
   agent_label: 领一份饭随身带
   summary: 从自己的炊坊库存取一份饭，放进行囊。
   description: 从自己的炊坊库存取一份饭，放进行囊。
-  entry_conditions:
-  - actor.alive
-  - world.holding_farm == 1
-  - world.holding_food >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_fields
-  - type: action
-    action_id: holding_take_meal
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_farm == 1, world.holding_food >= 1]
   goal_tags: [trade]
-
+  binding: {action_id: holding_take_meal, location: low_fields, travel_action: travel_to}
 - id: holding_deliver_court
-  version: 1
   agent_label: 卖给水庭
   summary: 把三份饭送到水庭，结算 3 枚。
   description: 把三份饭送到水庭，结算 3 枚。
@@ -3109,29 +1815,19 @@ behavior_trees:
   nodes:
   - type: selector
     children:
-    - type: condition
-      expression: actor.inventory.holding_food_crate >= 3
+    - {type: condition, expression: actor.inventory.holding_food_crate >= 3}
     - type: sequence
       children:
       - type: action
         action_id: travel_to
-        parameters:
-          location_id: low_fields
-      - type: action
-        action_id: holding_load_food
-        parameters: {}
+        parameters: {location_id: low_fields}
+      - {type: action, action_id: holding_load_food, parameters: {}}
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: low_city
-  - type: action
-    action_id: holding_deliver_court
-    parameters: {}
-  cooldown_minutes: 0
+    parameters: {location_id: low_city}
+  - {type: action, action_id: holding_deliver_court, parameters: {}}
   goal_tags: [trade]
-
 - id: holding_deliver_yard
-  version: 1
   agent_label: 卖给旧站
   summary: 把三份饭送到旧站，结算 4 枚。
   description: 把三份饭送到旧站，结算 4 枚。
@@ -3145,29 +1841,19 @@ behavior_trees:
   nodes:
   - type: selector
     children:
-    - type: condition
-      expression: actor.inventory.holding_food_crate >= 3
+    - {type: condition, expression: actor.inventory.holding_food_crate >= 3}
     - type: sequence
       children:
       - type: action
         action_id: travel_to
-        parameters:
-          location_id: low_fields
-      - type: action
-        action_id: holding_load_food
-        parameters: {}
+        parameters: {location_id: low_fields}
+      - {type: action, action_id: holding_load_food, parameters: {}}
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: old_yard
-  - type: action
-    action_id: holding_deliver_yard
-    parameters: {}
-  cooldown_minutes: 0
+    parameters: {location_id: old_yard}
+  - {type: action, action_id: holding_deliver_yard, parameters: {}}
   goal_tags: [trade]
-
 - id: holding_deliver_inn
-  version: 1
   agent_label: 送进自己的驿舍
   summary: 把三份饭交到驿舍柜台，备给三个付费住客。
   description: 把三份饭交到驿舍柜台，备给三个付费住客。
@@ -3180,302 +1866,131 @@ behavior_trees:
   nodes:
   - type: selector
     children:
-    - type: condition
-      expression: actor.inventory.holding_food_crate >= 3
+    - {type: condition, expression: actor.inventory.holding_food_crate >= 3}
     - type: sequence
       children:
       - type: action
         action_id: travel_to
-        parameters:
-          location_id: low_fields
-      - type: action
-        action_id: holding_load_food
-        parameters: {}
+        parameters: {location_id: low_fields}
+      - {type: action, action_id: holding_load_food, parameters: {}}
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: high_lodges
-  - type: action
-    action_id: holding_deliver_inn
-    parameters: {}
-  cooldown_minutes: 0
+    parameters: {location_id: high_lodges}
+  - {type: action, action_id: holding_deliver_inn, parameters: {}}
   goal_tags: [trade]
-
 - id: holding_unpack_food
-  version: 1
   agent_label: 把在途饭食放回炊坊
   summary: 把三份已装的饭无损放回自己的仓。
   description: 把三份已装的饭无损放回自己的仓。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.holding_food_crate >= 3
-  - world.holding_food <= 12
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: low_fields
-  - type: action
-    action_id: holding_unpack_food
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, actor.inventory.holding_food_crate >= 3, world.holding_food <= 12]
   goal_tags: [trade]
-
+  binding: {action_id: holding_unpack_food, location: low_fields, travel_action: travel_to}
 - id: holding_forge
-  version: 1
   agent_label: 做一件修具
   summary: 用两份旧站矿料和一枚经营金，做一件用于建设、维护或出售的修具。
   description: 用两份旧站矿料和一枚经营金，做一件用于建设、维护或出售的修具。
-  entry_conditions:
-  - actor.alive
-  - world.holding_yard == 1
-  - world.yard_ore >= 4
-  - world.holding_fund >= 1
-  - world.holding_tools < 6
-  - world.yard_wages < 170
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: old_station
-  - type: action
-    action_id: holding_forge
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_yard == 1, world.yard_ore >= 4, world.holding_fund >= 1, world.holding_tools < 6, world.yard_wages
+      < 170]
   goal_tags: [craft]
-
+  binding: {action_id: holding_forge, location: old_station, travel_action: travel_to}
 - id: holding_forge_pair
-  version: 1
   agent_label: 一炉打两件修具
   summary: 预留四份矿和两枚经营金，十二分钟做两件。
   description: 预留四份矿和两枚经营金，十二分钟做两件。
-  entry_conditions:
-  - actor.alive
-  - world.holding_yard == 1
-  - world.yard_ore >= 6
-  - world.holding_fund >= 2
-  - world.holding_tools <= 4
-  - world.yard_wages <= 168
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: old_station
-  - type: action
-    action_id: holding_forge_pair
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_yard == 1, world.yard_ore >= 6, world.holding_fund >= 2, world.holding_tools <= 4, world.yard_wages
+      <= 168]
   goal_tags: [craft]
-
+  binding: {action_id: holding_forge_pair, location: old_station, travel_action: travel_to}
 - id: holding_sell_tool
-  version: 1
   agent_label: 把修具卖给旧站
   summary: 旧站用三枚薪金收一件修具。
   description: 旧站用三枚薪金收一件修具。
-  entry_conditions:
-  - actor.alive
-  - world.holding_yard == 1
-  - world.holding_tools >= 1
-  - world.yard_wages >= 3
-  - world.holding_fund <= 37
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: old_station
-  - type: action
-    action_id: holding_sell_tool
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_yard == 1, world.holding_tools >= 1, world.yard_wages >= 3, world.holding_fund <= 37]
   goal_tags: [trade]
-
+  binding: {action_id: holding_sell_tool, location: old_station, travel_action: travel_to}
 - id: holding_bridge
-  version: 1
   agent_label: 修农圃到旧站的辙道
   summary: 消耗两件修具，让农圃到旧站的直路只需七分钟。
   description: 消耗两件修具，让农圃到旧站的直路只需七分钟。
-  entry_conditions:
-  - actor.alive
-  - world.holding_yard == 1
-  - world.holding_tools >= 2
-  - world.holding_road == 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: old_station
-  - type: action
-    action_id: holding_bridge
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_yard == 1, world.holding_tools >= 2, world.holding_road == 0]
   goal_tags: [building]
-
+  binding: {action_id: holding_bridge, location: old_station, travel_action: travel_to}
 - id: holding_fit_kiln
-  version: 1
   agent_label: 给炊坊改炉
   summary: 花一件修具。今后一炉五份饭，免用燃料。
   description: 花一件修具。今后一炉五份饭，免用燃料。
-  entry_conditions:
-  - actor.alive
-  - world.holding_farm == 1
-  - world.holding_kiln == 0
-  - (actor.inventory.holding_kit >= 1 or world.holding_tools >= 1)
+  entry_conditions: [actor.alive, world.holding_farm == 1, world.holding_kiln == 0, (actor.inventory.holding_kit >= 1 or world.holding_tools
+      >= 1)]
   nodes:
   - type: selector
     children:
-    - type: condition
-      expression: actor.inventory.holding_kit >= 1
+    - {type: condition, expression: actor.inventory.holding_kit >= 1}
     - type: sequence
       children:
       - type: action
         action_id: travel_to
-        parameters:
-          location_id: old_station
-      - type: action
-        action_id: holding_load_tool
-        parameters: {}
+        parameters: {location_id: old_station}
+      - {type: action, action_id: holding_load_tool, parameters: {}}
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: low_fields
-  - type: action
-    action_id: holding_fit_kiln
-    parameters: {}
-  cooldown_minutes: 0
+    parameters: {location_id: low_fields}
+  - {type: action, action_id: holding_fit_kiln, parameters: {}}
   goal_tags: [building]
-
 - id: holding_fix_gate
-  version: 1
   agent_label: 用修具补低城的门
   summary: 花一件自家修具，补四格门况。
   description: 花一件自家修具，补四格门况。
-  entry_conditions:
-  - actor.alive
-  - world.market_link == 1
-  - world.market_maintenance <= 8
-  - (actor.inventory.holding_kit >= 1 or world.holding_tools >= 1)
+  entry_conditions: [actor.alive, world.market_link == 1, world.market_maintenance <= 8, (actor.inventory.holding_kit >= 1 or world.holding_tools
+      >= 1)]
   nodes:
   - type: selector
     children:
-    - type: condition
-      expression: actor.inventory.holding_kit >= 1
+    - {type: condition, expression: actor.inventory.holding_kit >= 1}
     - type: sequence
       children:
       - type: action
         action_id: travel_to
-        parameters:
-          location_id: old_station
-      - type: action
-        action_id: holding_load_tool
-        parameters: {}
+        parameters: {location_id: old_station}
+      - {type: action, action_id: holding_load_tool, parameters: {}}
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: low_market
-  - type: action
-    action_id: holding_fix_gate
-    parameters: {}
-  cooldown_minutes: 0
+    parameters: {location_id: low_market}
+  - {type: action, action_id: holding_fix_gate, parameters: {}}
   goal_tags: [building]
-
 - id: holding_stock_inn
-  version: 1
   agent_label: 把随身饭留在驿舍
   summary: 把行囊的一份饭放到驿舍柜台。
   description: 把行囊的一份饭放到驿舍柜台。
-  entry_conditions:
-  - actor.alive
-  - world.holding_inn == 1
-  - world.holding_guest_food < 9
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: high_lodges
-  - type: action
-    action_id: holding_stock_inn
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_inn == 1, world.holding_guest_food < 9]
   goal_tags: [trade]
-
+  binding: {action_id: holding_stock_inn, location: high_lodges, travel_action: travel_to}
 - id: holding_sleep
-  version: 1
   agent_label: 在自己的驿舍歇脚
   summary: 用一份柜台饭，恢复饱足与精力。
   description: 用一份柜台饭，恢复饱足与精力。
-  entry_conditions:
-  - actor.alive
-  - world.holding_inn == 1
-  - world.holding_guest_food >= 1
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: high_lodges
-  - type: action
-    action_id: holding_sleep
-    parameters: {}
-  cooldown_minutes: 0
+  entry_conditions: [actor.alive, world.holding_inn == 1, world.holding_guest_food >= 1]
   goal_tags: [recovery]
-
+  binding: {action_id: holding_sleep, location: high_lodges, travel_action: travel_to}
 - id: holding_serve_guest
-  version: 1
   agent_label: 去驿舍投宿
   summary: 从自己的钱袋付一枚，在高地驿舍吃饭休息。
   description: 从自己的钱袋付一枚，在高地驿舍吃饭休息。
-  entry_conditions:
-  - actor.alive
-  - actor.role != 'player'
-  - actor.state.job_region == 'high'
-  - actor.inventory.coin >= 1
-  - world.holding_inn == 1
-  - world.holding_fund < 40
-  - world.holding_guest_food >= 1
-  - world.holding_inn_room >= 1
-  - (actor.need.satiety < 72 or actor.state.stamina < 70)
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: high_lodges
-  - type: action
-    action_id: holding_serve_guest
-    parameters: {}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: []
-
+  binding: {action_id: holding_serve_guest, location: high_lodges, travel_action: travel_to}
 - id: holding_hire_farm
-  version: 1
   agent_label: 委托江遥经营炊坊
   summary: 一班为水庭备六份饭。货款六枚、原料两枚、整班工钱五十分，经营账净入三枚五十分。
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - location.safe
-  - world.holding_farm == 1
-  - world.holding_farm_managed == 0
-  - world.holding_fund >= 2.5
-  nodes:
-  - {type: action, action_id: holding_hire_farm, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: [decision]
-
+  binding: {action_id: holding_hire_farm}
 - id: holding_pause_farm
-  version: 1
   agent_label: 暂停江遥接单
   summary: 暂停接新班，已备料开工的班照常结算。你可以继续亲自经营。
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - location.safe
-  - world.holding_farm_managed == 1
-  nodes:
-  - {type: action, action_id: holding_pause_farm, parameters: {}}
-  cooldown_minutes: 0
+  inherit_action_conditions: true
   goal_tags: [decision]
-
+  binding: {action_id: holding_pause_farm}
 - id: holding_manage_farm
-  version: 1
   agent_label: 替河滩炊坊做一笔水庭订单
   summary: 低城缺粮时备六份饭，水庭到炊坊取货。整班兑现后你领五十分，经营账净入三枚五十分。
   entry_conditions:
@@ -3495,7 +2010,9 @@ behavior_trees:
   - world.farm_till <= 118
   - (world.holding_kiln == 1 or world.field_fuel >= 2)
   nodes:
-  - {type: action, action_id: travel_to, parameters: {location_id: low_fields}}
+  - type: action
+    action_id: travel_to
+    parameters: {location_id: low_fields}
   - type: selector
     children:
     - {type: action, action_id: holding_manage_farm_kiln, parameters: {}}

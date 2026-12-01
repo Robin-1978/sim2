@@ -151,422 +151,523 @@ resources:
 - id: high_water
   name: 高地净水
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 32}
+  at: high_gate
+  initial_state: {quantity: 32}
+  limits: {min: 0, max: 70}
+  project: true
 - id: high_food
   name: 高地饭食
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 20}
+  at: high_gate
+  initial_state: {quantity: 20}
+  limits: {min: 0, max: 48}
+  project: true
 - id: high_wages
   name: 高地薪资金库
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 60}
+  at: high_gate
+  initial_state: {quantity: 60}
+  limits: {min: 0, max: 170}
+  project: true
 - id: low_water
   name: 低城净水
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 32}
+  at: low_city
+  initial_state: {quantity: 32}
+  limits: {min: 0, max: 70}
+  project: true
 - id: low_food
   name: 低城饭食
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 20}
+  at: low_city
+  initial_state: {quantity: 20}
+  limits: {min: 0, max: 48}
+  project: true
 - id: low_wages
   name: 低城薪资金库
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 60}
+  at: low_city
+  initial_state: {quantity: 60}
+  limits: {min: 0, max: 170}
+  project: true
 - id: yard_water
   name: 旧站净水
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 32}
+  at: old_yard
+  initial_state: {quantity: 32}
+  limits: {min: 0, max: 70}
+  project: true
 - id: yard_food
   name: 旧站饭食
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 20}
+  at: old_yard
+  initial_state: {quantity: 20}
+  limits: {min: 0, max: 48}
+  project: true
 - id: yard_wages
   name: 旧站薪资金库
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 60}
+  at: old_yard
+  initial_state: {quantity: 60}
+  limits: {min: 0, max: 170}
+  project: true
 - id: mine_water
   name: 灰脊净水
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 32}
+  at: mine_exchange
+  initial_state: {quantity: 32}
+  limits: {min: 0, max: 70}
+  project: true
 - id: mine_food
   name: 灰脊饭食
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 20}
+  at: mine_exchange
+  initial_state: {quantity: 20}
+  limits: {min: 0, max: 48}
+  project: true
 - id: mine_wages
   name: 灰脊薪资金库
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 60}
+  at: mine_exchange
+  initial_state: {quantity: 60}
+  limits: {min: 0, max: 170}
+  project: true
 - id: farm_water
   name: 农圃灌溉储水
   type: resource
-  location_id: low_fields
-  initial_state: {location_id: low_fields, quantity: 12}
+  at: low_fields
+  initial_state: {quantity: 12}
+  limits: {min: 0, max: 24}
+  project: true
 - id: clinic_supplies
   name: 诊所药材
   type: resource
-  location_id: low_clinic
-  initial_state: {location_id: low_clinic, quantity: 8}
+  at: low_clinic
+  initial_state: {quantity: 8}
+  limits: {min: 0, max: 16}
+  project: true
 - id: field_fuel
   name: 农圃燃料枝条
   type: resource
-  location_id: low_fields
-  initial_state: {location_id: low_fields, quantity: 12}
+  at: low_fields
+  initial_state: {quantity: 12}
+  limits: {min: 0, max: 24}
+  project: true
 - id: farm_till
   name: 农圃收入账
   type: resource
-  location_id: low_fields
-  initial_state: {location_id: low_fields, quantity: 0}
+  at: low_fields
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 120}
+  project: true
 - id: market_rent
   name: 坊市租金账
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 0}
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 120}
+  project: true
 - id: mine_crystal
   name: 矿户出售的晶片
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 3}
+  at: mine_exchange
+  initial_state: {quantity: 3}
+  limits: {min: 0, max: 8}
+  project: true
 - id: ore_seam
   name: 矿口可采矿石
   type: resource
-  location_id: mine_pit
-  initial_state: {location_id: mine_pit, quantity: 32}
+  at: mine_pit
+  initial_state: {quantity: 32}
+  limits: {min: 0, max: 48}
+  project: true
 - id: mine_ore
   name: 灰脊矿料货架
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 24}
+  at: mine_exchange
+  initial_state: {quantity: 24}
+  limits: {min: 0, max: 45}
+  project: true
 - id: market_ore
   name: 低城已收货矿料
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 0}
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 35}
+  project: true
 - id: yard_ore
   name: 旧站已收货矿料
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 6}
+  at: old_yard
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 35}
+  project: true
 - id: market_orders
   name: 低城招工名额
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 0}
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 10}
+  project: true
 - id: yard_orders
   name: 旧站工位订单
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 0}
+  at: old_yard
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 10}
+  project: true
 - id: low_beds
   name: 低城可租铺位和床位
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 8}
+  at: low_market
+  initial_state: {quantity: 8}
+  limits: {min: 0, max: 12}
+  project: true
 - id: yard_beds
   name: 旧站可租床位
   type: resource
-  location_id: old_dorm
-  initial_state: {location_id: old_dorm, quantity: 4}
+  at: old_dorm
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 12}
+  project: true
 - id: high_beds
   name: 高地可租床位
   type: resource
-  location_id: high_lodges
-  initial_state: {location_id: high_lodges, quantity: 4}
+  at: high_lodges
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 12}
+  project: true
 - id: mine_beds
   name: 灰脊可租床位
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 3}
+  at: mine_exchange
+  initial_state: {quantity: 3}
+  limits: {min: 0, max: 8}
+  project: true
 - id: bridge_work
   name: 北栈桥施工许可
   type: resource
-  location_id: north_trestle
-  initial_state: {location_id: north_trestle, quantity: 1}
+  at: north_trestle
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: relief_warrant
   name: 公开临时停门议案
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 1}
+  at: low_city
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: substitute_shift
   name: 待完成的枢门代班
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 1}
+  at: high_gate
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: worker_mandate
   name: 枢门班长席位
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 1}
+  at: high_gate
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: settlement_fund
   name: 公共维护基金
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 10}
+  at: low_city
+  initial_state: {quantity: 10}
+  limits: {min: 0, max: 40}
+  project: true
 - id: market_tolls
   name: 低城实际门费
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 0}
+  at: mine_exchange
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1500}
+  project: true
 - id: yard_tolls
   name: 旧站实际门费
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 0}
+  at: mine_exchange
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1500}
+  project: true
 - id: old_foreman_vote
   name: 旧站推荐签名
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 1}
+  at: high_gate
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: high_warden_vote
   name: 高地推荐签名
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 1}
+  at: high_gate
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: market_permit_slot
   name: 低城坊市登记许可
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 1}
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: market_city_slot
   name: 低城坊市城市工位
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 1}
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: market_mine_slot
   name: 低城坊市矿区工位
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 1}
+  at: mine_exchange
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: market_link_slot
   name: 低城坊市配对验收
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 1}
+  at: mine_exchange
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: market_freight
   name: 低城坊市本班货位
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 0}
+  at: mine_exchange
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
+  project: true
 - id: market_maintenance
   name: 低城坊市门况
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 0}
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
 - id: yard_permit_slot
   name: 铁轨货场登记许可
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 1}
+  at: old_yard
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: yard_city_slot
   name: 铁轨货场城市工位
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 1}
+  at: old_yard
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: yard_mine_slot
   name: 铁轨货场矿区工位
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 1}
+  at: mine_exchange
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: yard_link_slot
   name: 铁轨货场配对验收
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 1}
+  at: mine_exchange
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: yard_freight
   name: 铁轨货场本班货位
   type: resource
-  location_id: mine_exchange
-  initial_state: {location_id: mine_exchange, quantity: 0}
+  at: mine_exchange
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
+  project: true
 - id: yard_maintenance
   name: 铁轨货场门况
   type: resource
-  location_id: old_yard
-  initial_state: {location_id: old_yard, quantity: 0}
+  at: old_yard
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 12}
+  project: true
 - id: shop_lease
   name: 坊市工坊租位
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 1
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: shop_cash
   name: 工坊周转金
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 40}
+  project: true
 - id: shop_dispatch
   name: 工坊采购名额
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 1
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: shop_bench
   name: 工坊工位
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 1
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 2}
+  project: true
 - id: paving_stock
   name: 水庭待用路石
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 6}
+  project: true
 - id: shop_road_slot
   name: 坊市短路工程
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 1
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
+  project: true
 - id: crew_table_slot
   name: 工坊长桌材料位
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 1
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: tender_receipt_slot
   name: 合同验收位
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 1}
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: tender_sign_slot
   name: 工坊合同名额
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 1
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: tender_escrow
   name: 合同托管款
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 6}
 - id: tender_bonus
   name: 合同准时奖
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1}
 - id: tender_hiring_fund
   name: 旧站招工津贴
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 1}
 - id: tender_batches_due
   name: 尚待加工的批次
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 3}
 - id: tender_yard_ready
   name: 待运的路石货箱
   type: resource
-  location_id: low_market
-  initial_state:
-    location_id: low_market
-    quantity: 0
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 3}
 - id: court_tender_stones
   name: 水庭采购路石
   type: resource
-  location_id: low_fields
-  initial_state:
-    location_id: low_fields
-    quantity: 0
+  at: low_fields
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 18}
 - id: yard_tender_stones
   name: 旧站采购路石
   type: resource
-  location_id: old_yard
-  initial_state:
-    location_id: old_yard
-    quantity: 0
-
+  at: old_yard
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 18}
 - id: relief_desk
   name: 水庭议事名额
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 1}
+  at: low_city
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: relief_food
   name: 议事储备饭食
   type: resource
-  location_id: low_city
-  initial_state: {location_id: low_city, quantity: 0}
+  at: low_city
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 10}
 - id: relief_crew_food
   name: 农圃短路工班饭食
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 0}
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 4}
 - id: relief_jobs
   name: 农圃短路班次
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 0}
+  at: low_market
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 2}
 - id: relief_worksite
   name: 农圃短路施工位
   type: resource
-  location_id: low_market
-  initial_state: {location_id: low_market, quantity: 1}
-
+  at: low_market
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: holding_farm_plot
   name: 农圃炊坊地块
   type: resource
-  location_id: low_fields
-  initial_state: {location_id: low_fields, quantity: 1}
+  at: low_fields
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: holding_yard_plot
   name: 旧站修具工位
   type: resource
-  location_id: old_station
-  initial_state: {location_id: old_station, quantity: 1}
+  at: old_station
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: holding_inn_plot
   name: 高地宿铺租位
   type: resource
-  location_id: high_lodges
-  initial_state: {location_id: high_lodges, quantity: 1}
+  at: high_lodges
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}
 - id: holding_fund
   name: 产业经营金
   type: resource
-  location_id: high_gate
-  initial_state: {location_id: high_gate, quantity: 0}
+  at: high_gate
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 40}
 - id: holding_food
   name: 炊坊饭食
   type: resource
-  location_id: low_fields
-  initial_state: {location_id: low_fields, quantity: 0}
+  at: low_fields
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 15}
 - id: holding_tools
   name: 旧站自造修具
   type: resource
-  location_id: old_station
-  initial_state: {location_id: old_station, quantity: 0}
+  at: old_station
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 6}
 - id: holding_guest_food
   name: 驿舍柜台饭食
   type: resource
-  location_id: high_lodges
-  initial_state: {location_id: high_lodges, quantity: 0}
+  at: high_lodges
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 9}
 - id: holding_inn_room
   name: 驿舍空房
   type: resource
-  location_id: high_lodges
-  initial_state: {location_id: high_lodges, quantity: 1}
+  at: high_lodges
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 1}

@@ -1,0 +1,194 @@
+# 日常移动、随身物品和基本需求。
+offers:
+- id: seek_water
+  choice_group: behavior:buy_water
+  label: 口渴时去买水
+  goals: []
+  version: 1
+  entry_conditions: [actor.alive, actor.need.hydration < 56 and actor.inventory.water == 0]
+  cooldown_minutes: 0
+  bt: common.delegate
+  args: {choice: buy_water}
+- id: seek_meal
+  choice_group: behavior:buy_meal
+  label: 饿了去买饭
+  goals: []
+  version: 1
+  entry_conditions: [actor.alive, actor.need.satiety < 47 and actor.inventory.meal == 0]
+  cooldown_minutes: 0
+  bt: common.delegate
+  args: {choice: buy_meal}
+- id: seek_medicine
+  choice_group: behavior:buy_medicine
+  label: 身体需要疗剂
+  goals: []
+  version: 1
+  entry_conditions: [actor.alive, actor.state.integrity < 68 and actor.inventory.medicine == 0]
+  cooldown_minutes: 0
+  bt: common.delegate
+  args: {choice: buy_medicine}
+- id: resident_routine
+  label: 居民日常排班
+  goals: []
+  version: 1
+  entry_conditions: [actor.alive]
+  routine_profiled: true
+  controller_only: true
+  parameter_bindings: {shelter_destination: 'nearest_active_location:rest_shelter:18', relay_destination: 'active_route_stop:rest_shelter:north_shed:stone_bay',
+    relay_site: world.haul_relay_site, order_id: world.haul_small_order, driver_wage: world.haul_small_wage}
+  bt: common.routine
+  args: {minutes: 50}
+- id: travel
+  label: 沿路前往
+  goals: [movement]
+  inputs:
+    location_id: {type: string, required: true, description: 选择地图上的已知地点。}
+  version: 1
+  entry_conditions: [actor.alive]
+  cooldown_minutes: 0
+  bt: common.act
+  args:
+    operation:
+      action: travel_to
+      params: {location_id: context.location_id}
+tables:
+- extends: travel_intents
+  rows:
+    sleep:
+      label: 回家睡觉
+      action: use_service
+      at: context.home_location
+      goals: [recovery]
+      inherit: false
+      details:
+        entry_conditions: [actor.alive, context.day_phase == 'night', actor.state.stamina < 96]
+        cooldown_minutes: 0
+      terms:
+        description: 回登记的住处过夜
+        result: sleep
+        minutes: 240
+        requires: [context.day_phase == 'night', actor.state.location_id == actor.state.home_location]
+        reserve: {}
+        effects:
+        - {type: attribute_delta, attribute: stamina, delta: 56}
+        - {type: attribute_delta, attribute: integrity, delta: 6}
+- extends: local_intents
+  rows:
+    decline_fenghe_supper:
+      label: 这份饭我得留下
+      action: record_decision
+      params: {target_id: orderly_fenghe, meeting_place: context.location_id}
+      goals: [social]
+      inherit: false
+      details:
+        summary: 当面说清安排，保留温饭，冯禾会记得这次答复。
+        entry_conditions: [actor.alive, actor.role == 'player', world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1,
+          world.fenghe_supper_choice == 0]
+      terms:
+        description: 告诉冯禾，这份饭还有别的用处
+        result: decline_fenghe_supper
+        minutes: 1
+        requires: [actor.role == 'player', world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1, world.fenghe_supper_choice
+            == 0, context.target_id == 'orderly_fenghe', context.meeting_place == actor.state.location_id, target.location_id == actor.state.location_id]
+        reserve: {}
+        effects:
+        - {type: world_property_set, property: fenghe_supper_choice, value: 2}
+        - type: public_event
+          event: town.fenghe_supper_answered
+          summary: 冯禾听完点了点头。她把空饭盒收回去，换班后再自己想办法。
+          data: {location_id: context.meeting_place, target_id: orderly_fenghe, choice: decline}
+        interrupt_if: target.location_id != actor.state.location_id or world.fenghe_supper_choice != 0
+        failure_result: supper_conversation_interrupted
+        parameters: {target_id: string, meeting_place: string}
+    drink:
+      label: 喝一份净水
+      action: use_item
+      kind: water
+      goals: [water, recovery]
+      inherit: false
+      details:
+        entry_conditions: [actor.alive, actor.inventory.water >= 1, actor.need.hydration < 65]
+        cooldown_minutes: 0
+      terms:
+        result: drink
+        minutes: 2
+        requires: [actor.inventory.water >= 1, actor.need.hydration < 75]
+        reserve:
+          water: {scope: agent, formula: '1'}
+        effects:
+        - {type: need_delta, need: hydration, delta: 50}
+    eat:
+      label: 吃一份热饭
+      action: use_item
+      kind: meal
+      goals: [food, recovery]
+      inherit: false
+      details:
+        entry_conditions: [actor.alive, actor.inventory.meal >= 1, actor.need.satiety < 60]
+        cooldown_minutes: 0
+      terms:
+        result: eat
+        minutes: 3
+        requires: [actor.inventory.meal >= 1, actor.need.satiety < 70]
+        reserve:
+          meal: {scope: agent, formula: '1'}
+        effects:
+        - {type: need_delta, need: satiety, delta: 75}
+    give_fenghe_supper:
+      label: 把一份温饭递给冯禾
+      action: transfer_stock
+      params: {target_id: orderly_fenghe, meeting_place: context.location_id}
+      goals: [social]
+      inherit: false
+      details:
+        summary: 冯禾会把这份饭带进实际的行囊，这份人情会留下记录。
+        entry_conditions: [actor.alive, actor.role == 'player', world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1,
+          world.fenghe_supper_choice == 0]
+      terms:
+        description: 把一份温饭递给冯禾
+        result: give_fenghe_supper
+        minutes: 2
+        requires: [actor.role == 'player', world.first_food == 1 or world.first_freight == 1 or world.first_stay >= 1, world.fenghe_supper_choice
+            == 0, context.target_id == 'orderly_fenghe', context.meeting_place == actor.state.location_id, target.location_id == actor.state.location_id]
+        reserve:
+          meal: {formula: '1', scope: agent}
+        effects:
+        - {type: inventory_add, target: target, item: meal, quantity: 1}
+        - {type: world_property_set, property: fenghe_supper_choice, value: 1}
+        - {type: relationship_delta, target_id: orderly_fenghe, direction: incoming, relation: trust, delta: 0.3, description: 冯禾记得你替她留过一份值夜的饭。}
+        - type: public_event
+          event: town.fenghe_supper_answered
+          summary: 冯禾把递到手里的温饭包好，留着值夜吃。
+          data: {location_id: context.meeting_place, target_id: orderly_fenghe, item: meal, units: 1, choice: share}
+        interrupt_if: target.location_id != actor.state.location_id or world.fenghe_supper_choice != 0
+        failure_result: supper_conversation_interrupted
+        parameters: {target_id: string, meeting_place: string}
+    medicine:
+      label: 用一份疗剂
+      action: use_item
+      goals: [recovery]
+      details: {cooldown_minutes: 0}
+      terms:
+        result: medicine
+        minutes: 4
+        requires: [actor.inventory.medicine >= 1, actor.state.integrity < 90]
+        reserve:
+          medicine: {scope: agent, formula: '1'}
+        effects:
+        - {type: attribute_delta, attribute: integrity, delta: 18}
+    rest:
+      label: 在此歇息
+      action: use_service
+      goals: [recovery]
+      inherit: false
+      details:
+        entry_conditions: [actor.alive, location.safe, actor.state.stamina < 65]
+        cooldown_minutes: 0
+      terms:
+        description: 在安全处歇半小时
+        result: rest
+        minutes: 30
+        requires: [location.safe, actor.state.stamina < 80]
+        reserve: {}
+        effects:
+        - {type: attribute_delta, attribute: stamina, delta: 28}

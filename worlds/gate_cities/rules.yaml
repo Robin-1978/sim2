@@ -6,28 +6,6 @@ incapacitation:
     vital_fraction: 0.25
 resource_entity_types:
 - resource
-resource_property_projections:
-  gate_slots: gate_slots
-  pump_stock: pump_stock
-  gate_parts: gate_parts
-  low_water: low_water
-  yard_parts: yard_parts
-resource_caps:
-  gate_slots:
-    min: 0
-    max: 2
-  pump_stock:
-    min: 0
-    max: 10
-  gate_parts:
-    min: 0
-    max: 8
-  low_water:
-    min: 0
-    max: 8
-  yard_parts:
-    min: 0
-    max: 8
 world_property_labels:
   gate_slots: 本班剩余运力
   pump_stock: 枢门待运水

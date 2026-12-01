@@ -7,17 +7,19 @@ import yaml
 
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
+from sim2.behavior.bindings import expand_behavior_binding
 from sim2.bootstrap.service import (
-    create_instance, describe_config, load_yaml, validate_config, world_package_template, write_world_package_from_template,
+    _package_behavior_definitions, create_instance, describe_config, load_yaml, validate_config, world_package_template, write_world_package_from_template,
 )
+from test_gate_town import cash_total
 from worlds import world_path
 
 
 def test_one_product_row_reaches_player_and_settles_at_the_shop(tmp_path):
     package = copytree(world_path("gate_town"), tmp_path / "town")
-    book = package / "intents.yaml"
+    book = package / "intents/retail.yaml"
     source = yaml.safe_load(book.read_text())
-    source["retail"]["shops"]["reed_bank"]["products"].append({
+    source["shops"]["reed_bank"]["products"].append({
         "id": "buy_test_grain", "label": "一小袋谷", "item": "grain", "stock": "reed_grain", "price": 11,
     })
     book.write_text(yaml.safe_dump(source, allow_unicode=True))
@@ -43,9 +45,9 @@ def test_one_product_row_reaches_player_and_settles_at_the_shop(tmp_path):
 
 def test_layout_adds_a_slot_and_round_trips_through_flat_package(tmp_path):
     package = copytree(world_path("gate_town"), tmp_path / "town")
-    furniture = package / "intents.yaml"
+    furniture = package / "rules/inn_furnishings.yaml"
     source = yaml.safe_load(furniture.read_text())
-    source["furniture"]["slots"]["garden"] = "院里"
+    source["slots"]["garden"] = "院里"
     furniture.write_text(yaml.safe_dump(source, allow_unicode=True))
     template = world_package_template(package)
     entries = template["rules"]["action_catalogs"]["inn_furnishings"]
@@ -63,11 +65,40 @@ def test_layout_adds_a_slot_and_round_trips_through_flat_package(tmp_path):
         assert saved[key] == template[key]
 
 
+def test_intent_fragment_drives_both_offer_and_action_terms(tmp_path):
+    (tmp_path / "manifest.yaml").write_text("files: [intents.yaml, workshop.yaml]\n")
+    (tmp_path / "actions.yaml").write_text("actions: [{id: craft}]\nvariant_includes: [{intent_terms: intents.yaml}]\n")
+    (tmp_path / "intents.yaml").write_text("includes: [workshop.yaml]\n")
+    workshop = tmp_path / "workshop.yaml"
+    workshop.write_text("""
+tables:
+- extends: local_intents
+  rows:
+    saw_boards:
+      label: Saw boards
+      action: craft
+      terms: {result: sawed, minutes: 5}
+""")
+    offer, = load_yaml(tmp_path, "intents.yaml", {})["offers"]
+    assert offer["id"] == "saw_boards"
+    assert offer["bt"] == "common.act"
+    assert offer["args"]["operation"] == {"action": "craft", "params": {"kind": "saw_boards"}}
+    assert "settlement" not in offer
+    action, = load_yaml(tmp_path, "actions.yaml", {})["actions"]
+    assert action["variants"] == {"saw_boards": {"result": "sawed", "minutes": 5}}
+
+    workshop.write_text("tables: {misspelled: rows}\n")
+    for filename in ("intents.yaml", "actions.yaml"):
+        with pytest.raises(ValueError, match="workshop.yaml: tables must be a list of mappings"):
+            load_yaml(tmp_path, filename, {})
+
+
 @pytest.mark.parametrize(("sources", "fragment", "error"), [
     ({"actions": ["../outside.yaml"]}, None, "declared YAML"),
     ({"actions": ["fragment.yaml"]}, {"actions": [3]}, "mapping"),
     ({"placements": ["fragment.yaml"]}, {"slots": {}}, "items"),
     ({"rules": ["fragment.yaml"]}, {"needs": {}}, "duplicate rule section needs"),
+    ({"resources": ["fragment.yaml"]}, {"locations": []}, "expected a resources list"),
     ({"accidental": []}, None, "accidental"),
 ])
 def test_invalid_source_returns_a_validation_report(tmp_path, sources, fragment, error):
@@ -79,6 +110,8 @@ def test_invalid_source_returns_a_validation_report(tmp_path, sources, fragment,
         rules["includes"] = sources["rules"]
     elif "placements" in sources:
         rules["placements"] = sources["placements"]
+    elif "resources" in sources:
+        (tmp_path / "locations.yaml").write_text(yaml.safe_dump({"includes": sources["resources"]}))
     else:
         manifest["content"] = sources
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(rules))
@@ -170,9 +203,9 @@ def test_invalid_family_reports_source_and_row(tmp_path, row, terms, error):
 
 def test_changed_freight_row_drives_text_client_loading_and_payment(tmp_path):
     package = copytree(world_path("gate_town"), tmp_path / "town")
-    routes = package / "intents.yaml"
+    routes = package / "intents/freight_routes.yaml"
     table = yaml.safe_load(routes.read_text())
-    table["freight"]["rows"]["kitchen_fuel"].update(units=2, payment=85, wage=25, label="给炊坊送两束柴")
+    table["rows"]["kitchen_fuel"].update(units=2, payment=91, wage=25)
     routes.write_text(yaml.safe_dump(table, allow_unicode=True))
     db = create_instance(package, "test", tmp_path)
     with closing(ControlService(db)) as service:
@@ -181,17 +214,96 @@ def test_changed_freight_row_drives_text_client_loading_and_payment(tmp_path):
         with platform.store.transaction():
             platform._services["tick"].set_world_property("kitchen_fuel", 1)
         before = service.player_view("hero")
+        opening_cash = cash_total(service)
         session = TextWorldSession(platform, player_id="hero")
         assert session.execute("do behavior:carry_kitchen_fuel").startswith("status=accepted")
         session.execute("wait 60")
         loaded = service.player_view("hero")
         assert loaded["inventory"]["parcel_kitchen_fuel"] == 2
-        assert loaded["world_properties"]["carry_kitchen_fuel_escrow"] == 85
-        assert loaded["world_properties"]["kitchen_cash"] == before["world_properties"]["kitchen_cash"] - 85
+        assert loaded["world_properties"]["carry_kitchen_fuel_escrow"] == 91
+        assert loaded["world_properties"]["kitchen_cash"] == before["world_properties"]["kitchen_cash"] - 91
         assert session.execute("do behavior:carry_kitchen_fuel_resume").startswith("status=accepted")
         session.execute("wait 60")
         paid = service.player_view("hero")
         assert paid["world_properties"]["carry_kitchen_fuel_escrow"] == 0
         assert paid["world_properties"]["kitchen_fuel"] == 3
         assert paid["inventory"]["coin"] == before["inventory"]["coin"] + 25
-        assert paid["world_properties"]["coop_cash"] == before["world_properties"]["coop_cash"] + 60
+        assert paid["world_properties"]["coop_cash"] == before["world_properties"]["coop_cash"] + 66
+        assert cash_total(service) == opening_cash == 20000
+        guide = next(entry for entry in paid["action_guide"]["entries"] if entry["ref"] == "behavior:carry_kitchen_fuel_resume")
+        assert guide["terms"] == [{"place": "", "give": "2 在途炊坊柴束", "get": "25 分"}]
+
+
+def test_duplicated_yaml_keys_reject_the_package_with_source_lines(tmp_path):
+    path = tmp_path / "manifest.yaml"
+    path.write_text("config_version: old\nconfig_version: new\n", encoding="utf-8")
+    report = validate_config(tmp_path)
+    assert report["errors"] == ["manifest.yaml: duplicate key 'config_version' on lines 1 and 2"]
+    assert not report["valid"]
+    rules = load_yaml(world_path("tidebound_commons"), "rules.yaml", {})
+    assert rules["capability_progression"]["stewardship"]["max_delta"] == 0.08
+    assert isinstance(rules["progression"], list)
+
+
+def test_resource_row_derives_the_initial_world_quantity_and_caps(tmp_path):
+    (tmp_path / "locations.yaml").write_text("""
+resources:
+- id: stock
+  at: yard
+  initial_state: {quantity: 7}
+  project: true
+  limits: {max: 12}
+""", encoding="utf-8")
+    resource, = load_yaml(tmp_path, "locations.yaml", {})["resources"]
+    assert resource == {"id": "stock", "location_id": "yard", "initial_state": {"location_id": "yard", "quantity": 7}}
+    assert load_yaml(tmp_path, "rules.yaml", {}) == {
+        "resource_caps": {"stock": {"max": 12}}, "resource_property_projections": {"stock": "stock"},
+    }
+    assert load_yaml(tmp_path, "world_state.yaml", {}) == {"world_state": {"properties": {"stock": 7}}}
+    (tmp_path / "world_state.yaml").write_text("world_state: {properties: {stock: 9}}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="resource stock: world_state.properties must have one declaration"):
+        load_yaml(tmp_path, "world_state.yaml", {})
+
+
+def test_compact_behavior_derives_departure_conditions_from_its_action(tmp_path):
+    path = tmp_path / "behavior_trees.yaml"
+    path.write_text("""
+behavior_defaults: {version: 1, cooldown_minutes: 0, copy_label: [summary]}
+behavior_trees:
+- id: gather_grain
+  agent_label: Gather grain
+  inherit_action_conditions: true
+  binding: {action_id: gather, location: yard, travel_action: travel}
+""", encoding="utf-8")
+    action = {"id": "gather", "preconditions": ["actor.state.location_id == 'yard'", "world.grain > 0"]}
+    behavior, = _package_behavior_definitions(tmp_path, [action])
+    behavior = expand_behavior_binding(behavior)
+    assert behavior["summary"] == "Gather grain"
+    assert behavior["entry_conditions"] == ["world.grain > 0"]
+    assert behavior["nodes"] == [
+        {"type": "action", "action_id": "travel", "parameters": {"location_id": "yard"}},
+        {"type": "action", "action_id": "gather", "parameters": {}},
+    ]
+
+
+def test_workbench_exports_and_builds_a_changed_source_table(tmp_path):
+    from sim2.api.authoring import AuthoringService
+
+    service = AuthoringService(authoring_root=tmp_path)
+    opened = service.open_package(world_path("night_pawnshop"), trusted=True)
+    assert opened["status"] == "passed"
+    files = opened["package_files"]
+    files["cases.yaml"] = files["cases.yaml"].replace("pawn_price: 10", "pawn_price: 11", 1)
+    source = {"package_files": files}
+    exported = service.export(source)
+    assert exported["status"] == "passed", exported
+    assert exported["files"] == files
+    smoke = service.smoke(source, minutes=1)
+    assert smoke["status"] == "passed", smoke
+    built = service.build_world_package(source, output="edited")
+    assert built["status"] == "passed", built
+    rules = load_yaml(tmp_path / "edited", "rules.yaml", {})
+    pawn = rules["action_catalogs"]["trade_offers"][0]
+    assert pawn["event_data"]["price"] == pawn["costs"]["reserve"]["coin"] == 11
+    assert "actor.inventory.coin >= 11" in pawn["requires"]
+    assert "11 枚金币" in pawn["label"]

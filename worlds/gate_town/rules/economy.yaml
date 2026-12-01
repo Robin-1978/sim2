@@ -1,0 +1,56 @@
+currency:
+  item: coin
+  minor_per_major: 100
+  label: 分
+  accounts:
+  - hefeng_deposit
+  - public_cash
+  - relief_cash
+  - coop_cash
+  - kitchen_cash
+  - workshop_cash
+  - inn_cash
+  - freight_cash
+  - clinic_cash
+  - reed_cash
+  - bay_cash
+  - opening_meal_funds
+  - opening_ore_funds
+  - reed_guest_funds
+  - bay_guest_funds
+  - holding_farm_cash
+  - holding_inn_cash
+  - holding_freight_cash
+  - toll_cash
+  - mutual_cash
+  - work_escrow
+  - carry_grain_escrow
+  - carry_kitchen_fuel_escrow
+  - carry_court_fuel_escrow
+  - carry_shop_fuel_escrow
+  - carry_kitchen_water_escrow
+  - carry_clinic_water_escrow
+  - carry_herbs_escrow
+  - carry_ore_escrow
+  - carry_shop_ore_escrow
+  - farm_buyer_escrow
+  - farm_inn_remaining
+  - farm_manager_escrow
+  - haul_buyer_escrow
+  - haul_small_buyer
+  - haul_small_cost
+  - haul_pay_escrow
+  - haul_cost_escrow
+  - credit_buyer_escrow
+  - bay_tool_escrow
+  - plot_funds
+  opening_total: 20000
+generated_economy:
+  protect_settlement: true
+  paid_location_states: [rest_shelter]
+  protected_properties: [haul_relay_ore, haul_relay_site, haul_relay_sender, haul_relay_at, haul_small_wage, haul_small_order, hefeng_last_supplier, hefeng_buyer, plot_communal_table, plot_meal_floor, plot_staff_limit, plot_staff_spent, plot_evening_last, hefeng_visit_last, hefeng_misses, hefeng_deposit, fair_start, fair_end, fair_window, fair_sessions, fair_sales, fair_today, fair_herbs_last, fair_tools_last, fair_counter, freight_slots, wages_dispute, freight_open, farm_open, inn_open, inn_beds, inn_offer, inn_managed,
+    charter_opened_at, charter_convener, charter_support_commons, charter_support_trade, charter_support_housing, charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds, relief_slot,
+    bay_tool_lot, bay_tools, plot_key, plot_stage, plot_name, plot_owner, plot_capacity, plot_has_workbench,
+    plot_trial_since, plot_meals, plot_medicine, plot_shift_slot, plot_delegated, plot_customers, plot_checkout, plot_owned_since,
+    cistern_raw, cistern_construction, cistern_built, farm_inn_order_slot, farm_inn_order_owner,
+    inn_day_open, inn_day_opened, inn_day_visits, inn_day_gross, inn_day_meals_enabled, inn_day_water, inn_day_tea, inn_day_meals, inn_day_seats, inn_lockers, inn_wash_slot, inn_bench_offer, workshop_boards, kitchen_tea, inn_thermal_tech, kitchen_urn_installed, inn_bench_position, inn_locker_position, inn_wash_position, inn_lamp_position, inn_urn_position]

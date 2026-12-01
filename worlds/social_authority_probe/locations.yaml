@@ -27,7 +27,5 @@ resources:
 - id: energy_reserve
   type: resource
   name: Energy Reserve
-  location_id: relay_station
-  initial_state:
-    location_id: relay_station
-    quantity: 10
+  at: relay_station
+  initial_state: {quantity: 10}

@@ -262,12 +262,31 @@ export const OBJECT_SECTIONS = ["rules", "evolution", "story", "prompts"];
 export const OBJECT_LABELS = { rules: "世界规则", evolution: "演化节奏", story: "故事生成", prompts: "提示词" };
 
 
-export function setDraft(value, { increment = false, sourcePath = undefined, clearSource = false } = {}) {
+export function setDraft(value, { increment = false, sourcePath = undefined, clearSource = false, packageFiles = undefined } = {}) {
     state.template = cloneValue(value || defaultTemplate());
     state.expandedCollections = new Set();
     state.openItem = null;
     if (clearSource) state.sourcePath = null;
     else if (sourcePath !== undefined) state.sourcePath = sourcePath;
+    if (clearSource || packageFiles !== undefined) {
+      state.packageFiles = packageFiles ? { ...packageFiles } : null;
+      state.packageArtwork = state.template.world?.artwork || {};
+      $("source-mode").hidden = !state.packageFiles;
+      const select = $("package-source-file");
+      select.replaceChildren();
+      for (const name of Object.keys(state.packageFiles || {}).sort()) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        select.append(option);
+      }
+      if (state.packageFiles) {
+        select.value = "manifest.yaml";
+        showPackageSourceFile();
+      } else if (state.editorMode === "source") {
+        setEditorMode("guided");
+      }
+    }
     $("template-editor").value = JSON.stringify(state.template, null, 2);
     if (increment) state.draftRevision += 1;
     $("draft-revision").textContent = `revision ${state.draftRevision}`;
@@ -848,11 +867,21 @@ export function fillPublishDefaults(force = false) {
 
 export function parseDraft() {
     try {
+      if (state.editorMode === "source") return { value: { package_files: { ...state.packageFiles }, artwork: state.packageArtwork }, error: null };
       if (state.editorMode === "guided") return { value: cloneValue(state.template || defaultTemplate()), error: null };
       return { value: JSON.parse($("template-editor").value), error: null };
     } catch (error) {
       return { value: null, error: `JSON 格式错误：${error.message}` };
     }
+  }
+
+export function showPackageSourceFile() {
+    $("package-source-text").value = state.packageFiles?.[$("package-source-file").value] || "";
+  }
+
+export function editPackageSourceFile() {
+    state.packageFiles[$("package-source-file").value] = $("package-source-text").value;
+    markDraftDirty();
   }
 
 
@@ -918,7 +947,7 @@ export async function copyTemplateFromPackage() {
           $("draft-status").textContent = "打开失败";
           return;
         }
-        setDraft(result.template, { sourcePath: result.source_path, increment: true });
+        setDraft(result.template, { sourcePath: result.source_path, increment: true, packageFiles: result.package_files || null });
         $("draft-status").textContent = `已复制 ${result.description?.world_id || pkg.id}`;
         $("draft-dot").className = "status-dot";
         renderDiagnostics({ status: "passed", description: result.description });
@@ -977,7 +1006,7 @@ export async function smokeDraft() {
 
 export async function exportDraft() {
     const parsed = parseDraft(); if (parsed.error) { renderDiagnostics({ status: "rejected", errors: [parsed.error] }); return; }
-    try { const result = await request("/api/v1/authoring/export", { method: "POST", body: JSON.stringify({ template: parsed.value, source_path: state.sourcePath, draft_revision: state.draftRevision }) }); if (result.status !== "passed") { renderDiagnostics(result); return; } const blob = new Blob([JSON.stringify(result.files, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${result.world_id || "world"}-package-files.json`; link.click(); URL.revokeObjectURL(link.href); renderDiagnostics(result); }
+    try { const result = await request("/api/v1/authoring/export", { method: "POST", body: JSON.stringify({ template: parsed.value, source_path: state.sourcePath, draft_revision: state.draftRevision }) }); if (result.status !== "passed") { renderDiagnostics(result); return; } const payload = result.artwork ? { package_files: result.files, artwork: result.artwork } : result.files; const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${result.world_id || "world"}-package-files.json`; link.click(); URL.revokeObjectURL(link.href); renderDiagnostics(result); }
     catch (error) { renderDiagnostics({ status: "rejected", errors: [error.message] }); }
   }
 
@@ -989,9 +1018,10 @@ export function switchView(viewId) {
 
 
 export function setEditorMode(mode) {
-    if (mode === "raw") {
+    if (mode === "source" && !state.packageFiles) return;
+    if (mode === "raw" && state.editorMode !== "raw") {
       $("template-editor").value = JSON.stringify(state.template || defaultTemplate(), null, 2);
-    } else {
+    } else if (mode === "guided" && state.editorMode === "raw") {
       try {
         const parsed = JSON.parse($("template-editor").value);
         if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") throw new Error("模板必须是一个 JSON 对象");
@@ -1005,8 +1035,12 @@ export function setEditorMode(mode) {
     state.editorMode = mode;
     $("guided-editor").classList.toggle("hidden", mode !== "guided");
     $("template-editor").classList.toggle("hidden", mode !== "raw");
+    $("package-source-editor").classList.toggle("hidden", mode !== "source");
     $("guided-mode").classList.toggle("active", mode === "guided");
     $("raw-mode").classList.toggle("active", mode === "raw");
+    $("source-mode").classList.toggle("active", mode === "source");
+    $("format-draft").hidden = mode === "source";
+    $("authoring-format").textContent = mode === "source" ? "校验和发布使用此处编辑的 YAML 文件" : "JSON 输入，服务端导出 YAML 世界包";
   }
 
 
@@ -1014,7 +1048,7 @@ export async function openPackage(path = "") {
     try {
       const result = await request("/api/v1/authoring/open", { method: "POST", body: JSON.stringify(path ? { path } : {}) });
       if (result.status !== "passed") { renderDiagnostics(result); $("draft-status").textContent = "打开失败"; return; }
-      setDraft(result.template, { sourcePath: result.source_path }); $("draft-status").textContent = `已打开 ${result.description?.world_id || "world"}`; $("draft-dot").className = "status-dot"; renderDiagnostics({ status: "passed", description: result.description });
+      setDraft(result.template, { sourcePath: result.source_path, packageFiles: result.package_files || null }); if (state.packageFiles) setEditorMode("source"); $("draft-status").textContent = `已打开 ${result.description?.world_id || "world"}`; $("draft-dot").className = "status-dot"; renderDiagnostics({ status: "passed", description: result.description });
     } catch (error) { renderDiagnostics({ status: "rejected", errors: [error.message] }); $("draft-status").textContent = "打开失败"; }
   }
 

@@ -1,60 +1,47 @@
+behavior_defaults: {version: 1}
 behavior_trees:
 - id: travel
-  version: 1
   scope: universal
   summary: Travel to a known connected location.
   description: Move along a known route to the selected destination.
-  entry_conditions:
-  - actor.mobile
+  entry_conditions: [actor.mobile]
   estimated_minutes: 5
   interrupt_policy: cancel
   goal_tags: [movement, access]
   drive_tags: [autonomy, novelty]
   success_results: [arrived]
   failure_results: [route_unknown, blocked]
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: context.location_id
   definition_source: config
   kind: base
+  binding:
+    action_id: travel_to
+    parameters: {location_id: context.location_id}
 - id: rest_and_recover
-  version: 1
   scope: universal
   summary: Recover energy at the current safe location.
   description: Recover energy and regain readiness before choosing another task.
-  entry_conditions:
-  - actor.alive
-  - actor.state.energy < 100
+  entry_conditions: [actor.alive, actor.state.energy < 100]
   estimated_minutes: 60
   interrupt_policy: pause
   goal_tags: [recovery, readiness]
   drive_tags: [safety]
   success_results: [energy_restored, readiness_restored]
   failure_results: [unsafe_location, interrupted]
-  nodes:
-  - type: action
-    action_id: rest
-    parameters:
-      location_id: context.location_id
   definition_source: config
   kind: fallback
+  binding:
+    action_id: rest
+    parameters: {location_id: context.location_id}
 - id: govern_village
-  version: 1
   scope: village_council
-  entry_conditions:
-  - actor.role == village_steward
+  entry_conditions: [actor.role == village_steward]
   estimated_minutes: 30
   cooldown_minutes: 720
   goal_tags: [autonomy, stability, population]
   drive_tags: [safety, belonging, esteem]
   interrupt_policy: interruptible
-  success_results:
-  - rations_reviewed
-  - risk_reviewed
-  failure_results:
-  - council_blocked
+  success_results: [rations_reviewed, risk_reviewed]
+  failure_results: [council_blocked]
   outcome_effects:
   - {type: need_delta, need: esteem, delta: 0.5}
   - {type: need_delta, need: belonging, delta: 0.2}
@@ -63,34 +50,30 @@ behavior_trees:
     wake: [god]
     trend: true
     summary: Food reserves and settlement risk were reviewed by the steward.
-    data: {results: [rations_reviewed, risk_reviewed]}
+    data:
+      results: [rations_reviewed, risk_reviewed]
   outcome_facts:
   - id: governance_review
     fact_key: governance:latest_review
     fact: Food reserves and settlement risk were reviewed by the steward.
     source_type: governance
     confidence: 0.9
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: granary
-  - type: action
-    action_id: inspect_object
-    parameters:
-      object_id: village_food
   definition_source: config
   kind: base
+  binding:
+    action_id: inspect_object
+    parameters: {object_id: village_food}
+    location: granary
+    travel_action: travel_to
 - id: mediate_conflict
   version: 2
   scope: personal
-  entry_conditions:
-  - conflict.available
-  - actor.can_mediate
+  entry_conditions: [conflict.available, actor.can_mediate]
   estimated_minutes: 15
   agent_parameters:
     topic: {type: string, required: true, max_length: 120, description: The concrete dispute being mediated.}
-    message: {type: string, required: true, max_length: 1000, description: The opening mediation statement delivered to the selected participant.}
+    message: {type: string, required: true, max_length: 1000, description: The opening mediation statement delivered to the selected
+        participant.}
   success_results: [dialogue_recorded]
   failure_results: [conflict_escalated, participant_refused]
   outcome_effects:
@@ -109,69 +92,49 @@ behavior_trees:
   nodes:
   - type: action
     action_id: communicate
-    parameters:
-      target_id: context.target_id
-      topic: context.topic
-      message: context.message
-  - type: condition
-    expression: context.last_action_result == 'dialogue_recorded'
+    parameters: {target_id: context.target_id, topic: context.topic, message: context.message}
+  - {type: condition, expression: context.last_action_result == 'dialogue_recorded'}
   definition_source: config
   kind: base
 - id: inspect_granary
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_inspect
+  entry_conditions: [actor.can_inspect]
   estimated_minutes: 35
   cooldown_minutes: 720
   goal_tags: [food, reserve, winter]
   drive_tags: [safety]
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: granary
-  - type: action
-    action_id: inspect_object
-    parameters:
-      object_id: village_food
   success_results: [stock_reported]
   failure_results: [denied, interrupted]
   definition_source: config
   kind: base
+  binding:
+    action_id: inspect_object
+    parameters: {object_id: village_food}
+    location: granary
+    travel_action: travel_to
 - id: patrol_route
-  version: 1
   scope: village_watch
-  entry_conditions:
-  - actor.role == watch_captain or actor.can_patrol
+  entry_conditions: [actor.role == watch_captain or actor.can_patrol]
   estimated_minutes: 125
   cooldown_minutes: 720
   interrupt_policy: pause
-  success_results:
-  - patrol_reported
-  failure_results:
-  - emergency
+  success_results: [patrol_reported]
+  failure_results: [emergency]
   outcome_effects:
   - {type: need_delta, need: safety, delta: 0.3}
   - {type: need_delta, need: esteem, delta: 0.4}
   goal_tags: [safety, warning, patrol]
   drive_tags: [safety, esteem]
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: north_gate
-  - type: action
-    action_id: patrol_route
-    parameters:
-      route_id: north_gate_loop
   definition_source: config
   kind: base
+  binding:
+    action_id: patrol_route
+    parameters: {route_id: north_gate_loop}
+    location: north_gate
+    travel_action: travel_to
 - id: manage_ration
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.role == granary_keeper
+  entry_conditions: [actor.role == granary_keeper]
   estimated_minutes: 50
   cooldown_minutes: 720
   success_results: [ration_policy_reviewed, ration_plan_shared]
@@ -184,12 +147,10 @@ behavior_trees:
   nodes:
   - type: action
     action_id: inspect_object
-    parameters:
-      object_id: village_food
+    parameters: {object_id: village_food}
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: village_square
+    parameters: {location_id: village_square}
   - type: action
     action_id: communicate
     parameters:
@@ -210,11 +171,8 @@ behavior_trees:
   definition_source: config
   kind: base
 - id: heal_target
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.role == herbalist
-  - patient.available
+  entry_conditions: [actor.role == herbalist, patient.available]
   estimated_minutes: 90
   success_results: [patient_stabilized, treatment_recorded]
   failure_results: [treatment_failed, patient_unavailable]
@@ -225,20 +183,14 @@ behavior_trees:
   interrupt_policy: pause
   goal_tags: [health, care]
   drive_tags: [belonging, safety]
-  nodes:
-  - type: action
-    action_id: heal_target
-    parameters:
-      patient_id: context.patient_id
   definition_source: config
   kind: base
+  binding:
+    action_id: heal_target
+    parameters: {patient_id: context.patient_id}
 - id: craft_medicine
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_craft
-  - recipe.available
-  - inputs.available
+  entry_conditions: [actor.can_craft, recipe.available, inputs.available]
   estimated_minutes: 180
   goal_tags: [health, medicine, water]
   drive_tags: [safety, self_actualization]
@@ -246,57 +198,36 @@ behavior_trees:
   success_results: [medicine_created, capability_improved]
   failure_results: [crafting_failed]
   outcome_events:
-  - event_type: production.medicine_completed
-    wake: []
-    summary: A configured medicine recipe completed and its output was recorded.
-  nodes:
-  - type: action
-    action_id: craft_recipe
-    parameters:
-      recipe_id: herbal_medicine
-      station_id: context.station_id
+  - {event_type: production.medicine_completed, wake: [], summary: A configured medicine recipe completed and its output was recorded.}
   definition_source: config
   kind: base
+  binding:
+    action_id: craft_recipe
+    parameters: {recipe_id: herbal_medicine, station_id: context.station_id}
 - id: research_water
-  version: 1
   scope: personal
   description: Research one configured source and advance its next open research stage.
   no_op_travel_minutes: 0
-  parameter_defaults:
-    source_id: clean_water
+  parameter_defaults: {source_id: clean_water}
   agent_parameters:
-    source_id:
-      type: string
-      required: true
-      max_length: 120
-      description: Exact visible name of a configured research source.
-  entry_conditions:
-  - actor.can_research
-  - context.day_phase != night
+    source_id: {type: string, required: true, max_length: 120, description: Exact visible name of a configured research source.}
+  entry_conditions: [actor.can_research, context.day_phase != night]
   estimated_minutes: 245
   goal_tags: [health, water, research]
   drive_tags: [safety, self_actualization]
   interrupt_policy: pause
   success_results: [water_fact_found]
   failure_results: [source_lost, belief_conflict]
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: context.source_location_id
-  - type: action
-    action_id: research_source
-    parameters:
-      source_id: context.source_id
   definition_source: config
   kind: base
+  binding:
+    action_id: research_source
+    parameters: {source_id: context.source_id}
+    location: context.source_location_id
+    travel_action: travel_to
 - id: craft_dawn_bell
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_craft
-  - recipe.available
-  - inputs.available
+  entry_conditions: [actor.can_craft, recipe.available, inputs.available]
   estimated_minutes: 180
   goal_tags: [crafting, defense, warning]
   drive_tags: [safety, esteem, self_actualization]
@@ -307,23 +238,16 @@ behavior_trees:
   - event_type: production.warning_artifact_completed
     wake: []
     summary: A configured warning artifact recipe completed and its output was recorded.
-  nodes:
-  - type: action
-    action_id: craft_recipe
-    parameters:
-      recipe_id: dawn_bell
-      station_id: context.station_id
   definition_source: config
   kind: base
+  binding:
+    action_id: craft_recipe
+    parameters: {recipe_id: dawn_bell, station_id: context.station_id}
 - id: install_dawn_bell
-  version: 1
   scope: village_watch
   summary: Install the crafted dawn bell at the north gate watch post.
   description: Carry the completed bell to the watch post and install it so the village can hear the warning signal.
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.dawn_bell >= 1
-  - route.known
+  entry_conditions: [actor.alive, actor.inventory.dawn_bell >= 1, route.known]
   estimated_minutes: 35
   goal_tags: [warning, safety, public_infrastructure]
   drive_tags: [safety, esteem, belonging]
@@ -331,31 +255,20 @@ behavior_trees:
   success_results: [entity_installed, warning_ready]
   failure_results: [installation_failed, interrupted]
   outcome_events:
-  - event_type: warning.artifact_installed
-    wake: []
-    summary: The warning artifact was installed at the north gate watch post.
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: north_gate
-  - type: action
-    action_id: install_entity
-    parameters:
-      entity_id: dawn_bell
-      location_id: north_gate
+  - {event_type: warning.artifact_installed, wake: [], summary: The warning artifact was installed at the north gate watch post.}
   definition_source: config
   kind: base
+  binding:
+    action_id: install_entity
+    parameters: {entity_id: dawn_bell, location_id: north_gate}
+    location: north_gate
+    travel_action: travel_to
 - id: mitigate_water
-  version: 1
   scope: personal
   summary: Apply a water-safety measure after the contamination finding.
   description: Move to the river bank and apply the configured measure that improves water quality.
-  entry_conditions:
-  - actor.alive
-  - actor.can_research
-  - actor.knowledge.researched:clean_water:contamination
-  - world.water_quality < 0.9
+  entry_conditions: [actor.alive, actor.can_research, 'actor.knowledge.researched:clean_water:contamination', world.water_quality <
+      0.9]
   estimated_minutes: 125
   goal_tags: [health, water, public_health]
   drive_tags: [safety, belonging, self_actualization]
@@ -363,28 +276,20 @@ behavior_trees:
   success_results: [water_measure_applied, public_health_improved]
   failure_results: [water_measure_failed, interrupted]
   outcome_events:
-  - event_type: public_health.measure_completed
-    wake: []
-    summary: The water-safety measure produced a verified world result.
+  - {event_type: public_health.measure_completed, wake: [], summary: The water-safety measure produced a verified world result.}
   nodes:
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: river_bank
-  - type: action
-    action_id: mitigate_water
+    parameters: {location_id: river_bank}
+  - {type: action, action_id: mitigate_water}
   definition_source: config
   kind: base
 - id: stabilize_pact
-  version: 1
   scope: root_keepers
   summary: Apply a measured stabilization to the root gate pact.
   description: Perform the configured stabilization measure after the old pact has been researched.
-  entry_conditions:
-  - actor.alive
-  - actor.can_research
-  - actor.knowledge.researched:old_pact_tablet:origin
-  - world.root_gate_stability < 0.9
+  entry_conditions: [actor.alive, actor.can_research, 'actor.knowledge.researched:old_pact_tablet:origin', world.root_gate_stability
+      < 0.9]
   estimated_minutes: 180
   goal_tags: [pact, stability, public_safety]
   drive_tags: [safety, self_actualization, social_norms]
@@ -392,23 +297,16 @@ behavior_trees:
   success_results: [pact_stabilized, stability_verified]
   failure_results: [pact_stabilization_failed, interrupted]
   outcome_events:
-  - event_type: pact.stability_action_completed
-    wake: []
-    summary: A pact-stabilization action produced a verified world result.
+  - {event_type: pact.stability_action_completed, wake: [], summary: A pact-stabilization action produced a verified world result.}
   nodes:
-  - type: action
-    action_id: stabilize_pact
+  - {type: action, action_id: stabilize_pact}
   definition_source: config
   kind: base
 - id: investigate_north_gate_marks
-  version: 1
   scope: village_watch
   summary: Investigate and classify the north gate marks.
   description: Go to the watch post and investigate the marks; routine patrol alone does not classify them.
-  entry_conditions:
-  - actor.alive
-  - actor.can_investigate
-  - not actor.knowledge.security_north_gate_marks
+  entry_conditions: [actor.alive, actor.can_investigate, not actor.knowledge.security_north_gate_marks]
   estimated_minutes: 95
   goal_tags: [safety, investigation, warning]
   drive_tags: [safety, novelty, esteem]
@@ -416,126 +314,81 @@ behavior_trees:
   success_results: [marks_classified, security_fact_recorded]
   failure_results: [investigation_failed, interrupted]
   outcome_events:
-  - event_type: security.investigation_completed
-    wake: []
-    summary: The north gate marks were investigated and classified.
+  - {event_type: security.investigation_completed, wake: [], summary: The north gate marks were investigated and classified.}
   nodes:
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: north_gate
-  - type: action
-    action_id: investigate_marks
+    parameters: {location_id: north_gate}
+  - {type: action, action_id: investigate_marks}
   definition_source: config
   kind: base
 - id: explore_greywood
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_explore
-  - actor.alive
-  - context.day_phase != night
+  entry_conditions: [actor.can_explore, actor.alive, context.day_phase != night]
   estimated_minutes: 305
   interrupt_policy: pause
-  success_results:
-  - exploration_completed
-  - knowledge_updated
-  failure_results:
-  - lost
-  - injured
-  - emergency
+  success_results: [exploration_completed, knowledge_updated]
+  failure_results: [lost, injured, emergency]
   outcome_effects:
   - {type: need_delta, need: self_actualization, delta: 0.8}
   - {type: need_delta, need: esteem, delta: 0.2}
   goal_tags: [exploration, map, knowledge, missing_person]
   drive_tags: [self_actualization, esteem]
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: greywood_edge
-  - type: action
-    action_id: explore_area
-    parameters:
-      area_id: greywood_edge
   definition_source: config
   kind: base
+  binding:
+    action_id: explore_area
+    parameters: {area_id: greywood_edge}
+    location: greywood_edge
+    travel_action: travel_to
 - id: research_source
   version: 2
   scope: root_keepers
   description: Research one configured source and advance its next open research stage.
   no_op_travel_minutes: 0
-  parameter_defaults:
-    source_id: old_pact_tablet
+  parameter_defaults: {source_id: old_pact_tablet}
   agent_parameters:
-    source_id:
-      type: string
-      required: true
-      max_length: 120
-      description: Exact visible name of a configured research source.
-  entry_conditions:
-  - actor.can_research
-  - secret.source_available
-  - context.day_phase != night
+    source_id: {type: string, required: true, max_length: 120, description: Exact visible name of a configured research source.}
+  entry_conditions: [actor.can_research, secret.source_available, context.day_phase != night]
   estimated_minutes: 240
   interrupt_policy: pause
   goal_tags: [research, knowledge, pact]
   drive_tags: [self_actualization, safety]
-  success_results:
-  - research_progressed
-  - new_pact_fact
-  - ritual_candidate
-  failure_results:
-  - source_lost
-  - belief_conflict
+  success_results: [research_progressed, new_pact_fact, ritual_candidate]
+  failure_results: [source_lost, belief_conflict]
   outcome_effects:
   - {type: need_delta, need: self_actualization, delta: 0.8}
   nodes:
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: context.source_location_id
+    parameters: {location_id: context.source_location_id}
   - type: action
     action_id: research_source
-    parameters:
-      source_id: context.source_id
-  - type: condition
-    expression: context.last_action_result in ['research_progressed', 'research_completed']
+    parameters: {source_id: context.source_id}
+  - {type: condition, expression: 'context.last_action_result in [''research_progressed'', ''research_completed'']'}
   definition_source: config
   kind: base
 - id: inspect_object
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_inspect
+  entry_conditions: [actor.can_inspect]
   estimated_minutes: 30
   cooldown_minutes: 1440
   goal_tags: [knowledge, pact]
   drive_tags: [self_actualization, safety]
   success_results: [observation_recorded]
   failure_results: [access_denied, interrupted]
-  nodes:
-  - type: action
-    action_id: inspect_object
-    parameters:
-      object_id: old_pact_tablet
   definition_source: config
   kind: base
+  binding:
+    action_id: inspect_object
+    parameters: {object_id: old_pact_tablet}
 - id: defend_village
-  version: 1
   scope: village_watch
-  entry_conditions:
-  - actor.can_defend
-  - world.north_gate_threat_level >= 0.7
-  - event.recent.alarm.raised
+  entry_conditions: [actor.can_defend, world.north_gate_threat_level >= 0.7, event.recent.alarm.raised]
   estimated_minutes: 125
   interrupt_policy: interruptible
-  success_results:
-  - threat_contained
-  - civilians_safe
-  failure_results:
-  - defense_broken
-  - retreat_required
+  success_results: [threat_contained, civilians_safe]
+  failure_results: [defense_broken, retreat_required]
   outcome_effects:
   - {type: need_delta, need: safety, delta: 2}
   - {type: need_delta, need: belonging, delta: 1}
@@ -550,16 +403,11 @@ behavior_trees:
   nodes:
   - type: action
     action_id: travel_to
-    parameters:
-      location_id: north_gate
-  - type: action
-    action_id: secure_boundary
+    parameters: {location_id: north_gate}
+  - {type: action, action_id: secure_boundary}
 - id: defend_position
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_defend
-  - threat.reachable
+  entry_conditions: [actor.can_defend, threat.reachable]
   estimated_minutes: 36
   interrupt_policy: interruptible
   success_results: [position_held, target_protected]
@@ -571,103 +419,68 @@ behavior_trees:
   nodes:
   - type: action
     action_id: defend
-    parameters:
-      protected_target_id: context.protected_target_id
+    parameters: {protected_target_id: context.protected_target_id}
   - type: action
     action_id: attack
-    parameters:
-      target_id: context.target_id
-      weapon_id: context.weapon_id
+    parameters: {target_id: context.target_id, weapon_id: context.weapon_id}
 - id: flee_to_safety
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.alive
-  - threat.overwhelming
+  entry_conditions: [actor.alive, threat.overwhelming]
   success_results: [safe_location_reached, escaped]
   failure_results: [exhausted, route_blocked]
-  nodes:
-  - type: action
+  binding:
     action_id: flee_to_safety
-    parameters:
-      destination_id: village_square
+    parameters: {destination_id: village_square}
 - id: sound_alarm
-  version: 1
   scope: village_watch
-  entry_conditions:
-  - actor.can_sound_alarm
-  - world.north_gate_alarm_ready >= 1
-  - world.north_gate_threat_level >= 0.7
+  entry_conditions: [actor.can_sound_alarm, world.north_gate_alarm_ready >= 1, world.north_gate_threat_level >= 0.7]
   estimated_minutes: 3
   cooldown_minutes: 720
   success_results: [alarm_raised]
   failure_results: [alarm_failed, device_broken]
-  nodes:
-  - type: action
+  binding:
     action_id: sound_alarm
-    parameters:
-      alarm_type: boundary
-      location_id: watchtower
+    parameters: {alarm_type: boundary, location_id: watchtower}
 - id: craft_meal
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_craft
-  - recipe.available
-  - inputs.available
+  entry_conditions: [actor.can_craft, recipe.available, inputs.available]
   estimated_minutes: 90
   goal_tags: [food, cooking, winter]
   drive_tags: [safety, belonging]
   interrupt_policy: pause
-  success_results:
-  - food_created
-  - capability_improved
-  failure_results:
-  - crafting_failed
+  success_results: [food_created, capability_improved]
+  failure_results: [crafting_failed]
   outcome_effects:
   - {type: need_delta, need: esteem, delta: 0.2}
   - {type: need_delta, need: self_actualization, delta: 0.3}
-  nodes:
-  - type: action
+  binding:
     action_id: craft_recipe
-    parameters:
-      recipe_id: cooked_meal
-      station_id: context.station_id
+    parameters: {recipe_id: cooked_meal, station_id: context.station_id}
 - id: communicate
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_communicate
-  - target.available
+  entry_conditions: [actor.can_communicate, target.available]
   cooldown_minutes: 1440
   estimated_minutes: 15
   agent_parameters:
     topic: {type: string, required: true, max_length: 120, description: A short concrete subject for this conversation.}
-    message: {type: string, required: true, max_length: 1000, description: The actual opening message the selected participant will receive.}
+    message: {type: string, required: true, max_length: 1000, description: The actual opening message the selected participant will
+        receive.}
   goal_tags: [belonging, information, trade]
   drive_tags: [belonging, autonomy]
   success_results: [dialogue_recorded, testimony_shared]
   failure_results: [conversation_refused, participant_left]
   outcome_events:
-  - event_type: dialogue.behavior_completed
-    wake: []
-    summary: The configured conversation behavior completed and its testimony was recorded.
-  nodes:
-  - type: action
-    action_id: communicate
-    parameters:
-      target_id: context.target_id
-      topic: context.topic
-      message: context.message
+  - {event_type: dialogue.behavior_completed, wake: [], summary: The configured conversation behavior completed and its testimony was
+      recorded.}
   definition_source: config
   kind: base
   summary: Exchange information with another character.
+  binding:
+    action_id: communicate
+    parameters: {target_id: context.target_id, topic: context.topic, message: context.message}
 - id: negotiate
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_communicate
-  - target.available
+  entry_conditions: [actor.can_communicate, target.available]
   cooldown_minutes: 2880
   estimated_minutes: 60
   agent_parameters:
@@ -682,127 +495,91 @@ behavior_trees:
   - event_type: negotiation.followup_requested
     wake: []
     summary: Proposed terms were shared; any agreement or trade requires the other participant's later accepted response.
-  nodes:
-  - type: action
-    action_id: negotiate
-    parameters:
-      target_id: context.target_id
-      topic: context.topic
-      message: context.message
   definition_source: config
   kind: base
   summary: Discuss concrete terms without treating them as an accepted agreement.
+  binding:
+    action_id: negotiate
+    parameters: {target_id: context.target_id, topic: context.topic, message: context.message}
 - id: gather_resource
-  version: 1
   scope: personal
-  entry_conditions:
-  - actor.can_gather
-  - resource.available
+  entry_conditions: [actor.can_gather, resource.available]
   estimated_minutes: 180
   interrupt_policy: pause
   goal_tags: [resources, production, survival]
   drive_tags: [safety, autonomy, self_actualization]
-  success_results:
-  - action_completed
-  failure_results:
-  - action_failed
-  nodes:
-  - type: action
-    action_id: gather_resource
-    parameters:
-      resource_tag: context.resource_tag
-      location_id: context.location_id
+  success_results: [action_completed]
+  failure_results: [action_failed]
   definition_source: config
   kind: base
   summary: Collect a configured resource from a known node.
+  binding:
+    action_id: gather_resource
+    parameters: {resource_tag: context.resource_tag, location_id: context.location_id}
 - id: eat_food
-  version: 1
   scope: universal
   summary: Eat one available food item.
   description: Consume one carried food item to restore satiety before choosing another task.
-  entry_conditions:
-  - actor.alive
-  - inventory.available
+  inherit_action_conditions: true
   estimated_minutes: 1
-  requirements: ["Carry one food item: rations, ration, or cooked_meal."]
+  requirements: ['Carry one food item: rations, ration, or cooked_meal.']
   goal_tags: [food, recovery, readiness]
   drive_tags: [satiety, safety]
   interrupt_policy: cancel
   success_results: [ate_food]
   failure_results: [eating_failed]
-  nodes:
-  - type: action
-    action_id: consume_food
-    parameters:
-      item_id: context.item_id
   definition_source: config
   kind: fallback
+  binding:
+    action_id: consume_food
+    parameters: {item_id: context.item_id}
 - id: get_food
-  version: 1
   scope: universal
   summary: Travel to the granary and withdraw one ration.
   description: Walk to the shared food store, then complete the configured ration service.
-  entry_conditions:
-  - actor.alive
-  - actor.permission.food_withdrawal
-  - route.known
-  requirements: ["A known route to the granary and permission to withdraw food."]
+  entry_conditions: [actor.alive, actor.permission.food_withdrawal, route.known]
+  requirements: [A known route to the granary and permission to withdraw food.]
   goal_tags: [food, reserve, survival]
   drive_tags: [satiety, safety]
   interrupt_policy: cancel
   success_results: [ration_received]
   failure_results: [ration_unavailable]
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: granary
-  - type: action
-    action_id: withdraw_stock
-    parameters:
-      resource_id: village_food
-      item_id: rations
   definition_source: config
   kind: fallback
+  binding:
+    action_id: withdraw_stock
+    parameters: {resource_id: village_food, item_id: rations}
+    location: granary
+    travel_action: travel_to
 - id: buy_food
-  version: 1
   scope: universal
   summary: Buy one ration at the local market.
   description: Spend one coin at the market for one ration when carried food is unavailable.
-  entry_conditions:
-  - actor.alive
-  - location.tag.market
-  - actor.inventory.coin >= 1
-  requirements: ["You are at the market and carry at least one coin; market stock must remain." ]
+  entry_conditions: [actor.alive, location.tag.market, actor.inventory.coin >= 1]
+  requirements: [You are at the market and carry at least one coin; market stock must remain.]
   goal_tags: [food, survival, trade]
   drive_tags: [satiety, autonomy]
   interrupt_policy: cancel
   success_results: [ration_purchased]
   failure_results: [ration_unavailable]
   nodes:
-  - type: action
-    action_id: buy_food
+  - {type: action, action_id: buy_food}
   definition_source: config
   kind: fallback
 - id: recover_caravan_ledger
-  version: 1
   scope: personal
   summary: Recover the missing caravan ledger.
   description: Search the explored Greywood edge and recover the ledger that can reopen the trade route.
-  entry_conditions:
-  - actor.alive
-  - actor.can_investigate
+  entry_conditions: [actor.alive, actor.can_investigate]
   estimated_minutes: 240
-  requirements: ["The Greywood ledger clue has been discovered and you can investigate." ]
+  requirements: [The Greywood ledger clue has been discovered and you can investigate.]
   goal_tags: [trade, knowledge, route, autonomy]
   drive_tags: [autonomy, esteem, self_actualization]
   interrupt_policy: pause
   success_results: [ledger_recovered, trade_route_evidence]
   failure_results: [recovery_failed, interrupted]
-  nodes:
-  - type: action
-    action_id: recover_object
-    parameters:
-      object_id: caravan_ledger
   definition_source: config
   kind: unlocked
+  binding:
+    action_id: recover_object
+    parameters: {object_id: caravan_ledger}

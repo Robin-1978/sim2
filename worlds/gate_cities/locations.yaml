@@ -53,35 +53,35 @@ resources:
 - id: gate_slots
   name: 本班货运名额
   type: resource
-  location_id: high_gate
-  initial_state:
-    location_id: high_gate
-    quantity: 1
+  at: high_gate
+  initial_state: {quantity: 1}
+  limits: {min: 0, max: 2}
+  project: true
 - id: pump_stock
   name: 高地净水待运箱
   type: resource
-  location_id: high_gate
-  initial_state:
-    location_id: high_gate
-    quantity: 6
+  at: high_gate
+  initial_state: {quantity: 6}
+  limits: {min: 0, max: 10}
+  project: true
 - id: gate_parts
   name: 高地零件待运箱
   type: resource
-  location_id: high_gate
-  initial_state:
-    location_id: high_gate
-    quantity: 4
+  at: high_gate
+  initial_state: {quantity: 4}
+  limits: {min: 0, max: 8}
+  project: true
 - id: low_water
   name: 低城储水
   type: resource
-  location_id: low_city
-  initial_state:
-    location_id: low_city
-    quantity: 0
+  at: low_city
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true
 - id: yard_parts
   name: 旧站维修零件
   type: resource
-  location_id: old_station
-  initial_state:
-    location_id: old_station
-    quantity: 0
+  at: old_station
+  initial_state: {quantity: 0}
+  limits: {min: 0, max: 8}
+  project: true

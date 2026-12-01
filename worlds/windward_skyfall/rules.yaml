@@ -390,11 +390,7 @@ world_property_labels:
     unit: amount
     max: 1
     hidden: true
-resource_property_projections:
-  emergency_copper_cache: emergency_stock
-  ration: ration
-  water: water
-  camp_herbs: camp_herbs
+resource_property_projections: {emergency_copper_cache: emergency_stock}
 resource_caps: {}
 resource_regeneration:
 - resource_id: wood

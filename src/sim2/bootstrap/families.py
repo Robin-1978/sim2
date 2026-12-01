@@ -8,6 +8,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..dsl.evaluation import UNKNOWN, evaluate_tree
+from ..dsl.expressions import numeric_formula, parse_expression
 from ..world.library import load_library
 
 _NAME = r"[A-Za-z_][A-Za-z_0-9]*"
@@ -23,9 +25,12 @@ class Family(BaseModel):
     parameters: dict[Name, ParameterType]
     defaults: dict[Name, Any] = {}
     rows: Annotated[dict[Name, dict[Name, Any]], Field(min_length=1)]
+    computed: dict[Name, str] = {}
+    checks: list[str] = []
     action_variants: dict[Name, dict[str, Any]] = {}
     offers: list[dict[str, Any]] = []
     behavior_bindings: list[dict[str, Any]] = []
+    catalog_entries: list[dict[str, Any]] = []
 
     def arguments(self, key: str, row: dict) -> dict:
         values = {name: bind_row(value, {"key": key}) for name, value in self.defaults.items()} | row
@@ -40,7 +45,24 @@ class Family(BaseModel):
             if (type(value) is not _TYPES[kind] or (kind == "id" and not re.fullmatch(_NAME, value))
                     or (kind == "positive_integer" and value < 1)):
                 raise ValueError(f"{name} must be {kind}")
+        for name, formula in self.computed.items():
+            if name in values or name == "key":
+                raise ValueError(f"computed field {name} shadows a parameter")
+            result = _evaluate_row(numeric_formula(formula, ("row",)), values)
+            if type(result) is not int:
+                raise ValueError(f"computed field {name} requires an integer result")
+            values[name] = result
+        for check in self.checks:
+            if _evaluate_row(parse_expression(check), values) is not True:
+                raise ValueError(f"expected {check}")
         return values | {"key": key}
+
+
+def _evaluate_row(tree, values: dict) -> Any:
+    def resolve(path: str) -> Any:
+        return values.get(path.removeprefix("row."), UNKNOWN) if path.startswith("row.") else UNKNOWN
+
+    return evaluate_tree(tree, resolve, lambda _scope, _key: UNKNOWN, zero_division=UNKNOWN)
 
 
 def bind_row(value: Any, arguments: dict) -> Any:
@@ -85,6 +107,12 @@ def bind_row(value: Any, arguments: dict) -> Any:
                 if not isinstance(values, list):
                     raise ValueError("splice requires a named list parameter")
                 items.extend(deepcopy(values))
+            elif isinstance(item, dict) and item.keys() == {"when", "emit"}:
+                condition = item["when"]
+                if not isinstance(condition, str) or condition not in arguments:
+                    raise ValueError("when requires a named row parameter")
+                if arguments[condition]:
+                    items.append(bind_row(item["emit"], arguments))
             else:
                 items.append(bind_row(item, arguments))
         return items
@@ -107,11 +135,11 @@ def expand_family(fragment: dict, target: str) -> dict:
     for key, row in family.rows.items():
         try:
             arguments = family.arguments(key, row)
-            if target in {"behavior_bindings", "offers"}:
+            if target in {"behavior_bindings", "offers", "catalog_entries"}:
                 bindings.extend(bind_row(templates, arguments))
             else:
                 for action, terms in templates.items():
                     variants.setdefault(action, {})[key] = bind_row(terms, arguments)
         except ValueError as error:
             raise ValueError(f"row {key}: {error}") from error
-    return {target: bindings} if target in {"behavior_bindings", "offers"} else variants
+    return {target: bindings} if target in {"behavior_bindings", "offers", "catalog_entries"} else variants

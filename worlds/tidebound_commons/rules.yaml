@@ -119,12 +119,6 @@ resource_safety:
   minimum_reserve: 8
   repeat_every_minutes: 360
   event_type: resource.safety_low
-resource_caps:
-  fresh_water: {max: 30, min: 0}
-  shellfish: {max: 36, min: 0}
-  marsh_reed: {max: 30, min: 0}
-  driftwood: {max: 60, min: 0}
-  commons_tool_rack: {max: 3, min: 0}
 resource_property_projections:
   emergency_water_cache: emergency_stock
   relief_water_cache: relief_water_waiting
@@ -195,7 +189,7 @@ world_rules:
   - story
   - god
   description: 稳定的信号可以为另一处聚落指路，让他们抵达公社。
-progression:
+capability_progression:
   stewardship:
     minimum_completed_outcomes: 2
     max_delta: 0.08

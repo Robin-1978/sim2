@@ -1,9 +1,5 @@
 world_state:
   properties:
-    plot_key: 1
-    plot_funds: 0
-    plot_meals: 0
-    plot_medicine: 0
     plot_owner: ''
     plot_name: ''
     plot_stage: 0
@@ -13,7 +9,6 @@ world_state:
     plot_has_workbench: 0
     plot_delegated: 0
     plot_customers: 0
-    plot_shift_slot: 1
     plot_communal_table: 0
     plot_meal_floor: 0
     plot_staff_limit: -1
@@ -23,7 +18,6 @@ world_state:
     hefeng_buyer: 0
     hefeng_last_supplier: none
     hefeng_misses: 0
-    hefeng_deposit: 0
     fair_start: 540
     fair_end: 780
     fair_window: 0
@@ -32,27 +26,19 @@ world_state:
     fair_today: 0
     fair_herbs_last: -1440
     fair_tools_last: -1440
-    fair_counter: 1
-    plot_checkout: 1
     plot_owned_since: 0
     cistern_built: 0
-    cistern_raw: 0
-    cistern_construction: 1
     farm_open: 0
     inn_open: 0
     inn_offer: 0
     inn_managed: 0
     inn_paid_stays: 0
     inn_operating_cost: 0
-    reed_beasts: 5
-    ridge_beasts: 2
-    wild_herbs: 6
     herb_bed_planted: 0
     herb_bed_last_tended: 0
     herb_bed_harvests: 0
     herb_bed_first_minutes: 90
     herb_bed_regrow_minutes: 1440
-    kitchen_game: 0
     freight_open: 0
     first_food: 0
     first_freight: 0
@@ -102,63 +88,11 @@ world_state:
     haul_managed: 0
     meal_price: 35
     water_price: 10
-    public_cash: 3000
-    relief_cash: 1200
-    relief_slot: 1
     relief_alert_stock: 4
     relief_target_stock: 8
     relief_batch_limit: 4
     relief_town_float: 160
     relief_coop_float: 400
-    coop_cash: 2400
-    kitchen_cash: 1200
-    workshop_cash: 1400
-    inn_cash: 1000
-    freight_cash: 1200
-    clinic_cash: 800
-    reed_cash: 1105
-    bay_cash: 845
-    opening_meal_funds: 210
-    opening_ore_funds: 260
-    reed_guest_funds: 95
-    bay_guest_funds: 95
-    holding_farm_cash: 0
-    holding_inn_cash: 0
-    holding_freight_cash: 0
-    toll_cash: 0
-    mutual_cash: 0
-    work_escrow: 0
-    water_stock: 48
-    raw_water: 72
-    public_food: 8
-    court_fuel: 6
-    irrigation: 12
-    grain_stock: 14
-    herb_stock: 4
-    grain_slots: 2
-    herb_slots: 1
-    forest_stock: 12
-    fuel_stock: 6
-    ore_seam: 16
-    grove_ore: 0
-    shed_tools: 0
-    shed_ore: 12
-    kitchen_grain: 4
-    kitchen_fuel: 2
-    kitchen_water: 6
-    kitchen_meals: 8
-    opening_meals: 0
-    stove_slot: 1
-    workshop_ore: 4
-    workshop_fuel: 2
-    workshop_tools: 1
-    clinic_cloth: 3
-    clinic_herbs: 2
-    clinic_water: 2
-    clinic_medicine: 4
-    inn_food: 4
-    inn_water: 4
-    inn_beds: 2
     inn_day_open: 0
     inn_day_opened: 0
     inn_day_visits: 0
@@ -168,17 +102,6 @@ world_state:
     bay_cloth_price: 30
     inn_day_gross: 0
     inn_day_meals_enabled: 0
-    inn_day_water: 0
-    inn_day_tea: 0
-    inn_day_meals: 0
-    inn_day_seats: 1
-    inn_lockers: 0
-    inn_wash_slot: 0
-    inn_bench_offer: 1
-    workshop_boards: 6
-    shed_staff_tea: 0
-    workshop_staff_tea: 0
-    kitchen_tea: 0
     inn_thermal_tech: 0
     kitchen_urn_installed: 0
     inn_bench_position: ''
@@ -186,51 +109,9 @@ world_state:
     inn_wash_position: ''
     inn_lamp_position: ''
     inn_urn_position: ''
-    migration_beds: 0
-    inn_guest_food: 0
-    inn_guest_water: 0
-    reed_grain: 16
-    reed_fuel: 8
-    bay_cloth: 12
-    bay_ore: 0
-    bay_tools: 0
-    bay_tool_lot: 1
-    bay_tool_escrow: 0
-    freight_slots: 1
-    freight_license: 1
-    public_request_slot: 1
-    grain_sown: 0
-    herb_sown: 0
-    carry_grain_escrow: 0
-    carry_kitchen_fuel_escrow: 0
-    carry_court_fuel_escrow: 0
-    carry_shop_fuel_escrow: 0
-    carry_kitchen_water_escrow: 0
-    carry_clinic_water_escrow: 0
-    carry_herbs_escrow: 0
-    carry_ore_escrow: 0
-    carry_shop_ore_escrow: 0
-    farm_inn_remaining: 0
-    farm_inn_order_slot: 1
     farm_inn_order_owner: ''
-    farm_buyer_escrow: 0
-    farm_manager_escrow: 0
-    commission_batches: 0
-    commission_food: 0
-    commission_grain: 0
-    commission_fuel: 0
-    commission_water: 0
-    reed_tools: 0
-    haul_buyer_escrow: 0
-    haul_pay_escrow: 0
-    haul_cost_escrow: 0
-    haul_small_buyer: 0
-    haul_small_cost: 0
-    haul_relay_ore: 0
     haul_relay_site: ''
     haul_relay_sender: ''
     haul_relay_at: 0
     haul_small_wage: 35
     haul_small_order: 0
-    credit_receipt: 1
-    credit_buyer_escrow: 0

@@ -1,0 +1,36 @@
+action_catalogs:
+  shift_tea:
+  - id: drink_shed_tea
+    label: 在北棚喝班组热茶
+    location: north_shed
+    requires: [actor.role != 'player', actor.need.hydration < 86 or actor.state.stamina <= 85]
+    costs:
+      reserve: {shed_staff_tea: 1}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: need_delta, need: hydration, delta: 38}
+    - {type: attribute_delta, attribute: stamina, delta: 12}
+    - type: public_event
+      event: town.market_supply_used
+      summary: 北棚有工人喝了驿舍实送的热茶。
+      data: {location_id: north_shed, item: hot_tea, units: 1}
+  - id: drink_workshop_tea
+    label: 在旧站喝班组热茶
+    location: old_workshop
+    requires: [actor.role != 'player', actor.need.hydration < 86 or actor.state.stamina <= 85]
+    costs:
+      reserve: {workshop_staff_tea: 1}
+      per_minute: {}
+      on_success: {}
+      on_failure: {}
+      refund: {}
+    effects:
+    - {type: need_delta, need: hydration, delta: 38}
+    - {type: attribute_delta, attribute: stamina, delta: 12}
+    - type: public_event
+      event: town.market_supply_used
+      summary: 旧站有工人喝了驿舍实送的热茶。
+      data: {location_id: old_workshop, item: hot_tea, units: 1}

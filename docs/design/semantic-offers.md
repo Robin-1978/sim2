@@ -28,11 +28,11 @@
 
 公共流程的选择、顺序、等待和回退节点位于 [BT 库](../../src/sim2/world/library/behavior_trees.yaml)。[世界 BT 入口](../../worlds/gate_town/behavior_trees.yaml)声明使用的模板。[意图入口](../../worlds/gate_town/intents.yaml)将地点、调用及开放输入绑定到端口。世界作者也可以在自己的 `templates` 中编写流程，给端口声明 JSON Schema。居民排班向同一绑定器提供有序活动记录及空闲时长。
 
-公共操作由 [Action 库](../../src/sim2/world/library/actions.yaml)定义。小镇的[交互配置](../../worlds/gate_town/intents.yaml)有 173 条表格式绑定、20 条显式选项，另由商品、线路和采集点生成 35 条。158 份选项专有结算写在对应行的 `terms` 中。多处引用的种类进入 `shared_kinds`，同规则生意使用 `retail`、`freight` 等命名数据表。NPC 名册、排班和对话分别在 `agents.yaml` 和 `residents.yaml`。
+公共操作由 Action 库定义。小镇的交互索引按日常、农林工艺、炊坊、货运、驿舍、铺面和公共事务加载 173 条表格式绑定和 20 条显式选项，商品、线路和采集点生成其余 35 条。158 份选项专有结算写在对应行的 `terms` 中，由 Action 加载器登记。多个选项使用的种类集中在 `actions/kinds.yaml`。NPC 名册在 `agents.yaml`，排班与对话各有一份规则文件。 [Action 库](../../src/sim2/world/library/actions.yaml) · [交互索引](../../worlds/gate_town/intents.yaml) · [规则索引](../../worlds/gate_town/rules.yaml)
 
 ### Director 和 God 生成新实体
 
-Director 安排结构任务。God 提交 `propose_entity`，平台在创建实体、接通道路的同一 SQLite 事务中读取已配置的 `creation.entity_intents`。公开地点自动生成到访选项；具备地点的公开物品自动生成查看选项。标记 `edible: true`，或显式选择 `use_provision`，会登记绑定到真实物品 ID 的食用选项。每个入口继承世界配置的 `grant_from`。食用时按该物品 ID 预扣一份，取消与交付由已有预扣机制处理。God 继续受现有物资创建限制。
+Director 安排结构任务。God 提交 `propose_entity`，平台在创建实体、接通道路的同一 SQLite 事务中读取 `entity_intents` 规则。公开地点自动生成到访选项；具备地点的公开物品自动生成查看选项。标记 `edible: true`，或显式选择 `use_provision`，会登记绑定到真实物品 ID 的食用选项。每个入口继承世界配置的 `grant_from`。食用时按该物品 ID 预扣一份，取消与交付由已有预扣机制处理。God 继续受现有物资创建限制。 [实体创建规则](../../worlds/gate_town/rules/entity_creation.yaml)
 
 God 的创建回执给出新增选项名，可用 `inspect_definition(kind="intent", name=...)` 检查选项绑定。运行中的世界将这些记录存入独立的 `offer_def`，角色已获得的基础授权决定哪个具体入口进入选择目录。拒绝的绑定会连同实体、路网及种类更新一起回滚。世界包作者维护创建模板，各存档保存自己生成的实例。[生成入口](../../src/sim2/platform/entity_proposals.py) · [运行时绑定](../../src/sim2/platform/entity_intents.py)
 
@@ -113,7 +113,7 @@ families:
           params: {kind: "${id}", quantity: "${quantity_binding}"}
 ```
 
-以当前水庭商品行为例，绑定结果为 `buy_water → common.go_and_act(water_court, buy_goods(kind=buy_water, quantity=1))`。固定份数的商品给出空的 `quantity_input` 和整数 1。石湾布匹给出整数输入 `quantity`，默认 1、范围 1～24，`quantity_binding` 为运行时引用 `context.args.quantity`。真实库存和钱包仍由 Action 在运行时检查。同一种水若有两家店经营，每个售卖点有独立的稳定商品行 ID，共享物品 ID。改显示名称或调整报价不会改变售卖点的身份。[现有商品表](../../worlds/gate_town/intents.yaml) · [现有商品编译入口](../../src/sim2/bootstrap/content.py)
+以当前水庭商品行为例，绑定结果为 `buy_water → common.go_and_act(water_court, buy_goods(kind=buy_water, quantity=1))`。固定份数的商品给出空的 `quantity_input` 和整数 1。石湾布匹给出整数输入 `quantity`，默认 1、范围 1～24，`quantity_binding` 为运行时引用 `context.args.quantity`。真实库存和钱包仍由 Action 在运行时检查。同一种水若有两家店经营，每个售卖点有独立的稳定商品行 ID，共享物品 ID。改显示名称或调整报价不会改变售卖点的身份。[现有商品表](../../worlds/gate_town/intents/retail.yaml) · [现有商品编译入口](../../src/sim2/bootstrap/content.py)
 
 **参数分三个时点绑定。**
 
@@ -139,7 +139,7 @@ families:
 
 ### 3. BT NPC 怎样使用语义选项
 
-**BT 控制的居民直接读取结构化选项，模型调用数为零。** 小镇开局有 22 名纯 BT 居民，以及 4 名配有 BT 回退的 LLM 居民。这里有两种职责：控制器的策略树决定“现在选哪件事”，选项绑定的执行树决定“选中后怎样做完”。同一个执行树服务于居民、玩家和 LLM。职业或个人差异继续写在排班数据里。[控制器分流](../../src/sim2/simulation/runner.py) · [居民排班与优先级](../../worlds/gate_town/residents.yaml)
+**BT 控制的居民直接读取结构化选项，模型调用数为零。** 小镇开局有 22 名纯 BT 居民，以及 4 名配有 BT 回退的 LLM 居民。这里有两种职责：控制器的策略树决定“现在选哪件事”，选项绑定的执行树决定“选中后怎样做完”。同一个执行树服务于居民、玩家和 LLM。职业或个人差异继续写在排班数据里。[控制器分流](../../src/sim2/simulation/runner.py) · [居民排班与优先级](../../worlds/gate_town/rules/resident_routines.yaml)
 
 | 决策者 | 选择来源与规则 |
 |---|---|
@@ -155,7 +155,7 @@ families:
 
 **水庭买水。** 居民从镇口选择买水，平台接受请求并启动前往水庭的步骤。路上另一人买走最后一份水，原居民到店后得到“净水已售完”，钱包保持原余额。如果店内仍有水，以开始购买时的有效价格和数量预扣。预扣后改价，已开工订单按原预扣交付；取消按原持有者退还。选择时的报价、开始时的成交价在回放里分别记录。
 
-**炊坊送柴。** 九条常规路线各用一行配置。炊坊柴运的三个选项分别将 `common.go_and_act` 绑定到货源装货、炊坊验收、货源退货。标准线路装三束柴，炊坊预付 80 分。角色可以运到目的地，也可在满足退货条件时返还。验收后承运人得 20 分、供货方得 60 分，托管清零。已经装货的居民再次醒来，首屏优先显示可履行的在途订单。装货、验收、退货保有各自的冷却、回执和准入条件。[线路及结算](../../worlds/gate_town/intents.yaml) · [现有退货与支付回归](../../tests/test_gate_town_market_day.py)
+**炊坊送柴。** 九条常规路线各用一行配置。炊坊柴运的三个选项分别将 `common.go_and_act` 绑定到货源装货、炊坊验收、货源退货。标准线路装三束柴，炊坊预付 80 分。角色可以运到目的地，也可在满足退货条件时返还。验收后承运人得 20 分、供货方得 60 分，托管清零。已经装货的居民再次醒来，首屏优先显示可履行的在途订单。装货、验收、退货保有各自的冷却、回执和准入条件。[线路及结算](../../worlds/gate_town/intents/freight_routes.yaml) · [现有退货与支付回归](../../tests/test_gate_town_market_day.py)
 
 ### 5. 持久化与验收
 

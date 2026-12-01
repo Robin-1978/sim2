@@ -1,19 +1,6 @@
-agents:
-- id: town_steward
-  name: 江遥
-  role: 水庭议事员
-  controller: llm
-  ultimate_goal: 守住口粮与采购预算，兑现已承诺的公共服务。
+agent_defaults:
+  routine_bt_id: resident_routine
   initial_bt_ids:
-  - refill_relief_fund
-  - buy_relief
-  - call_meeting
-  - charter_commons
-  - charter_trade
-  - charter_housing
-  - filter_water
-  - store_cistern_water
-  - release_cistern_water
   - drink
   - eat
   - stay_at_player_inn
@@ -31,7 +18,22 @@ agents:
   - rest_at_public_shelter
   - rest
   - resident_routine
-  routine_bt_id: resident_routine
+agents:
+- id: town_steward
+  name: 江遥
+  role: 水庭议事员
+  controller: llm
+  ultimate_goal: 守住口粮与采购预算，兑现已承诺的公共服务。
+  initial_bt_ids:
+  - refill_relief_fund
+  - buy_relief
+  - call_meeting
+  - charter_commons
+  - charter_trade
+  - charter_housing
+  - filter_water
+  - store_cistern_water
+  - release_cistern_water
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: steward, stamina: 88, integrity: 100,
@@ -56,24 +58,6 @@ agents:
   - carry_shop_ore_return
   - carry_shop_fuel_resume
   - carry_shop_fuel_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: workshop, stamina: 88, integrity: 100,
@@ -102,7 +86,6 @@ agents:
   - repair_gate
   - carry_kitchen_fuel
   - carry_grain
-  - haul_wholesale_resume
   - haul_wholesale_return
   - carry_ore_resume
   - carry_ore_return
@@ -112,24 +95,6 @@ agents:
   - carry_kitchen_fuel_return
   - carry_grain_resume
   - carry_grain_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: broker, stamina: 88, integrity: 100,
@@ -151,24 +116,6 @@ agents:
   - carry_clinic_water_return
   - carry_herbs_resume
   - carry_herbs_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: innkeeper, stamina: 88, integrity: 100,
@@ -190,24 +137,6 @@ agents:
   - harvest_herbs
   - carry_grain_resume
   - carry_grain_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: farmer, stamina: 88, integrity: 100,
@@ -229,24 +158,6 @@ agents:
   - harvest_grain
   - carry_herbs_resume
   - carry_herbs_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: grower, stamina: 88, integrity: 100,
@@ -269,24 +180,6 @@ agents:
   - carry_court_fuel_return
   - carry_kitchen_water_resume
   - carry_kitchen_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: waterer, stamina: 88, integrity: 100,
@@ -307,24 +200,6 @@ agents:
   - carry_court_fuel_return
   - carry_clinic_water_resume
   - carry_clinic_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: pump, stamina: 88, integrity: 100,
@@ -349,24 +224,6 @@ agents:
   - carry_kitchen_fuel_return
   - carry_shop_fuel_resume
   - carry_shop_fuel_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: wood, stamina: 88, integrity: 100,
@@ -393,7 +250,6 @@ agents:
   - carry_ore
   - carry_grain
   - carry_kitchen_fuel
-  - haul_wholesale_resume
   - haul_wholesale_return
   - carry_ore_resume
   - carry_ore_return
@@ -401,24 +257,6 @@ agents:
   - carry_grain_return
   - carry_kitchen_fuel_resume
   - carry_kitchen_fuel_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: carrier, stamina: 88, integrity: 100,
@@ -439,24 +277,6 @@ agents:
   - carry_ore_return
   - carry_shop_ore_resume
   - carry_shop_ore_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: miner, stamina: 88, integrity: 100,
@@ -479,24 +299,6 @@ agents:
   - carry_ore_return
   - carry_shop_ore_resume
   - carry_shop_ore_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
@@ -520,24 +322,6 @@ agents:
   - carry_shop_ore_return
   - carry_kitchen_fuel_resume
   - carry_kitchen_fuel_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
@@ -559,24 +343,6 @@ agents:
   - carry_shop_ore_return
   - carry_ore_resume
   - carry_ore_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
@@ -609,24 +375,6 @@ agents:
   - carry_grain
   - carry_grain_resume
   - carry_grain_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: cook, stamina: 88, integrity: 100,
@@ -650,24 +398,6 @@ agents:
   - carry_grain_return
   - carry_kitchen_water_resume
   - carry_kitchen_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: server, stamina: 88, integrity: 100,
@@ -696,24 +426,6 @@ agents:
   - carry_kitchen_water_return
   - carry_court_fuel_resume
   - carry_court_fuel_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
@@ -737,24 +449,6 @@ agents:
   - carry_clinic_water_return
   - carry_kitchen_water_resume
   - carry_kitchen_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
@@ -778,24 +472,6 @@ agents:
   - carry_herbs_return
   - carry_clinic_water_resume
   - carry_clinic_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
@@ -816,24 +492,6 @@ agents:
   - carry_herbs_return
   - carry_clinic_water_resume
   - carry_clinic_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
@@ -857,24 +515,6 @@ agents:
   - carry_kitchen_fuel_return
   - carry_kitchen_water_resume
   - carry_kitchen_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: grocer, stamina: 88, integrity: 100,
@@ -896,24 +536,6 @@ agents:
   - carry_shop_fuel_return
   - carry_shop_ore_resume
   - carry_shop_ore_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: carpenter, stamina: 88, integrity: 100,
@@ -936,24 +558,6 @@ agents:
   - carry_grain_return
   - carry_clinic_water_resume
   - carry_clinic_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: accountant, stamina: 88, integrity: 100,
@@ -976,24 +580,6 @@ agents:
   - carry_court_fuel_return
   - carry_clinic_water_resume
   - carry_clinic_water_return
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: watch, stamina: 88, integrity: 100,
@@ -1009,24 +595,6 @@ agents:
   initial_bt_ids:
   - visit_inn_day
   - redeem_reed_bed
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: reed_bank, home_location: reed_bank, status: idle, profession: reed_broker, stamina: 88, integrity: 100,
@@ -1048,24 +616,6 @@ agents:
   - deliver_bay_tools
   - return_bay_tools
   - redeem_bay_bed
-  - drink
-  - eat
-  - stay_at_player_inn
-  - ration_water
-  - ration_meal
-  - seek_water
-  - claim_prepaid_meal
-  - refund_meal
-  - buy_plot_meal
-  - seek_meal
-  - medicine
-  - buy_plot_medicine
-  - seek_medicine
-  - sleep
-  - rest_at_public_shelter
-  - rest
-  - resident_routine
-  routine_bt_id: resident_routine
   traits: {pragmatic: 0.55, cooperative: 0.5}
   needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
   initial_state: {location_id: stone_bay, home_location: stone_bay, status: idle, profession: bay_broker, stamina: 88, integrity: 100,

@@ -206,46 +206,6 @@ world_property_labels:
     group: 库存
     group_order: 4
     order: 5
-resource_property_projections:
-  smithy_stock: smithy_stock
-  tavern_stock: tavern_stock
-  clinic_stock: clinic_stock
-  inn_stock: inn_stock
-  market_stock: market_stock
-resource_caps:
-  iron_vein:
-    max: 60
-    min: 0
-  coal_seam:
-    max: 50
-    min: 0
-  herb_patch:
-    max: 50
-    min: 0
-  grain_field:
-    max: 60
-    min: 0
-  river_fish:
-    max: 50
-    min: 0
-  driftwood:
-    max: 50
-    min: 0
-  smithy_stock:
-    max: 30
-    min: 0
-  tavern_stock:
-    max: 30
-    min: 0
-  clinic_stock:
-    max: 30
-    min: 0
-  inn_stock:
-    max: 30
-    min: 0
-  market_stock:
-    max: 30
-    min: 0
 resource_regeneration:
 - resource_id: iron_vein
   every_minutes: 480

@@ -1,3 +1,129 @@
+shared_result_labels: &shared_result_labels
+  travel_to: 沿小镇的路前往目的地
+  drink: 喝一份随身净水
+  eat: 吃一份热饭
+  rest: 在安全处歇半小时
+  sleep: 回登记的住处过夜
+  medicine: 用基础疗剂恢复健康
+  first_night: 用临时床票住一夜
+  buy_medicine: 到诊所买一份基础疗剂 · 65 分
+  buy_tool: 向唐真的修具台买一件修具 · 145 分
+  buy_cloth: 在石湾按卷数买布
+  buy_reed_grain: 从芦岸购两袋谷 · 70 分
+  buy_reed_fuel: 从芦岸购两束柴 · 40 分
+  sow_grain: 播种并灌溉芦田留种谷
+  sow_herb: 播种并灌溉药畦留种草药
+  fit_gathering_tools: 用一件修具整理出采集工具
+  ration_water: 领取紧急净水
+  ration_meal: 按库存和口粮约领取应急饭
+  filter_water: 为水庭滤出二十四份净水
+  harvest_grain: 给芦田收一块熟谷
+  harvest_grain_with_tool: 给芦田收一块熟谷 · 使用工具
+  harvest_herbs: 采一批成熟草药
+  harvest_herbs_with_tool: 采一批成熟草药 · 使用工具
+  chop_fuel: 采薪并扎好六束柴
+  chop_fuel_with_tool: 采薪并扎好六束柴 · 使用工具
+  mine_shift: 开凿四袋浅矿
+  mine_shift_with_tool: 开凿四袋浅矿 · 使用工具
+  cook_shift: 替炊坊做八份饭
+  cook_upgraded_shift: 在改过的灶上做十份饭
+  forge_shift: 在旧站打两件修具
+  brew_shift: 给诊所做四份基础疗剂
+  freight_load: 从货源装货并预留运费
+  carry_grain_load: 给炊坊运谷 · 预留一笔运单
+  freight_receive: 验收在途货物并付清货款与工资
+  carry_grain_receive: 给炊坊运谷 · 入仓结清
+  freight_return: 原路退货并退还托管款
+  carry_grain_return: 撤回在途炊坊用谷并退款
+  carry_kitchen_fuel_load: 给炊坊送柴 · 预留一笔运单
+  carry_kitchen_fuel_receive: 给炊坊送柴 · 入仓结清
+  carry_kitchen_fuel_return: 撤回在途炊坊柴束并退款
+  carry_court_fuel_load: 给滤台送柴 · 预留一笔运单
+  carry_court_fuel_receive: 给滤台送柴 · 入仓结清
+  carry_court_fuel_return: 撤回在途水庭燃料并退款
+  carry_shop_fuel_load: 给旧站送柴 · 预留一笔运单
+  carry_shop_fuel_receive: 给旧站送柴 · 入仓结清
+  carry_shop_fuel_return: 撤回在途修具台柴束并退款
+  carry_kitchen_water_load: 把净水送到炊坊 · 预留一笔运单
+  carry_kitchen_water_receive: 把净水送到炊坊 · 入仓结清
+  carry_kitchen_water_return: 撤回在途炊坊净水并退款
+  carry_clinic_water_load: 把净水送到诊所 · 预留一笔运单
+  carry_clinic_water_receive: 把净水送到诊所 · 入仓结清
+  carry_clinic_water_return: 撤回在途诊所净水并退款
+  carry_herbs_load: 把草药送到诊所 · 预留一笔运单
+  carry_herbs_receive: 把草药送到诊所 · 入仓结清
+  carry_herbs_return: 撤回在途诊所草药并退款
+  carry_ore_load: 把矿捎到北棚 · 预留一笔运单
+  carry_ore_receive: 把矿捎到北棚 · 入仓结清
+  carry_ore_return: 撤回在途北棚矿料并退款
+  carry_shop_ore_load: 给修具台送矿 · 预留一笔运单
+  carry_shop_ore_receive: 给修具台送矿 · 入仓结清
+  carry_shop_ore_return: 撤回在途修具台矿袋并退款
+  lease_stove: 租下河滩的一口灶 · 80 分
+  cook_own: 给自己的店做 8 份温饭 · 材料 110 分
+  cook_own_upgraded: 给自己的店做 10 份温饭 · 材料 110 分
+  serve_first: 给六位预购邻居交饭 · 收 210 分
+  cook_and_serve_first: 租半日炉位、开炉并交付已付饭款的六份饭
+  claim_prepaid_meal: 领已经预付的首炉饭
+  refund_meal: 退回未开炉的饭款
+  load_own_ore: 买四份矿并装货 · 160 分
+  unload_first_ore: 石湾验收四份矿 · 收 260 分
+  sell_regular_ore: 卖四份矿给石湾 · 收 260 分
+  open_inn: 租旅床并备两份饭水 · 180 分
+  redeem_reed_bed: 走进南巷驿舍，核销订床
+  redeem_bay_bed: 走进南巷驿舍，核销订床
+  close_first_stay: 结算两个实际入住的旅床 · 收 190 分
+  close_late_stay_0: 解除已到期的旅床预留
+  close_late_stay_1: 解除已到期的旅床预留
+  sell_own_meals: 水庭现收四份饭 · 收 140 分
+  fund_farm: 向产业账存入 470 分
+  draw_farm: 从产业账取出 100 分
+  fund_inn: 向产业账存入 100 分
+  draw_inn: 从产业账取出 100 分
+  fund_freight: 向产业账存入 445 分
+  draw_freight: 从产业账取出 100 分
+  hire_manager: 委托荀莲代管炊坊
+  pause_manager: 暂停炊坊接新单
+  manage_food: 接受水庭委托，锁两炉的料、班工和货款
+  cook_commission: 按已锁款的工班做八份饭
+  carry_commission_food: 装八份委托饭送水庭
+  deliver_commission: 水庭验收八份并支付一炉的款
+  close_commission: 核对两炉都已验收并领取管事费
+  upgrade_kiln: 把炊坊改成一炉十份
+  build_canal: 扩建通向药圃的引水渠
+  build_inn: 把储物房改成两张长租床
+  build_clinic_path: 把芦田到诊所修成八分钟便道
+  restore_gate: 修复北棚通往石湾的货门
+  repair_gate: 拿一件修具维护门线
+  call_meeting: 在门前广场召集居民议事
+  charter_commons: 公仓保留口粮，镇账支持配给
+  charter_trade: 开放货运，先给维修专项出资
+  charter_housing: 给夜班和新住户补两张长租床
+  buy_relief: 水庭采购四份应急饭
+  share_food: 送一份随身饭进公仓
+  apprentice: 向唐真申请一班学徒 · 100 分
+  forge_own: 在学徒工位打两件自用修具
+  sponsor_resident: 替在外送货的顾禾办固定床位
+  export_repair: 给芦岸交一件修具，收 170 分
+  import_emergency_grain: 芦田验收两袋外埠谷，收 100 分
+  supply_clinic_cloth: 诊所收两卷石湾布，付 78 分
+  promote_cook: 让荀莲接下独立管事资格
+  accept_promotion: 同意接下正式管事席位
+  use_gate: 走已开放的货门 · 25 分
+  return_gate: 走已开放的货门 · 25 分
+  suspend_gate: 通知石湾，暂停本镇货门
+  reopen_gate: 验过门况，恢复石湾通行
+  stock_inn: 给自家的待客柜台补一饭一水
+  stay_at_player_inn: 付九十五分住店并补给
+  hire_hauler: 委托北棚班组接整车矿单
+  pause_hauler: 暂停北棚接新单
+  haul_load: 锁好整车矿料、工钱和买方款
+  haul_receive: 验收整车矿料并给车夫结薪
+  haul_return: 退回矿料并解除整车托管
+  open_credit: 有两次交割见证即可担保四份矿
+  close_credit: 石湾验收担保矿并结本钱
+  return_credit: 按原担保退矿并退买家资金
+  cancel_commission: 撤回尚未开工的委托并退回材料
 name: 门下小镇
 locale: zh-CN
 genre: 开放经营 · 社会模拟
@@ -538,9 +664,9 @@ ui:
       related: [carry_kitchen_fuel, sell_own_meals]
     - behavior: carry_kitchen_fuel
       group: business
-      label: 从松坳给炊坊送三束柴
+      label: 从松坳给炊坊送柴
       button: 去松坳装柴
-      purpose: 炉边缺柴时，从松坳取三束，再送到炊坊验收。到货时合作社实收 60 分，你实领 20 分运费。
+      purpose: 炉边缺柴时，从松坳装柴送到炊坊，验收后由托管款结清柴钱和运费。
       actions: [{action: freight_load, kind: kitchen_fuel}]
       places: [pine_grove]
       related: [carry_kitchen_fuel_resume]
@@ -548,7 +674,7 @@ ui:
       group: business
       label: 把已装的柴送回灶边
       button: 到炊坊卸柴领工钱
-      purpose: 到货后给灶边添三束柴，实际到账 20 分。柴钱早已留在托管账里。
+      purpose: 到货后给灶边添柴，验收时从托管账领取运费。
       actions: [{action: freight_receive, kind: kitchen_fuel}]
       places: [river_kitchen]
       related: [cook_own]
@@ -760,11 +886,11 @@ ui:
   - satiety
   - hydration
   result_labels:
+    <<: *shared_result_labels
     charter_unpaid: 这次拨款未生效，预留款已退回镇账。
     plant_herb_bed: 田埂上种下了一床母药，许芥可以接着照管
     gather_wild_herbs: 两把带根的野药已经放进行囊
     sell_wild_herbs: 秦医付了五十分，两份草药进了诊所
-    brew_field_medicine: 用两份药草和一份净水配好一份随身疗剂
     give_fenghe_supper: 冯禾收下了你留的温饭
     decline_fenghe_supper: 冯禾听完，收起了空饭盒
     supper_conversation_interrupted: 这次没能说完，已拿出的温饭放回了行囊。
@@ -773,134 +899,10 @@ ui:
     lease_inn: 已经租下两张旅床
     stock_inn_water: 待客柜台多了一份净水
     brew_field_medicine: 一份疗剂已经放进背包
-    travel_to: 沿小镇的路前往目的地
-    drink: 喝一份随身净水
-    eat: 吃一份热饭
-    rest: 在安全处歇半小时
-    sleep: 回登记的住处过夜
-    medicine: 用基础疗剂恢复健康
-    first_night: 用临时床票住一夜
     buy_water: 买到一份净水
     buy_meal: 买到一份饭
-    buy_medicine: 到诊所买一份基础疗剂 · 65 分
-    buy_tool: 向唐真的修具台买一件修具 · 145 分
-    buy_cloth: 在石湾按卷数买布
-    buy_reed_grain: 从芦岸购两袋谷 · 70 分
-    buy_reed_fuel: 从芦岸购两束柴 · 40 分
-    sow_grain: 播种并灌溉芦田留种谷
-    sow_herb: 播种并灌溉药畦留种草药
-    fit_gathering_tools: 用一件修具整理出采集工具
-    ration_water: 领取紧急净水
-    ration_meal: 按库存和口粮约领取应急饭
-    filter_water: 为水庭滤出二十四份净水
-    harvest_grain: 给芦田收一块熟谷
-    harvest_grain_with_tool: 给芦田收一块熟谷 · 使用工具
-    harvest_herbs: 采一批成熟草药
-    harvest_herbs_with_tool: 采一批成熟草药 · 使用工具
-    chop_fuel: 采薪并扎好六束柴
-    chop_fuel_with_tool: 采薪并扎好六束柴 · 使用工具
-    mine_shift: 开凿四袋浅矿
-    mine_shift_with_tool: 开凿四袋浅矿 · 使用工具
-    cook_shift: 替炊坊做八份饭
-    cook_upgraded_shift: 在改过的灶上做十份饭
-    forge_shift: 在旧站打两件修具
-    brew_shift: 给诊所做四份基础疗剂
-    freight_load: 从货源装货并预留运费
-    carry_grain_load: 给炊坊载两袋谷 · 预留一笔运单
-    freight_receive: 验收在途货物并付清货款与工资
-    carry_grain_receive: 给炊坊载两袋谷 · 入仓结清
-    freight_return: 原路退货并退还托管款
-    carry_grain_return: 撤回在途炊坊用谷并退款
-    carry_kitchen_fuel_load: 给炊坊送三束柴 · 预留一笔运单
-    carry_kitchen_fuel_receive: 给炊坊送三束柴 · 入仓结清
-    carry_kitchen_fuel_return: 撤回在途炊坊柴束并退款
-    carry_court_fuel_load: 给滤台送三束柴 · 预留一笔运单
-    carry_court_fuel_receive: 给滤台送三束柴 · 入仓结清
-    carry_court_fuel_return: 撤回在途水庭燃料并退款
-    carry_shop_fuel_load: 给旧站送两束柴 · 预留一笔运单
-    carry_shop_fuel_receive: 给旧站送两束柴 · 入仓结清
-    carry_shop_fuel_return: 撤回在途修具台柴束并退款
-    carry_kitchen_water_load: 把四份水送到炊坊 · 预留一笔运单
-    carry_kitchen_water_receive: 把四份水送到炊坊 · 入仓结清
-    carry_kitchen_water_return: 撤回在途炊坊净水并退款
-    carry_clinic_water_load: 把净水送到诊所 · 预留一笔运单
-    carry_clinic_water_receive: 把净水送到诊所 · 入仓结清
-    carry_clinic_water_return: 撤回在途诊所净水并退款
-    carry_herbs_load: 把两份草药送到诊所 · 预留一笔运单
-    carry_herbs_receive: 把两份草药送到诊所 · 入仓结清
-    carry_herbs_return: 撤回在途诊所草药并退款
-    carry_ore_load: 把四袋矿捎到北棚 · 预留一笔运单
-    carry_ore_receive: 把四袋矿捎到北棚 · 入仓结清
-    carry_ore_return: 撤回在途北棚矿料并退款
-    carry_shop_ore_load: 给修具台送两袋矿 · 预留一笔运单
-    carry_shop_ore_receive: 给修具台送两袋矿 · 入仓结清
-    carry_shop_ore_return: 撤回在途修具台矿袋并退款
-    lease_stove: 租下河滩的一口灶 · 80 分
-    cook_own: 给自己的店做 8 份温饭 · 材料 110 分
-    cook_own_upgraded: 给自己的店做 10 份温饭 · 材料 110 分
-    serve_first: 给六位预购邻居交饭 · 收 210 分
-    cook_and_serve_first: 租半日炉位、开炉并交付已付饭款的六份饭
-    claim_prepaid_meal: 领已经预付的首炉饭
-    refund_meal: 退回未开炉的饭款
-    load_own_ore: 买四份矿并装货 · 160 分
-    unload_first_ore: 石湾验收四份矿 · 收 260 分
-    sell_regular_ore: 卖四份矿给石湾 · 收 260 分
-    open_inn: 租旅床并备两份饭水 · 180 分
-    redeem_reed_bed: 走进南巷驿舍，核销订床
-    redeem_bay_bed: 走进南巷驿舍，核销订床
-    close_first_stay: 结算两个实际入住的旅床 · 收 190 分
-    close_late_stay_0: 解除已到期的旅床预留
-    close_late_stay_1: 解除已到期的旅床预留
-    sell_own_meals: 水庭现收四份饭 · 收 140 分
-    fund_farm: 向产业账存入 470 分
-    draw_farm: 从产业账取出 100 分
-    fund_inn: 向产业账存入 100 分
-    draw_inn: 从产业账取出 100 分
-    fund_freight: 向产业账存入 445 分
-    draw_freight: 从产业账取出 100 分
-    hire_manager: 委托荀莲代管炊坊
-    pause_manager: 暂停炊坊接新单
-    manage_food: 接受水庭委托，锁两炉的料、班工和货款
-    cook_commission: 按已锁款的工班做八份饭
-    carry_commission_food: 装八份委托饭送水庭
-    deliver_commission: 水庭验收八份并支付一炉的款
-    close_commission: 核对两炉都已验收并领取管事费
-    upgrade_kiln: 把炊坊改成一炉十份
-    build_canal: 扩建通向药圃的引水渠
-    build_inn: 把储物房改成两张长租床
-    build_clinic_path: 把芦田到诊所修成八分钟便道
-    restore_gate: 修复北棚通往石湾的货门
-    repair_gate: 拿一件修具维护门线
-    call_meeting: 在门前广场召集居民议事
-    charter_commons: 公仓保留口粮，镇账支持配给
-    charter_trade: 开放货运，先给维修专项出资
-    charter_housing: 给夜班和新住户补两张长租床
-    buy_relief: 水庭采购四份应急饭
-    share_food: 送一份随身饭进公仓
-    apprentice: 向唐真申请一班学徒 · 100 分
-    forge_own: 在学徒工位打两件自用修具
-    sponsor_resident: 替在外送货的顾禾办固定床位
-    export_repair: 给芦岸交一件修具，收 170 分
-    import_emergency_grain: 芦田验收两袋外埠谷，收 100 分
-    supply_clinic_cloth: 诊所收两卷石湾布，付 78 分
-    promote_cook: 让荀莲接下独立管事资格
-    accept_promotion: 同意接下正式管事席位
-    use_gate: 走已开放的货门 · 25 分
-    return_gate: 走已开放的货门 · 25 分
-    suspend_gate: 通知石湾，暂停本镇货门
-    reopen_gate: 验过门况，恢复石湾通行
-    stock_inn: 给自家的待客柜台补一饭一水
-    stay_at_player_inn: 付九十五分住店并补给
-    hire_hauler: 委托北棚班组接整车矿单
-    pause_hauler: 暂停北棚接新单
-    haul_load: 锁好整车矿料、工钱和买方款
-    haul_receive: 验收整车矿料并给车夫结薪
-    haul_return: 退回矿料并解除整车托管
-    open_credit: 有两次交割见证即可担保四份矿
-    close_credit: 石湾验收担保矿并结本钱
-    return_credit: 按原担保退矿并退买家资金
-    cancel_commission: 撤回尚未开工的委托并退回材料
   resident_actions:
+    <<: *shared_result_labels
     use_item: 正在使用随身物品
     buy_goods: 正在柜台买货
     sell_goods: 正在交货收款
@@ -912,133 +914,8 @@ ui:
     trade_fair_tools: 用随身两袋矿换一件修具
     issue_court_shift_meal: 到水庭领班饭
     buy_inn_counter_meal: 在南巷买班饭
-    travel_to: 沿小镇的路前往目的地
-    drink: 喝一份随身净水
-    eat: 吃一份热饭
-    rest: 在安全处歇半小时
-    sleep: 回登记的住处过夜
-    medicine: 用基础疗剂恢复健康
-    first_night: 用临时床票住一夜
     buy_water: 正在水庭买净水
     buy_meal: 正在炊坊买饭
-    buy_medicine: 到诊所买一份基础疗剂 · 65 分
-    buy_tool: 向唐真的修具台买一件修具 · 145 分
-    buy_cloth: 在石湾按卷数买布
-    buy_reed_grain: 从芦岸购两袋谷 · 70 分
-    buy_reed_fuel: 从芦岸购两束柴 · 40 分
-    sow_grain: 播种并灌溉芦田留种谷
-    sow_herb: 播种并灌溉药畦留种草药
-    fit_gathering_tools: 用一件修具整理出采集工具
-    ration_water: 领取紧急净水
-    ration_meal: 按库存和口粮约领取应急饭
-    filter_water: 为水庭滤出二十四份净水
-    harvest_grain: 给芦田收一块熟谷
-    harvest_grain_with_tool: 给芦田收一块熟谷 · 使用工具
-    harvest_herbs: 采一批成熟草药
-    harvest_herbs_with_tool: 采一批成熟草药 · 使用工具
-    chop_fuel: 采薪并扎好六束柴
-    chop_fuel_with_tool: 采薪并扎好六束柴 · 使用工具
-    mine_shift: 开凿四袋浅矿
-    mine_shift_with_tool: 开凿四袋浅矿 · 使用工具
-    cook_shift: 替炊坊做八份饭
-    cook_upgraded_shift: 在改过的灶上做十份饭
-    forge_shift: 在旧站打两件修具
-    brew_shift: 给诊所做四份基础疗剂
-    freight_load: 从货源装货并预留运费
-    carry_grain_load: 给炊坊载两袋谷 · 预留一笔运单
-    freight_receive: 验收在途货物并付清货款与工资
-    carry_grain_receive: 给炊坊载两袋谷 · 入仓结清
-    freight_return: 原路退货并退还托管款
-    carry_grain_return: 撤回在途炊坊用谷并退款
-    carry_kitchen_fuel_load: 给炊坊送三束柴 · 预留一笔运单
-    carry_kitchen_fuel_receive: 给炊坊送三束柴 · 入仓结清
-    carry_kitchen_fuel_return: 撤回在途炊坊柴束并退款
-    carry_court_fuel_load: 给滤台送三束柴 · 预留一笔运单
-    carry_court_fuel_receive: 给滤台送三束柴 · 入仓结清
-    carry_court_fuel_return: 撤回在途水庭燃料并退款
-    carry_shop_fuel_load: 给旧站送两束柴 · 预留一笔运单
-    carry_shop_fuel_receive: 给旧站送两束柴 · 入仓结清
-    carry_shop_fuel_return: 撤回在途修具台柴束并退款
-    carry_kitchen_water_load: 把四份水送到炊坊 · 预留一笔运单
-    carry_kitchen_water_receive: 把四份水送到炊坊 · 入仓结清
-    carry_kitchen_water_return: 撤回在途炊坊净水并退款
-    carry_clinic_water_load: 把净水送到诊所 · 预留一笔运单
-    carry_clinic_water_receive: 把净水送到诊所 · 入仓结清
-    carry_clinic_water_return: 撤回在途诊所净水并退款
-    carry_herbs_load: 把两份草药送到诊所 · 预留一笔运单
-    carry_herbs_receive: 把两份草药送到诊所 · 入仓结清
-    carry_herbs_return: 撤回在途诊所草药并退款
-    carry_ore_load: 把四袋矿捎到北棚 · 预留一笔运单
-    carry_ore_receive: 把四袋矿捎到北棚 · 入仓结清
-    carry_ore_return: 撤回在途北棚矿料并退款
-    carry_shop_ore_load: 给修具台送两袋矿 · 预留一笔运单
-    carry_shop_ore_receive: 给修具台送两袋矿 · 入仓结清
-    carry_shop_ore_return: 撤回在途修具台矿袋并退款
-    lease_stove: 租下河滩的一口灶 · 80 分
-    cook_own: 给自己的店做 8 份温饭 · 材料 110 分
-    cook_own_upgraded: 给自己的店做 10 份温饭 · 材料 110 分
-    serve_first: 给六位预购邻居交饭 · 收 210 分
-    cook_and_serve_first: 租半日炉位、开炉并交付已付饭款的六份饭
-    claim_prepaid_meal: 领已经预付的首炉饭
-    refund_meal: 退回未开炉的饭款
-    load_own_ore: 买四份矿并装货 · 160 分
-    unload_first_ore: 石湾验收四份矿 · 收 260 分
-    sell_regular_ore: 卖四份矿给石湾 · 收 260 分
-    open_inn: 租旅床并备两份饭水 · 180 分
-    redeem_reed_bed: 走进南巷驿舍，核销订床
-    redeem_bay_bed: 走进南巷驿舍，核销订床
-    close_first_stay: 结算两个实际入住的旅床 · 收 190 分
-    close_late_stay_0: 解除已到期的旅床预留
-    close_late_stay_1: 解除已到期的旅床预留
-    sell_own_meals: 水庭现收四份饭 · 收 140 分
-    fund_farm: 向产业账存入 470 分
-    draw_farm: 从产业账取出 100 分
-    fund_inn: 向产业账存入 100 分
-    draw_inn: 从产业账取出 100 分
-    fund_freight: 向产业账存入 445 分
-    draw_freight: 从产业账取出 100 分
-    hire_manager: 委托荀莲代管炊坊
-    pause_manager: 暂停炊坊接新单
-    manage_food: 接受水庭委托，锁两炉的料、班工和货款
-    cook_commission: 按已锁款的工班做八份饭
-    carry_commission_food: 装八份委托饭送水庭
-    deliver_commission: 水庭验收八份并支付一炉的款
-    close_commission: 核对两炉都已验收并领取管事费
-    upgrade_kiln: 把炊坊改成一炉十份
-    build_canal: 扩建通向药圃的引水渠
-    build_inn: 把储物房改成两张长租床
-    build_clinic_path: 把芦田到诊所修成八分钟便道
-    restore_gate: 修复北棚通往石湾的货门
-    repair_gate: 拿一件修具维护门线
-    call_meeting: 在门前广场召集居民议事
-    charter_commons: 公仓保留口粮，镇账支持配给
-    charter_trade: 开放货运，先给维修专项出资
-    charter_housing: 给夜班和新住户补两张长租床
-    buy_relief: 水庭采购四份应急饭
-    share_food: 送一份随身饭进公仓
-    apprentice: 向唐真申请一班学徒 · 100 分
-    forge_own: 在学徒工位打两件自用修具
-    sponsor_resident: 替在外送货的顾禾办固定床位
-    export_repair: 给芦岸交一件修具，收 170 分
-    import_emergency_grain: 芦田验收两袋外埠谷，收 100 分
-    supply_clinic_cloth: 诊所收两卷石湾布，付 78 分
-    promote_cook: 让荀莲接下独立管事资格
-    accept_promotion: 同意接下正式管事席位
-    use_gate: 走已开放的货门 · 25 分
-    return_gate: 走已开放的货门 · 25 分
-    suspend_gate: 通知石湾，暂停本镇货门
-    reopen_gate: 验过门况，恢复石湾通行
-    stock_inn: 给自家的待客柜台补一饭一水
-    stay_at_player_inn: 付九十五分住店并补给
-    hire_hauler: 委托北棚班组接整车矿单
-    pause_hauler: 暂停北棚接新单
-    haul_load: 锁好整车矿料、工钱和买方款
-    haul_receive: 验收整车矿料并给车夫结薪
-    haul_return: 退回矿料并解除整车托管
-    open_credit: 有两次交割见证即可担保四份矿
-    close_credit: 石湾验收担保矿并结本钱
-    return_credit: 按原担保退矿并退买家资金
-    cancel_commission: 撤回尚未开工的委托并退回材料
   venture:
     pursuit_label: 照看生意
     title: 公仓与柜台

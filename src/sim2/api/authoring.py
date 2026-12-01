@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import tempfile
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from ..bootstrap.artwork import decode_template_artwork
+from ..bootstrap.content import read_package_yaml
 from ..bootstrap.service import (
     describe_config,
     validate_world_template,
@@ -120,13 +122,23 @@ class AuthoringService:
         try:
             template = world_package_template(path)
         except ValueError:
-            # Keep the authored references editable when the image is unavailable.
-            template = world_package_template(path, include_artwork=False)
+            try:
+                template = world_package_template(path, include_artwork=False)
+            except ValueError:
+                template = None
         errors = list(validation["errors"])
+        source_files = {}
+        if validation["valid"]:
+            declared = ["manifest.yaml", *(validation["manifest"].get("files") or [])]
+            for name in declared:
+                file = (path / name).resolve()
+                if file.suffix == ".yaml" and file.is_relative_to(path) and file.is_file():
+                    source_files[name] = file.read_text(encoding="utf-8")
         return {
             "status": "passed" if validation["valid"] else "rejected",
             "source_path": str(path),
             "template": template,
+            "package_files": source_files,
             "errors": errors,
             "diagnostics": self.diagnostics(errors),
             "description": {
@@ -216,7 +228,7 @@ class AuthoringService:
         except ValueError:
             return {"status": "rejected", "errors": ["output escapes the configured authoring_root"]}
         try:
-            package = write_world_package_from_template(raw, destination, overwrite=bool(overwrite), validate_template=not bool(source_path))
+            package = self._write_draft(raw, destination, overwrite=bool(overwrite), validate_template=not bool(source_path))
             description = describe_config(package)
         except (FileExistsError, TypeError, ValueError, OSError) as exc:
             return {"status": "rejected", "errors": [str(exc)], "diagnostics": self.diagnostics([str(exc)])}
@@ -281,12 +293,49 @@ class AuthoringService:
                 return parsed, []
         return None, ["template must be a JSON object or source must contain a YAML object"]
 
+    @staticmethod
+    def _write_draft(draft: dict, destination: Path, *, overwrite: bool, validate_template: bool) -> Path:
+        if "package_files" not in draft:
+            return write_world_package_from_template(draft, destination, overwrite=overwrite, validate_template=validate_template)
+        files = draft["package_files"]
+        if not isinstance(files, dict) or "manifest.yaml" not in files:
+            raise ValueError("package_files must contain the YAML sources and manifest.yaml")
+        destination = destination.resolve()
+        if destination.exists() and any(destination.iterdir()) and not overwrite:
+            raise FileExistsError(f"world package directory is not empty: {destination}")
+        for name, source in files.items():
+            if not isinstance(name, str) or not isinstance(source, str):
+                raise ValueError("package_files must map relative YAML paths to text")
+            path = destination / name
+            if path.suffix != ".yaml" or Path(name).is_absolute() or ".." in Path(name).parts or not path.resolve().is_relative_to(destination):
+                raise ValueError(f"invalid YAML source path {name!r}")
+        for name, source in files.items():
+            path = destination / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        settings = destination / "setting.yaml"
+        setting = read_package_yaml(settings) if settings.is_file() else None
+        if setting is not None and not isinstance(setting, dict):
+            raise ValueError("setting.yaml must contain an object")
+        artwork = decode_template_artwork({"ui": (setting or {}).get("ui"), "artwork": draft.get("artwork", {})})
+        for name, data in artwork.items():
+            path = destination / name
+            if not path.resolve().is_relative_to(destination):
+                raise ValueError(f"artwork {name} must be inside its package")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        validation = validate_config(destination)
+        if not validation["valid"]:
+            raise ValueError("Invalid world configuration: " + "; ".join(validation["errors"]))
+        return destination
+
     def compile(self, value: Any = None, *, source: Any = None, source_path: str | None = None, draft_revision: int = 0) -> dict[str, Any]:
         template, parse_errors = self._template(value, source)
         revision = max(0, int(draft_revision or 0))
         if template is None:
             return {"status": "rejected", "draft_revision": revision, "errors": parse_errors, "diagnostics": self.diagnostics(parse_errors), "warnings": []}
-        strict_validation = validate_world_template(template)
+        source_draft = "package_files" in template
+        strict_validation = {"valid": True, "errors": []} if source_draft else validate_world_template(template)
         existing_package = bool(source_path)
         validation = strict_validation
         if existing_package:
@@ -301,7 +350,7 @@ class AuthoringService:
             }
         try:
             with tempfile.TemporaryDirectory(prefix="sim2-authoring-compile-") as directory:
-                package = write_world_package_from_template(template, Path(directory) / "world", overwrite=True, validate_template=not existing_package)
+                package = self._write_draft(template, Path(directory) / "world", overwrite=True, validate_template=not existing_package)
                 description = describe_config(package)
                 files = sorted(path.relative_to(package).as_posix() for path in package.rglob("*.yaml"))
         except (TypeError, ValueError, OSError) as exc:
@@ -321,7 +370,7 @@ class AuthoringService:
                 [f"Imported package passed package validation; {len(strict_validation['errors'])} unified-template advisories are source-format specific."]
                 if existing_package and strict_validation["errors"] else []
             ),
-            "world_id": str((template.get("world") or {}).get("id") or ""),
+            "world_id": str(description.get("world_id") or ""),
             "description": description,
             "files": files,
         }
@@ -336,7 +385,7 @@ class AuthoringService:
         try:
             with tempfile.TemporaryDirectory(prefix="sim2-authoring-smoke-") as directory:
                 root = Path(directory)
-                package = write_world_package_from_template(template, root / "world", overwrite=True, validate_template=not bool(source_path))
+                package = self._write_draft(template, root / "world", overwrite=True, validate_template=not bool(source_path))
                 db_path = bootstrap_create_instance(package, "authoring-smoke", root / "runtime")
                 platform = Platform(db_path)
                 try:
@@ -375,12 +424,13 @@ class AuthoringService:
         assert template is not None
         try:
             with tempfile.TemporaryDirectory(prefix="sim2-authoring-export-") as directory:
-                package = write_world_package_from_template(template, Path(directory) / "world", overwrite=True, validate_template=not bool(source_path))
+                package = self._write_draft(template, Path(directory) / "world", overwrite=True, validate_template=not bool(source_path))
                 files = {
                     path.relative_to(package).as_posix(): path.read_text(encoding="utf-8")
                     for path in sorted(package.rglob("*.yaml"))
                 }
         except (TypeError, ValueError, OSError) as exc:
             return {**compiled, "status": "rejected", "errors": [str(exc)], "diagnostics": self.diagnostics([str(exc)])}
-        return {**compiled, "package_format": "yaml-files", "files": files}
+        return {**compiled, "package_format": "yaml-files", "files": files,
+                **({"artwork": template.get("artwork", {})} if "package_files" in template else {})}
 

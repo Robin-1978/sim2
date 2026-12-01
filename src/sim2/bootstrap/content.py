@@ -23,6 +23,19 @@ class ContentError(ValueError):
     """A package source could not be compiled."""
 
 
+class PackageYamlLoader(SAFE_YAML_LOADER):
+    def construct_mapping(self, node, deep=False):
+        keys = {}
+        for key, _ in node.value:
+            if key.tag == "tag:yaml.org,2002:merge":
+                continue
+            value = self.construct_object(key, deep=deep)
+            if value in keys:
+                raise ValueError(f"duplicate key {value!r} on lines {keys[value]} and {key.start_mark.line + 1}")
+            keys[value] = key.start_mark.line + 1
+        return super().construct_mapping(node, deep=deep)
+
+
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -234,7 +247,7 @@ def placement_entries(layout: Layout) -> list[dict]:
 
 
 TARGETS = {"intents.yaml": "offers", "offers.yaml": "offers", "actions.yaml": "actions", "behavior_trees.yaml": "behavior_bindings",
-           "rules.yaml": "rules", "player_template.yaml": "initial_bt_ids"}
+           "rules.yaml": "rules", "player_template.yaml": "initial_bt_ids", "locations.yaml": "resources"}
 
 
 def _merge_rules(body: dict, fragment: dict) -> None:
@@ -252,13 +265,16 @@ def _merge_rules(body: dict, fragment: dict) -> None:
             body[key] = value
 
 
-@lru_cache(maxsize=24)
+@lru_cache(maxsize=64)
 def _parse_yaml(text: str) -> Any:
-    return yaml.load(text, Loader=SAFE_YAML_LOADER)
+    return yaml.load(text, Loader=PackageYamlLoader)
 
 
 def read_package_yaml(path: Path, section: str | None = None) -> Any:
-    document = _parse_yaml(path.read_text(encoding="utf-8"))
+    try:
+        document = _parse_yaml(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, ValueError, TypeError) as exc:
+        raise ContentError(f"{path.name}: {exc}") from exc
     if section is not None:
         if not isinstance(document, dict) or section not in document:
             raise ValueError(f"{path.name}: unknown section {section}")
@@ -305,6 +321,15 @@ def _book_rows(book: dict) -> tuple[list[dict], dict]:
     return choices, variants
 
 
+def _offer_fragment(fragment: dict) -> tuple[list[dict], dict]:
+    if not fragment or fragment.keys() - {"offers", "tables"}:
+        raise ValueError("expected offers or tables in intent source")
+    for field, rows in fragment.items():
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError(f"{field} must be a list of mappings")
+    return _book_rows(fragment)
+
+
 def _register_variants(body: dict, action_id: str, entries: dict) -> None:
     matches = [action for action in body.get("actions", []) if action.get("id") == action_id]
     if len(matches) != 1 or not isinstance(entries, dict) or not entries:
@@ -313,6 +338,26 @@ def _register_variants(body: dict, action_id: str, entries: dict) -> None:
     if not isinstance(variants, dict) or variants.keys() & entries.keys():
         raise ValueError(f"invalid or duplicate variants for {action_id}")
     variants.update(entries)
+
+
+def _register_intent_terms(body: dict, root: Path, book: dict, declared: list[str]) -> None:
+    _, variants = _book_rows(book)
+    for action, terms in variants.items():
+        _register_variants(body, action, terms)
+    paths = book.get("includes", [])
+    if not isinstance(paths, list):
+        raise ValueError("offers sources must be a list of file paths")
+    for path in paths:
+        if isinstance(path, dict) and path.keys() == {"family"}:
+            continue
+        if not isinstance(path, str):
+            raise ValueError(f"invalid offers source {path!r}")
+        try:
+            _, variants = _offer_fragment(_read_fragment(root, path, declared))
+            for action, terms in variants.items():
+                _register_variants(body, action, terms)
+        except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ValueError(f"{path}: {exc}") from exc
 
 
 def _merge_fragment(body: dict, target: str, kind: str, fragment: dict) -> None:
@@ -331,6 +376,9 @@ def _merge_fragment(body: dict, target: str, kind: str, fragment: dict) -> None:
     elif kind == "action_variants":
         for action_id, entries in fragment.items():
             _register_variants(body, action_id, entries)
+    elif kind == "offers":
+        offers, _ = _offer_fragment(fragment)
+        body.setdefault("offers", []).extend(offers)
     elif kind == "retail":
         retail = Retail.model_validate(fragment)
         if target == "actions" and retail.purchase_action:
@@ -362,16 +410,25 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
     source = "manifest.yaml"
     try:
         sources = Sources.model_validate(manifest.get("content", {}))
+        declared = manifest.get("files", [])
         source = name
         groups = {}
         if target == "actions":
             body.setdefault("actions", []).extend(import_common_actions(body.pop("common_actions", {})))
-        if target in {"actions", "behavior_bindings", "offers", "rules"}:
+        if target in {"actions", "behavior_bindings", "offers", "rules", "resources"}:
             groups[target] = body.pop("includes", [])
         if target == "actions":
             groups["action_variants"] = body.pop("variant_includes", [])
         if target == "rules":
             groups["placements"] = body.pop("placements", [])
+            catalog_tables = body.pop("catalog_tables", {})
+            if not isinstance(catalog_tables, dict):
+                raise ValueError("catalog_tables must map catalog IDs to source files")
+            for catalog, path in catalog_tables.items():
+                source = path
+                fragment = _read_fragment(root, path, declared)
+                entries = expand_family(fragment, "catalog_entries")["catalog_entries"]
+                _merge_rules(body, {"action_catalogs": {catalog: entries}})
         elif target == "offers":
             body["offers"], _ = _book_rows(body)
             body.pop("tables", None)
@@ -380,7 +437,7 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                 if set(family) != {"from", "offer"} or family["from"] != "retail.products":
                     raise ValueError("expected a retail.products offer family")
                 for source in sources.retail:
-                    retail = Retail.model_validate(_read_fragment(root, source, manifest.get("files", [])))
+                    retail = Retail.model_validate(_read_fragment(root, source, declared))
                     for location, shop in retail.shops.items():
                         for product in shop.products:
                             binding = _purchase_binding(product, location, retail.purchase_action)
@@ -394,7 +451,9 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                             if binding.get("parameter_defaults"):
                                 offer["parameter_defaults"] = binding["parameter_defaults"]
                             body.setdefault("offers", []).append(offer)
-        elif target != "behavior_bindings" or not any((root / file).is_file() for file in ("intents.yaml", "offers.yaml")):
+        elif target in {"actions", "initial_bt_ids"} or (
+            target == "behavior_bindings" and not any((root / file).is_file() for file in ("intents.yaml", "offers.yaml"))
+        ):
             groups["retail"] = sources.retail
         for kind, paths in groups.items():
             source = name
@@ -404,16 +463,14 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                 source = name
                 if kind == "action_variants" and isinstance(entry, dict) and entry.keys() == {"intent_terms"}:
                     source = entry["intent_terms"]
-                    _, variants = _book_rows(_read_fragment(root, source, manifest.get("files", [])))
-                    for action_id, terms in variants.items():
-                        _register_variants(body, action_id, terms)
+                    _register_intent_terms(body, root, _read_fragment(root, source, declared), declared)
                     continue
                 family = isinstance(entry, dict) and entry.keys() == {"family"} and kind in {"action_variants", "behavior_bindings", "offers"}
                 path = entry["family"] if family else entry
                 if not isinstance(path, str):
                     raise ValueError(f"invalid {kind} source {entry!r}")
                 source = path
-                fragment = _read_fragment(root, source, manifest.get("files", []))
+                fragment = _read_fragment(root, source, declared)
                 if family:
                     fragment = expand_family(fragment, kind)
                 _merge_fragment(body, target, kind, fragment)
@@ -423,10 +480,21 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
         if target == "actions" and "action_defaults" in body:
             source = name
             defaults = body.pop("action_defaults")
-            allowed = {"kind", "executor", "interrupt_policy", "interaction_policy"}
+            allowed = {"kind", "executor", "interrupt_policy", "interaction_policy", "version", "parameters", "failure"}
             if not isinstance(defaults, dict) or defaults.keys() - allowed:
                 raise ValueError(f"action_defaults accepts only {', '.join(sorted(allowed))}")
             body["actions"] = [defaults | row for row in body.get("actions", [])]
+        if target == "behavior_bindings" and "behavior_defaults" in body:
+            defaults = body.pop("behavior_defaults")
+            if not isinstance(defaults, dict) or defaults.keys() - {"version", "cooldown_minutes", "copy_label"}:
+                raise ValueError("behavior_defaults accepts version, cooldown_minutes and copy_label")
+            copies = defaults.pop("copy_label", [])
+            if not isinstance(copies, list) or any(field not in {"summary", "description"} for field in copies):
+                raise ValueError("behavior_defaults.copy_label accepts summary and description")
+            for field in ("behavior_trees", "behavior_bindings"):
+                if field in body:
+                    body[field] = [defaults | {copy: row["agent_label"] for copy in copies if copy not in row} | row
+                                   for row in body[field]]
     except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise ContentError(f"{source}: {exc}") from exc
     return body

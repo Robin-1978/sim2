@@ -1,41 +1,25 @@
+behavior_defaults:
+  copy_label: [summary]
 behavior_trees:
 - id: inspect_gate
   agent_label: 测量潮门
-  summary: 测量潮门
   description: 在投入公共材料之前，先确认闸门的真实受损程度。
-  entry_conditions:
-  - actor.can_inspect
-  - actor.alive
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_inspect, actor.alive, actor.need.hydration > 40, actor.need.satiety > 40]
   estimated_minutes: 31
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gatehouse
-  - type: action
-    action_id: inspect_object
-    parameters:
-      object_id: tide_gate
-  success_results:
-  - inspection_completed
-  failure_results:
-  - denied
-  - interrupted
+  success_results: [inspection_completed]
+  failure_results: [denied, interrupted]
   outcome_events:
-  - event_type: gate.measurement_recorded
-    summary: 一次实地测量被记入公社的维护账目。
-  goal_tags:
-  - infrastructure
-  - safety
-  drive_tags:
-  - purpose
-  - belonging
+  - {event_type: gate.measurement_recorded, summary: 一次实地测量被记入公社的维护账目。}
+  goal_tags: [infrastructure, safety]
+  drive_tags: [purpose, belonging]
+  binding:
+    action_id: inspect_object
+    parameters: {object_id: tide_gate}
+    location: gatehouse
+    travel_action: travel_to
 - id: repair_gate
   agent_label: 修复潮门
-  summary: 修复潮门
   description: 带上自己的工具包，或从闸室公共工具架取一只备用包，把材料用在缺口上。
   entry_conditions:
   - actor.can_repair
@@ -44,144 +28,71 @@ behavior_trees:
   - actor.inventory.repair_kit >= 1 or resource.available
   - actor.need.hydration > 40
   - actor.need.satiety > 40
-  parameter_defaults:
-    resource_id: commons_tool_rack
+  parameter_defaults: {resource_id: commons_tool_rack}
   estimated_minutes: 77
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gatehouse
-  - type: action
-    action_id: repair_tide_gate
-    parameters:
-      resource_id: context.resource_id
-  success_results:
-  - tide_gate_repaired
-  failure_results:
-  - repair_failed
-  - interrupted
+  success_results: [tide_gate_repaired]
+  failure_results: [repair_failed, interrupted]
   outcome_events:
-  - event_type: tide_gate.repaired
-    summary: 一个修理工具包被消耗，潮门完整性上升。
-  goal_tags:
-  - repair
-  - safety
-  - public
-  drive_tags:
-  - purpose
-  - belonging
+  - {event_type: tide_gate.repaired, summary: 一个修理工具包被消耗，潮门完整性上升。}
+  goal_tags: [repair, safety, public]
+  drive_tags: [purpose, belonging]
+  binding:
+    action_id: repair_tide_gate
+    parameters: {resource_id: context.resource_id}
+    location: gatehouse
+    travel_action: travel_to
 - id: brace_gate
   agent_label: 临时加固潮门
-  summary: 临时加固潮门
   description: 带上一件潮门支撑件到闸室，给潮门加一道临时支撑；不消耗工具包，每次提高 15% 支撑。
-  entry_conditions:
-  - actor.can_repair
-  - actor.alive
-  - actor.inventory.gate_brace >= 1
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_repair, actor.alive, actor.inventory.gate_brace >= 1, actor.need.hydration > 40, actor.need.satiety >
+      40]
   estimated_minutes: 74
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gatehouse
-  - type: action
-    action_id: brace_tide_gate
-    parameters: {}
-  success_results:
-  - gate_braced
-  failure_results:
-  - repair_failed
-  - interrupted
+  success_results: [gate_braced]
+  failure_results: [repair_failed, interrupted]
   outcome_events:
-  - event_type: gate.braced
-    summary: 浮木和芦苇绳被钉在潮门上，缺口多了一道临时支撑。
-  goal_tags:
-  - repair
-  - safety
-  - supply
-  drive_tags:
-  - purpose
-  - belonging
+  - {event_type: gate.braced, summary: 浮木和芦苇绳被钉在潮门上，缺口多了一道临时支撑。}
+  goal_tags: [repair, safety, supply]
+  drive_tags: [purpose, belonging]
+  binding: {action_id: brace_tide_gate, location: gatehouse, travel_action: travel_to}
 - id: craft_gate_brace
   agent_label: 制作潮门支撑件
-  summary: 制作潮门支撑件
   description: 在工坊用一块浮木和一段芦苇绳做出一件临时支撑件，供下一次加固潮门使用。
-  entry_conditions:
-  - actor.can_craft
-  - actor.alive
-  - recipe.available
-  - inputs.available
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_craft, actor.alive, recipe.available, inputs.available, actor.need.hydration > 40, actor.need.satiety
+      > 40]
   estimated_minutes: 55
   cooldown_minutes: 180
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: workshop
-  - type: action
-    action_id: craft_recipe
-    parameters:
-      recipe_id: gate_brace
-      station_id: context.station_id
-  success_results:
-  - recipe_completed
-  failure_results:
-  - crafting_failed
-  - interrupted
+  success_results: [recipe_completed]
+  failure_results: [crafting_failed, interrupted]
   outcome_events:
-  - event_type: gate_brace.crafted
-    summary: 一件潮门临时支撑件在工坊完成。
-  goal_tags:
-  - crafting
-  - repair
-  - supply
-  drive_tags:
-  - purpose
+  - {event_type: gate_brace.crafted, summary: 一件潮门临时支撑件在工坊完成。}
+  goal_tags: [crafting, repair, supply]
+  drive_tags: [purpose]
+  binding:
+    action_id: craft_recipe
+    parameters: {recipe_id: gate_brace, station_id: context.station_id}
+    location: workshop
+    travel_action: travel_to
 - id: stock_repair_kit
   agent_label: 把工具包放上公共工具架
-  summary: 把工具包放上公共工具架
   description: 走到闸室，把一个修理工具包放回公共工具架，让玛拉或下一位居民直接取用。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.repair_kit >= 1
+  entry_conditions: [actor.alive, actor.inventory.repair_kit >= 1]
   estimated_minutes: 45
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gatehouse
-  - type: action
-    action_id: deposit_repair_kit
-    parameters:
-      item_id: repair_kit
-      quantity: 1
-      resource_id: commons_tool_rack
-  success_results:
-  - repair_kit_stored
-  failure_results:
-  - deposit_failed
-  - interrupted
+  success_results: [repair_kit_stored]
+  failure_results: [deposit_failed, interrupted]
   outcome_events:
-  - event_type: repair_kit.stored
-    summary: 一个修理工具包被放回公共工具架，任何居民都能取用。
-  goal_tags:
-  - repair
-  - supply
-  - public
-  drive_tags:
-  - belonging
-  - purpose
+  - {event_type: repair_kit.stored, summary: 一个修理工具包被放回公共工具架，任何居民都能取用。}
+  goal_tags: [repair, supply, public]
+  drive_tags: [belonging, purpose]
+  binding:
+    action_id: deposit_repair_kit
+    parameters: {item_id: repair_kit, quantity: 1, resource_id: commons_tool_rack}
+    location: gatehouse
+    travel_action: travel_to
 - id: repair_rain_catcher
   agent_label: 修好屋顶集雨器
-  summary: 修好屋顶集雨器
   description: 在工坊用两块浮木和一段芦苇绳修好屋顶集雨器，之后每六小时补充淡水。
   entry_conditions:
   - actor.can_repair
@@ -193,60 +104,28 @@ behavior_trees:
   - actor.need.satiety > 40
   estimated_minutes: 60
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: workshop
-  - type: action
-    action_id: repair_rain_catcher
-    parameters: {}
-  success_results:
-  - rain_catcher_repaired
-  failure_results:
-  - repair_failed
-  - interrupted
+  success_results: [rain_catcher_repaired]
+  failure_results: [repair_failed, interrupted]
   outcome_events:
-  - event_type: rain_catcher.repaired
-    summary: 屋顶集雨器的管路被疏通，工坊开始稳定收集雨水。
-  goal_tags:
-  - water
-  - building
-  - supply
-  drive_tags:
-  - purpose
-  - belonging
+  - {event_type: rain_catcher.repaired, summary: 屋顶集雨器的管路被疏通，工坊开始稳定收集雨水。}
+  goal_tags: [water, building, supply]
+  drive_tags: [purpose, belonging]
+  binding: {action_id: repair_rain_catcher, location: workshop, travel_action: travel_to}
 - id: market_barter
   agent_label: 在码头换芦苇绳
-  summary: 在码头换芦苇绳
   description: 在公共码头用一份口粮和过往船户换一段现成的芦苇绳。
-  entry_conditions:
-  - actor.alive
-  - location.tag.market
-  - actor.inventory.food_ration >= 1
+  inherit_action_conditions: true
   estimated_minutes: 20
   cooldown_minutes: 60
-  nodes:
-  - type: action
-    action_id: market_barter
-    parameters: {}
-  success_results:
-  - barter_completed
-  failure_results:
-  - barter_failed
+  success_results: [barter_completed]
+  failure_results: [barter_failed]
   outcome_events:
-  - event_type: market.barter_completed
-    summary: 一份口粮在码头换回了一段现成的芦苇绳。
-  goal_tags:
-  - trade
-  - supply
-  - social
-  drive_tags:
-  - belonging
-  - purpose
+  - {event_type: market.barter_completed, summary: 一份口粮在码头换回了一段现成的芦苇绳。}
+  goal_tags: [trade, supply, social]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: market_barter}
 - id: tune_signal
   agent_label: 校准季节信号
-  summary: 校准季节信号
   description: 在潮门能撑住、公共信心足够之后，用工具包重新校准屋顶的信号透镜。
   entry_conditions:
   - actor.can_repair
@@ -256,764 +135,374 @@ behavior_trees:
   - world.public_confidence >= 0.35
   - actor.need.hydration > 40
   - actor.need.satiety > 40
-  parameter_defaults:
-    resource_id: commons_tool_rack
+  parameter_defaults: {resource_id: commons_tool_rack}
   estimated_minutes: 62
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gatehouse
-  - type: action
-    action_id: tune_signal
-    parameters:
-      resource_id: context.resource_id
-  success_results:
-  - signal_tuned
-  failure_results:
-  - tuning_failed
-  - interrupted
+  success_results: [signal_tuned]
+  failure_results: [tuning_failed, interrupted]
   outcome_events:
-  - event_type: signal.tuned
-    summary: 一个修理工具包被消耗，季节信号透镜重新校准。
-  goal_tags:
-  - signal
-  - route
-  drive_tags:
-  - purpose
-  - belonging
+  - {event_type: signal.tuned, summary: 一个修理工具包被消耗，季节信号透镜重新校准。}
+  goal_tags: [signal, route]
+  drive_tags: [purpose, belonging]
+  binding:
+    action_id: tune_signal
+    parameters: {resource_id: context.resource_id}
+    location: gatehouse
+    travel_action: travel_to
 - id: gather_water
   agent_label: 取淡水
-  summary: 取淡水
   description: 从沼泽水洼带回两份可再生淡水。
   purpose: 把淡水带在身上备用；取水本身不会恢复水分。
-  entry_conditions:
-  - actor.can_gather
-  - actor.alive
+  entry_conditions: [actor.can_gather, actor.alive]
   estimated_minutes: 95
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: marsh_edge
-  - type: action
-    action_id: gather_resource
-    parameters:
-      resource_tag: fresh_water
-      location_id: marsh_edge
-  success_results:
-  - resource_collected
-  failure_results:
-  - resource_empty
-  - gathering_failed
+  success_results: [resource_collected]
+  failure_results: [resource_empty, gathering_failed]
   outcome_events:
   - event_type: resource.gathered
     summary: 淡水从沼泽水洼被真正取回。
-    data:
-      resource_id: fresh_water
-      result_kind: water_collected
-  goal_tags:
-  - water
-  - supply
-  drive_tags:
-  - purpose
-  supports_drive_tags:
-  - hydration
+    data: {resource_id: fresh_water, result_kind: water_collected}
+  goal_tags: [water, supply]
+  drive_tags: [purpose]
+  supports_drive_tags: [hydration]
+  binding:
+    action_id: gather_resource
+    parameters: {resource_tag: fresh_water, location_id: marsh_edge}
+    location: marsh_edge
+    travel_action: travel_to
 - id: draw_water
   agent_label: 领取公共淡水
-  summary: 领取公共淡水
   description: 从公社的公共淡水储备领取一份淡水，不用走去沼泽；会消耗所有人可用的余量。
   purpose: 随身淡水不足时，在安全地点从公共储备补一份。
-  entry_conditions:
-  - actor.alive
-  - location.safe
-  - world.fresh_water_reserve >= 1
-  - actor.inventory.fresh_water < 2
+  entry_conditions: [actor.alive, location.safe, world.fresh_water_reserve >= 1, actor.inventory.fresh_water < 2]
   estimated_minutes: 12
   cooldown_minutes: 30
   nodes:
-  - type: action
-    action_id: draw_public_water
-  success_results:
-  - water_drawn
-  failure_results:
-  - drawing_failed
+  - {type: action, action_id: draw_public_water}
+  success_results: [water_drawn]
+  failure_results: [drawing_failed]
   outcome_events:
   - event_type: resource.drawn
     summary: 一份淡水从公共储备被领进随身水袋。
-    data:
-      resource_id: fresh_water
-      result_kind: water_drawn
-  goal_tags:
-  - water
-  - recovery
-  drive_tags:
-  - hydration
-  supports_drive_tags:
-  - hydration
+    data: {resource_id: fresh_water, result_kind: water_drawn}
+  goal_tags: [water, recovery]
+  drive_tags: [hydration]
+  supports_drive_tags: [hydration]
 - id: gather_shellfish
   agent_label: 采贝类
-  summary: 采贝类
   description: 在不采空贝滩的前提下，带回一小筐贝类。
   purpose: 贝类是腌制口粮的原料；生吃贝类不会恢复饱食。
-  entry_conditions:
-  - actor.can_gather
-  - actor.alive
-  - actor.need.hydration > 40
+  entry_conditions: [actor.can_gather, actor.alive, actor.need.hydration > 40]
   estimated_minutes: 95
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: marsh_edge
-  - type: action
-    action_id: gather_resource
-    parameters:
-      resource_tag: shellfish
-      location_id: marsh_edge
-  success_results:
-  - resource_collected
-  failure_results:
-  - resource_empty
-  - gathering_failed
+  success_results: [resource_collected]
+  failure_results: [resource_empty, gathering_failed]
   outcome_events:
   - event_type: resource.gathered
     summary: 贝类从可再生贝滩被真正采回。
-    data:
-      resource_id: shellfish
-      result_kind: food_material_collected
-  goal_tags:
-  - food
-  - supply
-  drive_tags:
-  - purpose
-  supports_drive_tags:
-  - satiety
+    data: {resource_id: shellfish, result_kind: food_material_collected}
+  goal_tags: [food, supply]
+  drive_tags: [purpose]
+  supports_drive_tags: [satiety]
+  binding:
+    action_id: gather_resource
+    parameters: {resource_tag: shellfish, location_id: marsh_edge}
+    location: marsh_edge
+    travel_action: travel_to
 - id: gather_driftwood
   agent_label: 打捞浮木
-  summary: 打捞浮木
   description: 趁退潮在码头收集还能用的浮木。
-  entry_conditions:
-  - actor.can_gather
-  - actor.alive
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_gather, actor.alive, actor.need.hydration > 40, actor.need.satiety > 40]
   estimated_minutes: 80
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: commons_quay
-  - type: action
-    action_id: gather_resource
-    parameters:
-      resource_tag: driftwood
-      location_id: commons_quay
-  success_results:
-  - resource_collected
-  failure_results:
-  - resource_empty
-  - gathering_failed
+  success_results: [resource_collected]
+  failure_results: [resource_empty, gathering_failed]
   outcome_events:
   - event_type: resource.gathered
     summary: 浮木被捞起，真正进入某位居民的随身物品。
-    data:
-      resource_id: driftwood
-      result_kind: repair_material_collected
-  goal_tags:
-  - repair
-  - supply
-  drive_tags:
-  - purpose
-  - belonging
+    data: {resource_id: driftwood, result_kind: repair_material_collected}
+  goal_tags: [repair, supply]
+  drive_tags: [purpose, belonging]
+  binding:
+    action_id: gather_resource
+    parameters: {resource_tag: driftwood, location_id: commons_quay}
+    location: commons_quay
+    travel_action: travel_to
 - id: gather_reed
   agent_label: 收割芦苇
-  summary: 收割芦苇
   description: 从浅滩割下两份芦苇，留出下一季重新长高的余地。
   purpose: 芦苇是搓绳的原料；芦苇本身不能直接当饭吃。
-  entry_conditions:
-  - actor.can_gather
-  - actor.alive
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_gather, actor.alive, actor.need.hydration > 40, actor.need.satiety > 40]
   estimated_minutes: 95
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: marsh_edge
-  - type: action
-    action_id: gather_resource
-    parameters:
-      resource_tag: marsh_reed
-      location_id: marsh_edge
-  success_results:
-  - resource_collected
-  failure_results:
-  - resource_empty
-  - gathering_failed
+  success_results: [resource_collected]
+  failure_results: [resource_empty, gathering_failed]
   outcome_events:
   - event_type: resource.gathered
     summary: 芦苇被割下并带进随身物品。
-    data:
-      resource_id: marsh_reed
-      result_kind: reed_collected
-  goal_tags:
-  - repair
-  - supply
-  drive_tags:
-  - purpose
+    data: {resource_id: marsh_reed, result_kind: reed_collected}
+  goal_tags: [repair, supply]
+  drive_tags: [purpose]
+  binding:
+    action_id: gather_resource
+    parameters: {resource_tag: marsh_reed, location_id: marsh_edge}
+    location: marsh_edge
+    travel_action: travel_to
 - id: craft_repair_kit
   agent_label: 制作修理工具包
-  summary: 制作修理工具包
   description: 在工坊用两块浮木和一段芦苇绳做出一个修理工具包。
-  entry_conditions:
-  - actor.can_craft
-  - actor.alive
-  - recipe.available
-  - inputs.available
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_craft, actor.alive, recipe.available, inputs.available, actor.need.hydration > 40, actor.need.satiety
+      > 40]
   estimated_minutes: 75
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: workshop
-  - type: action
-    action_id: craft_recipe
-    parameters:
-      recipe_id: repair_kit
-      station_id: context.station_id
-  success_results:
-  - recipe_completed
-  failure_results:
-  - crafting_failed
-  - interrupted
+  success_results: [recipe_completed]
+  failure_results: [crafting_failed, interrupted]
   outcome_events:
-  - event_type: repair_kit.crafted
-    summary: 一个修理工具包由随身材料制成。
-  goal_tags:
-  - crafting
-  - repair
-  drive_tags:
-  - purpose
-  - belonging
+  - {event_type: repair_kit.crafted, summary: 一个修理工具包由随身材料制成。}
+  goal_tags: [crafting, repair]
+  drive_tags: [purpose, belonging]
+  binding:
+    action_id: craft_recipe
+    parameters: {recipe_id: repair_kit, station_id: context.station_id}
+    location: workshop
+    travel_action: travel_to
 - id: craft_rope
   agent_label: 搓制芦苇绳
-  summary: 搓制芦苇绳
   description: 在工坊把两份芦苇搓成一段结实的绳子。
   purpose: 芦苇绳是修理工具包的中间材料，不能直接用于修复潮门。
-  entry_conditions:
-  - actor.can_craft
-  - actor.alive
-  - recipe.available
-  - inputs.available
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_craft, actor.alive, recipe.available, inputs.available, actor.need.hydration > 40, actor.need.satiety
+      > 40]
   estimated_minutes: 55
   cooldown_minutes: 240
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: workshop
-  - type: action
-    action_id: craft_recipe
-    parameters:
-      recipe_id: reed_rope
-      station_id: context.station_id
-  success_results:
-  - recipe_completed
-  failure_results:
-  - crafting_failed
-  - interrupted
+  success_results: [recipe_completed]
+  failure_results: [crafting_failed, interrupted]
   outcome_events:
-  - event_type: rope.crafted
-    summary: 一段芦苇绳被搓好并放进随身物品。
-  goal_tags:
-  - crafting
-  - repair
-  drive_tags:
-  - purpose
+  - {event_type: rope.crafted, summary: 一段芦苇绳被搓好并放进随身物品。}
+  goal_tags: [crafting, repair]
+  drive_tags: [purpose]
+  binding:
+    action_id: craft_recipe
+    parameters: {recipe_id: reed_rope, station_id: context.station_id}
+    location: workshop
+    travel_action: travel_to
 - id: craft_rations
   agent_label: 腌制海藻口粮
-  summary: 腌制海藻口粮
   description: 用贝类和淡水做成三份随身口粮。
   purpose: 用随身材料腌制口粮；吃口粮是另一个独立行为。
-  entry_conditions:
-  - actor.can_craft
-  - actor.alive
-  - recipe.available
-  - inputs.available
-  - actor.need.hydration > 40
+  entry_conditions: [actor.can_craft, actor.alive, recipe.available, inputs.available, actor.need.hydration > 40]
   estimated_minutes: 60
   cooldown_minutes: 360
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: workshop
-  - type: action
-    action_id: craft_recipe
-    parameters:
-      recipe_id: preserved_rations
-      station_id: context.station_id
-  success_results:
-  - recipe_completed
-  failure_results:
-  - crafting_failed
-  - interrupted
+  success_results: [recipe_completed]
+  failure_results: [crafting_failed, interrupted]
   outcome_events:
-  - event_type: rations.preserved
-    summary: 三份口粮由随身材料腌制完成。
-  goal_tags:
-  - crafting
-  - food
-  drive_tags:
-  - purpose
-  - belonging
-  supports_drive_tags:
-  - satiety
+  - {event_type: rations.preserved, summary: 三份口粮由随身材料腌制完成。}
+  goal_tags: [crafting, food]
+  drive_tags: [purpose, belonging]
+  supports_drive_tags: [satiety]
+  binding:
+    action_id: craft_recipe
+    parameters: {recipe_id: preserved_rations, station_id: context.station_id}
+    location: workshop
+    travel_action: travel_to
 - id: research_chart
   agent_label: 研究沉没海图
-  summary: 研究沉没海图
   description: 推进观测台海图的下一个开放阶段。
   no_op_travel_minutes: 0
-  parameter_defaults:
-    source_id: drowned_chart
+  parameter_defaults: {source_id: drowned_chart}
   agent_parameters:
-    source_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 可见研究来源的准确名称。
-  entry_conditions:
-  - actor.can_research
-  - actor.alive
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+    source_id: {type: string, required: true, max_length: 120, description: 可见研究来源的准确名称。}
+  entry_conditions: [actor.can_research, actor.alive, actor.need.hydration > 40, actor.need.satiety > 40]
   estimated_minutes: 121
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: context.source_location_id
-  - type: action
+  success_results: [research_completed]
+  failure_results: [failed, interrupted]
+  goal_tags: [research, route]
+  drive_tags: [purpose]
+  binding:
     action_id: research_source
-    parameters:
-      source_id: context.source_id
-  success_results:
-  - research_completed
-  failure_results:
-  - failed
-  - interrupted
-  goal_tags:
-  - research
-  - route
-  drive_tags:
-  - purpose
+    parameters: {source_id: context.source_id}
+    location: context.source_location_id
+    travel_action: travel_to
 - id: explore_observatory
   agent_label: 勘察沉没观测台
-  summary: 勘察沉没观测台
   description: 带上一份口粮，测绘观测台下一段暴露的结构。
-  entry_conditions:
-  - actor.can_explore
-  - actor.alive
-  - actor.inventory.food_ration >= 1
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_explore, actor.alive, actor.inventory.food_ration >= 1, actor.need.hydration > 40, actor.need.satiety
+      > 40]
   estimated_minutes: 153
   cooldown_minutes: 720
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: drowned_observatory
-  - type: action
+  success_results: [exploration_completed]
+  failure_results: [failed, interrupted]
+  goal_tags: [exploration, route]
+  drive_tags: [purpose]
+  binding:
     action_id: explore_area
-    parameters:
-      area_id: drowned_observatory
-  success_results:
-  - exploration_completed
-  failure_results:
-  - failed
-  - interrupted
-  goal_tags:
-  - exploration
-  - route
-  drive_tags:
-  - purpose
+    parameters: {area_id: drowned_observatory}
+    location: drowned_observatory
+    travel_action: travel_to
 - id: communicate
   agent_label: 交换公社情报
-  summary: 交换公社情报
   description: 把一条有依据的观察或请求告诉另一位居民。
-  entry_conditions:
-  - actor.can_speak
-  - actor.alive
-  - target.available
-  - actor.need.hydration > 40
-  - actor.need.satiety > 40
+  entry_conditions: [actor.can_speak, actor.alive, target.available, actor.need.hydration > 40, actor.need.satiety > 40]
   estimated_minutes: 15
   cooldown_minutes: 240
   agent_parameters:
-    topic:
-      type: string
-      required: true
-      max_length: 120
-      description: 一个基于当前事实的具体话题。
-    message:
-      type: string
-      required: true
-      max_length: 240
-      description: 两句基于已观察事件的简洁消息。
-  nodes:
-  - type: action
-    action_id: communicate
-    parameters:
-      target_id: context.target_id
-      topic: context.topic
-      message: context.message
-  success_results:
-  - dialogue_recorded
-  failure_results:
-  - conversation_refused
-  - participant_left
+    topic: {type: string, required: true, max_length: 120, description: 一个基于当前事实的具体话题。}
+    message: {type: string, required: true, max_length: 240, description: 两句基于已观察事件的简洁消息。}
+  success_results: [dialogue_recorded]
+  failure_results: [conversation_refused, participant_left]
   outcome_events:
-  - event_type: commons.conversation_completed
-    summary: 一位居民向另一位居民分享了一条有依据的观察。
-  goal_tags:
-  - coordination
-  - belonging
-  drive_tags:
-  - belonging
-  - purpose
+  - {event_type: commons.conversation_completed, summary: 一位居民向另一位居民分享了一条有依据的观察。}
+  goal_tags: [coordination, belonging]
+  drive_tags: [belonging, purpose]
+  binding:
+    action_id: communicate
+    parameters: {target_id: context.target_id, topic: context.topic, message: context.message}
 - id: eat_ration
   agent_label: 吃一份口粮
-  summary: 吃一份口粮
   description: 吃下一份随身口粮，立刻恢复饱食。
   purpose: 现在吃一份随身口粮，恢复饱食。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.food_ration >= 1
-  - actor.need.satiety <= context.satiety_alert_threshold
+  entry_conditions: [actor.alive, actor.inventory.food_ration >= 1, actor.need.satiety <= context.satiety_alert_threshold]
   estimated_minutes: 5
-  nodes:
-  - type: action
-    action_id: eat_ration
-    parameters:
-      item_id: context.food_item
-  success_results:
-  - ration_eaten
-  failure_results:
-  - eating_failed
+  success_results: [ration_eaten]
+  failure_results: [eating_failed]
   kind: fallback
-  goal_tags:
-  - food
-  - recovery
-  drive_tags:
-  - satiety
+  goal_tags: [food, recovery]
+  drive_tags: [satiety]
+  binding:
+    action_id: eat_ration
+    parameters: {item_id: context.food_item}
 - id: drink_water
   agent_label: 喝一份淡水
-  summary: 喝一份淡水
   description: 喝下一份随身淡水，立刻恢复水分。
   purpose: 现在喝一份随身淡水，恢复水分。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.fresh_water >= 1
-  - actor.need.hydration <= context.hydration_alert_threshold
+  entry_conditions: [actor.alive, actor.inventory.fresh_water >= 1, actor.need.hydration <= context.hydration_alert_threshold]
   estimated_minutes: 5
-  nodes:
-  - type: action
-    action_id: drink_water
-    parameters:
-      item_id: context.water_item
-  success_results:
-  - water_drunk
-  failure_results:
-  - drinking_failed
+  success_results: [water_drunk]
+  failure_results: [drinking_failed]
   kind: fallback
-  goal_tags:
-  - water
-  - recovery
-  drive_tags:
-  - hydration
+  goal_tags: [water, recovery]
+  drive_tags: [hydration]
+  binding:
+    action_id: drink_water
+    parameters: {item_id: context.water_item}
 - id: travel
   agent_label: 移动
-  summary: 移动
   description: 沿已知路线前往一个相连的地点。
-  entry_conditions:
-  - actor.alive
+  entry_conditions: [actor.alive]
   estimated_minutes: 1
   agent_parameters:
-    location_id:
-      type: string
-      required: true
-      max_length: 120
-      description: 从当前路线列表中选择一个相连的已知地点。
-  nodes:
-  - type: action
+    location_id: {type: string, required: true, max_length: 120, description: 从当前路线列表中选择一个相连的已知地点。}
+  success_results: [arrived]
+  failure_results: [route_unknown, blocked]
+  goal_tags: [movement]
+  drive_tags: [autonomy]
+  binding:
     action_id: travel_to
-    parameters:
-      location_id: context.location_id
-  success_results:
-  - arrived
-  failure_results:
-  - route_unknown
-  - blocked
-  goal_tags:
-  - movement
-  drive_tags:
-  - autonomy
+    parameters: {location_id: context.location_id}
 - id: ration_today
   agent_label: 收紧配给
-  summary: 收紧配给
   description: 今天按人头减量发放淡水，把余量留给风暴后的修复。
   purpose: 每天只有一次公共决策；选完后今天的决策窗口关闭。
-  entry_conditions:
-  - actor.alive
-  - world.public_decision_open >= 1
+  inherit_action_conditions: true
   estimated_minutes: 45
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: ration_today
-    parameters: {}
-  success_results:
-  - rationing_decided
-  failure_results:
-  - decision_failed
-  - interrupted
-  goal_tags:
-  - decision
-  - supply
-  - public
-  drive_tags:
-  - belonging
+  success_results: [rationing_decided]
+  failure_results: [decision_failed, interrupted]
+  goal_tags: [decision, supply, public]
+  drive_tags: [belonging]
+  binding: {action_id: ration_today}
 - id: repair_priority_today
   agent_label: 优先抢修
-  summary: 优先抢修
   description: 把今天的人力集中到潮门，补 5% 结构并加 10% 临时支撑，先用公共劳力补最危险的缺口。
   purpose: 每天只有一次公共决策；选完后今天的决策窗口关闭。
-  entry_conditions:
-  - actor.alive
-  - world.public_decision_open >= 1
+  entry_conditions: [actor.alive, world.public_decision_open >= 1]
   estimated_minutes: 90
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: repair_priority_today
-    parameters: {}
-  success_results:
-  - repair_priority_decided
-  failure_results:
-  - decision_failed
-  - interrupted
-  goal_tags:
-  - decision
-  - repair
-  - safety
-  drive_tags:
-  - purpose
+  success_results: [repair_priority_decided]
+  failure_results: [decision_failed, interrupted]
+  goal_tags: [decision, repair, safety]
+  drive_tags: [purpose]
+  binding: {action_id: repair_priority_today}
 - id: marsh_rest_today
   agent_label: 沼泽休养
-  summary: 沼泽休养
   description: 让居民和沼泽休养一天，接受潮门今天少一点维护。
   purpose: 每天只有一次公共决策；选完后今天的决策窗口关闭。
-  entry_conditions:
-  - actor.alive
-  - world.public_decision_open >= 1
+  inherit_action_conditions: true
   estimated_minutes: 60
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: marsh_rest_today
-    parameters: {}
-  success_results:
-  - marsh_rest_decided
-  failure_results:
-  - decision_failed
-  - interrupted
-  goal_tags:
-  - decision
-  - recovery
-  - public
-  drive_tags:
-  - belonging
-  - purpose
-
+  success_results: [marsh_rest_decided]
+  failure_results: [decision_failed, interrupted]
+  goal_tags: [decision, recovery, public]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: marsh_rest_today}
 - id: final_night_repair
   agent_label: 通宵抢修潮门
-  summary: 通宵抢修潮门
   description: 风暴前最后一夜，带人赶到闸室，同时补结构和临时支撑；会消耗所有人的精力。
   purpose: 把最后六小时押在潮门上，接受疲惫换防线。
-  entry_conditions:
-  - actor.alive
-  - world.storm_final_watch >= 1
-  - actor.need.hydration > 30
-  - actor.need.satiety > 30
+  entry_conditions: [actor.alive, world.storm_final_watch >= 1, actor.need.hydration > 30, actor.need.satiety > 30]
   estimated_minutes: 240
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: gatehouse
-  - type: action
-    action_id: final_night_repair
-    parameters: {}
-  success_results:
-  - final_repair_decided
-  failure_results:
-  - decision_failed
-  - interrupted
-  goal_tags:
-  - decision
-  - repair
-  - defense
-  - safety
-  drive_tags:
-  - purpose
+  success_results: [final_repair_decided]
+  failure_results: [decision_failed, interrupted]
+  goal_tags: [decision, repair, defense, safety]
+  drive_tags: [purpose]
+  binding: {action_id: final_night_repair, location: gatehouse, travel_action: travel_to}
 - id: evacuate_supplies
   agent_label: 撤走公共物资
-  summary: 撤走公共物资
   description: 风暴前最后一夜，把淡水、口粮和工具搬上高地，减少风暴潮损失。
   purpose: 潮门未必守得住，但家底可以先保住。
-  entry_conditions:
-  - actor.alive
-  - world.storm_final_watch >= 1
+  entry_conditions: [actor.alive, world.storm_final_watch >= 1]
   estimated_minutes: 120
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: commons_quay
-  - type: action
-    action_id: evacuate_supplies
-    parameters: {}
-  success_results:
-  - supplies_evacuated
-  failure_results:
-  - decision_failed
-  - interrupted
-  goal_tags:
-  - decision
-  - supply
-  - safety
-  drive_tags:
-  - belonging
+  success_results: [supplies_evacuated]
+  failure_results: [decision_failed, interrupted]
+  goal_tags: [decision, supply, safety]
+  drive_tags: [belonging]
+  binding: {action_id: evacuate_supplies, location: commons_quay, travel_action: travel_to}
 - id: shelter_residents
   agent_label: 让居民避风
-  summary: 让居民避风
   description: 风暴前最后一夜，把居民撤进灯笼巷，稳住人心；潮门只能靠现有结构硬扛。
   purpose: 先保人，再谈设施。
-  entry_conditions:
-  - actor.alive
-  - world.storm_final_watch >= 1
+  entry_conditions: [actor.alive, world.storm_final_watch >= 1]
   estimated_minutes: 150
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: travel_to
-    parameters:
-      location_id: lantern_row
-  - type: action
-    action_id: shelter_residents
-    parameters: {}
-  success_results:
-  - residents_sheltered
-  failure_results:
-  - decision_failed
-  - interrupted
-  goal_tags:
-  - decision
-  - social
-  - recovery
-  drive_tags:
-  - belonging
+  success_results: [residents_sheltered]
+  failure_results: [decision_failed, interrupted]
+  goal_tags: [decision, social, recovery]
+  drive_tags: [belonging]
+  binding: {action_id: shelter_residents, location: lantern_row, travel_action: travel_to}
 - id: rest_at_hearth
   agent_label: 休息一会儿
-  summary: 休息一会儿
   description: 在安全地点坐下休息，恢复精力。长时间的修复和赶路会消耗精力；精力见底时重活会被 Platform 隐藏。
   purpose: 先恢复精力，再决定今天还能做多少事。
-  entry_conditions:
-  - actor.alive
-  - location.safe
-  - actor.state.stamina < 70
+  entry_conditions: [actor.alive, location.safe, actor.state.stamina < 70]
   estimated_minutes: 60
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: rest_at_hearth
-    parameters: {}
-  success_results:
-  - rested
-  failure_results:
-  - rest_failed
-  - interrupted
-  goal_tags:
-  - recovery
-  drive_tags:
-  - belonging
-  - purpose
+  success_results: [rested]
+  failure_results: [rest_failed, interrupted]
+  goal_tags: [recovery]
+  drive_tags: [belonging, purpose]
+  binding: {action_id: rest_at_hearth}
 - id: allocate_emergency_stock_defense
   agent_label: 把应急淡水拨给抢修队
-  summary: 把应急淡水拨给抢修队
   description: 本批淡水全部拨给抢修队。支撑加固完成，居民补给延后。
-  entry_conditions:
-  - location.tag.public
-  - world.supply_consultation == 1
-  - world.supply_minutes > 0
-  - world.emergency_stock >= 4
-  - world.supply_relief_due == 0
+  entry_conditions: [location.tag.public, world.supply_consultation == 1, world.supply_minutes > 0, world.emergency_stock >= 4, world.supply_relief_due
+      == 0]
   estimated_minutes: 20
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: allocate_emergency_stock_defense
-    parameters: {}
-  success_results:
-  - supply_reserved
-  failure_results:
-  - supply_window_closed
-  goal_tags:
-  - allocation
-  - governance
-  drive_tags:
-  - safety
-  - purpose
-  - belonging
+  success_results: [supply_reserved]
+  failure_results: [supply_window_closed]
+  goal_tags: [allocation, governance]
+  drive_tags: [safety, purpose, belonging]
+  binding: {action_id: allocate_emergency_stock_defense}
 - id: allocate_emergency_stock_relief
   agent_label: 把应急淡水分给居民
-  summary: 把应急淡水分给居民
   description: 本批淡水全部拨给缺水住户，潮门失去一次加固机会。
-  entry_conditions:
-  - location.tag.public
-  - world.supply_consultation == 1
-  - world.supply_minutes > 0
-  - world.emergency_stock >= 4
+  entry_conditions: [location.tag.public, world.supply_consultation == 1, world.supply_minutes > 0, world.emergency_stock >= 4]
   estimated_minutes: 20
   cooldown_minutes: 0
-  nodes:
-  - type: action
-    action_id: allocate_emergency_stock_relief
-    parameters: {}
-  success_results:
-  - supply_shared
-  failure_results:
-  - supply_window_closed
-  goal_tags:
-  - allocation
-  - governance
-  drive_tags:
-  - safety
-  - purpose
-  - belonging
+  success_results: [supply_shared]
+  failure_results: [supply_window_closed]
+  goal_tags: [allocation, governance]
+  drive_tags: [safety, purpose, belonging]
+  binding: {action_id: allocate_emergency_stock_relief}

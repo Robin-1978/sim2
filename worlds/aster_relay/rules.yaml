@@ -34,8 +34,6 @@ minute_effects:
 resource_entity_types:
 - resource
 - material
-resource_property_projections:
-  energy_reserve: energy_reserve
 world_rules:
 - id: relay_stability_review
   condition: world.relay_stability >= 0.55

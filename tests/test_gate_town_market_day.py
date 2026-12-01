@@ -400,7 +400,7 @@ def test_freight_work_shows_cargo_and_stage_after_reopen(town):
         if platform.store.repositories.entities.get_agent(actor)["initial_state"]["active_action"] == "freight_load":
             break
         platform.step()
-    expected = "给炊坊载两袋谷 · 预留一笔运单"
+    expected = "给炊坊运谷 · 预留一笔运单"
     with closing(ControlService(platform.store.db_path)) as reopened:
         view = reopened.player_view(PLAYER)
         neighbor = next(p for p in view["nearby_participants"] if p["id"] == actor)

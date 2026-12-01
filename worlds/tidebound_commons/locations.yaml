@@ -59,39 +59,44 @@ resources:
 - id: fresh_water
   type: resource
   name: 淡水洼地
-  location_id: marsh_edge
-  initial_state: {location_id: marsh_edge, quantity: 24}
+  at: marsh_edge
+  initial_state: {quantity: 24}
+  limits: {max: 30, min: 0}
 - id: shellfish
   type: resource
   name: 贝类滩
-  location_id: marsh_edge
-  initial_state: {location_id: marsh_edge, quantity: 28}
+  at: marsh_edge
+  initial_state: {quantity: 28}
+  limits: {max: 36, min: 0}
 - id: driftwood
   type: resource
   name: 浮木滩
-  location_id: commons_quay
-  initial_state: {location_id: commons_quay, quantity: 20}
+  at: commons_quay
+  initial_state: {quantity: 20}
+  limits: {max: 60, min: 0}
 - id: marsh_reed
   type: resource
   name: 芦苇丛
-  location_id: marsh_edge
-  initial_state: {location_id: marsh_edge, quantity: 20}
+  at: marsh_edge
+  initial_state: {quantity: 20}
+  limits: {max: 30, min: 0}
 - id: commons_tool_rack
   type: resource
   name: 公共工具架
-  location_id: gatehouse
-  initial_state: {location_id: gatehouse, quantity: 2}
+  at: gatehouse
+  initial_state: {quantity: 2}
   facility:
     order: 4
     properties:
     - {key: commons_tool_kits, label: 库存}
+  limits: {max: 3, min: 0}
 - id: emergency_water_cache
   name: 应急淡水桶
-  location_id: commons_quay
-  initial_state: {location_id: commons_quay, quantity: 0}
+  at: commons_quay
+  initial_state: {quantity: 0}
   tags: [emergency_stock]
 - id: relief_water_cache
   name: 居民配给桶
-  location_id: commons_quay
-  initial_state: {location_id: commons_quay, quantity: 0}
+  at: commons_quay
+  initial_state: {quantity: 0}
   tags: [relief_stock]

@@ -492,20 +492,100 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
     }
 
 
-def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
+def _load_package_document(config_dir: Path, name: str, default: Any) -> Any:
     path = config_dir / name
-    body = (read_package_yaml(path) or default) if path.exists() else default
+    body = read_package_yaml(path) if path.is_file() else None
+    if body is None:
+        body = default
+    if isinstance(default, dict) and not isinstance(body, dict):
+        raise ContentError(f"{name} must contain an object")
     if name in TARGETS:
-        manifest = load_yaml(config_dir, "manifest.yaml", {})
+        manifest = _load_package_document(config_dir, "manifest.yaml", {})
         has_sources = isinstance(body, dict) and (
-            "includes" in body or "families" in body or "tables" in body or name == "actions.yaml" and ("action_defaults" in body or "variant_includes" in body or "common_actions" in body)
-            or name == "rules.yaml" and "placements" in body
+            bool(body.keys() & {"includes", "families", "tables", "behavior_defaults"})
+            or name == "actions.yaml" and bool(body.keys() & {"action_defaults", "variant_includes", "common_actions"})
+            or name == "rules.yaml" and bool(body.keys() & {"placements", "catalog_tables"})
         )
         if isinstance(manifest, dict) and ("content" in manifest or has_sources):
             if not isinstance(body, dict):
                 raise ContentError(f"{name} must contain an object")
             return expand_content(config_dir, name, dict(body), manifest)
     return body
+
+
+def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
+    body = _load_package_document(config_dir, name, default)
+    if name == "setting.yaml" and isinstance(body, dict):
+        body.pop("shared_result_labels", None)
+    if name in {"locations.yaml", "rules.yaml", "world_state.yaml"} and isinstance(body, dict):
+        locations = body if name == "locations.yaml" else _load_package_document(config_dir, "locations.yaml", {})
+        if isinstance(locations, dict):
+            resources = locations.get("resources", [])
+            if isinstance(resources, list):
+                for resource in resources:
+                    if isinstance(resource, dict) and resource.keys() & {"at", "project", "limits"}:
+                        _expand_resource_fields(body, name, resource)
+    if name == "agents.yaml" and isinstance(body, dict) and "agent_defaults" in body:
+        defaults = body.pop("agent_defaults")
+        if not isinstance(defaults, dict) or set(defaults) - {"routine_bt_id", "initial_bt_ids"}:
+            raise ContentError("agents.yaml agent_defaults supports routine_bt_id and initial_bt_ids")
+        grants = defaults.get("initial_bt_ids", [])
+        if not isinstance(grants, list) or any(not isinstance(grant, str) or not grant for grant in grants):
+            raise ContentError("agents.yaml agent_defaults.initial_bt_ids must be a list of IDs")
+        agents = body.get("agents", [])
+        if not isinstance(agents, list):
+            raise ContentError("agents.yaml agents must be a list")
+        for agent in agents:
+            if not isinstance(agent, dict) or not isinstance(agent.get("initial_bt_ids", []), list) or any(
+                not isinstance(grant, str) for grant in agent.get("initial_bt_ids", [])
+            ):
+                raise ContentError("agents.yaml requires agent mappings with an optional list of initial_bt_ids")
+            if "routine_bt_id" in defaults:
+                agent.setdefault("routine_bt_id", defaults["routine_bt_id"])
+            if grants:
+                agent["initial_bt_ids"] = list(dict.fromkeys([*agent.get("initial_bt_ids", []), *grants]))
+    return body
+
+
+def _expand_resource_fields(body: dict, name: str, resource: dict) -> None:
+    ref = resource.get("id")
+    project = resource.get("project", False)
+    limits = resource.get("limits")
+    if not isinstance(ref, str) or type(project) is not bool or ("limits" in resource and not isinstance(limits, dict)):
+        raise ContentError("resources: project must be boolean and limits must be a mapping on a named resource")
+    if name == "locations.yaml":
+        resource.pop("project", None)
+        resource.pop("limits", None)
+        if "at" in resource:
+            at = resource.pop("at")
+            state = resource.setdefault("initial_state", {})
+            if not isinstance(at, str) or not at or not isinstance(state, dict) or "location_id" in resource or "location_id" in state:
+                raise ContentError(f"resource {ref}: at must be the only location declaration")
+            resource["location_id"] = state["location_id"] = at
+        return
+    if name == "rules.yaml":
+        if limits is not None:
+            _declare_resource_field(body.setdefault("resource_caps", {}), ref, limits, "resource_caps")
+        if project:
+            _declare_resource_field(body.setdefault("resource_property_projections", {}), ref, ref, "resource_property_projections")
+    elif project:
+        state = resource.get("initial_state", {})
+        if not isinstance(state, dict):
+            raise ContentError(f"resource {ref}: initial_state must be a mapping")
+        amount = resource.get("amount", state.get("quantity", state.get("amount")))
+        if type(amount) not in (int, float):
+            raise ContentError(f"resource {ref}: project requires an initial numeric amount")
+        world_state = body.setdefault("world_state", {})
+        if not isinstance(world_state, dict):
+            raise ContentError("world_state.yaml world_state must be a mapping")
+        properties = world_state.setdefault("properties", {})
+        _declare_resource_field(properties, ref, amount, "world_state.properties")
+
+
+def _declare_resource_field(fields: dict, ref: str, value: Any, field: str) -> None:
+    if not isinstance(fields, dict) or ref in fields:
+        raise ContentError(f"resource {ref}: {field} must have one declaration")
+    fields[ref] = value
 
 
 def package_offer_sources(config_dir: Path) -> dict:
@@ -515,6 +595,22 @@ def package_offer_sources(config_dir: Path) -> dict:
     sources = load_yaml(config_dir, filename, {})
     return {"offers": sources.get("offers", []), "travel_action": sources.get("travel_action"),
             "bt_templates": load_yaml(config_dir, "behavior_trees.yaml", {}).get("templates", [])}
+
+
+def _inherit_binding_conditions(item: dict, actions: dict) -> dict:
+    if "inherit_action_conditions" not in item:
+        return item
+    item = dict(item)
+    inherit = item.pop("inherit_action_conditions")
+    if not isinstance(inherit, bool):
+        raise ValueError("inherit_action_conditions must be boolean")
+    if inherit:
+        binding = item["binding"]
+        arguments = binding.get("parameters") or {}
+        action = bind_action_kind(actions[binding["action_id"]], arguments)
+        conditions = departure_conditions(action.get("preconditions", []), binding.get("location"), arguments)
+        item["entry_conditions"] = [*(item.get("entry_conditions") or []), *conditions]
+    return item
 
 
 def _package_behavior_definitions(
@@ -529,14 +625,13 @@ def _package_behavior_definitions(
             issues.append(f"{filename} must contain an object")
             continue
         trees = body.get("behavior_trees", [])
-        if isinstance(trees, list):
-            result.extend(trees)
-        else:
+        if not isinstance(trees, list):
             issues.append(f"{filename}.behavior_trees must be a list")
+            trees = []
         bindings = body.get("behavior_bindings", [])
         if not isinstance(bindings, list):
             issues.append(f"{filename}.behavior_bindings must be a list")
-            continue
+            bindings = []
         travel_action = body.get("binding_travel_action")
         for entry in bindings:
             if (not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]
@@ -554,24 +649,13 @@ def _package_behavior_definitions(
                 binding["parameters"] = parameters
             if (location := item.pop("at", None)):
                 binding.update(location=location, travel_action=travel_action)
-            inherit = item.pop("inherit_action_conditions", False)
-            if not isinstance(inherit, bool):
-                issues.append(f"{filename} binding {item['id']} inherit_action_conditions must be boolean")
-                continue
-            if inherit:
-                try:
-                    arguments = binding.get("parameters") or {}
-                    action = bind_action_kind(actions[binding["action_id"]], arguments)
-                    inherited = departure_conditions(action.get("preconditions", []), location, arguments)
-                except (ValueError, KeyError) as error:
-                    issues.append(f"{filename} binding {item['id']}: {error}")
-                    continue
-                item["entry_conditions"] = [
-                    *(item.get("entry_conditions") or []),
-                    *inherited,
-                ]
             item["binding"] = binding
-            result.append(item)
+            trees.append(item)
+        for item in trees:
+            try:
+                result.append(_inherit_binding_conditions(item, actions) if isinstance(item, dict) else item)
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                issues.append(f"{filename} behavior {item.get('id')}: {error}")
     if not legacy_only and (sources := package_offer_sources(config_dir)):
         try:
             locations = {item["id"] for item in load_yaml(config_dir, "locations.yaml", {}).get("locations", [])}
@@ -748,7 +832,11 @@ def validate_config(config_dir: Path) -> dict[str, Any]:
     try:
         return _validate_config(config_dir)
     except ContentError as exc:
-        return {"valid": False, "errors": [str(exc)], "manifest": load_yaml(config_dir, "manifest.yaml", {})}
+        try:
+            manifest = load_yaml(config_dir, "manifest.yaml", {})
+        except ContentError:
+            manifest = {}
+        return {"valid": False, "errors": [str(exc)], "manifest": manifest}
 
 
 def _validate_config(config_dir: Path) -> dict[str, Any]:

@@ -298,148 +298,113 @@ resources:
 - id: wood
   type: resource
   name: 风蚀林木料
-  location_id: windworn_woods
-  initial_state:
-    location_id: windworn_woods
-    quantity: 40
+  at: windworn_woods
+  initial_state: {quantity: 40}
 - id: fiber
   type: resource
   name: 风蚀林纤维
-  location_id: windworn_woods
-  initial_state:
-    location_id: windworn_woods
-    quantity: 32
+  at: windworn_woods
+  initial_state: {quantity: 32}
 - id: berries
   type: resource
   name: 风蚀林浆果
-  location_id: windworn_woods
-  initial_state:
-    location_id: windworn_woods
-    quantity: 22
+  at: windworn_woods
+  initial_state: {quantity: 22}
 - id: stone
   type: resource
   name: 碎盐滩石料
-  location_id: saltbreak_flats
-  initial_state:
-    location_id: saltbreak_flats
-    quantity: 36
+  at: saltbreak_flats
+  initial_state: {quantity: 36}
 - id: clay
   type: resource
   name: 碎盐滩陶土
-  location_id: saltbreak_flats
-  initial_state:
-    location_id: saltbreak_flats
-    quantity: 28
+  at: saltbreak_flats
+  initial_state: {quantity: 28}
 - id: glass_sand
   type: resource
   name: 碎盐滩玻璃砂
-  location_id: saltbreak_flats
-  initial_state:
-    location_id: saltbreak_flats
-    quantity: 20
+  at: saltbreak_flats
+  initial_state: {quantity: 20}
 - id: salt
   type: resource
   name: 碎盐滩盐
-  location_id: saltbreak_flats
-  initial_state:
-    location_id: saltbreak_flats
-    quantity: 28
+  at: saltbreak_flats
+  initial_state: {quantity: 28}
 - id: oil
   type: resource
   name: 旧灯塔灯油
-  location_id: old_lighthouse
-  initial_state:
-    location_id: old_lighthouse
-    quantity: 14
+  at: old_lighthouse
+  initial_state: {quantity: 14}
 - id: lens
   type: resource
   name: 旧灯塔透镜
-  location_id: old_lighthouse
-  initial_state:
-    location_id: old_lighthouse
-    quantity: 4
+  at: old_lighthouse
+  initial_state: {quantity: 4}
 - id: copper_ore
   type: resource
   name: 铜潮谷铜矿
-  location_id: copper_tide
-  initial_state:
-    location_id: copper_tide
-    quantity: 26
+  at: copper_tide
+  initial_state: {quantity: 26}
 - id: coal
   type: resource
   name: 铜潮谷煤层
-  location_id: copper_tide
-  initial_state:
-    location_id: copper_tide
-    quantity: 34
+  at: copper_tide
+  initial_state: {quantity: 34}
 - id: herb
   type: resource
   name: 雨背崖药草
-  location_id: rainshade_cliff
-  initial_state:
-    location_id: rainshade_cliff
-    quantity: 26
+  at: rainshade_cliff
+  initial_state: {quantity: 26}
 - id: mushroom
   type: resource
   name: 雨背崖蘑菇
-  location_id: rainshade_cliff
-  initial_state:
-    location_id: rainshade_cliff
-    quantity: 20
+  at: rainshade_cliff
+  initial_state: {quantity: 20}
 - id: bone
   type: resource
   name: 浮鲸墓场兽骨
-  location_id: whalefall_reach
-  initial_state:
-    location_id: whalefall_reach
-    quantity: 16
+  at: whalefall_reach
+  initial_state: {quantity: 16}
 - id: amber
   type: resource
   name: 浮鲸墓场琥珀
-  location_id: whalefall_reach
-  initial_state:
-    location_id: whalefall_reach
-    quantity: 9
+  at: whalefall_reach
+  initial_state: {quantity: 9}
 - id: crystal
   type: resource
   name: 雷云工坊晶石
-  location_id: thunderhead_works
-  initial_state:
-    location_id: thunderhead_works
-    quantity: 11
+  at: thunderhead_works
+  initial_state: {quantity: 11}
 - id: relic
   type: resource
   name: 雷云工坊遗物
-  location_id: thunderhead_works
-  initial_state:
-    location_id: thunderhead_works
-    quantity: 5
+  at: thunderhead_works
+  initial_state: {quantity: 5}
 - id: ration
   type: resource
   name: 灯岬口粮
-  location_id: lantern_cape
-  initial_state:
-    location_id: lantern_cape
-    quantity: 6
+  at: lantern_cape
+  initial_state: {quantity: 6}
+  project: true
 - id: water
   type: resource
   name: 灯岬蓄水
-  location_id: lantern_cape
-  initial_state:
-    location_id: lantern_cape
-    quantity: 10
+  at: lantern_cape
+  initial_state: {quantity: 10}
+  project: true
 - id: camp_herbs
   type: resource
   name: 风脊号药园
-  location_id: lantern_cape
-  initial_state: {location_id: lantern_cape, quantity: 0}
+  at: lantern_cape
+  initial_state: {quantity: 0}
+  project: true
 - id: emergency_copper_cache
   name: 应急铜料箱
-  location_id: lantern_cape
-  initial_state: {location_id: lantern_cape, quantity: 0}
+  at: lantern_cape
+  initial_state: {quantity: 0}
   tags: [emergency_stock]
 - id: outpost_copper_cache
   name: 断桥配给铜料箱
-  location_id: broken_span
-  initial_state: {location_id: broken_span, quantity: 0}
+  at: broken_span
+  initial_state: {quantity: 0}
   tags: [relief_stock]

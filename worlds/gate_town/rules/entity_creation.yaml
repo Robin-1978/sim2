@@ -1,0 +1,46 @@
+# God 创建实体后按条件登记以下交互。
+entity_intents:
+  visit_public_place:
+    entity_types: [location]
+    automatic: true
+    exclude: {public: false, hidden: true}
+    grant_from: travel
+    offer:
+      id: visit_${entity_id}
+      label: 前往${entity_name}
+      bt: common.act
+      args: {operation: {action: travel_to, params: {location_id: '${entity_id}'}}}
+  inspect_public_item:
+    entity_types: [material, object, resource]
+    automatic: true
+    exclude: {hidden: true, public: false}
+    requires_args: [location_id]
+    grant_from: travel
+    travel_action: travel_to
+    offer:
+      id: inspect_${entity_id}
+      label: 查看${entity_name}
+      bt: common.go_and_act
+      args:
+        destination: ${location_id}
+        operation: {action: inspect_stock, params: {kind: inspect_entity, object_id: '${entity_id}', location_id: '${location_id}'}}
+  use_provision:
+    auto_when: {edible: true}
+    exclude: {hidden: true, public: false}
+    entity_types: [material, object, resource]
+    grant_from: eat
+    offer:
+      id: eat_${entity_id}
+      label: 食用${entity_name}
+      bt: common.act
+      inherit_action_conditions: true
+      args: {operation: {action: use_item, params: {kind: '${entity_id}'}}}
+    settlement:
+      port: operation
+      terms:
+        description: 食用一份${entity_name}
+        requires: ['actor.inventory.${entity_id} >= 1', 'actor.need.satiety < 60']
+        reserve: {'${entity_id}': 1}
+        minutes: 3
+        effects: [{type: need_delta, need: satiety, delta: 20}]
+        result: provision_eaten

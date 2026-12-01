@@ -1,7 +1,7 @@
 import { activateInstance, control, enterPlayer, loadInstances, loadPlayerEntry, loadPlayerView, parseBundle, publishWorld, refreshConsoleInstances, refreshRuntime, runConsole, sendDialogue, sendPlayerDialogue, startRuntime, submitPlayerTrade, updateOriginPreview } from "./admin_actions.js";
 import { request, startStream, write } from "./admin_api.js";
 import { $, make, openOperatorDialog, operatorAction, readHandoff, readStoredOperatorToken, rememberOperatorToken, resolveView, setConsoleResult, setOperatorState, setPlayerResult, showNotice, state, storageWritable, unlockOperator } from "./admin_core.js";
-import { buildWorldFromBrief, compileDraft, confirmDraftReplace, copyTemplateFromPackage, createNewInstance, defaultTemplate, exportDraft, fillPublishDefaults, gotoAuthoring, loadPackageCatalog, openPackage, openStartTools, parseDraft, renderDiagnostics, renderSchema, setDraft, setEditorMode, smokeDraft, switchView } from "./admin_editor.js";
+import { buildWorldFromBrief, compileDraft, confirmDraftReplace, copyTemplateFromPackage, createNewInstance, defaultTemplate, editPackageSourceFile, exportDraft, fillPublishDefaults, gotoAuthoring, loadPackageCatalog, openPackage, openStartTools, parseDraft, renderDiagnostics, renderSchema, setDraft, setEditorMode, showPackageSourceFile, smokeDraft, switchView } from "./admin_editor.js";
 import { renderNpcDecisions, renderNpcDialogue, renderPlayerTrades } from "./admin_render.js";
 
 
@@ -68,6 +68,9 @@ export async function init() {
     $("format-draft").addEventListener("click", () => { const parsed = parseDraft(); if (!parsed.error) setDraft(parsed.value); else renderDiagnostics({ status: "rejected", errors: [parsed.error] }); });
     $("guided-mode").addEventListener("click", () => setEditorMode("guided"));
     $("raw-mode").addEventListener("click", () => setEditorMode("raw"));
+    $("source-mode").addEventListener("click", () => setEditorMode("source"));
+    $("package-source-file").addEventListener("change", showPackageSourceFile);
+    $("package-source-text").addEventListener("input", editPackageSourceFile);
     $("start-copy").addEventListener("click", operatorAction(copyTemplateFromPackage));
     document.querySelector(".write-more > summary")?.addEventListener("click", () => { loadPackageCatalog(); });
     $("start-strip-open").addEventListener("click", openStartTools);
