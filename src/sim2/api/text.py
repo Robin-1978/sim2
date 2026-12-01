@@ -169,10 +169,13 @@ class TextWorldSession:
                 raise ValueError("do <number|behavior_ref> [key=value ...]")
             view = self._player_view()
             action = self._select_action(view.get("actions") or [], args[0])
-            parameters = dict(action.get("parameters") or {})
+            bound = action.get("parameters")
+            parameters = dict(bound) if isinstance(bound, dict) else {}
             parameters.update(_assignments(args[1:]))
             title = action.get("choice") or action.get("name") or action.get("ref")
-            return self._submit(action.get("ref") or "", action.get("target") or {}, parameters, f"Player selected {title} from the text client.")
+            target = action.get("target")
+            return self._submit(action.get("ref") or "", target if isinstance(target, dict) else {}, parameters,
+                                f"Player selected {title} from the text client.")
         if command == "go":
             self._require_player()
             if not args:

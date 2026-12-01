@@ -14,6 +14,7 @@ from sim2.agents.tool_executor import AgentToolExecutor
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
+from sim2.api.text import TextWorldSession
 from sim2.bootstrap.service import create_instance, validate_config
 from sim2.intents.models import BehaviorIntent
 from sim2.llm.config import ProviderConfig
@@ -75,6 +76,18 @@ def finish(service: ControlService, actor: str = PLAYER, *, maximum: int = 150) 
         service.platform.step()
         assert cash_total(service) == 20000
     pytest.fail(f"{actor} is still working after {maximum} minutes")
+
+
+def test_text_client_completes_the_first_stone_bay_order(town):
+    session = TextWorldSession(town.platform, player_id=PLAYER)
+    actions = town.player_view(PLAYER)["actions"]
+    number = next(i for i, action in enumerate(actions, 1) if action["ref"] == "behavior:start_freight")
+    assert session.execute(f"do {number}").startswith("status=accepted")
+    session.execute("wait 46")
+    status = session.execute("status")
+    assert "石湾站" in status and "coin x700" in status
+    receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.ore_delivered"])
+    assert receipt["paid"] == 260 and receipt["actor_id"] == PLAYER
 
 
 def test_gate_town_is_a_bundled_world_with_all_starting_choices(town: ControlService) -> None:
