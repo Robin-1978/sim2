@@ -257,6 +257,11 @@ class _TemplateChecks:
             for location_id in scene_art:
                 if location_id not in self.location_ids:
                     errors.append(f"world.ui.scene_art references unknown location {location_id}")
+        portraits = ui.get("portrait_art") if isinstance(ui, dict) else None
+        if isinstance(portraits, dict):
+            for actor_id in portraits:
+                if actor_id not in self.agent_ids:
+                    errors.append(f"world.ui.portrait_art references unknown resident {actor_id}")
         if isinstance(ui, dict) and "portrait_slots" in ui:
             slots = ui["portrait_slots"]
             if not isinstance(slots, dict) or any(

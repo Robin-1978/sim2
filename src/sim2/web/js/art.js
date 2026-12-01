@@ -39,11 +39,16 @@ export function paintAvatar(root, person) {
     const identity = person?.id || person?.name || "?";
     const name = person?.name || identity;
     const source = artPath(person?.portrait);
-    const assigned = (state.world?.ui?.portrait_slots || state.view?.ui?.portrait_slots)?.[identity];
+    const ui = state.world?.ui;
+    const authored = artPath((ui?.portrait_art ?? state.view?.ui?.portrait_art)?.[identity]);
+    const defaults = ui?.portrait_defaults ?? state.view?.ui?.portrait_defaults;
+    const worldDefault = defaults?.length ? artPath(defaults[hashString(identity) % defaults.length]) : "";
+    const assigned = (ui?.portrait_slots ?? state.view?.ui?.portrait_slots)?.[identity];
     const slot = Number.isInteger(assigned) && assigned >= 0 && assigned < portraitCount
       ? assigned : hashString(identity) % portraitCount;
     const defaultPortrait = "/portrait-" + String(slot).padStart(2, "0") + ".webp";
-    const key = JSON.stringify([identity, name, source, defaultPortrait]);
+    const candidates = [...new Set([source, authored, worldDefault, defaultPortrait].filter(Boolean))];
+    const key = JSON.stringify([identity, name, candidates]);
     if (root.dataset.portraitKey === key) return root;
     root.dataset.portraitKey = key;
     root.classList.add("game-avatar");
@@ -54,10 +59,13 @@ export function paintAvatar(root, person) {
     image.hidden = true;
     image.addEventListener("load", () => { image.hidden = false; }, {once: true});
     root.append(image);
-    if (source) {
-      image.addEventListener("error", () => { image.src = defaultPortrait; }, {once: true});
-    }
-    image.src = source || defaultPortrait;
+    let index = 0;
+    image.addEventListener("error", () => {
+      index += 1;
+      if (index < candidates.length) image.src = candidates[index];
+      else image.remove();
+    });
+    image.src = candidates[index];
     return root;
 }
 

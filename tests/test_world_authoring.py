@@ -400,6 +400,13 @@ def test_portrait_settings_require_a_known_resident_slot_and_nonempty_style():
     ui["portrait_slots"] = {actor: 35}
     ui["portrait_style"] = "Japanese animation with two cel shadows."
     assert validate_world_template(template)["valid"]
+    for portraits in (["assets/cape.webp"], {"unknown": "assets/cape.webp"}):
+        ui["portrait_art"] = portraits
+        assert any("portrait_art" in msg for msg in validate_world_template(template)["errors"])
+    ui.pop("portrait_art")
+    ui["portrait_defaults"] = {actor: "assets/visitor.webp"}
+    assert any("portrait_defaults" in msg for msg in validate_world_template(template)["errors"])
+    ui.pop("portrait_defaults")
     for style in (False, "", "x" * 501):
         ui["portrait_style"] = style
         assert any("portrait_style" in msg for msg in validate_world_template(template)["errors"])

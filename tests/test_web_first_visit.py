@@ -1010,7 +1010,7 @@ def test_gate_town_map_labels_fit_on_resize_and_still_travel(tmp_path, browser):
             page.close()
 
 
-def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
+def test_world_and_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
     database = create_instance(WORLDS / "gate_town", "portraits", tmp_path)
     with closing(ControlService(database)) as service:
         service.enter_player("hero", "entrepreneur", "青禾")
@@ -1025,7 +1025,7 @@ def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
                 return image.evaluate("img => [new URL(img.src).pathname, img.naturalWidth, img.naturalHeight]")
 
             nearby = portrait("#scene-encounter .game-avatar")
-            assert nearby[0].startswith("/portrait-") and nearby[1:] == [448, 448]
+            assert nearby[0].startswith("/world-art/") and nearby[1:] == [448, 448]
             page.locator("#scene-encounter button").first.click()
             assert portrait("#character-avatar") == nearby
             for width in (1366, 390, 320):
@@ -1035,7 +1035,19 @@ def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
                 assert 70 <= face["width"] <= 112 and abs(face["width"] - face["height"]) <= 1
                 assert face["x"] + face["width"] < close["x"] and close["x"] + close["width"] <= width
             page.keyboard.press("Escape")
+            # A missing save-generated portrait falls back to the resident's authored face.
+            page.evaluate("""async () => {
+                const {paintAvatar} = await import('/js/art.js');
+                paintAvatar(document.querySelector('#summary-avatar'), {
+                    id: 'miner_guhe', portrait: '/world-art/' + '0'.repeat(64) + '.webp',
+                });
+            }""")
+            authored = page.evaluate("""async () => (await import('/js/core.js')).state.view.ui.portrait_art.miner_guhe""")
+            pw.expect(page.locator("#summary-avatar img")).to_have_attribute("src", authored)
+            page.reload()
             player = portrait("#summary-avatar")
+            world_defaults = page.evaluate("""async () => (await import('/js/core.js')).state.view.ui.portrait_defaults""")
+            assert player[0] in world_defaults and player[0] != nearby[0]
             page.locator("#scene-player-bag").click()
             assert portrait("#player-sheet-avatar") == player
             page.keyboard.press("Escape")
@@ -1055,6 +1067,12 @@ def test_default_portraits_follow_a_resident_and_the_player(tmp_path, browser):
                 paintAvatar(document.querySelector('#summary-avatar'), {...state.view.player, portrait: '/world-art/'+'0'.repeat(64)+'.webp'});
             }""")
             assert portrait("#summary-avatar") == player
+            page.route("**/world-art/*.webp", lambda request: request.fulfill(status=404))
+            page.evaluate("""async () => {
+                const {paintAvatar} = await import('/js/art.js');
+                paintAvatar(document.querySelector('#summary-avatar'), {id: 'miner_guhe'});
+            }""")
+            assert portrait("#summary-avatar") == ["/portrait-15.webp", 448, 448]
         finally:
             page.close()
 

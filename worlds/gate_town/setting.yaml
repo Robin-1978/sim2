@@ -12,11 +12,43 @@ calendar:
 world_clock: {start_day: 1, start_minute: 380, season: 渡口季}
 ui:
   portrait_style: >-
-    One original Japanese 2D anime life-sim portrait of an ordinary Chinese river-town resident.
-    Build the face around a specific everyday expression, with distinct anime eyes, a simple nose
-    and a clear hair silhouette. Use fine tapered lines, flat local colors and one or two crisp
-    cel shadows. Keep the whole hairstyle and shoulders inside the square on a simple two-tone
-    background. Express the job in a garment or small detail. Avoid realistic skin texture and hatching.
+    Paint the resident like a figure in the town's spring gouache illustrations. Use luminous
+    warm skin, tapered brown lines for expressive anime eyes, a single cool cel shadow along the
+    jaw, and matte brushstrokes on indigo cotton or unbleached linen. Distinguish age, face shape
+    and posture. Give each worker one characteristic garment detail. Frame head and shoulders
+    against plain warm ivory, with the full hair silhouette in the square.
+  portrait_art:
+    town_steward: assets/portrait-town_steward.webp
+    workshop_master: assets/portrait-workshop_master.webp
+    freight_broker: assets/portrait-freight_broker.webp
+    innkeeper: assets/portrait-innkeeper.webp
+    farmer_heting: assets/portrait-farmer_heting.webp
+    grower_xujie: assets/portrait-grower_xujie.webp
+    water_yequ: assets/portrait-water_yequ.webp
+    pump_sutao: assets/portrait-pump_sutao.webp
+    wood_wuzhi: assets/portrait-wood_wuzhi.webp
+    carrier_ruansheng: assets/portrait-carrier_ruansheng.webp
+    miner_guyan: assets/portrait-miner_guyan.webp
+    miner_guhe: assets/portrait-miner_guhe.webp
+    loader_shiqi: assets/portrait-loader_shiqi.webp
+    yard_yaoqi: assets/portrait-yard_yaoqi.webp
+    cook_xunlian: assets/portrait-cook_xunlian.webp
+    server_mizhao: assets/portrait-server_mizhao.webp
+    host_hefeng: assets/portrait-host_hefeng.webp
+    clerk_xuwen: assets/portrait-clerk_xuwen.webp
+    orderly_fenghe: assets/portrait-orderly_fenghe.webp
+    medic_qinyi: assets/portrait-medic_qinyi.webp
+    grocer_luxian: assets/portrait-grocer_luxian.webp
+    carpenter_songqiao: assets/portrait-carpenter_songqiao.webp
+    accountant_zhengluo: assets/portrait-accountant_zhengluo.webp
+    watch_shenmang: assets/portrait-watch_shenmang.webp
+    bank_broker_qiaosui: assets/portrait-bank_broker_qiaosui.webp
+    bay_broker_wenlu: assets/portrait-bay_broker_wenlu.webp
+  portrait_defaults:
+    - assets/portrait-visitor_mist.webp
+    - assets/portrait-visitor_clay.webp
+    - assets/portrait-visitor_reed.webp
+    - assets/portrait-visitor_dusk.webp
   portrait_slots:
     town_steward: 4
     workshop_master: 5

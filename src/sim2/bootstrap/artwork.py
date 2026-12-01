@@ -25,6 +25,14 @@ def artwork_paths(ui: Any) -> list[str]:
     if not isinstance(features, dict):
         raise ValueError("ui.feature_art must map scene highlight names to artwork paths")
     paths.extend(features.values())
+    portraits = ui.get("portrait_art", {})
+    if not isinstance(portraits, dict):
+        raise ValueError("ui.portrait_art must map resident IDs to artwork paths")
+    paths.extend(portraits.values())
+    defaults = ui.get("portrait_defaults", [])
+    if not isinstance(defaults, list):
+        raise ValueError("ui.portrait_defaults must be a list of artwork paths")
+    paths.extend(defaults)
     for name in paths:
         if not isinstance(name, str) or not _PATH.fullmatch(name):
             raise ValueError(f"artwork path must be a package-relative assets/*.webp file: {name!r}")
@@ -92,7 +100,9 @@ def resolved_setting_artwork(
     ui = dict(setting["ui"])
     if "cover_art" in ui:
         ui["cover_art"] = urls[ui["cover_art"]]
-    for key in ("scene_art", "feature_art"):
+    for key in ("scene_art", "feature_art", "portrait_art"):
         if key in ui:
             ui[key] = {item: urls[name] for item, name in ui[key].items()}
+    if "portrait_defaults" in ui:
+        ui["portrait_defaults"] = [urls[name] for name in ui["portrait_defaults"]]
     return {**setting, "ui": ui}, {digest: artwork[name] for name, digest in digests.items()}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from contextlib import closing
@@ -88,6 +89,15 @@ def test_gate_town_is_a_bundled_world_with_all_starting_choices(town: ControlSer
     slots = ui["portrait_slots"]
     assert set(slots) == {person["id"] for person in people if person["id"] != PLAYER}
     assert len(set(slots.values())) == len(slots)
+    portraits = ui["portrait_art"]
+    assert set(portraits) == set(slots)
+    assert len(set(portraits.values())) == len(slots)
+    defaults = ui["portrait_defaults"]
+    assert len(set(defaults)) == len(defaults) == 4
+    assert set(defaults).isdisjoint(portraits.values())
+    for actor_id, url in portraits.items():
+        authored = (WORLD / "assets" / f"portrait-{actor_id}.webp").read_bytes()
+        assert url == f"/world-art/{hashlib.sha256(authored).hexdigest()}.webp"
     assert ui["scene_art"]["gate_square"] == ui["cover_art"]
     assert ui["scene_art"]["gate_shop_plot"] != ui["feature_art"]["communal_table"]
     assert any(row["id"] == "gate_shop_plot" for row in view["map"]["nodes"])

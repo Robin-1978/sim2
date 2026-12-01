@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
 _WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
+_PORTRAIT_ROOT = _WEB_ROOT.parent / "assets" / "portraits"
 _ASSET_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -24,6 +26,10 @@ def web_asset(path: str) -> tuple[bytes, str] | None:
     name = "index.html" if path in {"", "/", "/index.html"} else path.removeprefix("/")
     if not name or name.startswith("/"):
         return None
+    # Keep the stable public URLs for saved and cached clients.
+    if re.fullmatch(r"portrait-[0-9]{2}\.webp", name):
+        portrait = _PORTRAIT_ROOT / name
+        return (portrait.read_bytes(), "image/webp") if portrait.is_file() else None
     candidate = (_WEB_ROOT / name).resolve()
     try:
         candidate.relative_to(_WEB_ROOT)

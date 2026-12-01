@@ -1,8 +1,8 @@
 world_id: gate_town
 name: 门下小镇
 order: 16
-config_version: gate-town-0.14.6
-upgrade_from: [gate-town-0.1, gate-town-0.2, gate-town-0.3, gate-town-0.4, gate-town-0.5, gate-town-0.6, gate-town-0.7, gate-town-0.8, gate-town-0.9, gate-town-0.9.1, gate-town-0.9.2, gate-town-0.10, gate-town-0.10.1, gate-town-0.11, gate-town-0.12, gate-town-0.12.1, gate-town-0.13, gate-town-0.13.1, gate-town-0.14, gate-town-0.14.1, gate-town-0.14.2, gate-town-0.14.3, gate-town-0.14.4, gate-town-0.14.5]
+config_version: gate-town-0.14.7
+upgrade_from: [gate-town-0.1, gate-town-0.2, gate-town-0.3, gate-town-0.4, gate-town-0.5, gate-town-0.6, gate-town-0.7, gate-town-0.8, gate-town-0.9, gate-town-0.9.1, gate-town-0.9.2, gate-town-0.10, gate-town-0.10.1, gate-town-0.11, gate-town-0.12, gate-town-0.12.1, gate-town-0.13, gate-town-0.13.1, gate-town-0.14, gate-town-0.14.1, gate-town-0.14.2, gate-town-0.14.3, gate-town-0.14.4, gate-town-0.14.5, gate-town-0.14.6]
 time_unit: minute
 start_world_minute: 0
 random_seed: 6141
@@ -32,3 +32,33 @@ files:
 - assets/shop-supper.webp
 - assets/north-shed.webp
 - assets/south-inn.webp
+- assets/portrait-town_steward.webp
+- assets/portrait-workshop_master.webp
+- assets/portrait-freight_broker.webp
+- assets/portrait-innkeeper.webp
+- assets/portrait-farmer_heting.webp
+- assets/portrait-grower_xujie.webp
+- assets/portrait-water_yequ.webp
+- assets/portrait-pump_sutao.webp
+- assets/portrait-wood_wuzhi.webp
+- assets/portrait-carrier_ruansheng.webp
+- assets/portrait-miner_guyan.webp
+- assets/portrait-miner_guhe.webp
+- assets/portrait-loader_shiqi.webp
+- assets/portrait-yard_yaoqi.webp
+- assets/portrait-cook_xunlian.webp
+- assets/portrait-server_mizhao.webp
+- assets/portrait-host_hefeng.webp
+- assets/portrait-clerk_xuwen.webp
+- assets/portrait-orderly_fenghe.webp
+- assets/portrait-medic_qinyi.webp
+- assets/portrait-grocer_luxian.webp
+- assets/portrait-carpenter_songqiao.webp
+- assets/portrait-accountant_zhengluo.webp
+- assets/portrait-watch_shenmang.webp
+- assets/portrait-bank_broker_qiaosui.webp
+- assets/portrait-bay_broker_wenlu.webp
+- assets/portrait-visitor_mist.webp
+- assets/portrait-visitor_clay.webp
+- assets/portrait-visitor_reed.webp
+- assets/portrait-visitor_dusk.webp

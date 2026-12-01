@@ -231,6 +231,15 @@ send a bearer token, or omit it for a local unauthenticated service. The
 support `quality` and WebP `output_compression` can receive those optional
 settings from the same file. Omit either option to use the provider's default.
 
+To give a starting resident an individual portrait, map their agent ID to a
+package-relative WebP in `ui.portrait_art` and list the file in `manifest.yaml`.
+For example, `portrait_art: {miner_guhe: assets/portrait-miner_guhe.webp}`
+assigns that portrait to Gu He. The image travels with the save and its snapshots.
+Use `ui.portrait_defaults` for a list of visitor portraits that also ship with
+the world. The client prefers a save-generated or individually authored face.
+It assigns a visitor portrait by identity when available, with the shared
+portrait slot as the final fallback.
+
 World authors can set `ui.portrait_style` in `setting.yaml` to a string of
 1–500 characters. For a new NPC portrait the worker passes that direction
 to Story and prepends it to the individual brief sent to the image backend.

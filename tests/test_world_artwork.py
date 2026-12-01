@@ -41,6 +41,9 @@ def test_all_default_portraits_are_individually_served():
         assert validate_webp(path, image) == image
         digests.add(hashlib.sha256(image).digest())
     assert len(digests) == 36
+    assert web_asset("/portrait-town.svg") is None
+    assert web_asset("/portrait-town.webp") is None
+    assert web_asset("/portrait-36.webp") is None
 
 
 def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_path: Path, monkeypatch):
@@ -156,6 +159,9 @@ def test_world_serves_deduplicated_artwork_from_a_portable_snapshot(tmp_path: Pa
     copytree(WORLD, package)
     setting_path = package / "setting.yaml"
     setting = yaml.safe_load(setting_path.read_text())
+    actor = yaml.safe_load((package / "agents.yaml").read_text())["agents"][0]["id"]
+    setting["ui"]["portrait_art"] = {actor: CAPE}
+    setting["ui"]["portrait_defaults"] = [ART, CAPE]
     setting["ui"]["scene_art"]["windworn_woods"] = ART
     setting_path.write_text(yaml.safe_dump(setting, allow_unicode=True))
     artwork = (package / ART).read_bytes()
@@ -166,7 +172,8 @@ def test_world_serves_deduplicated_artwork_from_a_portable_snapshot(tmp_path: Pa
     with closing(ControlService(original)) as control:
         ui = control.world_info()["ui"]
         assert ui["cover_art"] == ui["scene_art"]["windworn_woods"] == f"/world-art/{digest}.webp"
-        assert ui["scene_art"]["lantern_cape"] != ui["cover_art"]
+        assert ui["portrait_art"][actor] == ui["scene_art"]["lantern_cape"] != ui["cover_art"]
+        assert ui["portrait_defaults"] == [ui["cover_art"], ui["portrait_art"][actor]]
         with control.platform.store.read_transaction() as conn:
             assert conn.execute("SELECT COUNT(*) FROM world_artwork").fetchone()[0] == 2
         control.snapshot(snapshot)
@@ -180,6 +187,7 @@ def test_world_serves_deduplicated_artwork_from_a_portable_snapshot(tmp_path: Pa
     try:
         with urlopen(base + "/api/v1/world") as response:
             view = json.loads(response.read())
+        assert view["ui"]["portrait_art"][actor] == ui["portrait_art"][actor]
         assert view["ui"]["cover_art"] == ui["cover_art"]
         with urlopen(base + ui["cover_art"]) as response:
             assert response.read() == artwork
