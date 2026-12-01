@@ -10,7 +10,7 @@ import yaml
 
 from ..world.action_variants import bind_action_kind
 from ..actions.conditions import ConditionEngine
-from ..behavior.bindings import expand_behavior_binding
+from ..behavior.bindings import departure_conditions, expand_behavior_binding
 from ..behavior.controllers import routine_error
 from ..evolution.config import normalize_evolution_config
 from ..persistence.store import WorldStore, config_hash
@@ -531,11 +531,9 @@ def _package_behavior_definitions(
                 except (ValueError, KeyError) as error:
                     issues.append(f"{filename} binding {item['id']}: {error}")
                     continue
-                # Travel supplies this check at the destination. Every other
-                # admission predicate also governs whether to offer the trip.
-                destination = f"actor.state.location_id == '{location}'" if location else None
-                item["entry_conditions"] = list(item.get("entry_conditions") or []) + [
-                    check for check in action.get("preconditions", []) if check != destination
+                item["entry_conditions"] = [
+                    *(item.get("entry_conditions") or []),
+                    *departure_conditions(action.get("preconditions", []), location),
                 ]
             item["binding"] = binding
             result.append(item)

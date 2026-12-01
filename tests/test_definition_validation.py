@@ -290,3 +290,47 @@ def test_registered_behavior_is_unlocked_and_assigned_to_each_named_character(tm
         )
     finally:
         platform.close()
+
+
+@pytest.mark.parametrize("invalid", ["context.price", "30", False, 0, -1, float("nan"), [30]])
+def test_invalid_reservation_never_turns_into_free_work(invalid):
+    from sim2.actions.resources import ResourceLedger
+
+    action = {"costs": {"reserve": {"grain": 1, "coin": invalid}}, "duration": {"minutes": 1}}
+    _, errors = compile_definition_shape("action", "paid_job", action)
+    assert any("costs.reserve.coin" in error for error in errors)
+    actor = {"inventory": {"coin": 50, "grain": 1}}
+    for commit in (False, True):
+        accepted, _, held = ResourceLedger(None).reserve(actor, action, {}, commit=commit)
+        assert not accepted and held == []
+        assert actor["inventory"] == {"coin": 50, "grain": 1}
+
+
+def test_one_reservation_checks_combined_claims_on_the_same_world_stock(tmp_path):
+    from sim2.actions.resources import ResourceLedger
+
+    platform = Platform(create_instance(WORLD, "shared-stock-cost", tmp_path))
+    try:
+        ledger = ResourceLedger(platform.store)
+        stock = "cistern_water"
+        before = ledger._world_resource(stock)["amount"]
+        agent = platform.store.repositories.entities.get_agent("mei_lan")
+        action = {"costs": {"reserve": {"resource_parameter": "source", "resource_amount": before, stock: 1}}}
+        for commit in (False, True):
+            ok, _, holds = ledger.reserve(agent, action, {"source": stock}, commit=commit)
+            assert not ok and holds == [] and ledger._world_resource(stock)["amount"] == before
+    finally:
+        platform.close()
+
+
+def test_world_package_rejects_the_same_malformed_cost_as_a_model_proposal():
+    from sim2.bootstrap.service import world_package_template
+    from sim2.bootstrap.template_validation import validate_world_template
+
+    template = world_package_template(WORLD, include_artwork=False)
+    action = template["actions"][0]
+    action["costs"]["reserve"]["coin"] = "context.price"
+    _, proposal_errors = compile_definition_shape("action", action["id"], action)
+    package_errors = validate_world_template(template)["errors"]
+    assert any("costs.reserve.coin requires a positive quantity" in error for error in proposal_errors)
+    assert any("costs.reserve.coin requires a positive quantity" in error for error in package_errors)

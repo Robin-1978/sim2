@@ -1431,12 +1431,7 @@ behavior_bindings:
   version: 1
   agent_label: 北棚买四份矿 · 160 分
   summary: 北棚买四份矿 · 160 分
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.coin >= 160
-  - world.shed_ore >= 4
-  - actor.inventory.ore <= 4
+  inherit_action_conditions: true
   at: north_shed
   cooldown_minutes: 0
   goal_tags:
@@ -1445,13 +1440,7 @@ behavior_bindings:
   version: 1
   agent_label: 送到石湾，收首车货款
   summary: 送到石湾，收首车货款
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.ore >= 4
-  - world.first_freight == 0
-  - world.opening_ore_funds >= 260
-  - world.bay_ore <= 20
+  inherit_action_conditions: true
   at: stone_bay
   cooldown_minutes: 0
   goal_tags:
@@ -1460,14 +1449,7 @@ behavior_bindings:
   version: 1
   agent_label: 把这车矿卖到石湾
   summary: 把这车矿卖到石湾
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.ore >= 4
-  - world.bay_cash >= 260
-  - world.bay_ore < 8 or world.bay_cash >= 360
-  - world.bay_ore <= 20
-  - world.first_freight == 1
+  inherit_action_conditions: true
   at: stone_bay
   cooldown_minutes: 0
   goal_tags:
@@ -2348,19 +2330,7 @@ behavior_bindings:
   version: 1
   agent_label: 代管北棚整车矿单
   summary: 代管北棚整车矿单
-  entry_conditions:
-  - actor.alive
-  - (actor.state.profession == 'carrier' or actor.state.profession == 'broker')
-  - world.haul_managed == 1
-  - world.holding_freight_cash >= 445
-  - world.bay_cash >= 520
-  - world.bay_ore < 8 or world.bay_cash >= 620
-  - world.bay_ore <= 16
-  - world.shed_ore >= 8
-  - world.freight_slots >= 1
-  - actor.inventory.wholesale_ore == 0
-  - actor.need.hydration >= 40
-  - actor.need.satiety >= 40
+  inherit_action_conditions: true
   at: north_shed
   action: haul_load
   cooldown_minutes: 45
@@ -2370,14 +2340,7 @@ behavior_bindings:
   version: 1
   agent_label: 把已锁款的矿送到石湾
   summary: 把已锁款的矿送到石湾
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.wholesale_ore >= 8
-  - world.haul_buyer_escrow >= 520
-  - world.haul_pay_escrow >= 100
-  - world.haul_cost_escrow >= 345
-  - world.bay_ore <= 16
-  - world.wages_dispute != 2
+  inherit_action_conditions: true
   at: stone_bay
   action: haul_receive
   cooldown_minutes: 0
@@ -2387,22 +2350,14 @@ behavior_bindings:
   version: 1
   agent_label: 到石湾记录整车矿的拒收情况
   summary: 车夫需带着八份已锁矿料亲自到场。仓位仍不足时留下拒收凭证。
-  entry_conditions:
-  - actor.alive
-  - actor.inventory.wholesale_ore >= 8
-  - world.bay_ore > 16
-  - world.wages_dispute == 0
+  inherit_action_conditions: true
   at: stone_bay
   goal_tags: [trade]
 - id: approve_haul_refund
   version: 1
   agent_label: 退货并给车夫 30 分回程工钱
   summary: 车还在外面，可等石湾腾空，也可批准退货。回到北棚验收后再结工资和退款。
-  entry_conditions:
-  - actor.alive
-  - (actor.role == 'player' or actor.state.profession == 'steward')
-  - world.wages_dispute == 1
-  - world.haul_pay_escrow >= 100
+  inherit_action_conditions: true
   at: north_shed
   goal_tags: [decision]
 - id: open_credit
@@ -2429,12 +2384,7 @@ behavior_bindings:
   version: 1
   agent_label: 结清白砾担保的车货
   summary: 结清白砾担保的车货
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.credit_ore >= 4
-  - world.credit_buyer_escrow >= 260
-  - world.bay_ore <= 20
+  inherit_action_conditions: true
   at: stone_bay
   cooldown_minutes: 0
   goal_tags:
@@ -2443,12 +2393,7 @@ behavior_bindings:
   version: 1
   agent_label: 退回白砾担保的矿
   summary: 退回白砾担保的矿
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - actor.inventory.credit_ore >= 4
-  - world.credit_buyer_escrow >= 260
-  - world.shed_ore <= 36
+  inherit_action_conditions: true
   at: north_shed
   cooldown_minutes: 0
   goal_tags:
@@ -2476,35 +2421,20 @@ behavior_bindings:
 - id: forge_bay_tools
   version: 1
   agent_label: 把矿铸成渡口需要的修具
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'bay_broker'
-  - actor.state.stamina >= 35
-  - world.bay_tools <= 2 and world.bay_ore >= 4
-  - world.fuel_stock >= 2 and world.bay_cash >= 100
-  - world.reed_cash >= 270 and world.reed_tools <= 2
+  inherit_action_conditions: true
   at: stone_bay
   goal_tags: [work]
 - id: ship_bay_tools
   version: 1
   agent_label: 为芦岸打包两件已经预订的修具
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'bay_broker'
-  - actor.inventory.bay_tool_parcel == 0
-  - world.bay_tool_lot == 1 and world.bay_tools >= 2
-  - world.reed_cash >= 270 and world.reed_tools <= 2
+  inherit_action_conditions: true
   at: stone_bay
   action: load_bay_tools
   goal_tags: [trade]
 - id: deliver_bay_tools
   version: 1
   agent_label: 去芦岸送修具并结货款
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession == 'bay_broker'
-  - actor.inventory.bay_tool_parcel >= 2
-  - world.bay_tool_escrow == 270 and world.reed_tools <= 6
+  inherit_action_conditions: true
   at: reed_bank
   action: unload_bay_tools
   goal_tags: [trade]
@@ -2963,19 +2893,7 @@ behavior_bindings:
   version: 1
   agent_label: 北棚小车接两份矿
   summary: 正常整车发不了时，先锁石湾的 130 分并装两份矿。
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession in ["broker", "carrier"]
-  - world.haul_managed == 1
-  - world.freight_slots == 1
-  - actor.inventory.small_ore_parcel == 0
-  - world.holding_freight_cash >= 115
-  - world.bay_cash >= 130
-  - world.bay_ore < 8 or world.bay_cash >= 230
-  - world.bay_ore <= 22
-  - world.shed_ore >= 2
-  - (world.holding_freight_cash < 445 or world.bay_cash < 520 or (world.bay_ore >= 8 and world.bay_cash < 620) or world.bay_ore > 16 or world.shed_ore < 8)
-  - actor.state.stamina >= 34
+  inherit_action_conditions: true
   at: north_shed
   action: haul_small_load
   goal_tags:
@@ -3011,13 +2929,7 @@ behavior_bindings:
   version: 2
   agent_label: 送完已经装好的小车
   summary: 托管已锁价，到货过秤才结钱。
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession in ["broker", "carrier", "bay_broker"]
-  - actor.inventory.small_ore_parcel >= 2
-  - world.haul_small_buyer == 130
-  - world.haul_small_cost == 80 + world.haul_small_wage
-  - world.bay_ore <= 22
+  inherit_action_conditions: true
   at: stone_bay
   parameter_bindings: {driver_wage: world.haul_small_wage}
   parameters: {driver_wage: context.driver_wage}
@@ -3028,14 +2940,8 @@ behavior_bindings:
   version: 2
   agent_label: 把石湾收不下的两份矿原路退回
   summary: 买方取回预付，实际返程仍付车夫工资。
-  entry_conditions:
-  - actor.alive
-  - actor.state.profession in ["broker", "carrier", "bay_broker"]
-  - actor.inventory.small_ore_parcel >= 2
-  - world.haul_small_buyer == 130
-  - world.haul_small_cost == 80 + world.haul_small_wage
-  - world.bay_ore > 22
-  - world.shed_ore <= 38
+  inherit_action_conditions: true
+  entry_conditions: [world.bay_ore > 22]
   at: north_shed
   parameter_bindings: {driver_wage: world.haul_small_wage}
   parameters: {driver_wage: context.driver_wage}
@@ -3205,13 +3111,7 @@ behavior_bindings:
   version: 1
   agent_label: 留 115 分，请阮生接小车
   summary: 买家肯预付且有仓位时，班组自动运两份矿。验收收 130 分，店账净回 15 分。若退货，仍结 35 分履约工资。
-  entry_conditions:
-  - actor.alive
-  - actor.role == 'player'
-  - world.freight_open == 1
-  - world.haul_managed == 0
-  - world.holding_freight_cash < 115
-  - actor.inventory.coin >= 115
+  inherit_action_conditions: true
   at: north_shed
   cooldown_minutes: 0
   goal_tags: [trade, decision]

@@ -17,25 +17,31 @@ class ActionAvailabilityMixin:
 
     @staticmethod
     def _view_action_parameters(parameters: dict[str, Any], state: dict[str, Any], context_values: dict[str, Any], *, safe_location_id: str | None = None, resource_node: dict[str, str] | None = None, health_location_id: str | None = None, default_target_id: str | None = None) -> dict[str, Any]:
-        resolved = {}
-        for key, value in parameters.items():
-            if value == "context.location_id" or value == "context.station_id":
-                resolved[key] = state.get("location_id")
-            elif value == "context.safe_location_id":
-                resolved[key] = safe_location_id
-            elif value == "context.resource_location_id":
-                resolved[key] = context_values.get("resource_location_id") or (resource_node or {}).get("location_id")
-            elif value == "context.resource_tag":
-                resolved[key] = (resource_node or {}).get("resource_tag")
-            elif value == "context.health_location_id":
-                resolved[key] = health_location_id
-            elif value == "context.target_id":
-                resolved[key] = default_target_id
-            elif isinstance(value, str) and value.startswith("context."):
-                resolved[key] = context_values.get(value.removeprefix("context."))
-            else:
-                resolved[key] = value
-        return resolved
+        def resolve(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {key: resolve(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [resolve(item) for item in value]
+            if not isinstance(value, str) or not value.startswith("context."):
+                return value
+            key = value.removeprefix("context.")
+            if key in context_values:
+                return context_values[key]
+            if key in {"location_id", "station_id"}:
+                return state.get("location_id")
+            if key == "safe_location_id":
+                return safe_location_id
+            if key == "resource_location_id":
+                return (resource_node or {}).get("location_id")
+            if key == "resource_tag":
+                return (resource_node or {}).get("resource_tag")
+            if key == "health_location_id":
+                return health_location_id
+            if key == "target_id":
+                return default_target_id
+            return state.get(key)
+
+        return {key: resolve(value) for key, value in parameters.items()}
 
     def _action_available(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None) -> bool:
         return self._action_unavailable_reason(agent, action, parameters, location, duration_minutes) is None

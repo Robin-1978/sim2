@@ -23,14 +23,14 @@ def propose_definition_schema() -> dict[str, Any]:
         },
         "nodes": {
             "type": "array",
-            "description": "Add Travel for remote locations.",
+            "description": "Reuse registered Actions and behaviors. Add Travel for remote locations.",
             "items": {
                 "type": "object",
                 "properties": {
                     "type": {"type": "string", "enum": ["action", "behavior", "sequence", "selector", "parallel", "condition", "wait"]},
                     "action_id": {"type": "string", "description": "Exact Action name."},
                     "behavior_id": {"type": "string", "description": "Exact behavior name."},
-                    "parameters": {"type": "object", "description": "Bind visible values."},
+                    "parameters": {"type": "object", "description": "Pass visible values or context.<parameter> to this call. For a variant Action, set kind to its registered literal."},
                     "expression": {"type": "string", "description": "Condition predicate."},
                     "minutes": {"type": "integer", "minimum": 1},
                     "children": {"type": "array", "items": {"type": "object"}},
@@ -54,7 +54,7 @@ def propose_definition_schema() -> dict[str, Any]:
         },
         "costs": {
             "type": "object",
-            "description": "Action costs. Reserve carried inputs under costs.reserve.",
+            "description": "costs.reserve maps inputs to quantities, world prices or {formula, scope}. Formulas read world.*; scope is agent/world.",
         },
         "preconditions": {"type": "array", "items": {"type": "string"}, "description": "Machine predicates."},
         "effects": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": sorted(EFFECT_TYPES)}}, "additionalProperties": True}, "description": "entity_state_set: entity_id,state,value. public_event: event. Bind stock via context.<param>."},

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..world.action_variants import bind_action_kind
+from ..world.bindings import bind_node_parameters, child_scope
 
 
 MAX_EXPANDED_NODES = 4096
@@ -25,7 +26,7 @@ def compile_behavior_plan(
     expanded_nodes = 0
     behavior = behaviors.get(behavior_id) or {}
 
-    def visit(raw: Any, ancestors: set[str], group: str | None = None) -> None:
+    def visit(raw: Any, ancestors: set[str], scope: dict[str, Any], group: str | None = None) -> None:
         nonlocal expanded_nodes
         expanded_nodes += 1
         if expanded_nodes > MAX_EXPANDED_NODES or len(ancestors) > MAX_REFERENCE_DEPTH:
@@ -42,12 +43,13 @@ def compile_behavior_plan(
                 "id": "wait", "duration": {"minutes": wait_minutes(node)},
                 "success": {"result": "wait_completed"},
             }
-            action = bind_action_kind(action, node.get("parameters") or {})
+            parameters = bind_node_parameters(node.get("parameters") or {}, scope)
+            action = bind_action_kind(action, parameters)
             steps.append({
                 "action_id": action_id,
                 "action_version": int(action.get("definition_version", action.get("version", 1)) or 1),
                 "definition_snapshot": action,
-                "parameters": dict(node.get("parameters") or {}) if kind == "action" else {},
+                "parameters": parameters if kind == "action" else {},
                 "parallel_group": group,
                 **({"type": "wait"} if kind == "wait" else {}),
             })
@@ -59,10 +61,11 @@ def compile_behavior_plan(
             children = nested.get("nodes") or []
             if group is not None and len(children) > 1:
                 raise ValueError(f"sequential behavior {nested_id} must be outside a parallel group")
+            nested_scope = child_scope(scope, node)
             for expression in nested.get("entry_conditions") or []:
-                visit({"type": "condition", "expression": expression}, ancestors | {nested_id}, group)
+                visit({"type": "condition", "expression": expression}, ancestors | {nested_id}, nested_scope, group)
             for child in children:
-                visit(child, ancestors | {nested_id}, group)
+                visit(child, ancestors | {nested_id}, nested_scope, group)
         elif kind in {"sequence", "parallel", "root"}:
             if group is not None and kind != "parallel" and len(node.get("children") or []) > 1:
                 raise ValueError(f"{kind} with sequential steps must be outside a parallel group")
@@ -70,9 +73,9 @@ def compile_behavior_plan(
             if kind == "parallel" and child_group is None:
                 child_group = f"parallel:{len(steps)}"
             for child in node.get("children", []) or []:
-                visit(child, ancestors, child_group)
+                visit(child, ancestors, scope, child_group)
         elif kind == "condition":
-            steps.append({"type": "condition", "expression": node.get("expression")})
+            steps.append({"type": "condition", "expression": node.get("expression"), **({"parameters": scope} if scope else {})})
         elif kind == "selector":
             children = node.get("children", []) or []
             if not children:
@@ -80,7 +83,7 @@ def compile_behavior_plan(
             jumps = []
             for child in children[:-1]:
                 start = len(steps)
-                visit(child, ancestors)
+                visit(child, ancestors, scope)
                 jump = {"type": "jump"}
                 jumps.append(jump)
                 next_branch = len(steps) + 1
@@ -88,12 +91,12 @@ def compile_behavior_plan(
                     if step.get("type") != "jump":
                         step.setdefault("on_failure", next_branch)
                 steps.append(jump)
-            visit(children[-1], ancestors)
+            visit(children[-1], ancestors, scope)
             for jump in jumps:
                 jump["to"] = len(steps)
         else:
             raise ValueError(f"unsupported behavior node type: {kind}")
 
     for node in behavior.get("nodes", []) or []:
-        visit(node, {behavior_id})
+        visit(node, {behavior_id}, {})
     return steps

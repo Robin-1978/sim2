@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import json
-import math
 from collections import Counter
 from typing import Any, TYPE_CHECKING
 
 from ..world.execution_recipes import execution_recipe
-from ..world.reservation_amounts import reserve_amount
+from ..world.reservation_amounts import reserve_amount, valid_reserve_quantity
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..persistence.store import WorldStore
@@ -24,6 +23,10 @@ class ResourceLedger:
         # convention used by keys such as currency + market stock.
         required: list[tuple[str, float, str]] = []
         reserve = (action.get("costs", {}).get("reserve", {}) or {}) if isinstance(action.get("costs"), dict) else {}
+        if not reserve:
+            return True, "", []
+        if not isinstance(reserve, dict):
+            return False, "reservation must be an object", []
         for key, value in reserve.items():
             if key == "recipe_inputs":
                 recipe = execution_recipe(self.store, action, parameters.get("recipe_id"))
@@ -50,19 +53,20 @@ class ResourceLedger:
                 amount = 1.0
                 if quantity_parameter:
                     raw_amount = parameters.get(str(quantity_parameter))
-                    if isinstance(raw_amount, bool) or not isinstance(raw_amount, (int, float)) or float(raw_amount) <= 0:
+                    if not valid_reserve_quantity(raw_amount):
                         return False, f"carried item quantity parameter {quantity_parameter} must be positive", []
                     amount = float(raw_amount)
                 required.append((str(item_id), amount, "agent"))
             elif key == "resource_parameter":
                 resource_id = parameters.get(str(value))
-                amount = float((action.get("costs", {}).get("reserve", {}) or {}).get("resource_amount", 1) or 1)
-                if resource_id:
-                    required.append((str(resource_id), amount, "world"))
-            elif key == "resource_amount":
-                continue
-            elif key == "item_quantity_parameter":
-                continue
+                amount = reserve.get("resource_amount", 1)
+                if not resource_id or not valid_reserve_quantity(amount):
+                    return False, "world reservation requires a resource and a positive quantity", []
+                required.append((str(resource_id), amount, "world"))
+            elif key in {"resource_amount", "item_quantity_parameter"}:
+                source = "resource_parameter" if key == "resource_amount" else "item_parameter"
+                if source not in reserve:
+                    return False, f"{key} requires {source}", []
             elif isinstance(value, dict) and "formula" in value:
                 world = self.store.repositories.metadata.get("world_properties", {}) or {}
                 amount = reserve_amount(value["formula"], world)
@@ -76,13 +80,16 @@ class ResourceLedger:
                 property_id = value.removeprefix("world.")
                 world = self.store.repositories.metadata.get("world_properties", {}) or {}
                 price = world.get(property_id)
-                if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0 or int(price) != price:
+                if not valid_reserve_quantity(price) or int(price) != price:
                     return False, f"invalid price for {property_id}", []
                 required.append((str(key), float(price), "auto"))
-            elif isinstance(value, (int, float)):
+            elif valid_reserve_quantity(value):
                 required.append((str(key), float(value), "auto"))
+            else:
+                return False, f"invalid reservation amount for {key}", []
         inventory = dict(agent.get("inventory") or {})
         reservation: list[dict[str, Any]] = []
+        held_world = Counter()
         for key, amount, scope in required:
             if amount <= 0:
                 continue
@@ -93,8 +100,9 @@ class ResourceLedger:
             if scope == "agent":
                 return False, f"required carried item {key} is unavailable", []
             world = self._world_resource(key)
-            if world is None or world["amount"] < amount:
+            if world is None or world["amount"] - held_world[world["entity_id"]] < amount:
                 return False, f"required resource {key} is unavailable", []
+            held_world[world["entity_id"]] += amount
             reservation.append({"scope": "world", "entity_id": world["entity_id"], "key": key, "amount": amount})
         if commit:
             for item in reservation:

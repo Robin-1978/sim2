@@ -4,6 +4,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..dsl.expressions import BinaryExpression, ExpressionSyntaxError, LiteralExpression, ReferenceExpression, parse_expression
+
+
+def departure_conditions(preconditions: list[str], destination: str | None) -> list[str]:
+    """Travel satisfies only an exact equality with the route's destination."""
+    if not destination:
+        return list(preconditions)
+    here = ReferenceExpression("actor.state.location_id")
+    there = ReferenceExpression(destination) if destination.startswith("context.") else LiteralExpression(destination)
+    arrival = (BinaryExpression("==", here, there), BinaryExpression("==", there, here))
+    result = []
+    for condition in preconditions:
+        try:
+            if parse_expression(condition) in arrival:
+                continue
+        except ExpressionSyntaxError:
+            # Leave the original predicate for normal package validation.
+            pass
+        result.append(condition)
+    return result
+
 
 def expand_behavior_binding(definition: dict[str, Any]) -> dict[str, Any]:
     binding = definition.get("binding")

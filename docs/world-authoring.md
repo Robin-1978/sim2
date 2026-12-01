@@ -1132,6 +1132,45 @@ a timed wait. The next cycle reads the new state after the last cycle has
 settled. In a referenced subtree, `entry_conditions` are evaluated when that
 subtree is reached. Reuse Action checks and reservations for each step.
 
+A Behavior node can pass arguments to a registered subtree. For example, a
+`visit_stop` subtree can pass `context.stop` to its travel Action's
+`location_id`. Call it twice in a sequence with different destinations.
+
+```yaml
+nodes:
+  - {type: behavior, behavior_id: visit_stop, parameters: {stop: north_shed}}
+  - {type: behavior, behavior_id: visit_stop, parameters: {stop: stone_bay}}
+```
+
+Each call has its own scope. Arguments can be literals or references to
+the caller's `context`. The same bindings reach nested conditions, Action
+parameters, the decision preview and the persisted execution plan. For an
+Action with registered variants, bind its `kind` to a registered literal.
+
+For a package `behavior_bindings` entry that travels to a site before doing
+one operation, set `at` and `inherit_action_conditions: true` when the Action's
+preconditions should also govern dispatch. A standalone equality between
+`actor.state.location_id` and the configured destination is checked on arrival.
+Other predicates, including compound location predicates, still gate departure.
+Additional BT `entry_conditions` can express a dispatch choice such as returning
+a parcel when the receiving warehouse is full.
+
+Declare up-front payments in the Action's `costs.reserve`. A fixed amount,
+a price such as `world.meal_price`, or a formula can supply the quote.
+For example, Gate Town's farm top-up takes only the missing amount from
+the actor's wallet.
+
+```yaml
+costs:
+  reserve:
+    coin: {formula: '235 - world.holding_farm_cash', scope: agent}
+```
+
+Reservation formulas read world properties and must yield a positive integer.
+An explicit scope selects the actor's inventory or a shared world stock.
+The platform checks all inputs before debiting them, records what it held at
+Action start, and uses those recorded amounts when releasing a reservation.
+
 The same routine can serve as an `llm` resident's offline fallback with
 `controller_fallback: bt`. Setting `routine_bt_id: null` in an upgrade restores
 catalog selection. A message to a BT resident is recorded without scheduling

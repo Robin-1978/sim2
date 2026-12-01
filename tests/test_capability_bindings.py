@@ -280,3 +280,40 @@ def test_travel_node_derives_a_stock_location_from_the_agent_resource_binding() 
 
     assert effects[0][1]["location_id"] == "water_plant"
     assert effects[1][1]["resource_id"] == "water_reserve"
+
+
+def test_departure_checks_defer_only_the_exact_bound_destination():
+    from sim2.behavior.bindings import departure_conditions
+
+    for destination, rhs in [('north_shed', '"north_shed"'), ('context.stop', 'context.stop')]:
+        keep = ["actor.alive", "actor.state.location_id == 'south_inn'",
+                f"actor.state.location_id == {rhs} or world.open == 1"]
+        checks = [*keep, f"({rhs} == actor.state.location_id)", f"actor.state.location_id=={rhs}"]
+        assert departure_conditions(checks, destination) == keep
+        assert departure_conditions(checks, None) == checks
+
+
+def test_sibling_subtree_calls_bind_separate_effect_targets_and_duration():
+    from sim2.behavior.estimator import BehaviorDurationEstimator
+    from sim2.behavior.plan import compile_behavior_plan
+    from sim2.world.bindings import iter_behavior_effects
+
+    travel = {"id": "travel", "duration": {"mode": "route_distance"},
+              "effects": [{"type": "location_set", "location_id": "context.location_id"}]}
+    actions = {"travel": travel}
+    behaviors = {
+        "leg": {"nodes": [{"type": "action", "action_id": "travel", "parameters": {"location_id": "context.stop"}}]},
+        "visit": {"nodes": [{"type": "behavior", "behavior_id": "leg", "parameters": {"stop": "context.to"}}]},
+        "route": {"nodes": [
+            {"type": "behavior", "behavior_id": "visit", "parameters": {"to": "north_shed"}},
+            {"type": "behavior", "behavior_id": "visit", "parameters": {"to": "context.final_stop"}},
+        ]},
+    }
+    caller = {"to": "wrong", "stop": "wrong", "final_stop": "stone_bay"}
+    plan = compile_behavior_plan("route", behaviors, actions)
+    assert [step["parameters"]["location_id"] for step in plan] == ["north_shed", "context.final_stop"]
+    effects = iter_behavior_effects(behaviors["route"], actions, behaviors, caller)
+    assert [effect["location_id"] for _, effect in effects] == ["north_shed", "stone_bay"]
+    distances = {("gate_square", "north_shed"): 2, ("north_shed", "stone_bay"): 7}
+    estimator = BehaviorDurationEstimator(actions, behaviors, {}, lambda origin, to: distances[origin, to])
+    assert estimator.behavior_minutes("route", caller, "gate_square") == 9

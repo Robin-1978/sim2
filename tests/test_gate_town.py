@@ -303,7 +303,8 @@ def test_farm_top_up_moves_only_the_amount_the_hired_manager_lacks(town):
         store.repositories.entities.update_agent(PLAYER, player)
         town.platform._services["tick"].set_world_property("holding_farm_cash", 205)
     before = town.player_view(PLAYER)
-    assert any(row["ref"] == "behavior:top_up_farm_shift" for row in before["actions"])
+    quote = next(row for row in before["actions"] if row["ref"] == "behavior:top_up_farm_shift")
+    assert "Coin 30 (reserve)" in quote["cost"]
     start(town, "top_up_farm_shift")
     after = finish(town)
     assert after["world_properties"]["holding_farm_cash"] == 235

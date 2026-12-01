@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ..world.action_tools import best_time_tool
+from ..world.action_variants import bind_action_kind
+from ..world.bindings import child_scope, resolve_binding
 from .plan import wait_minutes
 
 
@@ -35,9 +37,13 @@ class BehaviorDurationEstimator:
     def behavior_minutes(self, behavior_id: str, parameters: dict[str, Any] | None = None, origin: str | None = None) -> int:
         behavior = self.behaviors.get(behavior_id) or {}
         no_op_minutes = max(0, int(behavior.get("no_op_travel_minutes", 1) or 0))
-        return max(1, self._nodes_minutes(behavior.get("nodes", []), dict(parameters or {}), origin, {behavior_id}, no_op_minutes))
+        minutes, _ = self._estimate_nodes(behavior.get("nodes", []), parameters or {}, origin, {behavior_id}, no_op_minutes)
+        return max(1, minutes)
 
-    def _nodes_minutes(self, nodes: list[dict[str, Any]], parameters: dict[str, Any], origin: str | None, stack: set[str], no_op_minutes: int = 1, elapsed_minutes: int = 0) -> int:
+    def _estimate_nodes(
+        self, nodes: list[Any], parameters: dict[str, Any], origin: str | None,
+        stack: set[str], no_op_minutes: int, elapsed_minutes: int = 0,
+    ) -> tuple[int, str | None]:
         total = 0
         for node in nodes or []:
             if isinstance(node, str):
@@ -45,24 +51,40 @@ class BehaviorDurationEstimator:
             node_type = node.get("type")
             if node_type == "action":
                 action = self.actions.get(str(node.get("action_id")), {})
-                values = self._resolve(dict(node.get("parameters") or {}), parameters)
+                values = resolve_binding(node.get("parameters") or {}, parameters)
+                action = bind_action_kind(action, values)
                 total += self._action_minutes(action, values, origin, no_op_minutes, elapsed_minutes=elapsed_minutes + total)
+                for effect in action.get("effects") or []:
+                    if isinstance(effect, dict) and (effect.get("type") or effect.get("op")) == "location_set":
+                        destination = resolve_binding(effect.get("location_id"), values) or values.get("location_id") or values.get("destination_id")
+                        if isinstance(destination, str):
+                            origin = destination
             elif node_type == "wait":
                 total += wait_minutes(node)
             elif node_type in {"behavior", "subtree"}:
                 nested_id = str(node.get("behavior_id"))
                 if nested_id not in stack:
                     nested = self.behaviors.get(nested_id) or {}
-                    total += self._nodes_minutes(nested.get("nodes", []), parameters, origin, stack | {nested_id}, no_op_minutes, elapsed_minutes + total)
+                    minutes, origin = self._estimate_nodes(
+                        nested.get("nodes", []), child_scope(parameters, node), origin,
+                        stack | {nested_id}, no_op_minutes, elapsed_minutes + total,
+                    )
+                    total += minutes
             elif node_type in {"selector", "parallel"}:
                 children = node.get("children", []) or []
-                total += max(
-                    (self._nodes_minutes([child], parameters, origin, stack, no_op_minutes, elapsed_minutes + total) for child in children),
-                    default=0,
-                )
+                branches = [
+                    self._estimate_nodes([child], parameters, origin, stack, no_op_minutes, elapsed_minutes + total)
+                    for child in children
+                ]
+                total += max((minutes for minutes, _ in branches), default=0)
+                if branches and all(end == branches[0][1] for _, end in branches):
+                    origin = branches[0][1]
             elif node_type in {"sequence", "root"}:
-                total += self._nodes_minutes(node.get("children", []) or [], parameters, origin, stack, no_op_minutes, elapsed_minutes + total)
-        return total
+                minutes, origin = self._estimate_nodes(
+                    node.get("children") or [], parameters, origin, stack, no_op_minutes, elapsed_minutes + total,
+                )
+                total += minutes
+        return total, origin
 
     def _action_minutes(self, action: dict[str, Any], parameters: dict[str, Any], origin: str | None, no_op_minutes: int = 1, *, elapsed_minutes: int = 0, use_tools: bool = True) -> int:
         duration = action.get("duration") or {}
@@ -107,7 +129,3 @@ class BehaviorDurationEstimator:
         if tool:
             multiplier *= tool[1]
         return max(1, int(round(base * multiplier)))
-
-    @staticmethod
-    def _resolve(parameters: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        return {key: context.get(value.removeprefix("context."), value) if isinstance(value, str) and value.startswith("context.") else value for key, value in parameters.items()}

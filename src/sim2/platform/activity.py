@@ -387,6 +387,8 @@ class ActivityRuntimeMixin:
                     }
                 expression = str(step.get("expression") or "").strip()
                 parameters = state.get("active_parameters") or {}
+                if scope := step.get("parameters"):
+                    parameters = parameters | self._context.services["execution"].resolve_activity_parameters(scope, state)
                 try:
                     refs = reference_paths(parse_expression(expression)) if expression else ()
                 except ExpressionSyntaxError:

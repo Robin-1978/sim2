@@ -49,109 +49,64 @@ def resolve_binding(value: Any, parameters: dict[str, Any], _seen: set[str] | No
     return value
 
 
-def _merge_node_bindings(
-    inherited: dict[str, Any],
-    node_parameters: dict[str, Any] | None,
-) -> dict[str, Any]:
-    """Merge one node's bindings without letting a caller override a literal.
+def bind_node_parameters(parameters: dict[str, Any], scope: dict[str, Any]) -> dict[str, Any]:
+    """Substitute a node's references in its caller scope, leaving runtime references intact."""
+    if not scope:
+        return dict(parameters)
 
-    A node parameter written as ``context.x`` is a request to use the current
-    binding for ``x``.  A literal node parameter is a fixed binding and wins
-    over an Agent-supplied value with the same name.
-    """
-
-    merged = dict(inherited)
-    for key, value in (node_parameters or {}).items():
+    def bind(value: Any) -> Any:
         if isinstance(value, str) and value.startswith(CONTEXT_PREFIX):
-            name = value.removeprefix(CONTEXT_PREFIX)
-            supplied = inherited.get(name)
-            if supplied is not None:
-                merged[key] = supplied
+            return scope.get(value.removeprefix(CONTEXT_PREFIX), value)
+        if isinstance(value, dict):
+            return {key: bind(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [bind(item) for item in value]
+        return value
+
+    return {key: bind(value) for key, value in parameters.items()}
+
+
+def child_scope(scope: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
+    parameters = node.get("parameters", {})
+    if not isinstance(parameters, dict):
+        raise ValueError("subtree parameters must be an object")
+    return scope | bind_node_parameters(parameters, scope) if parameters else scope
+
+
+def iter_bound_action_nodes(
+    behavior: dict[str, Any], definitions: dict[str, dict[str, Any]],
+    *, bindings: dict[str, Any] | None = None, seen: set[str] | None = None,
+) -> Iterator[dict[str, Any]]:
+    """Walk each call site independently, including repeated calls to the same subtree."""
+    def visit(
+        nodes: list[Any], scope: dict[str, Any], ancestors: set[str],
+    ) -> Iterator[dict[str, Any]]:
+        for raw in nodes:
+            node = raw if isinstance(raw, dict) else {"type": "behavior", "behavior_id": raw}
+            kind = node.get("type")
+            if kind == "action":
+                yield {**node, "parameters": bind_node_parameters(node.get("parameters") or {}, scope)}
+            elif kind in {"behavior", "subtree"}:
+                nested_id = str(node.get("behavior_id"))
+                if nested_id in definitions and nested_id not in ancestors:
+                    nested = definitions[nested_id]
+                    yield from visit(nested.get("nodes") or [], child_scope(scope, node), ancestors | {nested_id})
             else:
-                merged[key] = value
-        else:
-            merged[key] = value
-    return merged
+                yield from visit(node.get("children") or [], scope, ancestors)
 
-
-def _with_agent_parameters(
-    bindings: dict[str, Any],
-    parameters: dict[str, Any] | None,
-) -> dict[str, Any]:
-    """Fill unresolved names from the submitted intent; never replace a binding."""
-
-    merged = dict(bindings)
-    for key, value in (parameters or {}).items():
-        current = merged.get(str(key))
-        if current is None or (isinstance(current, str) and current.startswith(CONTEXT_PREFIX)):
-            merged[str(key)] = value
-    return merged
+    owner = str(behavior.get("id") or "")
+    yield from visit(behavior.get("nodes") or [], bindings or {}, set(seen or ()) | {owner})
 
 
 def iter_behavior_actions(
-    behavior: dict[str, Any],
-    action_defs: dict[str, dict[str, Any]],
-    behavior_defs: dict[str, dict[str, Any]] | None = None,
-    *,
-    bindings: dict[str, Any] | None = None,
-    seen: set[str] | None = None,
+    behavior: dict[str, Any], action_defs: dict[str, dict[str, Any]],
+    behavior_defs: dict[str, dict[str, Any]] | None = None, *,
+    bindings: dict[str, Any] | None = None, seen: set[str] | None = None,
 ) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
-    """Yield ``(action, bindings)`` for every Action reachable from a behavior."""
-
-    if not isinstance(behavior, dict):
-        return
-    owner_id = str(behavior.get("id") or "")
-    visited = set(seen or ())
-    if owner_id:
-        visited.add(owner_id)
-    yield from _visit_nodes(
-        list(behavior.get("nodes") or []),
-        action_defs,
-        behavior_defs or {},
-        dict(bindings or {}),
-        visited,
-    )
-
-
-def _visit_nodes(
-    nodes: list[Any],
-    action_defs: dict[str, dict[str, Any]],
-    behavior_defs: dict[str, dict[str, Any]],
-    bindings: dict[str, Any],
-    seen: set[str],
-) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
-    for raw in nodes:
-        node = raw if isinstance(raw, dict) else {"type": "behavior", "behavior_id": raw}
-        node_type = str(node.get("type") or "")
-        if node_type == "action":
-            action = action_defs.get(str(node.get("action_id") or ""))
-            if isinstance(action, dict):
-                yield bind_action_kind(action, node.get("parameters") or {}), _merge_node_bindings(bindings, node.get("parameters"))
-            continue
-        if node_type in {"sequence", "parallel", "root", "selector", "condition"}:
-            yield from _visit_nodes(
-                list(node.get("children") or []),
-                action_defs,
-                behavior_defs,
-                bindings,
-                seen,
-            )
-            continue
-        if node_type in {"behavior", "subtree"} and node.get("behavior_id"):
-            nested_id = str(node["behavior_id"])
-            if nested_id in seen:
-                continue
-            nested = behavior_defs.get(nested_id)
-            if not isinstance(nested, dict):
-                continue
-            child_bindings = _merge_node_bindings(bindings, node.get("parameters"))
-            yield from _visit_nodes(
-                list(nested.get("nodes") or []),
-                action_defs,
-                behavior_defs,
-                child_bindings,
-                seen | {nested_id},
-            )
+    for node in iter_bound_action_nodes(behavior, behavior_defs or {}, bindings=bindings, seen=seen):
+        action = action_defs.get(str(node.get("action_id")))
+        if action is not None:
+            yield bind_action_kind(action, node["parameters"]), node["parameters"]
 
 
 def iter_behavior_effects(
@@ -168,8 +123,9 @@ def iter_behavior_effects(
     the yielded effects in order.
     """
 
+    supplied = parameters or {}
     for action, bindings in iter_behavior_actions(behavior, action_defs, behavior_defs):
-        merged = _with_agent_parameters(bindings, parameters)
+        merged = supplied | {key: resolve_binding(value, supplied) for key, value in bindings.items()}
         for effect in action.get("effects", []) or []:
             if not isinstance(effect, dict):
                 continue

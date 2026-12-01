@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression
 from .action_tools import validate_tool_duration
-from .reservation_amounts import reserve_formula
+from .reservation_amounts import reservation_errors
 
 
 DEFINITION_TYPES: tuple[str, ...] = (
@@ -264,22 +264,7 @@ def compile_definition_shape(
                     errors.append(f"action.costs.{section} must be an object")
             reserve = costs.get("reserve", {})
             if isinstance(reserve, dict):
-                for key, amount in reserve.items():
-                    if isinstance(amount, dict):
-                        if not isinstance(amount.get("formula"), str) or set(amount) - {"formula", "scope"}:
-                            errors.append(f"action.costs.reserve.{key} must declare a formula and optional scope")
-                            continue
-                        if amount.get("scope", "world") not in ("agent", "world"):
-                            errors.append(f"action.costs.reserve.{key}.scope must be agent or world")
-                        try:
-                            reserve_formula(amount["formula"])
-                        except ExpressionSyntaxError as exc:
-                            errors.append(f"action.costs.reserve.{key}: {exc}")
-                parameters = definition.get("parameters") or {}
-                for key in ("item_parameter", "item_quantity_parameter"):
-                    if key in reserve and (not isinstance(parameters, dict) or not isinstance(reserve[key], str)
-                                           or reserve[key] not in parameters):
-                        errors.append(f"action.costs.reserve.{key} must name a declared action parameter")
+                errors.extend(f"action.{error}" for error in reservation_errors(reserve, definition.get("parameters")))
         _validate_parameter_specs(definition.get("parameters"), errors)
         for field in ("success", "failure"):
             if isinstance(definition.get(field), list) and len(definition[field]) == 1 and isinstance(definition[field][0], dict):

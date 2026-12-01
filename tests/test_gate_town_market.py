@@ -379,3 +379,81 @@ def test_haul_stop_requires_two_shorter_legs_and_an_open_built_facility(town):
     assert active_route_stop(store, "south_inn", binding) is None
     place("relay", {"north_shed": 16, "stone_bay": 25}, closed=True)
     assert active_route_stop(store, "north_shed", binding) is None
+
+
+def test_small_freight_rechecks_stock_between_departure_and_loading(town):
+    platform = town.platform
+    repositories = platform.store.repositories
+    carrier = "carrier_ruansheng"
+    start(town, "start_freight")
+    finish(town)
+    start(town, "delegate_freight_small")
+    finish(town)
+    stage_inn_actor(town, carrier, "gate_square", rested=True)
+    stock = repositories.metadata.world_properties()["shed_ore"]
+
+    def set_shed_ore(amount):
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property("shed_ore", amount)
+
+    def offered():
+        return any(row["ref"] == "behavior:haul_small"
+                   for row in platform.decision_view(carrier)["executable_behaviors"])
+
+    assert offered()
+    set_shed_ore(1)
+    assert not offered()
+    blocked = platform.submit_behavior(BehaviorIntent.from_json({"behavior_ref": "haul_small"}, actor_id=carrier))
+    assert blocked["status"] == "rejected"
+    set_shed_ore(stock)
+    start(town, "haul_small", carrier)
+    platform.step()
+    assert repositories.entities.get_agent(carrier)["initial_state"]["active_action"] == "travel_to"
+    set_shed_ore(1)
+    for _ in range(100):
+        platform.step()
+        person = repositories.entities.get_agent(carrier)
+        if not person["initial_state"].get("active_behavior_id"):
+            break
+    assert person["initial_state"]["location_id"] == "north_shed"
+    assert person["initial_state"]["last_platform_result"]["status"] != "completed"
+    assert person["inventory"].get("small_ore_parcel", 0) == 0
+    props = repositories.metadata.world_properties()
+    assert (props["shed_ore"], props["freight_slots"], props["haul_small_buyer"], props["haul_small_cost"]) == (1, 1, 0, 0)
+    assert not repositories.events.recent_events_by_types(["town.small_freight_dispatched"])
+    assert cash_total(town) == 20000
+
+
+def test_two_calls_to_a_proposed_subtree_visit_their_own_stops(town):
+    from sim2.api.text import TextWorldSession
+
+    platform = town.platform
+    for name, nodes in [
+        ("Visit route stop", [
+            {"type": "condition", "expression": "context.stop in ['north_shed', 'stone_bay']"},
+            {"type": "action", "action_id": "travel_to", "parameters": {"location_id": "context.stop"}},
+        ]),
+        ("Inspect both stops", [
+            {"type": "behavior", "behavior_id": "Visit route stop", "parameters": {"stop": "north_shed"}},
+            {"type": "behavior", "behavior_id": "Visit route stop", "parameters": {"stop": "stone_bay"}},
+        ]),
+    ]:
+        proposal = {"definition_type": "behavior", "name": name, "assign_to": [PLAYER], "definition": {"nodes": nodes}}
+        if name == "Visit route stop":
+            proposal["definition"]["parameter_defaults"] = {"stop": "north_shed"}
+        registered = platform.submit_definition_proposal("god", proposal)
+        assert registered["status"] == "accepted", registered
+    choices = town.player_view(PLAYER)["actions"]
+    index = next(index for index, row in enumerate(choices, 1) if row["ref"] == "behavior:inspect_both_stops")
+    cli = TextWorldSession(platform, player_id=PLAYER)
+    assert cli.execute(f"do {index}").startswith("status=accepted")
+    visited = []
+    for _ in range(100):
+        platform.step()
+        state = platform.store.repositories.entities.get_agent(PLAYER)["initial_state"]
+        if not visited or visited[-1] != state["location_id"]:
+            visited.append(state["location_id"])
+        if not state.get("active_behavior_id"):
+            break
+    assert state["last_platform_result"]["status"] == "completed", state
+    assert visited[-2:] == ["north_shed", "stone_bay"]

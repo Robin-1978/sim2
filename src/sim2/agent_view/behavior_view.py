@@ -25,7 +25,7 @@ from ..world.navigation import (
 )
 from ..world.authorization import authorization_for_behavior
 from ..actions.catalogs import catalog_entries, entry_cost_available, entry_location, entry_requirements, entry_resource_available
-from ..world.bindings import iter_behavior_actions, resolve_behavior_effect
+from ..world.bindings import iter_bound_action_nodes, iter_behavior_actions, resolve_behavior_effect
 from ..world.contested import resource_take_effect
 from ..world.context import action_condition_context, calendar_context, configured_context_values
 from ..world.definition_compiler import bind_legacy_inventory_effect
@@ -130,7 +130,7 @@ class BehaviorViewMixin:
             hint = str(bt.get("catalog_hint") or "Choose an available operation at the current location.")
             frame.diagnostics.append({"behavior_id": bt_id, "failed": [hint]})
             return None
-        entry = self._behavior_entry(frame, bt_id, bt, simulation, guidance, cooldown_minutes)
+        entry = self._behavior_entry(frame, bt_id, bt, simulation, guidance, cooldown_minutes, behavior_context)
         decision = authorization_for_behavior(
             self.store,
             frame.agent,
@@ -212,7 +212,7 @@ class BehaviorViewMixin:
                 behavior_context[str(key)] = bound_location_with_state(self.store, location_id, str(binding))
         uses_source_parameter = any(
             value == "context.source_id"
-            for node in self._iter_behavior_actions(bt_id)
+            for node in iter_bound_action_nodes(bt, frame.bt_defs)
             for value in (node.get("parameters") or {}).values()
         )
         if uses_source_parameter and research_sources:
@@ -395,7 +395,10 @@ class BehaviorViewMixin:
                 break
             if kind == "condition":
                 expression = str(node.get("expression") or "").strip()
-                if not self._preview_behavior_condition(frame, sim, behavior_context, expression):
+                scope = behavior_context
+                if node.get("parameters"):
+                    scope = scope | self._step_parameters(frame, sim, node, behavior_context)
+                if not self._preview_behavior_condition(frame, sim, scope, expression):
                     sim.unavailable = True
                     sim.unavailable_action = "condition"
                     sim.unavailable_reason = expression
@@ -451,12 +454,18 @@ class BehaviorViewMixin:
             context=context, world=frame.world,
         )
 
+    def _step_parameters(self, frame: DecisionFrame, sim: Simulation, node: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+        return self._view_action_parameters(
+            node.get("parameters") or {}, sim.agent["initial_state"], context,
+            safe_location_id=frame.safe_location_id, resource_node=frame.resource_node,
+            health_location_id=frame.health_location_id, default_target_id=(frame.validation_target or {}).get("id"),
+        )
+
     def _simulate_action(self, frame: DecisionFrame, sim: Simulation, node: dict[str, Any], behavior_context: dict[str, Any]) -> bool:
         """Apply one Action step to the simulation; False when that Action cannot start."""
 
         recipe_defs, estimator = frame.recipe_defs, frame.estimator
         known_fact_keys = frame.known_fact_keys
-        safe_location_id, resource_node, health_location_id = frame.safe_location_id, frame.resource_node, frame.health_location_id
         validation_target = frame.validation_target
         simulated_agent, simulated_location = sim.agent, sim.location
         steps, costs, impacts = sim.steps, sim.costs, sim.impacts
@@ -465,7 +474,7 @@ class BehaviorViewMixin:
         if not action:
             return True
         simulated_state = simulated_agent.setdefault("initial_state", {})
-        parameters = self._view_action_parameters(node.get("parameters") or {}, simulated_state, behavior_context, safe_location_id=safe_location_id, resource_node=resource_node, health_location_id=health_location_id, default_target_id=(validation_target or {}).get("id"))
+        parameters = self._step_parameters(frame, sim, node, behavior_context)
         # A configured destination Action is complete when the actor
         # is already there. It contributes no visible step to the
         # surrounding BT, while the remaining steps stay executable.
@@ -514,7 +523,7 @@ class BehaviorViewMixin:
         reserve = (action.get("costs") or {}).get("reserve") or {}
         quoted = {
             item["key"]: item["amount"] for item in reservations
-            if isinstance(reserve.get(item["key"]), str) and reserve[item["key"]].startswith("world.")
+            if isinstance(reserve.get(item["key"]), (str, dict))
         }
         if quoted:
             costs_for_view = {**action_for_view["costs"], "reserve": {**reserve, **quoted}}
@@ -922,7 +931,8 @@ class BehaviorViewMixin:
         }
 
     def _behavior_entry(
-        self, frame: DecisionFrame, bt_id: Any, bt: dict[str, Any], sim: Simulation, guidance: Guidance, cooldown_minutes: int
+        self, frame: DecisionFrame, bt_id: Any, bt: dict[str, Any], sim: Simulation, guidance: Guidance, cooldown_minutes: int,
+        behavior_context: dict[str, Any],
     ) -> dict[str, Any]:
         estimator, research_sources, location_id = frame.estimator, frame.research_sources, frame.location_id
         safe_location_id = frame.safe_location_id
@@ -930,7 +940,7 @@ class BehaviorViewMixin:
         action_successes, action_failures = sim.successes, sim.failures
         target_text, target_required, target_options = guidance.text, guidance.required, guidance.options
         parameter_options, source_parameter = guidance.parameter_options, guidance.source_parameter
-        estimate_parameters = {"safe_location_id": safe_location_id} if safe_location_id else {}
+        estimate_parameters = {"safe_location_id": safe_location_id, **behavior_context}
         if source_parameter is not None and research_sources:
             source = research_sources[0]
             estimate_parameters.update(source_id=source["id"], source_location_id=source.get("location_id"))
@@ -1015,52 +1025,15 @@ class BehaviorViewMixin:
 
         keys: set[str] = set()
         target_context_names = {"target_id", "patient_id", "protected_target_id", "counterparty_id", "listener_id"}
-        visited: set[str] = set()
-
-        def visit(nodes: list[Any], owner_id: str | None = None) -> None:
-            if owner_id:
-                if owner_id in visited:
-                    return
-                visited.add(owner_id)
-            for raw in nodes or []:
-                node = raw if isinstance(raw, dict) else {"type": "behavior", "behavior_id": raw}
-                node_type = node.get("type")
-                if node_type == "action":
-                    for key, value in (node.get("parameters") or {}).items():
-                        if isinstance(value, str) and value.startswith("context.") and value.removeprefix("context.") in target_context_names:
-                            keys.add(str(key))
-                elif node_type in {"sequence", "parallel", "root", "selector"}:
-                    visit(node.get("children", []) or [])
-                elif node_type in {"behavior", "subtree"} and behavior_defs and node.get("behavior_id"):
-                    nested_id = str(node["behavior_id"])
-                    nested = behavior_defs.get(nested_id) or {}
-                    visit(nested.get("nodes", []) or [], nested_id)
-
-        visit(behavior.get("nodes", []) or [], str(behavior.get("id", "")) or None)
+        for node in iter_bound_action_nodes(behavior, behavior_defs or {}):
+            for key, value in node["parameters"].items():
+                if isinstance(value, str) and value.startswith("context.") and value.removeprefix("context.") in target_context_names:
+                    keys.add(str(key))
         return keys
 
     def _iter_behavior_actions(self, behavior_id: str, *, seen: set[str] | None = None):
         """Yield configured Action nodes from any BT control-flow shape."""
 
-        seen = set(seen or set())
-        if behavior_id in seen:
-            return
-        seen.add(behavior_id)
         definitions = {item["id"]: item for item in self._definitions("bt_def")}
-        behavior = definitions.get(behavior_id) or {}
-
-        def visit(nodes: list[Any], branch_seen: set[str]):
-            for raw in nodes or []:
-                node = raw if isinstance(raw, dict) else {"type": "behavior", "behavior_id": raw}
-                node_type = node.get("type")
-                if node_type == "action" and node.get("action_id"):
-                    yield node
-                elif node_type in {"behavior", "subtree"} and node.get("behavior_id"):
-                    nested_id = str(node["behavior_id"])
-                    if nested_id not in branch_seen:
-                        nested = definitions.get(nested_id) or {}
-                        yield from visit(nested.get("nodes", []) or [], branch_seen | {nested_id})
-                elif node_type in {"sequence", "parallel", "root", "selector"}:
-                    yield from visit(node.get("children", []) or [], branch_seen)
-
-        yield from visit(behavior.get("nodes", []) or [], seen)
+        if behavior_id not in (seen or ()) and behavior_id in definitions:
+            yield from iter_bound_action_nodes(definitions[behavior_id], definitions, seen=seen)

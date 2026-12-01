@@ -21,6 +21,7 @@ from ..world.lifecycle import validate_incapacitation_rule
 from ..dsl.expressions import parse_expression, reference_paths
 from ..world.definition_compiler import EFFECT_TYPES, action_conditions, condition_syntax_error, effect_payload_error
 from ..evolution.config import normalize_evolution_config
+from ..world.reservation_amounts import reservation_errors
 from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import decode_template_artwork
@@ -761,6 +762,7 @@ class _TemplateChecks:
                 value = costs.get("per_minute", {}).get(attribute_id)
                 if isinstance(value, (int, float)) and float(value) < 0:
                     errors.append(f"action {action.get('id')} per-minute cost {attribute_id} must be non-negative; cost_mode controls direction")
+            errors.extend(f"action {action.get('id')}.{error}" for error in reservation_errors(costs["reserve"], action.get("parameters")))
             for resource_id in costs.get("reserve", {}):
                 if str(resource_id) in self.attribute_ids:
                     errors.append(f"action {action.get('id')} must put state cost {resource_id} in costs.per_minute, not resource reserve")
