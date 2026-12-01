@@ -222,5 +222,11 @@ world_state:
     haul_cost_escrow: 0
     haul_small_buyer: 0
     haul_small_cost: 0
+    haul_relay_ore: 0
+    haul_relay_site: ''
+    haul_relay_sender: ''
+    haul_relay_at: 0
+    haul_small_wage: 35
+    haul_small_order: 0
     credit_receipt: 1
     credit_buyer_escrow: 0

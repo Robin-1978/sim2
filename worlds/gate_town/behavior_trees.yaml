@@ -409,6 +409,10 @@ behavior_trees:
   controller_only: true
   parameter_bindings:
     shelter_destination: nearest_active_location:rest_shelter:18
+    relay_destination: active_route_stop:rest_shelter:north_shed:stone_bay
+    relay_site: world.haul_relay_site
+    order_id: world.haul_small_order
+    driver_wage: world.haul_small_wage
 
 binding_travel_action: travel_to
 behavior_bindings:
@@ -2976,34 +2980,65 @@ behavior_bindings:
   action: haul_small_load
   goal_tags:
   - trade
-- id: haul_small_resume
+- id: haul_relay_drop
   version: 1
+  agent_label: 把已锁款的小车矿料送到交接棚
+  summary: 走北棚这一段，交存两份实矿并领取首程工钱。
+  goal_tags: [trade]
+  parameter_bindings: {relay_destination: "active_route_stop:rest_shelter:north_shed:stone_bay", order_id: world.haul_small_order}
+  entry_conditions:
+  - actor.alive and actor.state.profession in ['broker', 'carrier']
+  - actor.inventory.small_ore_parcel >= 2 and world.haul_small_cost == 115
+  - world.haul_relay_site == '' and world.haul_small_buyer == 130 and world.bay_ore <= 22
+  - context.relay_destination != null
+  at: context.relay_destination
+  action: handoff_small_ore
+  parameters: {kind: deposit, location_id: context.relay_destination, order_id: context.order_id}
+- id: haul_relay_pickup
+  version: 1
+  agent_label: 到交接棚接运两份矿
+  summary: 凭在途订单到原棚提货，送石湾或退回北棚。两小时无人接货，原车夫可以接回。
+  goal_tags: [trade]
+  parameter_bindings: {relay_site: world.haul_relay_site, order_id: world.haul_small_order}
+  entry_conditions:
+  - actor.alive and actor.state.profession in ['broker', 'carrier', 'bay_broker']
+  - world.haul_relay_ore == 2 and world.haul_relay_site != '' and actor.inventory.small_ore_parcel == 0
+  - world.haul_relay_sender != actor.id or context.world_minute >= world.haul_relay_at + 120
+  at: context.relay_site
+  action: handoff_small_ore
+  parameters: {kind: collect, location_id: context.relay_site, order_id: context.order_id}
+- id: haul_small_resume
+  version: 2
   agent_label: 送完已经装好的小车
   summary: 托管已锁价，到货过秤才结钱。
   entry_conditions:
   - actor.alive
-  - actor.state.profession in ["broker", "carrier"]
+  - actor.state.profession in ["broker", "carrier", "bay_broker"]
   - actor.inventory.small_ore_parcel >= 2
   - world.haul_small_buyer == 130
-  - world.haul_small_cost == 115
+  - world.haul_small_cost == 80 + world.haul_small_wage
   - world.bay_ore <= 22
   at: stone_bay
+  parameter_bindings: {driver_wage: world.haul_small_wage}
+  parameters: {driver_wage: context.driver_wage}
   action: haul_small_receive
   goal_tags:
   - trade
 - id: haul_small_return
-  version: 1
+  version: 2
   agent_label: 把石湾收不下的两份矿原路退回
   summary: 买方取回预付，实际返程仍付车夫工资。
   entry_conditions:
   - actor.alive
-  - actor.state.profession in ["broker", "carrier"]
+  - actor.state.profession in ["broker", "carrier", "bay_broker"]
   - actor.inventory.small_ore_parcel >= 2
   - world.haul_small_buyer == 130
-  - world.haul_small_cost == 115
+  - world.haul_small_cost == 80 + world.haul_small_wage
   - world.bay_ore > 22
   - world.shed_ore <= 38
   at: north_shed
+  parameter_bindings: {driver_wage: world.haul_small_wage}
+  parameters: {driver_wage: context.driver_wage}
   goal_tags:
   - trade
 - id: sell_inn_meals

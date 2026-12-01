@@ -91,6 +91,8 @@ agents:
   - endorse_trade
   - haul_wholesale_resume
   - haul_wholesale
+  - haul_relay_pickup
+  - haul_relay_drop
   - haul_small_resume
   - haul_small_return
   - haul_small
@@ -382,6 +384,8 @@ agents:
   - visit_inn_day
   - haul_wholesale_resume
   - haul_wholesale
+  - haul_relay_pickup
+  - haul_relay_drop
   - haul_small_resume
   - haul_small_return
   - haul_small
@@ -1038,6 +1042,9 @@ agents:
   - visit_inn_day
   - forge_bay_tools
   - ship_bay_tools
+  - haul_relay_pickup
+  - haul_small_resume
+  - haul_small_return
   - deliver_bay_tools
   - return_bay_tools
   - redeem_bay_bed

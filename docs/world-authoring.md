@@ -565,6 +565,18 @@ before the stock operation or declare a `resource.here` entry condition; the
 runtime still blocks a remote stock change even if content bypasses that
 validation.
 
+A Behavior can bind a parameter to a saved property with `world.<key>`.
+Decision previews and intent admission read the same property. For a job that
+travels before acting, compare the bound order identifier with the live one in
+the Action preconditions. A public event's data can read `world.<key>` at the
+point that effect executes, including a change made earlier in the same Action.
+
+The binding `active_route_stop:<flag>:<origin>:<destination>` selects an open
+public facility with the named state flag. The actor must be at the origin of
+an existing direct route. The stop must link to both ends and each leg must be
+shorter than the shortest direct trip between the endpoints. The resolver
+prefers the lowest combined travel time and returns no stop if none qualify.
+
 A composite Action that intentionally consumes or produces a literal item
 (craft, repair, trade, install, allocate) declares that verb and is exempt from
 the target-binding rule. Only the generic families `transfer_resource`,

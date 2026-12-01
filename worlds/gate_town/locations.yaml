@@ -161,6 +161,9 @@ locations:
   route_distances: {north_shed: 28}
   map_position: {x: 88, y: 16}
 resources:
+- id: haul_relay_ore
+  name: 小车交接棚暂存矿料
+  initial_state: {quantity: 0}
 - id: haul_small_buyer
   name: 小批矿单货款托管
   location_id: stone_bay

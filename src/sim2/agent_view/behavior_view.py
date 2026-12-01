@@ -13,6 +13,7 @@ from ..behavior.recovery import failure_block_recovered
 from ..actions.effects import EffectPipeline
 from ..world.action_tools import best_time_tool
 from ..world.navigation import (
+    active_route_stop,
     bound_location_with_state,
     configured_location_tags,
     movement_speed,
@@ -203,7 +204,11 @@ class BehaviorViewMixin:
         for key, value in (bt.get("parameter_defaults") or {}).items():
             behavior_context.setdefault(str(key), value)
         for key, binding in (bt.get("parameter_bindings") or {}).items():
-            if str(binding).startswith("nearest_active_location:"):
+            if str(binding).startswith("world."):
+                behavior_context[str(key)] = frame.world.get(str(binding).removeprefix("world."))
+            elif str(binding).startswith("active_route_stop:"):
+                behavior_context[str(key)] = active_route_stop(self.store, location_id, str(binding))
+            elif str(binding).startswith("nearest_active_location:"):
                 behavior_context[str(key)] = bound_location_with_state(self.store, location_id, str(binding))
         uses_source_parameter = any(
             value == "context.source_id"

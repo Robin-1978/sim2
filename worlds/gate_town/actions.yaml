@@ -5751,7 +5751,7 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
 - id: haul_small_load
-  version: 1
+  version: 2
   verb: trade
   description: 装两份矿，锁买方与车夫的钱
   parameters: {}
@@ -5791,11 +5791,13 @@ actions:
   - type: inventory_add
     item: small_ore_parcel
     quantity: 2
+  - {type: world_property_delta, property: haul_small_order, delta: 1}
   - type: public_event
     event: town.small_freight_dispatched
     summary: 石湾锁两份矿的货款，北棚小车已装货。
     data:
       units: 2
+      order_id: world.haul_small_order
       held: 130
       location_id: north_shed
   success:
@@ -5808,18 +5810,63 @@ actions:
   executor: effect_pipeline
   interrupt_policy: cancel
   interaction_policy: allow
-- id: haul_small_receive
+- id: handoff_small_ore
   version: 1
   verb: trade
+  description: 在已建成的货线交接棚按原订单存取两份矿
+  parameters: {kind: {type: string, required: true}, location_id: string, order_id: number}
+  preconditions:
+  - actor.alive and actor.state.location_id == context.destination_id
+  - context.current_location.initial_state.rest_shelter == true
+  - context.order_id == world.haul_small_order and world.haul_small_buyer == 130 and world.freight_slots == 0
+  duration: {minutes: 3}
+  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  effects: []
+  success: {condition: actor.alive, result: handoff_small_ore}
+  failure: {condition: actor.incapacitated, result: interrupted}
+  kind: atomic
+  executor: effect_pipeline
+  interrupt_policy: cancel
+  interaction_policy: allow
+  variants:
+    deposit:
+      requires:
+      - actor.state.profession in ['broker', 'carrier']
+      - "'north_shed' in context.current_location.routes and 'stone_bay' in context.current_location.routes"
+      - world.haul_relay_site == '' and world.haul_relay_ore == 0 and world.haul_small_cost == 115
+      - world.bay_ore <= 22 and actor.inventory.small_ore_parcel >= 2
+      reserve: {small_ore_parcel: 2, haul_small_cost: 15}
+      effects:
+      - {type: world_property_set, property: haul_relay_site, value: context.location_id}
+      - {type: world_property_set, property: haul_relay_sender, value: actor.id}
+      - {type: world_property_set, property: haul_relay_at, value: clock.minute}
+      - {type: world_property_set, property: haul_small_wage, value: 20}
+      - {type: world_resource_delta, resource_id: haul_relay_ore, delta: 2}
+      - {type: inventory_add, item: coin, quantity: reserved.haul_small_cost}
+      - {type: public_event, event: town.ore_deposited, summary: 车夫把两份矿交存棚内，领取首程工钱。石湾货款仍在托管。, data: {location_id: actor.state.location_id, order_id: context.order_id, units: 2, wage: 15}}
+    collect:
+      requires:
+      - actor.state.profession in ['broker', 'carrier', 'bay_broker']
+      - actor.state.location_id == world.haul_relay_site and world.haul_relay_ore == 2
+      - world.haul_relay_sender != actor.id or context.world_minute >= world.haul_relay_at + 120
+      - world.haul_small_cost == 100 and actor.inventory.small_ore_parcel == 0
+      reserve: {haul_relay_ore: 2}
+      effects:
+      - {type: inventory_add, item: small_ore_parcel, quantity: reserved.haul_relay_ore}
+      - {type: public_event, event: town.ore_collected, summary: 接运人从原棚提走两份矿，石湾验收或退货后结清余款。, data: {location_id: actor.state.location_id, order_id: context.order_id, units: 2}}
+- id: haul_small_receive
+  version: 2
+  verb: trade
   description: 过秤结两份矿货
-  parameters: {}
+  parameters: {driver_wage: number}
+  parameter_defaults: {driver_wage: 35}
   preconditions:
   - actor.alive
   - actor.state.location_id == "stone_bay"
-  - actor.state.profession in ["broker", "carrier"]
+  - actor.state.profession in ["broker", "carrier", "bay_broker"]
   - actor.inventory.small_ore_parcel >= 2
   - world.haul_small_buyer == 130
-  - world.haul_small_cost == 115
+  - context.driver_wage in [20, 35] and world.haul_small_cost == 80 + context.driver_wage
   - world.bay_ore <= 22
   duration:
     minutes: 4
@@ -5827,7 +5874,7 @@ actions:
     reserve:
       small_ore_parcel: 2
       haul_small_buyer: 130
-      haul_small_cost: 115
+      haul_small_cost: world.haul_small_cost
     per_minute: {}
     on_success: {}
     on_failure: {}
@@ -5847,7 +5894,7 @@ actions:
     delta: 1
   - type: inventory_add
     item: coin
-    quantity: 35
+    quantity: context.driver_wage
   - type: world_property_delta
     property: freight_gross
     delta: 130
@@ -5856,13 +5903,18 @@ actions:
     delta: 1
   - type: public_event
     event: town.ore_delivered
-    summary: 石湾验收小批矿料。车夫领 35 分，货运账留下 15 分利润。
+    summary: 石湾验收小批矿料。余下工钱已结，货运账留下 15 分利润。
     data:
       units: 2
       paid: 130
-      wage: 35
+      order_id: world.haul_small_order
+      relay_site: world.haul_relay_site
+      wage: context.driver_wage
       profit: 15
       location_id: stone_bay
+  - {type: world_property_set, property: haul_relay_site, value: ''}
+  - {type: world_property_set, property: haul_relay_sender, value: ''}
+  - {type: world_property_set, property: haul_small_wage, value: 35}
   success:
     condition: actor.alive
     result: haul_small_receive
@@ -5874,17 +5926,18 @@ actions:
   interrupt_policy: cancel
   interaction_policy: allow
 - id: haul_small_return
-  version: 1
+  version: 2
   verb: trade
   description: 退回小批矿并解除付款
-  parameters: {}
+  parameters: {driver_wage: number}
+  parameter_defaults: {driver_wage: 35}
   preconditions:
   - actor.alive
   - actor.state.location_id == "north_shed"
-  - actor.state.profession in ["broker", "carrier"]
+  - actor.state.profession in ["broker", "carrier", "bay_broker"]
   - actor.inventory.small_ore_parcel >= 2
   - world.haul_small_buyer == 130
-  - world.haul_small_cost == 115
+  - context.driver_wage in [20, 35] and world.haul_small_cost == 80 + context.driver_wage
   - world.shed_ore <= 38
   duration:
     minutes: 4
@@ -5892,7 +5945,7 @@ actions:
     reserve:
       small_ore_parcel: 2
       haul_small_buyer: 130
-      haul_small_cost: 115
+      haul_small_cost: world.haul_small_cost
     per_minute: {}
     on_success: {}
     on_failure: {}
@@ -5912,15 +5965,20 @@ actions:
     delta: 1
   - type: inventory_add
     item: coin
-    quantity: 35
+    quantity: context.driver_wage
   - type: public_event
     event: town.freight_returned
     summary: 矿退北棚，石湾收回货款，车夫实际回程照约付薪。
     data:
       units: 2
       refunded: 130
-      wage: 35
+      order_id: world.haul_small_order
+      relay_site: world.haul_relay_site
+      wage: context.driver_wage
       location_id: north_shed
+  - {type: world_property_set, property: haul_relay_site, value: ''}
+  - {type: world_property_set, property: haul_relay_sender, value: ''}
+  - {type: world_property_set, property: haul_small_wage, value: 35}
   success:
     condition: actor.alive
     result: haul_small_return

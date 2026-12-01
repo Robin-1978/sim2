@@ -82,6 +82,36 @@ def bound_location_with_state(store: Any, origin: str | None, binding: str) -> s
     return place if distance <= int(limit) else None
 
 
+def active_route_stop(store: Any, origin: str | None, binding: str) -> str | None:
+    """Choose an open service linking both ends, with each leg shorter than a direct trip."""
+    parts = binding.split(":")
+    if len(parts) != 4 or not parts[1].isidentifier() or origin != parts[2] or origin == parts[3]:
+        return None
+    _, flag, start, end = parts
+    stops = store.repositories.entities.locations_with_state_flag(flag)
+    if not stops:
+        return None
+    try:
+        departure = store.repositories.entities.get_entity(start)
+        destination = store.repositories.entities.get_entity(end)
+    except KeyError:
+        return None
+    if not location_is_open(departure) or not location_is_open(destination) or end not in departure.get("routes", ()):
+        return None
+    candidates = []
+    direct = route_minutes(store, start, end)
+    for stop in stops:
+        if stop not in departure["routes"] or stop in (start, end):
+            continue
+        links = store.repositories.entities.get_entity(stop).get("routes", ())
+        if start in links and end in links:
+            first = route_minutes(store, start, stop)
+            second = route_minutes(store, stop, end)
+            if max(first, second) < direct:
+                candidates.append((first + second, first, stop))
+    return min(candidates)[2] if candidates else None
+
+
 def route_distance(store: Any, origin_id: str | None, destination_id: str | None) -> float:
     """Find the shortest weighted route distance in configured distance units."""
 

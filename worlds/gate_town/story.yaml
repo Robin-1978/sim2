@@ -19,6 +19,8 @@ emergent_source_event_types:
 - town.plot_shift_settled
 - town.bay_tools_settled
 - town.waystation_used
+- town.ore_deposited
+- town.ore_collected
 - town.wild_goods_sold
 - town.game_cooked
 - town.inn_restocked
@@ -68,6 +70,8 @@ context_events:
 - town.plot_shift_settled
 - town.bay_tools_settled
 - town.waystation_used
+- town.ore_deposited
+- town.ore_collected
 - town.wild_goods_sold
 - town.game_cooked
 - town.inn_restocked

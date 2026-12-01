@@ -124,6 +124,7 @@ resource_caps:
   reed_tools: {min: 0, max: 8}
   haul_buyer_escrow: {min: 0, max: 20000}
   haul_small_buyer: {min: 0, max: 130}
+  haul_relay_ore: {min: 0, max: 2}
   haul_small_cost: {min: 0, max: 115}
   haul_pay_escrow: {min: 0, max: 20000}
   haul_cost_escrow: {min: 0, max: 20000}
@@ -243,6 +244,7 @@ resource_property_projections:
   reed_tools: reed_tools
   haul_buyer_escrow: haul_buyer_escrow
   haul_small_buyer: haul_small_buyer
+  haul_relay_ore: haul_relay_ore
   haul_small_cost: haul_small_cost
   haul_pay_escrow: haul_pay_escrow
   haul_cost_escrow: haul_cost_escrow
@@ -927,7 +929,7 @@ currency:
 generated_economy:
   protect_settlement: true
   paid_location_states: [rest_shelter]
-  protected_properties: [hefeng_last_supplier, hefeng_buyer, plot_communal_table, plot_meal_floor, plot_staff_limit, plot_staff_spent, plot_evening_last, hefeng_visit_last, hefeng_misses, hefeng_deposit, fair_start, fair_end, fair_window, fair_sessions, fair_sales, fair_today, fair_herbs_last, fair_tools_last, fair_counter, freight_slots, wages_dispute, freight_open, farm_open, inn_open, inn_beds, inn_offer, inn_managed,
+  protected_properties: [haul_relay_ore, haul_relay_site, haul_relay_sender, haul_relay_at, haul_small_wage, haul_small_order, hefeng_last_supplier, hefeng_buyer, plot_communal_table, plot_meal_floor, plot_staff_limit, plot_staff_spent, plot_evening_last, hefeng_visit_last, hefeng_misses, hefeng_deposit, fair_start, fair_end, fair_window, fair_sessions, fair_sales, fair_today, fair_herbs_last, fair_tools_last, fair_counter, freight_slots, wages_dispute, freight_open, farm_open, inn_open, inn_beds, inn_offer, inn_managed,
     charter_opened_at, charter_convener, charter_support_commons, charter_support_trade, charter_support_housing, charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds, relief_slot,
     bay_tool_lot, bay_tools, plot_key, plot_stage, plot_name, plot_owner, plot_capacity, plot_has_workbench,
     plot_trial_since, plot_meals, plot_medicine, plot_shift_slot, plot_delegated, plot_customers, plot_checkout, plot_owned_since,
@@ -1418,6 +1420,8 @@ resident_routines:
       - carry_shop_ore_return
       - carry_kitchen_fuel_return
       - carry_grain_return
+      - haul_relay_pickup
+      - haul_relay_drop
       - haul_small_resume
       - haul_small_return
       - haul_wholesale
@@ -1520,6 +1524,8 @@ resident_routines:
       - carry_ore_return
       - carry_grain_return
       - carry_kitchen_fuel_return
+      - haul_relay_pickup
+      - haul_relay_drop
       - haul_small_resume
       - haul_small_return
       - haul_wholesale
@@ -1755,6 +1761,9 @@ resident_routines:
       - rest_at_public_shelter
       - sleep
       - rest
+      - haul_small_resume
+      - haul_small_return
+      - haul_relay_pickup
       - deliver_bay_tools
       - return_bay_tools
       - ship_bay_tools

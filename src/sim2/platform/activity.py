@@ -673,6 +673,8 @@ class ActivityRuntimeMixin:
                         return agent["initial_state"].get("location_id")
                     if isinstance(value, str) and value.startswith("context."):
                         return parameters.get(value.removeprefix("context."), value)
+                    if isinstance(value, str) and value.startswith("world."):
+                        return self.store.repositories.metadata.world_properties().get(value.removeprefix("world."))
                     if isinstance(value, str) and value.startswith("reserved."):
                         return reserved_quantities.get(value.removeprefix("reserved."), 0)
                     if isinstance(value, dict):

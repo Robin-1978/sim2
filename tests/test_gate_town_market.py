@@ -3,6 +3,8 @@ from __future__ import annotations
 import pytest
 
 from sim2.intents.models import BehaviorIntent
+from sim2.world.growth_evidence import match_growth_evidence
+from sim2.world.navigation import active_route_stop
 
 from test_gate_town import PLAYER, cash_total, finish, inn_choice, stage_inn_actor, start, town
 
@@ -273,3 +275,107 @@ def test_haulers_choose_small_batch_when_full_load_would_spend_forge_cash(town):
     delivered = finish(town, carrier)["world_properties"]
     assert delivered["bay_ore"] == 10 and delivered["haul_small_buyer"] == 0
     assert cash_total(town) == 20000
+
+
+@pytest.mark.parametrize(("bay_full", "self_collect"), [(False, False), (True, False), (False, True)])
+def test_small_ore_changes_hands_only_at_the_built_route_stop(town, bay_full, self_collect):
+    platform = town.platform
+    repo = platform.store.repositories
+    sender, receiver = "carrier_ruansheng", "bay_broker_wenlu"
+    proposal = platform.submit_entity_proposal("god", {
+        "entity_type": "location", "name": "旧路交接棚", "description": "北棚和石湾间的小车交接地。",
+        "state": {"public": True, "safe": True, "routes": ["old_workshop", "north_shed", "stone_bay"],
+                  "route_distances": {"old_workshop": 12, "north_shed": 18, "stone_bay": 25}},
+    })
+    assert proposal["status"] == "accepted"
+    site = proposal["entity_id"]
+    start(town, "start_freight")
+    finish(town)
+    start(town, "delegate_freight_small")
+    finish(town)
+    start(town, "haul_small", sender)
+    loaded = finish(town, sender)["world_properties"]
+
+    def attempt(behavior, actor):
+        return platform.submit_behavior(BehaviorIntent.from_json({"behavior_ref": behavior}, actor_id=actor))
+
+    assert attempt("haul_relay_drop", sender)["status"] == "rejected"
+    go(town, site)
+    with platform.store.transaction():
+        player = repo.entities.get_agent(PLAYER)
+        player["inventory"].update(repair_kit=1, cloth=2)
+        repo.entities.put_agent(PLAYER, player, player["name"])
+    start(town, "prepare_waystation")
+    finish(town)
+    schedule = BehaviorIntent.from_json({"behavior_ref": "resident_routine"}, actor_id=sender)
+    assert platform.submit_behavior(schedule, configured_routine=True)["status"] == "accepted"
+    deposited = finish(town, sender)["world_properties"]
+    assert deposited["haul_relay_site"] == site and deposited["haul_relay_ore"] == 2
+    assert (deposited["haul_small_buyer"], deposited["haul_small_cost"], deposited["freight_slots"]) == (130, 100, 0)
+    assert deposited["bay_ore"] == loaded["bay_ore"]
+    assert attempt("haul_relay_pickup", sender)["status"] == "rejected"
+
+    if self_collect:
+        receiver = sender
+        with platform.store.transaction():
+            repo.metadata.set("world_minute", deposited["haul_relay_at"] + 119)
+        assert attempt("haul_relay_pickup", sender)["status"] == "rejected"
+        with platform.store.transaction():
+            repo.metadata.set("world_minute", deposited["haul_relay_at"] + 120)
+    if bay_full:
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property("bay_ore", 23)
+    start(town, "haul_relay_pickup", receiver)
+    picked = finish(town, receiver)["world_properties"]
+    assert picked["haul_relay_ore"] == 0 and picked["haul_small_buyer"] == 130
+    assert repo.entities.get_agent(receiver)["inventory"]["small_ore_parcel"] == 2
+    assert attempt("haul_relay_pickup", "freight_broker")["status"] == "rejected"
+    start(town, "haul_small_return" if bay_full else "haul_small_resume", receiver)
+    settled = finish(town, receiver)["world_properties"]
+    assert (settled["haul_small_buyer"], settled["haul_small_cost"], settled["freight_slots"]) == (0, 0, 1)
+    assert settled["haul_relay_site"] == ""
+    assert (settled["shed_ore"], settled["bay_ore"]) == (
+        (loaded["shed_ore"] + 2, 23) if bay_full else (loaded["shed_ore"], loaded["bay_ore"] + 2)
+    )
+    events = ["town.small_freight_dispatched", "town.ore_deposited", "town.ore_collected",
+              "town.freight_returned" if bay_full else "town.ore_delivered"]
+    dispatch, drop, pickup, receipt = [repo.events.recent_events_by_types([event])[0] for event in events]
+    assert dispatch["order_id"] == drop["order_id"] == pickup["order_id"] == receipt["order_id"] == 1
+    assert (drop["actor_id"], pickup["actor_id"], receipt["actor_id"]) == (sender, receiver, receiver)
+    assert drop["location_id"] == pickup["location_id"] == receipt["relay_site"] == site
+    assert (drop["wage"], receipt["wage"], receipt.get("refunded", receipt.get("paid"))) == (15, 20, 130)
+    evidence = match_growth_evidence(
+        platform.store, {"created_minute": 0, "expires_minute": repo.metadata.world_minute()},
+        repo.metadata.get("evolution")["director"]["evidence"]["place"],
+    )
+    assert evidence.first_use == drop["event_id"]
+    assert evidence.outcome == (None if self_collect else pickup["event_id"])
+    assert cash_total(town) == 20000
+
+
+def test_haul_stop_requires_two_shorter_legs_and_an_open_built_facility(town):
+    store = town.platform.store
+    repo = store.repositories.entities
+    binding = "active_route_stop:rest_shelter:north_shed:stone_bay"
+
+    def place(stop, distances, **state):
+        with store.transaction():
+            repo.put_entity(stop, "location", stop, {
+                "public": True, "routes": list(distances), "route_distances": distances,
+                "initial_state": {"rest_shelter": True, **state},
+            })
+            for name, distance in distances.items():
+                neighbor = repo.get_entity(name)
+                neighbor["routes"] = sorted(set(neighbor["routes"]) | {stop})
+                neighbor["route_distances"][stop] = distance
+                repo.put_entity(name, "location", neighbor["name"], neighbor)
+
+    place("housing", {"north_shed": 1})
+    place("distant", {"north_shed": 2, "stone_bay": 30})
+    place("unfinished", {"north_shed": 4, "stone_bay": 3}, rest_shelter=False, closed=True)
+    assert active_route_stop(store, "north_shed", binding) is None
+    place("relay", {"north_shed": 16, "stone_bay": 25})
+    assert active_route_stop(store, "north_shed", binding) == "relay"
+    assert active_route_stop(store, "south_inn", binding) is None
+    place("relay", {"north_shed": 16, "stone_bay": 25}, closed=True)
+    assert active_route_stop(store, "north_shed", binding) is None

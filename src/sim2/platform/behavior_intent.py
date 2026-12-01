@@ -21,6 +21,7 @@ from ..behavior.recovery import failure_block_recovered
 from ..intents.models import BehaviorIntent
 from ..world.execution_recipes import recipe_snapshots
 from ..world.navigation import (
+    active_route_stop,
     bound_location_with_state,
     generic_player_travel_enabled,
     configured_location_tags,
@@ -555,6 +556,7 @@ class BehaviorIntentService(PlatformService):
         """Add the parameters the behavior derives from the world, then record the merged set on the intent."""
 
         runtime_parameters, state = submission.runtime_parameters, submission.state
+        world = None
         for parameter, resolver in (submission.behavior.get("parameter_bindings", {}) or {}).items():
             resolver = str(resolver)
             if resolver == "nearest_safe_location":
@@ -564,6 +566,14 @@ class BehaviorIntentService(PlatformService):
                 value = (resource or {}).get("location_id" if resolver == "nearest_resource_node" else "resource_tag")
             elif resolver == "nearest_health_service":
                 value = nearest_location_with_tag(self.store, state.get("location_id"), configured_location_tags(self.store, "health_service"))
+            elif resolver.startswith("world."):
+                if world is None:
+                    world = self.store.repositories.metadata.world_properties()
+                runtime_parameters[str(parameter)] = world.get(resolver.removeprefix("world."))
+                continue
+            elif resolver.startswith("active_route_stop:"):
+                runtime_parameters[str(parameter)] = active_route_stop(self.store, state.get("location_id"), resolver)
+                continue
             elif resolver.startswith("nearest_active_location:"):
                 value = bound_location_with_state(self.store, state.get("location_id"), resolver)
             elif resolver == "resource_location":

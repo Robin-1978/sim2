@@ -76,7 +76,7 @@ director:
   evidence:
     place:
     - registered: [{event: entity.created, key: [entity_id], label: name, when: "event.entity_type == 'location'"}]
-      used: [{event: town.waystation_used, key: [location_id]}]
+      used: [{event: town.waystation_used, key: [location_id]}, {event: town.ore_deposited, key: [location_id], when: "event.action_id == 'handoff_small_ore'"}, {event: town.ore_collected, key: [location_id], when: "event.action_id == 'handoff_small_ore'"}]
       minimum_uses: 2
       distinct_by: actor_id
     social: social_activity
@@ -178,7 +178,7 @@ contracts:
     max_read_tool_calls: 1
     required_content: {growth_cell: true}
     purpose: 补小镇实际发生的一处供给、关系、路权或工位缺口。
-    result: 只提出能被现有角色使用的地点、关系、规则或动作，资金和物品都来自真实供给。优先直接提交结构提案以留出校正机会。若要新增公共地点，调用 propose_entity，entity_type 为 location，state 含 public:true、safe:true、routes:[一个确切已知的地点]、route_distances:{该地点:实际的正数分钟}。给出访客实际到达后能检查的用途，勿声明未付款的工资或建好的设施。规则必须通过
+    result: 只提出能被现有角色使用的地点、关系、规则或动作，资金和物品都来自真实供给。优先直接提交结构提案以留出校正机会。若要新增公共地点，调用 propose_entity，entity_type 为 location，state 含 public:true、safe:true、routes:[确切已知的相邻地点]、route_distances:{该地点:实际的正数分钟}。若要接北棚到石湾的两份矿小车，核对现有订单和道路，地点须接北棚和石湾且两段各比直送短。给出访客实际到达后能检查的用途，勿声明未付款的工资或建好的设施。规则必须通过
       authorization、behavior_constraint 或 deny 等执行效果来改变权限。信号不能扣款、分账或配置资格。钱或实物的变化必须通过已验证的行动。
   gate_town_place_use:
     tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
@@ -186,7 +186,7 @@ contracts:
     max_read_tool_calls: 2
     require_resident_assignee: true
     purpose: 让新地点接上现有供给并被真正使用。
-    result: 核对新地点的实际 id、原有道路、修具和布。有已生效议约、现金及库存时，给宋桥新增一个先用 travel_to、再用 build_funded_waystation 的行为，两步 location_id 都是新地 id。两位实际需要休息的居民可以在落成后用 travel_to 和 rest_at_waystation，location_id 同样绑定新地。私人施工可用 prepare_waystation。根据实际库存与路线安排，缺条件就等待。
+    result: 核对新地点的实际 id、原有道路、修具和布。有已生效议约、现金及库存时，给宋桥新增一个先用 travel_to、再用 build_funded_waystation 的行为，两步 location_id 都是新地 id。两位实际需要休息的居民可以在落成后用 travel_to 和 rest_at_waystation，location_id 同样绑定新地。已落成并连接北棚与石湾的货棚可供现有小车分程，按实际存矿和提矿回执核实。私人施工可用 prepare_waystation。根据实际库存与路线安排，缺条件就等待。
   gate_town_rule_use:
     tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
     max_proposals: 1
