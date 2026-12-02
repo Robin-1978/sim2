@@ -7,7 +7,7 @@ import pytest
 
 from sim2.agents.engine import AgentEngine
 from sim2.agents.quality import evaluate_turn
-from sim2.agents.session import trim_conversation_messages
+from sim2.agents.session import TOOL_RESULT_MAX_CHARS, model_tool_result, trim_conversation_messages
 from sim2.agents.tool_protocol import parse_tool_batch
 from sim2.agents.tool_executor import AgentToolExecutor
 from sim2.bootstrap.service import create_instance
@@ -15,6 +15,8 @@ from sim2.llm.budget import ContextBudgetExceeded, request_metrics
 from sim2.llm.config import ProviderConfig
 from sim2.llm.gateway import OpenAICompatibleProvider
 from sim2.platform.runtime import Platform
+from sim2.prompting.renderer import render_context_with_metrics
+from sim2.world_builder.service import WorldBuilderError, WorldBuilderService
 
 
 class Provider:
@@ -79,6 +81,90 @@ def test_impossible_request_reports_budget_and_never_calls_provider(platform):
     assert audit["status"] == "context_budget"
 
 
+def test_role_token_limit_applies_to_the_final_render_even_if_markers_fit(platform):
+    metadata = platform.store.repositories.metadata
+    with platform.store.transaction():
+        rules = metadata.get("rules")
+        rules["context_limits"] = {"roles": {"agent_decision": {"max_tokens": 128, "max_chars": 16000}}}
+        metadata.set("rules", rules)
+    provider = Provider([])
+    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    assert turn.result["failed_check"] == "context_budget"
+    assert not provider.requests
+    assert turn.context_metrics[0]["max_tokens"] == 128
+
+
+def test_trade_evidence_is_required_in_an_instant_turn(platform):
+    with platform.store.transaction():
+        entities = platform.store.repositories.entities
+        agent = entities.get_agent("fei_lan")
+        agent["inventory"]["grain"] = 2
+        entities.put_agent("fei_lan", agent, agent["name"])
+    offered = platform.create_trade_offer("fei_lan", "yu_ge", {"grain": 1}, {"water": 1})
+    interaction = {"from": "费兰", "topic": "trade", "message": "Please decide.", "offer_id": offered["offer_id"]}
+    context = platform.view.build_interaction_view("yu_ge", interaction, trade=True)
+    context["interaction"] = interaction
+    prompt, metrics = render_context_with_metrics(context, "Respond to this offer.", max_chars=1000, protect_required=True)
+    choice = context["open_trade_offers"][0]["choice"]
+    assert "open_trade_offers" in metrics["required_sections"]
+    assert choice in prompt or "open_trade_offers" in metrics["omitted_required"]
+
+
+class ContextOnlyProvider:
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.prompts = []
+
+    def complete_json(self, *, system, context):
+        self.prompts.append(context)
+        return next(self.responses)
+
+
+def test_context_only_provider_sees_the_full_page_and_its_cursor(tmp_path):
+    world = Path(__file__).parents[1] / "worlds" / "riverbend_market"
+    provider = ContextOnlyProvider([
+        {"tool": "query_behavior_catalog", "arguments": {"limit": 12}},
+        {"intent_type": "wait", "reason": "I inspected the catalog."},
+    ])
+    with closing(Platform(create_instance(world, "context-only", tmp_path))) as instance:
+        turn = AgentEngine(instance, provider).run(role="agent_decision", actor_id="ashi")
+    latest = json.loads(provider.prompts[1].split("Latest conversation exchange:\n")[1])
+    page = json.loads(latest[-1]["content"].removeprefix("Tool results: "))
+    assert page["next_offset"] == len(page["behaviors"]) == 12
+    assert turn.result["status"] == "wait"
+
+
+def test_context_only_world_builder_retains_brief_and_feedback():
+    provider = ContextOnlyProvider([{"intent_type": "wait", "reason": "Draft incomplete."}] * 2)
+    with pytest.raises(WorldBuilderError):
+        WorldBuilderService(provider, max_iterations=2).build("Build a riverside settlement.")
+    assert "Build a riverside settlement." in provider.prompts[1]
+    assert "tool_required" in provider.prompts[1]
+
+
+def test_disabled_read_tools_are_absent_from_compact_behavior_instructions(tmp_path):
+    provider = Provider([{"intent_type": "wait", "reason": "No further evidence is needed."}])
+    world = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
+    with closing(Platform(create_instance(world, "no-read-hints", tmp_path))) as instance:
+        turn = AgentEngine(instance, provider, max_read_tool_calls=0).run(role="agent_decision", actor_id="alan")
+    assert turn.result["status"] == "wait"
+    assert "<more_behaviors>" in turn.prompt_history[0]
+    assert "query_behavior_catalog" not in turn.prompt_history[0]
+    assert "preview_behavior" not in turn.prompt_history[0]
+
+
+def test_world_index_can_follow_a_cursor_past_500(platform):
+    with platform.store.transaction():
+        for number in range(525):
+            platform.store.repositories.entities.put_entity(f"index-{number}", "location", f"Paged location {number:03}", {})
+    executor = AgentToolExecutor(platform, role="god", actor_id="god")
+    page = executor.execute("query_world_index", {"query": "Paged location", "limit": 20, "offset": 500})
+    assert page["next_offset"] == 520
+    page = executor.execute("query_world_index", {"query": "Paged location", "limit": 20, "offset": page["next_offset"]})
+    assert page["status"] == "ok"
+    assert len(page["items"]) == 5 and page["next_offset"] is None
+
+
 def test_request_budget_compacts_snapshot_after_accounting_for_tools(platform):
     wait = {"intent_type": "wait", "reason": "No world change is needed."}
     baseline = AgentEngine(platform, Provider([wait])).run(role="agent_decision", actor_id="su_wu")
@@ -133,6 +219,97 @@ def test_react_extends_the_previous_request_prefix_and_keeps_live_feedback(platf
     assert "latest_platform_result" in second[-1]["content"]
     assert "<decision>" in second[-1]["content"]
     assert [item["cache_snapshot_reused"] for item in turn.context_metrics] == [False, True]
+
+
+def test_agent_can_follow_behavior_catalog_cursors_through_every_match(tmp_path):
+    class PagingProvider:
+        def __init__(self):
+            self.pages = []
+
+        def complete_json(self, *, system, context, tools=None, messages=None):
+            offset = 0
+            if self.pages:
+                self.pages[-1] = json.loads(next(
+                    message["content"] for message in reversed(messages) if message["role"] == "tool"
+                ))
+                offset = self.pages[-1]["next_offset"]
+                if offset is None:
+                    return {"intent_type": "wait", "reason": "The complete catalog was read."}
+            self.pages.append(None)
+            return {"tool_calls": [{
+                "id": f"page-{offset}", "type": "function",
+                "function": {
+                    "name": "query_behavior_catalog",
+                    "arguments": json.dumps({"offset": offset, "limit": 12}),
+                },
+            }]}
+
+    world = Path(__file__).parents[1] / "worlds" / "riverbend_market"
+    with closing(Platform(create_instance(world, "catalog-pages", tmp_path))) as instance:
+        executor = AgentToolExecutor(instance, role="agent_decision", actor_id="ashi")
+        provider = PagingProvider()
+        turn = AgentEngine(instance, provider).run(role="agent_decision", actor_id="ashi")
+        expected = []
+        offset = 0
+        while offset is not None:
+            page = executor.execute("query_behavior_catalog", {"offset": offset, "limit": 12})
+            expected.extend(row["choice"] for row in page["behaviors"])
+            offset = page["next_offset"]
+    assert turn.result["status"] == "wait"
+    assert len(provider.pages[0]["behaviors"]) == 12
+    actual = []
+    for page in provider.pages:
+        assert page["offset"] == len(actual)
+        actual.extend(row["choice"] for row in page["behaviors"])
+        assert page["next_offset"] == (len(actual) if len(actual) < page["matched"] else None)
+    assert actual == expected
+
+
+@pytest.mark.parametrize(("tool", "field"), [
+    ("query_behavior_catalog", "behaviors"),
+    ("query_world_index", "items"),
+])
+def test_result_size_limit_reopens_the_cursor_of_a_trimmed_final_page(tool, field):
+    rows = [{"name": f"Row {index}", "details": ["细节" * 250] * 8} for index in range(5)]
+    result = model_tool_result(tool, {"status": "ok", "offset": 17, field: rows, "next_offset": None})
+    assert 0 < len(result[field]) < len(rows)
+    assert [row["name"] for row in result[field]] == [row["name"] for row in rows[:len(result[field])]]
+    assert result["next_offset"] == 17 + len(result[field])
+    assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))) <= TOOL_RESULT_MAX_CHARS
+
+
+def test_memory_reads_deduplicate_the_query_with_its_effective_scope_and_limit(platform):
+    provider = Provider([
+        {"tool": "recall_memory", "arguments": arguments}
+        for arguments in [
+            {"question": "water reserve"},
+            {"question": "food"},
+            {"question": " WATER   RESERVE ", "scope": "all", "limit": 8},
+            {"question": "water reserve", "scope": "long_term"},
+            {"question": "water reserve", "limit": 2},
+        ]
+    ] + [{"intent_type": "wait", "reason": "The relevant memories were checked."}])
+    turn = AgentEngine(platform, provider, max_iterations=6).run(role="agent_decision", actor_id="su_wu")
+    results = [step["model_result"] for step in turn.transcript if step["step"] == "tool"]
+    assert turn.result["status"] == "wait"
+    assert [item["status"] for item in results] == ["ok", "ok", "rejected", "ok", "ok"]
+    assert results[1]["question"] == "food"
+    assert results[2]["failed_check"] == "repeated_read"
+
+
+@pytest.mark.parametrize("read_budget", [0, 1])
+def test_prompt_and_native_tools_share_the_remaining_read_budget(platform, read_budget):
+    reads = [{"tool": "observe_nearby", "arguments": {}}] if read_budget else []
+    provider = Provider(reads + [{"intent_type": "wait", "reason": "No further evidence is needed."}])
+    turn = AgentEngine(platform, provider, max_read_tool_calls=read_budget).run(role="agent_decision", actor_id="su_wu")
+    assert turn.result["status"] == "wait"
+    for index, (messages, tools) in enumerate(provider.requests):
+        tool_section = messages[1]["content"].split("<allowed_intents_and_tools>")[1].split("</allowed_intents_and_tools>")[0]
+        listed = {line.strip().removeprefix("- ") for line in tool_section.strip().splitlines()}
+        assert listed == {tool["function"]["name"] for tool in tools}
+        assert ("observe_nearby" in listed) == (index < read_budget)
+        assert "wait" in listed
+    assert "observe_nearby" in {tool["name"] for tool in turn.initial_context["tools"]}
 
 
 @pytest.mark.parametrize("arguments", [{}, "{}"])

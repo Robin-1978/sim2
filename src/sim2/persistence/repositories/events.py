@@ -39,7 +39,7 @@ class EventsRepository:
         ).fetchall()
         return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
 
-    def pending_interactions(self, *, limit: int = 100) -> list[dict[str, Any]]:
+    def pending_interactions(self, *, limit: int = 100, after: int = 0) -> list[dict[str, Any]]:
         cursor = int(self.store.repositories.metadata.get("interaction_event_cursor", 0) or 0)
         rows = self.store.connection.execute(
             """
@@ -50,7 +50,7 @@ class EventsRepository:
               AND NOT EXISTS (SELECT 1 FROM interaction_claim AS c WHERE c.event_id = e.event_id)
             ORDER BY e.event_id LIMIT ?
             """,
-            (cursor, limit),
+            (max(cursor, after), limit),
         ).fetchall()
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"],
                  "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]

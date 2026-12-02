@@ -231,7 +231,7 @@ class AgentViewCompiler(
             "nearby_entities": self.perception.nearby_entities(agent_id, location_id, limit=4) if location_id else [],
             "known_facts": facts, "memories": memories, "short_term_memories": recent,
             "long_term_memories": durable, "direct_relationships": self._relationship_view(agent_id),
-            "open_trade_offers": self._trade_offer_view(agent_id) if trade else [],
+            "open_trade_offers": self._trade_offer_view(agent_id, offer_id=interaction.get("offer_id")) if trade else [],
         }
 
     def build_decision_view(

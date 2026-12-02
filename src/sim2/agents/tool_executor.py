@@ -295,6 +295,7 @@ class AgentToolExecutor:
         return {
             "status": "ok",
             "query": str(query or ""),
+            "offset": offset,
             "matched": len(matches),
             "behaviors": matches[offset:end],
             "next_offset": end if end < len(matches) else None,

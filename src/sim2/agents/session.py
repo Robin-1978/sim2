@@ -10,6 +10,8 @@ if TYPE_CHECKING:
 
 # State every character has regardless of the world's attribute schema.
 STRUCTURAL_STATE_KEYS = frozenset({"status", "location_id", "active_behavior", "active_action", "remaining_minutes"})
+TOOL_RESULT_MAX_CHARS = 6000
+PAGED_TOOL_FIELDS = {"query_behavior_catalog": "behaviors", "query_world_index": "items"}
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,7 @@ def model_tool_result(tool_name: str, result: dict[str, Any], *, state_attribute
     """
 
     state_keys = STRUCTURAL_STATE_KEYS | {str(item) for item in state_attributes}
+    page_field = PAGED_TOOL_FIELDS.get(tool_name)
 
     def compact(value: Any, *, key: str = "", depth: int = 0) -> Any:
         if depth > 4:
@@ -121,7 +124,8 @@ def model_tool_result(tool_name: str, result: dict[str, Any], *, state_attribute
         if isinstance(value, (str, int, bool)) or value is None:
             return value[:497] + "..." if isinstance(value, str) and len(value) > 500 else value
         if isinstance(value, list):
-            return [compact(item, depth=depth + 1) for item in value[:8]]
+            rows = value if depth == 1 and key == page_field else value[:8]
+            return [compact(item, depth=depth + 1) for item in rows]
         if not isinstance(value, dict):
             return str(value)
         if key in {"last_outcome", "outcome_history", "transcript", "prompt_history", "data_json"}:
@@ -141,10 +145,29 @@ def model_tool_result(tool_name: str, result: dict[str, Any], *, state_attribute
     if not isinstance(compacted, dict):
         compacted = {"status": "ok", "result": compacted}
     compacted.setdefault("tool", str(tool_name))
-    if len(json.dumps(compacted, ensure_ascii=False, separators=(",", ":"))) > 6000:
+    if page_field and isinstance(compacted.get(page_field), list):
+        _fit_tool_page(compacted, page_field)
+    elif _tool_result_too_large(compacted):
         compacted = {key: compacted[key] for key in ("status", "message", "failed_check", "errors", "invalid_choices", "available_choices", "choice", "summary", "remaining_minutes", "tool") if key in compacted}
         compacted["message"] = str(compacted.get("message") or "Detailed tool output omitted; use the visible facts already collected.")
     return compacted
+
+
+def _tool_result_too_large(result: dict[str, Any]) -> bool:
+    return len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))) > TOOL_RESULT_MAX_CHARS
+
+
+def _fit_tool_page(result: dict[str, Any], page_field: str) -> None:
+    """Fit a prefix of the page and advance by the number of visible rows."""
+
+    page = result[page_field]
+    while len(page) > 1 and _tool_result_too_large(result):
+        page.pop()
+        result["next_offset"] = result["offset"] + len(page)
+    if page and _tool_result_too_large(result):
+        # A single dense row must still be reachable through the cursor.
+        page[0] = {key: value for key, value in page[0].items() if not isinstance(value, (list, dict))}
+        result["details_omitted"] = True
 
 
 def latest_exchange_size(messages: list[dict[str, Any]]) -> int:

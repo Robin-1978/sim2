@@ -76,7 +76,8 @@ def test_guards_reject_in_the_documented_order():
 def test_read_signature_ignores_wording_and_questions():
     assert read_signature("inspect_entity", {"entity": "  Old Well "}) == read_signature("inspect_entity", {"entity": "old well", "question": "why?"})
     assert read_signature("observe_nearby", {"question": "a"}) == read_signature("observe_nearby", {"question": "b"})
-    assert read_signature("recall_memory", {"query": "Water  Supply", "question": "x"}) == read_signature("recall_memory", {"query": "water supply"})
+    assert read_signature("recall_memory", {"question": "Water  Supply"}) == read_signature("recall_memory", {"question": "water supply"})
+    assert read_signature("recall_memory", {"question": "water supply"}) != read_signature("recall_memory", {"question": "food"})
     assert read_signature("inspect_entity", {"entity": "well"}) != read_signature("inspect_entity", {"entity": "road"})
 
 

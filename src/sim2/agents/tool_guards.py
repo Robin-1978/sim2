@@ -24,6 +24,11 @@ def read_signature(tool_name: str, arguments: dict[str, Any]) -> str:
         return f"{name}:{str(arguments.get('record') or '').casefold().strip()}"
     if name == "preview_behavior":
         return f"{name}:{str(arguments.get('choice') or '').casefold().strip()}"
+    if name == "recall_memory":
+        question = " ".join(str(arguments.get("question", "")).casefold().split())
+        scope = arguments.get("scope", "all")
+        limit = arguments.get("limit", 8)
+        return f"{name}:{json.dumps([question, scope, limit], ensure_ascii=False)}"
     normalized = {
         str(key): " ".join(str(value).casefold().split())
         for key, value in sorted(arguments.items())

@@ -382,13 +382,18 @@ class AgentIntentGateway:
 
     def _send_message(self, call: IntentCall) -> dict[str, Any]:
         data = call.data
+        recipient = str(data.get("recipient") or data.get("target_id") or "")
+        sender = ((call.context or {}).get("interaction") or {}).get("sender_id")
+        if call.task_type.startswith("instant:") and sender and self.platform.targets.canonical_id(recipient) != sender:
+            return {"status": "rejected", "failed_check": "interaction_recipient", "retryable": True,
+                    "message": "Reply to the sender shown in the incoming interaction."}
         message = str(data.get("message") or "")
         if len(message) > 240 or len(_message_sentences(message)) > 2:
             return {"status": "rejected", "failed_check": "message_too_long", "retryable": True,
                     "message": "Send at most two sentences and 240 characters."}
         return self.platform.submit_dialogue(
             call.actor_id,
-            str(data.get("recipient") or data.get("target_id") or ""),
+            recipient,
             str(data.get("topic") or "general"),
             message,
         )
@@ -403,7 +408,11 @@ class AgentIntentGateway:
         )
 
     def _resolve_offer(self, call: IntentCall) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-        return self.platform.view.resolve_trade_offer_choice(call.actor_id, call.data.get("offer") or call.data.get("offer_id"))
+        interaction = (call.context or {}).get("interaction") or {}
+        offer_id = interaction.get("offer_id") if call.task_type.startswith("instant:") else None
+        return self.platform.view.resolve_trade_offer_choice(
+            call.actor_id, call.data.get("offer") or call.data.get("offer_id"), offer_id=offer_id,
+        )
 
     def _accept_trade_offer(self, call: IntentCall) -> dict[str, Any]:
         offer, error = self._resolve_offer(call)

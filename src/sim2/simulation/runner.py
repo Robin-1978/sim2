@@ -96,7 +96,6 @@ class SimulationRunner:
         self._interaction_messages: dict[tuple[str, str], list[tuple[int, str]]] = {}
         self._interaction_not_before: dict[str, int] = {}
         self._provider_retry_pending = False
-        self._interaction_quota_blocked = False
         self._wait_streak: dict[str, int] = {}
         self._decision_event_cursor = 0
         self.turn_observer = turn_observer
@@ -284,20 +283,36 @@ class SimulationRunner:
             except BlockingIOError:
                 return False
             self._load_interaction_state(store.repositories.metadata.get("runtime_scheduler_state", {}) or {})
+            after = 0
+            deferred_threads = set()
             while True:
                 with store.read_transaction():
-                    pending = events.pending_interactions()
+                    pending = events.pending_interactions(after=after)
                 if not pending:
                     return True
                 for event in pending:
-                    if not self._dispatch_interaction(event, report):
+                    after = event["event_id"]
+                    thread = self._interaction_thread(event)
+                    if thread in deferred_threads:
+                        continue
+                    outcome = self._dispatch_interaction(event, report, thread)
+                    if outcome == "quota":
+                        deferred_threads.add(thread)
+                    elif outcome == "retry":
                         # A configured provider can retry this event at the same minute.
                         return self.providers.get("agent_decision") is None and self.continue_during_cooldown
-                    if self._interaction_quota_blocked:
-                        return True
 
-    def _dispatch_interaction(self, event: dict[str, Any], report: SimulationReport) -> bool:
-        self._interaction_quota_blocked = False
+    @staticmethod
+    def _interaction_thread(event: dict[str, Any]) -> tuple[str, str, str]:
+        kind = "dialogue" if event["event_type"] == "dialogue.completed" else "trade"
+        actor = str(event.get("actor_id") or "")
+        recipient = str(event.get("target_id") or event.get("recipient_id") or "")
+        first, second = sorted((actor, recipient))
+        return kind, first, second
+
+    def _dispatch_interaction(
+        self, event: dict[str, Any], report: SimulationReport, thread_key: tuple[str, str, str],
+    ) -> str:
         store = self.platform.store
         minute = store.repositories.metadata.world_minute()
         event_id = int(event["event_id"])
@@ -305,19 +320,24 @@ class SimulationRunner:
         recipient_id = str(event.get("target_id") or event.get("recipient_id") or "")
         if not self.resolve_interactions or not actor_id or actor_id == recipient_id or not self._uses_model_controller(recipient_id):
             self._finish_interaction(event_id, minute)
-            return True
+            return "handled"
         provider = self.providers.get("agent_decision")
         if provider is None or self._provider_cooling_down(provider):
-            return False
+            return "retry"
 
         data = event.get("data") if isinstance(event.get("data"), dict) else event
         dialogue_id = data.get("dialogue_id")
         dialogue = store.repositories.social.get_dialogue_exchange(dialogue_id) if dialogue_id is not None else None
         topic = str((dialogue or {}).get("topic") or data.get("topic") or "general")
         message = str((dialogue or {}).get("message") or "").strip()
-        pair = tuple(sorted((actor_id, recipient_id)))
-        kind = "dialogue" if event["event_type"] == "dialogue.completed" else "trade"
-        thread_key = (kind, *pair)
+        kind, first, second = thread_key
+        pair = (first, second)
+        offer_id = data.get("offer_id") if kind == "trade" else None
+        if kind == "trade":
+            offer = store.repositories.social.get_trade_offer(str(offer_id or ""))
+            if not offer or offer["status"] != "open" or offer["recipient_id"] != recipient_id:
+                self._finish_interaction(event_id, minute)
+                return "handled"
         last_minute, rounds = self._interaction_rounds.get(thread_key, (minute, 0))
         if minute - last_minute >= self.interaction_thread_window_minutes:
             rounds = 0
@@ -327,16 +347,17 @@ class SimulationRunner:
             report.interaction_replies_suppressed += 1
             report.interaction_threads_closed += not repeated and rounds >= self.max_interaction_rounds
             self._finish_interaction(event_id, minute)
-            return True
+            return "handled"
 
         task_type = "instant:player_dialogue.completed" if player_message else f"instant:{event['event_type']}"
         if not model_request_available(store, "agent_decision", task_type):
-            self._interaction_quota_blocked = True
-            return True
+            return "quota"
         interaction = {
             "from": self._visible_name(actor_id), "topic": topic,
             "message": message or "The other participant opened this topic without a written message.",
             "origin": "player" if player_message else "agent",
+            "sender_id": actor_id,
+            "offer_id": offer_id,
         }
         completed = False
 
@@ -367,21 +388,22 @@ class SimulationRunner:
         report.decisions += 1
         self._record_turn(report, turn.result, recipient_id)
         if completed:
-            return True
-        if turn.result.get("failed_check") == "llm_response":
-            return False
+            return "handled"
         if turn.result.get("failed_check") == "model_request_budget":
-            self._interaction_quota_blocked = True
-            return True
+            return "quota"
         if turn.result.get("status") == "wait":
             report.waits += 1
-        acknowledge(committed=False)
-        return True
+            acknowledge(committed=False)
+            return "handled"
+        return "retry"
 
     def _finish_interaction(self, event_id: int, minute: int) -> None:
         with self.platform.store.transaction():
-            self.platform.store.repositories.events.complete_interaction(event_id, minute)
-            self.platform.store.repositories.metadata.set("interaction_event_cursor", event_id)
+            repositories = self.platform.store.repositories
+            repositories.events.complete_interaction(event_id, minute)
+            pending = repositories.events.pending_interactions(limit=1)
+            cursor = min(event_id, pending[0]["event_id"] - 1) if pending else event_id
+            repositories.metadata.set("interaction_event_cursor", cursor)
             self._interaction_events_seen.add(event_id)
             self._persist_interaction_state()
 

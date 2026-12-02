@@ -141,9 +141,14 @@ class ChoiceMixin:
             "available_choices": available,
         }
 
-    def _trade_offer_view(self, agent_id: str) -> list[dict[str, Any]]:
+    def _trade_offer_view(self, agent_id: str, *, offer_id: str | None = None) -> list[dict[str, Any]]:
         offers: list[dict[str, Any]] = []
-        for offer in self.social_repo.list_trade_offers(agent_id, include_closed=False, limit=8):
+        if offer_id is None:
+            rows = self.social_repo.list_trade_offers(agent_id, include_closed=False, limit=8)
+        else:
+            row = self.social_repo.get_trade_offer(offer_id)
+            rows = [row] if row and row["status"] == "open" and agent_id in (row["offerer_id"], row["recipient_id"]) else []
+        for offer in rows:
             other_id = offer["recipient_id"] if offer["offerer_id"] == agent_id else offer["offerer_id"]
             try:
                 other_name = self.entities_repo.get_agent(other_id).get("name", other_id)
@@ -154,21 +159,23 @@ class ChoiceMixin:
             want = ", ".join(f"{amount} {item}" for item, amount in offer.get("want", {}).items())
             offers.append({
                 "offer_id": offer["offer_id"],
-                "choice": f"Offer {direction} {other_name}: give {give}; want {want}",
+                "choice": f"Offer {direction} {other_name}: give {give}; want {want} [offer {offer['offer_id'][:8]}]",
                 "summary": f"Trade {give} for {want}.",
                 "round": offer.get("round", 1),
                 "status": offer.get("status", "open"),
             })
         return offers
 
-    def resolve_trade_offer_choice(self, agent_id: str, choice: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    def resolve_trade_offer_choice(self, agent_id: str, choice: Any, *, offer_id: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
         value = str(choice or "").strip()
-        offers = self._trade_offer_view(agent_id)
+        offers = self._trade_offer_view(agent_id, offer_id=offer_id)
         if value in {str(item.get("offer_id")) for item in offers}:
             matches = [item for item in offers if str(item.get("offer_id")) == value]
         else:
             key = choice_key(value)
             matches = [item for item in offers if choice_key(item.get("choice")) == key]
+            if not matches:
+                matches = [item for item in offers if choice_key(item["choice"].rsplit(" [offer ", 1)[0]) == key]
         available = [str(item.get("choice")) for item in offers]
         if len(matches) == 1:
             return matches[0], None

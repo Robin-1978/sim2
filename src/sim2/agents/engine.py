@@ -172,7 +172,7 @@ class AgentEngine:
                 context["prompt_protocol"] = [
                     "Follow the current stage instruction and submit exactly one proposal for it.",
                     "Use exact visible names; a new Action needs followup_behavior in the same call.",
-                    "Use at most four focused reads; after the budget warning, submit with the facts already collected.",
+                    "Use listed read tools for missing facts. When none are listed, submit with the facts already collected.",
                 ]
         return trigger_contract
 
@@ -345,7 +345,12 @@ class AgentEngine:
         session.context_metrics.append(metrics)
         self._last_usage = {}
         try:
-            if metrics.get("omitted_required") or metrics["request_total_tokens_est"] > metrics["context_window_tokens"]:
+            if (
+                metrics.get("omitted_required")
+                or metrics["chars"] > metrics["max_chars"]
+                or (metrics["max_tokens"] is not None and metrics["estimated_tokens"] > metrics["max_tokens"])
+                or metrics["request_total_tokens_est"] > metrics["context_window_tokens"]
+            ):
                 raise ContextBudgetExceeded("The context budget cannot fit the required evidence and completion reserve.")
             with model_request(self.platform.store, session.role, session.task_type):
                 reply = self.protocol.complete_prepared(request)
@@ -393,17 +398,18 @@ class AgentEngine:
     def _prepare_request(self, session: ReactSession) -> tuple[str, dict[str, Any], dict[str, Any]]:
         """Fit the actual provider request before calling the model."""
 
-        call_tools = session.session_tools
-        if session.role in {"agent_decision", "god"} and not str(session.task_type).startswith("instant:") and session.read_tool_calls >= session.read_budget:
-            available = session.session_tools if session.session_tools is not None else [str(item.get("name")) for item in (session.context.get("tools") or [])]
-            call_tools = [name for name in available if TOOL_DEFINITIONS.get(name, {}).get("kind") != "read"]
+        tools = session.context["tools"]
+        if session.read_tool_calls >= session.read_budget:
+            tools = [tool for tool in tools if TOOL_DEFINITIONS[tool["name"]]["kind"] != "read"]
+        call_tools = [tool["name"] for tool in tools]
+        request_context = {**session.context, "tools": tools}
         task = session.task
         stages = self.structural.stages(session)
         if stages and session.stage_index < len(stages):
             stage = stages[session.stage_index] or {}
             task += f"\n  Structural stage {session.stage_index + 1}/{len(stages)}: {stage.get('instruction') or ''}"
         max_chars, max_tokens = self._context_limits(session.role)
-        prompt, metrics = render_context_with_metrics(session.context, task, max_chars=max_chars, max_tokens=max_tokens, protect_required=True)
+        prompt, metrics = render_context_with_metrics(request_context, task, max_chars=max_chars, max_tokens=max_tokens, protect_required=True)
         messages = self._messages_for_prompt(session.messages, prompt)
         request = self.protocol.prepare(
             role=session.role,
@@ -423,10 +429,14 @@ class AgentEngine:
             budget = self.protocol.budget(request)
         while not metrics.get("omitted_required") and budget["request_total_tokens_est"] > budget["context_window_tokens"] and max_chars > 128:
             max_chars = max(128, min(max_chars, len(prompt)) * 3 // 4)
-            prompt, metrics = render_context_with_metrics(session.context, task, max_chars=max_chars, max_tokens=max_tokens, protect_required=True)
+            prompt, metrics = render_context_with_metrics(request_context, task, max_chars=max_chars, max_tokens=max_tokens, protect_required=True)
             request["context"] = prompt
             if "messages" in request:
                 request["messages"] = self._messages_for_prompt(messages, prompt)
+            else:
+                request = self.protocol.prepare(
+                    role=session.role, system=session.system_policy, context=prompt, messages=messages, allowed_tools=call_tools,
+                )
             budget = self.protocol.budget(request)
         metrics.update(budget)
         metrics["history_messages_omitted"] = len(session.messages) - len(messages)

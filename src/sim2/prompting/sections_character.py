@@ -388,12 +388,13 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
         lines.append(f"      choice: {behavior.get('choice') or behavior.get('name') or 'unnamed behavior'}")
         lines.append("    </behavior>")
     rest = behaviors[full_count:]
+    tools = {tool["name"] for tool in context.get("tools", [])}
+    detail_tools = [name for name in ("query_behavior_catalog", "preview_behavior") if name in tools]
     if rest:
         lines.append("    <more_behaviors>")
-        lines.append(
-            f"      {len(rest)} more executable behaviors are listed compactly. "
-            "Use query_behavior_catalog or preview_behavior for full requirements and effects."
-        )
+        lines.append(f"      {len(rest)} more executable behaviors are listed compactly.")
+        if detail_tools:
+            lines.append(f"      Use {' or '.join(detail_tools)} for full requirements and effects.")
         for behavior in rest:
             parts = [str(behavior.get("choice") or behavior.get("name") or "unnamed behavior")]
             if behavior.get("time"):
@@ -408,7 +409,10 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
             lines.append("      - " + " | ".join(parts))
         lines.append("    </more_behaviors>")
     if omitted:
-        lines.append(f"    {omitted} further choices are available through query_behavior_catalog.")
+        if "query_behavior_catalog" in tools:
+            lines.append(f"    {omitted} further choices are available through query_behavior_catalog.")
+        else:
+            lines.append(f"    {omitted} further choices omitted from this view.")
     if not behaviors:
         lines.append("    - none; return wait")
     lines.append("  </executable_behaviors>")

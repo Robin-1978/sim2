@@ -84,6 +84,8 @@ def render_context_with_metrics(
             "executable_behaviors", "access_authority", "denial_memory", "active_execution",
             "outcome_review", "incoming_interaction", "interaction", "story_state", "rule_condition_fields",
         ))
+        if context.get("open_trade_offers") and (context.get("interaction") or {}).get("offer_id"):
+            required.add("open_trade_offers")
     visible_required = frozenset(required & set(section_sizes(rendered))) if required else frozenset()
     fitted = fit_to_limit(rendered, role, max_chars, max_tokens=max_tokens, required_sections=visible_required if protect_required else frozenset())
     metrics = context_metrics(

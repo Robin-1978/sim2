@@ -1241,6 +1241,37 @@ def test_scheduler_closes_staged_contract_only_after_final_checkpoint(platform: 
     assert store.repositories.metadata.get("structural_progress")["god:god_structural:no-plan"]["status"] == "completed"
 
 
+@pytest.mark.parametrize("stage_already_satisfied", [True, False])
+def test_staged_contract_checks_top_level_content_on_checkpoint_and_resume(platform, stage_already_satisfied):
+    stage_place = "relay_station" if stage_already_satisfied else "Required Stage Place"
+    final_place = "Required Contract Place"
+    _set_stages(platform, [{"instruction": "Create the stage place.", "required_content": {"entities": [stage_place]}}])
+    metadata = platform.store.repositories.metadata
+    key = "god:god_structural:no-plan"
+    with platform.store.transaction():
+        evolution = metadata.get("evolution")
+        evolution["contracts"]["god_structural"]["required_content"] = {"entities": [final_place]}
+        metadata.set("evolution", evolution)
+        if stage_already_satisfied:
+            metadata.set("structural_progress", {key: {"stage_index": 1, "status": "completed"}})
+
+    def propose(name):
+        return {"intent_type": "propose_entity", "entity_type": "location", "name": name,
+                "description": "A required place.", "state": {"routes": ["relay_station"]}}
+
+    response = {"intent_type": "wait", "reason": "No work remains."} if stage_already_satisfied else propose(stage_place)
+    first = AgentEngine(platform, _ProgressAwareProvider([response]), max_iterations=1).run(
+        role="god", actor_id="god", task_type="god_structural",
+    )
+    assert first.result["task_status"] == "incomplete"
+    assert metadata.get("structural_progress")[key]["status"] == "in_progress"
+    provider = _ProgressAwareProvider([propose(final_place)])
+    second = AgentEngine(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
+    assert final_place in provider.prompts[0]
+    assert second.result["task_status"] == "completed"
+    assert metadata.get("structural_progress")[key]["status"] == "completed"
+
+
 def test_native_structural_batch_does_not_finish_an_open_contract(platform: Platform) -> None:
     _set_required_content(platform, {})
     _set_contract(platform, max_proposals=3)

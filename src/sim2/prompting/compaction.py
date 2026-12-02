@@ -254,6 +254,10 @@ def _truncate_behavior_catalog(
         line for line in (more_match.group(0).splitlines() if more_match else [])
         if line.strip().startswith("- ")
     ]
+    detail_lines = [
+        line for line in (more_match.group(0).splitlines() if more_match else [])
+        if line.strip().startswith("Use ")
+    ]
     if not blocks and not compact_lines:
         return None
     header_end = catalog.find("<behavior>")
@@ -267,8 +271,7 @@ def _truncate_behavior_catalog(
             if keep_compact:
                 more = (
                     "\n    <more_behaviors>\n"
-                    "      Use query_behavior_catalog for full details.\n"
-                    + "\n".join(compact_lines[:keep_compact])
+                    + "\n".join(detail_lines + compact_lines[:keep_compact])
                     + "\n    </more_behaviors>"
                 )
             note = (

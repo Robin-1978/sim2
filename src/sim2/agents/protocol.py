@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -55,6 +56,15 @@ class ProviderProtocol:
             kwargs["role"] = role
         if "messages" in parameters:
             kwargs["messages"] = messages
+        elif messages and len(messages) > 2:
+            start = next((index for index in range(len(messages) - 1, 1, -1)
+                          if messages[index].get("role") == "assistant"), 2)
+            # Replay the latest complete exchange without transport-only reasoning.
+            exchange = [
+                {key: value for key, value in message.items() if key in {"role", "content", "tool_calls", "tool_call_id"}}
+                for message in messages[start:]
+            ]
+            kwargs["context"] = context + "\n\nLatest conversation exchange:\n" + json.dumps(exchange, ensure_ascii=False)
         return kwargs
 
     def budget(self, request: dict[str, Any]) -> dict[str, int]:

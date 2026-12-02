@@ -165,7 +165,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                 "cell": {"type": "string", "enum": ["place", "verb", "social", "rule", "resource"], "description": "Optional structural cell to list."},
                 "query": {"type": "string", "description": "Optional word or phrase from a visible name, summary, effect or operation."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                "offset": {"type": "integer", "minimum": 0, "maximum": 500},
+                "offset": {"type": "integer", "minimum": 0},
             },
             "required": [],
             "additionalProperties": False,

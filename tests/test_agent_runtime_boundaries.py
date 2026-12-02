@@ -94,6 +94,115 @@ def test_pending_interaction_retries_after_provider_failure_and_event_backlog(vi
     assert not events.pending_interactions()
 
 
+def _add_inn_player(village):
+    assert village.enter_player("guest", "courier", name="Ari")["status"] == "accepted"
+    with village.store.transaction():
+        entities = village.store.repositories.entities
+        player = entities.get_agent("guest")
+        player["initial_state"]["location_id"] = "inn"
+        entities.put_agent("guest", player, "Ari")
+
+
+@pytest.mark.parametrize("native_tools", [True, False])
+def test_instant_reply_only_commits_to_the_triggering_sender(village, native_tools):
+    _add_inn_player(village)
+    sent = village.submit_dialogue("fei_lan", "yu_ge", "route", "Please check the route.")
+    assert sent["status"] == "accepted"
+
+    def reply(recipient):
+        arguments = {**MESSAGE, "recipient": recipient}
+        if native_tools:
+            return {"tool_calls": [native("send_message", arguments, "reply")]}
+        return {"intent_type": "send_message", **arguments}
+
+    def correct_reply():
+        assert village.store.repositories.events.pending_interactions()[0]["event_id"] == sent["event_id"]
+        assert village.store.connection.execute("SELECT count(*) FROM dialogue_exchange").fetchone()[0] == 1
+        return reply("费兰")
+
+    provider = Provider(reply("Ari"), correct_reply, WAIT)
+    SimulationRunner(village, {"agent_decision": provider}).resolve_pending_interactions()
+    assert "interaction_recipient" in provider.calls[1][0]
+    exchanges = village.store.repositories.social.list_dialogue_exchanges("yu_ge")
+    assert {(row["speaker_id"], row["listener_id"]) for row in exchanges} == {
+        ("fei_lan", "yu_ge"), ("yu_ge", "fei_lan"),
+    }
+    assert not village.store.repositories.events.pending_interactions()
+
+
+def test_context_budget_failure_preserves_the_incoming_event(village):
+    sent = village.submit_dialogue("fei_lan", "yu_ge", "route", "Please check the route.")
+    events = village.store.repositories.events
+    provider = Provider()
+    provider.context_window_tokens = 300
+    report = SimulationRunner(village, {"agent_decision": provider}).resolve_pending_interactions()
+    assert report.stop_reason == "interaction_pending"
+    assert [row["event_id"] for row in events.pending_interactions()] == [sent["event_id"]]
+    assert not provider.calls
+    recovered = Provider({"intent_type": "send_message", **MESSAGE}, WAIT)
+    SimulationRunner(village, {"agent_decision": recovered}).resolve_pending_interactions()
+    assert not events.pending_interactions()
+    assert village.store.connection.execute("SELECT count(*) FROM dialogue_exchange").fetchone()[0] == 2
+
+
+def test_player_quota_can_drain_past_deferred_resident_dialogue(village):
+    _add_inn_player(village)
+    store = village.store
+    metadata = store.repositories.metadata
+    with store.transaction():
+        rules = metadata.get("rules")
+        rules["model_request_budget"] = {"limits": {"resident": 0, "interaction": 8}}
+        metadata.set("rules", rules)
+    older = village.submit_dialogue("fei_lan", "yu_ge", "route", "Please check the route.")
+    same_thread = village.submit_dialogue("fei_lan", "yu_ge", "stores", "Please check the stores.")
+    player = village.submit_dialogue("guest", "yu_ge", "weather", "Will it rain tomorrow?")
+    assert all(row["status"] == "accepted" for row in (older, same_thread, player))
+    provider = Provider(WAIT)
+    SimulationRunner(village, {"agent_decision": provider}).resolve_pending_interactions()
+    assert len(provider.calls) == 1
+    assert "Will it rain tomorrow?" in provider.calls[0][0]
+    events = store.repositories.events
+    assert [row["event_id"] for row in events.pending_interactions()] == [older["event_id"], same_thread["event_id"]]
+    with store.transaction():
+        rules["model_request_budget"]["limits"]["resident"] = 2
+        metadata.set("rules", rules)
+    recovered = Provider(WAIT, WAIT)
+    SimulationRunner(village, {"agent_decision": recovered}).resolve_pending_interactions()
+    assert "Please check the route." in recovered.calls[0][0]
+    assert "Please check the stores." in recovered.calls[1][0]
+    assert not events.pending_interactions()
+
+
+def test_identical_trade_offers_stay_distinct_and_only_triggering_offer_can_commit(village):
+    repos = village.store.repositories
+    with village.store.transaction():
+        for actor in ("fei_lan", "yu_ge"):
+            agent = repos.entities.get_agent(actor)
+            agent["inventory"].update(grain=5, water=5)
+            repos.entities.put_agent(actor, agent, agent["name"])
+    first, second = [village.create_trade_offer("fei_lan", "yu_ge", {"grain": 1}, {"water": 1}) for _ in range(2)]
+    assert first["status"] == second["status"] == "accepted"
+    choices = {row["offer_id"]: row["choice"] for row in village.view._trade_offer_view("yu_ge")}
+    assert len(set(choices.values())) == 2
+
+    def select(offer):
+        return {"intent_type": "accept_trade_offer", "offer": choices[offer["offer_id"]]}
+
+    def correct_offer():
+        assert repos.social.get_trade_offer(second["offer_id"])["status"] == "open"
+        return select(first)
+
+    provider = Provider(select(second), correct_offer, WAIT)
+    SimulationRunner(village, {"agent_decision": provider}).resolve_pending_interactions()
+    assert choices[first["offer_id"]] in provider.calls[0][0]
+    assert choices[second["offer_id"]] not in provider.calls[0][0].split("<open_trade_offers>")[1].split("</open_trade_offers>")[0]
+    assert "trade_offer_choice" in provider.calls[1][0]
+    assert repos.social.get_trade_offer(first["offer_id"])["status"] == "completed"
+    assert repos.social.get_trade_offer(second["offer_id"])["status"] == "open"
+    assert choices[second["offer_id"]] in provider.calls[2][0]
+    assert not repos.events.pending_interactions()
+
+
 def test_interaction_recovers_without_repeating_a_committed_reply(village):
     original = village.submit_dialogue("fei_lan", "yu_ge", "route", "Please check the route.")
     competing_platform = Platform(village.store.db_path)

@@ -232,6 +232,7 @@ def test_behavior_query_finds_a_retired_definition(tmp_path: Path) -> None:
 
 def test_prompt_keeps_five_full_choices_and_compacts_the_rest() -> None:
     view = {
+        "tools": [{"name": "query_behavior_catalog"}],
         "drives": [{"id": "purpose", "urgency": 0.5}],
         "behavior_full_choices": 5,
         "executable_behaviors": [

@@ -27,6 +27,10 @@ class StructuralContract:
     def resume_completed(self, session: ReactSession) -> bool:
         stages = self.stages(session)
         if stages and session.stage_index >= len(stages):
+            if correction := self._contract_correction(session):
+                self._apply_contract_correction(session, correction)
+                self._save_structural_progress(session, status="in_progress")
+                return False
             self._save_structural_progress(session, status="completed")
             return True
         return False
@@ -362,7 +366,8 @@ class StructuralContract:
             result = submit()
             if result.get("status") == "accepted":
                 transition = self._advance_structural_stage(session, submitted=True)
-                status = "completed" if transition == "finish" else "in_progress"
+                complete = transition == "finish" and self._contract_correction(session) is None
+                status = "completed" if complete else "in_progress"
                 self._save_structural_progress(session, result, status=status)
             return result
 
@@ -374,10 +379,15 @@ class StructuralContract:
         if stages := self.stages(session):
             if result.get("status") == "wait":
                 self._advance_structural_stage(session, submitted=False)
-                status = "completed" if session.stage_index >= len(stages) else "in_progress"
-                self._save_structural_progress(session, status=status)
             if session.stage_index >= len(stages):
-                return session.finish({**result, "task_status": "completed"}, iterations=iteration, response=response)
+                if correction := self._contract_correction(session):
+                    self._apply_contract_correction(session, correction)
+                else:
+                    if result.get("status") == "wait":
+                        self._save_structural_progress(session, status="completed")
+                    return session.finish({**result, "task_status": "completed"}, iterations=iteration, response=response)
+            if result.get("status") == "wait":
+                self._save_structural_progress(session, status="in_progress")
             limit = self.proposal_limit(session)
             if limit and session.accepted_proposals >= limit:
                 return session.finish(self.proposal_budget_rejection(), iterations=iteration, response=response)

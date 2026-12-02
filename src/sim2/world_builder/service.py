@@ -92,7 +92,7 @@ class WorldBuilderService:
 
         for iteration in range(1, self.max_iterations + 1):
             reply = protocol.complete(
-                role="world_builder", system=system, context=messages[-1].get("content", ""),
+                role="world_builder", system=system, context=messages[1]["content"],
                 allowed_tools=["validate_world_template", "submit_world_template"], messages=messages,
             )
             response, usage = reply.payload, reply.usage

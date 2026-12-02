@@ -67,7 +67,7 @@ def _proposal_contract_lines(context: dict[str, Any]) -> list[str]:
         lines.append("  - Use exact visible names. A new Action needs followup_behavior in the same call; a recipe Action also needs followup_recipe.")
         lines.append("  - A behavior must reference registered Action names and be executable by its assigned character now; include Travel before a destination Action.")
         lines.append("  - Platform validates references, conservation, authorization and executable consequences. Do not submit an alternative content type.")
-        lines.append("  - After the read budget warning, use the facts already collected and submit the proposal.")
+        lines.append("  - When no read tools are listed, use the facts already collected and submit the proposal.")
         lines.append("</world_proposal_contract>")
         return lines
     lines.append("  - Create any missing world content the validated situation needs: agent, location, faction, object, empty resource node, institution, relationship, rule, attribute, world property, capability, Action, behavior, recipe, or narrative event.")
