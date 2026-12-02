@@ -3,6 +3,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+_MISSING = object()
+_ENVELOPE_FIELDS = {
+    "tool", "name", "type", "id", "function", "arguments", "args",
+    "parameters", "params", "input", "meta", "metadata", "content", "reasoning_content",
+}
+
+
 def parse_tool_call(response: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """Normalize JSON and OpenAI tool-call shapes into one call."""
 
@@ -48,20 +55,17 @@ def parse_tool_call(response: dict[str, Any]) -> tuple[str, dict[str, Any]] | No
             "args",
             candidate.get(
                 "arguments",
-                candidate.get("parameters", candidate.get("params", candidate.get("input", {}))),
+                candidate.get("parameters", candidate.get("params", candidate.get("input", _MISSING))),
             ),
         ),
     )
     # Some JSON-mode adapters put the arguments beside the tool name rather
-    # than under ``arguments``/``params``.  Keep only fields that are not
-    # protocol envelope metadata; the normal tool-schema validator still
-    # rejects anything unknown for the selected tool.
-    if not arguments and isinstance(candidate, dict):
-        envelope_fields = {
-            "tool", "name", "type", "id", "function", "arguments", "args",
-            "parameters", "params", "input",
+    # than under an argument field. Only use that form when no field is given.
+    if arguments is _MISSING:
+        arguments = {
+            key: value for key, value in candidate.items()
+            if key not in _ENVELOPE_FIELDS and not key.startswith("_")
         }
-        arguments = {key: value for key, value in candidate.items() if key not in envelope_fields}
     if not isinstance(name, str) or not name:
         return None
     if isinstance(arguments, str):
@@ -107,7 +111,15 @@ def parse_tool_batch(
         if call_id in ids:
             raise ValueError("native tool call IDs must be unique within a reply")
         ids.add(call_id)
-        calls.append((parsed[0], parsed[1], {**native_call, "id": call_id}))
+        name, arguments = parsed
+        function = native_call.get("function")
+        wire_arguments = function.get("arguments") if isinstance(function, dict) else None
+        if not isinstance(wire_arguments, str) or not wire_arguments:
+            wire_arguments = json.dumps(arguments, ensure_ascii=False)
+        calls.append((name, arguments, {
+            "id": call_id, "type": "function",
+            "function": {"name": name, "arguments": wire_arguments},
+        }))
     return calls
 
 
@@ -115,17 +127,20 @@ def append_tool_results(
     messages: list[dict[str, Any]],
     response: dict[str, Any],
     exchanges: list[tuple[str, dict[str, Any] | None, dict[str, Any]]],
+    *,
+    assistant_context: dict[str, Any] | None = None,
 ) -> None:
     """Keep all declared native calls paired with their results."""
 
+    assistant = {**(assistant_context or {}), "role": "assistant"}
     if exchanges and exchanges[0][1] is not None:
-        messages.append({"role": "assistant", "tool_calls": [call for _, call, _ in exchanges]})
-        for name, call, result in exchanges:
+        messages.append({**assistant, "tool_calls": [call for _, call, _ in exchanges]})
+        for _, call, result in exchanges:
             messages.append({
-                "role": "tool", "tool_call_id": call["id"], "name": name,
+                "role": "tool", "tool_call_id": call["id"],
                 "content": json.dumps(result, ensure_ascii=False),
             })
     else:
-        messages.append({"role": "assistant", "content": json.dumps(response, ensure_ascii=False)})
+        messages.append({**assistant, "content": json.dumps(response, ensure_ascii=False)})
         for _, _, result in exchanges:
             messages.append({"role": "user", "content": "Tool results: " + json.dumps(result, ensure_ascii=False)})

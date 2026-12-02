@@ -375,7 +375,7 @@ class AgentEngine:
             return None
         if not calls:
             return self._submit_intent(session, iteration, response)
-        return self._run_tool_calls(session, iteration, response, calls)
+        return self._run_tool_calls(session, iteration, response, calls, assistant_context=reply.assistant_context)
 
     @staticmethod
     def _messages_for_prompt(messages: list[dict[str, Any]], prompt: str) -> list[dict[str, Any]]:
@@ -472,9 +472,13 @@ class AgentEngine:
         # error storm; the scheduler will retry after backoff.
         return session.finish(self.structural.unfinished(session, session.last_result), iterations=iteration)
 
-    def _run_tool_calls(self, session: ReactSession, iteration: int, response: dict[str, Any], calls: list[tuple[str, dict[str, Any], dict[str, Any] | None]]) -> AgentTurn | None:
+    def _run_tool_calls(
+        self, session: ReactSession, iteration: int, response: dict[str, Any],
+        calls: list[tuple[str, dict[str, Any], dict[str, Any] | None]], *,
+        assistant_context: dict[str, Any],
+    ) -> AgentTurn | None:
         accepted_result, intent_results, exchanges = self._execute_calls(session, calls)
-        append_tool_results(session.messages, response, exchanges)
+        append_tool_results(session.messages, response, exchanges, assistant_context=assistant_context)
         model_result = exchanges[-1][2]
         # Keep the stable system prompt and initial snapshot, plus a
         # bounded tail of the current ReAct exchange.  Without this

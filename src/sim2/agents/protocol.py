@@ -21,6 +21,7 @@ from ..llm.config import DEFAULT_MAX_COMPLETION_TOKENS
 class ProviderReply:
     payload: dict[str, Any]
     usage: dict[str, Any]
+    assistant_context: dict[str, Any]
 
 
 class ProviderProtocol:
@@ -78,7 +79,11 @@ class ProviderProtocol:
             raise ValueError("LLM response must be a JSON object")
         wire = copy.deepcopy(response)
         usage = wire.pop("_usage", {})
-        return ProviderReply(wire, dict(usage) if isinstance(usage, dict) else {})
+        context = wire.pop("_assistant_context", {})
+        return ProviderReply(
+            wire, dict(usage) if isinstance(usage, dict) else {},
+            context if isinstance(context, dict) else {},
+        )
 
 
 def readable_model_response(response: dict[str, Any]) -> dict[str, Any]:

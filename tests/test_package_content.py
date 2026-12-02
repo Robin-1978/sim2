@@ -1018,7 +1018,7 @@ def test_duplicate_behavior_labels_are_unique_across_authority_statuses(tmp_path
         assert {item["choice"] for item in catalog if item["selectable"]} == {ready["choice"], blocked["choice"]}
         assert tools.execute("request_behavior", {"choice": blocked["choice"]})["failed_check"] == "missing_delegation"
         assert tools.execute("request_behavior", {"choice": ready["choice"]})["status"] == "accepted"
-        assert tools.behavior_submission["behavior_ref"] == "behavior:take_resource"
+        assert tools.raw_intent_result["behavior_ref"] == "behavior:take_resource"
 
 
 def test_god_can_preview_a_world_behavior_without_a_resident(tmp_path):

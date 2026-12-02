@@ -128,7 +128,7 @@ class WorldBuilderService:
                         submitted = arguments["template"]
                 transcript.append({"step": "tool", "name": name, "result": result})
                 exchanges.append((name, native_call, result))
-            append_tool_results(messages, response, exchanges)
+            append_tool_results(messages, response, exchanges, assistant_context=reply.assistant_context)
             if submitted is not None:
                 return WorldBuildDraft(template=submitted, iterations=iteration, transcript=transcript, usage=usage_total)
         raise WorldBuilderError(

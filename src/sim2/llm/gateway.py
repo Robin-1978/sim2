@@ -55,6 +55,29 @@ def _json_from_text(text: str) -> dict[str, Any]:
     return value
 
 
+def _prompt_tool_fallback(payload: dict[str, Any]) -> dict[str, Any]:
+    """Replay native exchanges as text for endpoints that rejected native tools."""
+
+    fallback = {key: value for key, value in payload.items() if key not in {"tools", "tool_choice", "parallel_tool_calls"}}
+    messages = []
+    for message in payload["messages"]:
+        role = message["role"]
+        if role == "assistant" and message.get("tool_calls"):
+            content = {"tool_calls": message["tool_calls"]}
+            if message.get("content"):
+                content["content"] = message["content"]
+            messages.append({"role": "assistant", "content": json.dumps(content, ensure_ascii=False)})
+        elif role == "tool":
+            messages.append({
+                "role": "user",
+                "content": f"Tool result for {message['tool_call_id']}: {message['content']}",
+            })
+        else:
+            messages.append({key: value for key, value in message.items() if key != "reasoning_content"})
+    fallback["messages"] = messages
+    return fallback
+
+
 @dataclass
 class OpenAICompatibleProvider:
     config: ProviderConfig
@@ -186,17 +209,14 @@ class OpenAICompatibleProvider:
         # Some local OpenAI-compatible servers accept JSON mode but reject the
         # optional native tools fields.  Retry the same read-only completion
         # without those hints; the prompt-level tool envelope remains usable.
-        if response.status_code in {400, 422} and tools and self.adapter.native_tools:
-            fallback = dict(payload)
-            fallback.pop("tools", None)
-            fallback.pop("tool_choice", None)
-            response = self._post(url, headers=headers, payload=fallback)
+        if response.status_code in {400, 422} and payload.get("tools"):
+            payload = _prompt_tool_fallback(payload)
+            if self._payload_budget(payload)["request_total_tokens_est"] > self.config.context_window_tokens:
+                raise ContextBudgetExceeded("The tool fallback exceeds the configured context window.")
+            response = self._post(url, headers=headers, payload=payload)
         if response.status_code in {400, 422} and "response_format" in payload:
-            fallback = dict(payload)
-            fallback.pop("response_format", None)
-            fallback.pop("tools", None)
-            fallback.pop("tool_choice", None)
-            response = self._post(url, headers=headers, payload=fallback)
+            payload = {key: value for key, value in payload.items() if key != "response_format"}
+            response = self._post(url, headers=headers, payload=payload)
         for protocol_attempt in range(2):
             try:
                 response.raise_for_status()
@@ -218,8 +238,13 @@ class OpenAICompatibleProvider:
                             usage=usage,
                         )
                     result = self.adapter.normalize_response(_json_from_text(content))
-                if usage:
-                    result["_usage"] = usage
+                    if "tool_calls" in result:
+                        result["tool_uses"] = result.pop("tool_calls")
+                result.pop("_assistant_context", None)
+                if message.get("tool_calls"):
+                    if assistant_context := self.adapter.assistant_context(message, payload):
+                        result["_assistant_context"] = assistant_context
+                result["_usage"] = usage or {}
                 return with_latency(result)
             except httpx.HTTPStatusError as exc:
                 detail = response.text[:800].replace("authorization", "auth")
@@ -258,12 +283,7 @@ class LLMRouter:
         if cached is not None:
             return cached
         provider_name = self.config.provider_name_for(role)
-        role_config = self.config.role_for(role)
-        provider = OpenAICompatibleProvider(
-            self.config.providers[provider_name],
-            max_completion_tokens=role_config.max_completion_tokens,
-            max_agent_iterations=role_config.max_agent_iterations,
-        )
+        provider = self.new_provider_for_name(provider_name, role=role)
         self._role_providers[role_key] = provider
         return provider
 

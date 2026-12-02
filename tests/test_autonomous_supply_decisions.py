@@ -120,6 +120,7 @@ def test_opted_in_world_still_waits_for_an_instant_dialogue_reply(tmp_path: Path
         report = SimulationRunner(platform, {"agent_decision": CoolingProvider()}).run(1)
         assert report.end_minute == 0
         assert report.stop_reason == "provider_cooldown:agent_decision"
+        assert platform.store.repositories.events.pending_interactions(limit=1)
     finally:
         platform.close()
 

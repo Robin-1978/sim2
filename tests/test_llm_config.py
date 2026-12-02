@@ -116,3 +116,4 @@ def test_director_role_has_its_own_provider_and_limits(tmp_path: Path):
     director = LLMRouter(config).provider_for_role("director")
     assert director.config.model == "deep-model"
     assert director.max_agent_iterations == 4
+    assert director.max_read_tool_calls == 2

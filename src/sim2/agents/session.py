@@ -160,17 +160,9 @@ def trim_conversation_messages(messages: list[dict[str, Any]], *, max_tail: int 
     limit = max(latest_exchange_size(messages), int(max_tail), 0)
     if len(messages) <= 2 + limit:
         return list(messages)
-    prefix = list(messages[:2])
-    tail = list(messages[2:])
-    while len(tail) > limit:
-        removed = tail.pop(0)
-        if removed.get("role") == "assistant" and removed.get("tool_calls"):
-            while tail and tail[0].get("role") == "tool":
-                tail.pop(0)
-        while tail and tail[0].get("role") == "tool":
-            tail.pop(0)
-    # Never leave a tool result without its assistant declaration.
-    if tail and tail[0].get("role") == "tool":
-        while tail and tail[0].get("role") == "tool":
-            tail.pop(0)
-    return prefix + tail
+    # Both native and prompt-level exchanges start with an assistant message.
+    # Prompt-level results have the user role and must stay with that message.
+    start = len(messages) - limit
+    while start < len(messages) and messages[start].get("role") != "assistant":
+        start += 1
+    return messages[:2] + messages[start:]

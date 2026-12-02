@@ -291,7 +291,8 @@ class SimulationRunner:
                     return True
                 for event in pending:
                     if not self._dispatch_interaction(event, report):
-                        return self.continue_during_cooldown
+                        # A configured provider can retry this event at the same minute.
+                        return self.providers.get("agent_decision") is None and self.continue_during_cooldown
                     if self._interaction_quota_blocked:
                         return True
 

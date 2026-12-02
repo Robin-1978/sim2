@@ -27,6 +27,10 @@ class ModelAdapter:
 
         return response
 
+    def assistant_context(self, message: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        content = message.get("content")
+        return {"content": content} if isinstance(content, str) else {}
+
 
 @dataclass(frozen=True)
 class DeepSeekAdapter(ModelAdapter):
@@ -37,26 +41,32 @@ class DeepSeekAdapter(ModelAdapter):
         # DeepSeek documents this field for non-thinking tool calls. It keeps
         # the reasoning channel from replacing the structured tool response.
         prepared.setdefault("thinking", {"type": "disabled"})
+        if prepared["thinking"] == {"type": "enabled"}:
+            prepared.pop("tool_choice", None)
         # Tool calls already carry their own JSON Schema. DeepSeek's JSON mode
         # additionally requires the prompt to contain the word JSON, while
         # the documented tool-call flow omits response_format entirely.
         if prepared.get("tools"):
-            messages = list(prepared.get("messages") or [])
-            if messages and not any("json" in str(item.get("content", "")).casefold() for item in messages if isinstance(item, dict)):
-                last = dict(messages[-1])
-                last["content"] = f"{last.get('content', '')}\nIf no tool call is needed, return one valid JSON object for the requested intent."
-                messages[-1] = last
-                prepared["messages"] = messages
             prepared.pop("response_format", None)
         else:
             prepared["response_format"] = {"type": "json_object"}
-            messages = list(prepared.get("messages") or [])
-            if messages and not any("json" in str(item.get("content", "")).casefold() for item in messages if isinstance(item, dict)):
-                last = dict(messages[-1])
-                last["content"] = f"{last.get('content', '')}\nReturn one valid JSON object."
-                messages[-1] = last
-                prepared["messages"] = messages
+        messages = list(prepared.get("messages") or [])
+        if not any("json" in str(item.get("content", "")).casefold() for item in messages):
+            for index, message in enumerate(messages):
+                if message.get("role") in {"system", "user"}:
+                    messages[index] = {
+                        **message, "content": f"{message.get('content', '')}\nReturn one valid JSON object when responding without a tool call.",
+                    }
+                    prepared["messages"] = messages
+                    break
         return prepared
+
+    def assistant_context(self, message: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        context = super().assistant_context(message, payload)
+        reasoning = message.get("reasoning_content")
+        if payload.get("tools") and payload.get("thinking") == {"type": "enabled"} and isinstance(reasoning, str):
+            context["reasoning_content"] = reasoning
+        return context
 
 
 @dataclass(frozen=True)
