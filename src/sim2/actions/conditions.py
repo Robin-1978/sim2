@@ -105,6 +105,8 @@ class ConditionEngine:
         known: bool = False,
     ) -> Any:
         def resolve(path: str) -> Any:
+            if path.startswith("agent."):
+                path = "actor." + path.removeprefix("agent.")
             if known and not self._known_path(path):
                 return _UNKNOWN
             return self._value(path, agent, target, world, context)
@@ -122,6 +124,8 @@ class ConditionEngine:
         """Return whether a path belongs to the generic world projection."""
 
         path = str(path or "").strip()
+        if path.startswith("agent."):
+            path = "actor." + path.removeprefix("agent.")
         if path in {"true", "false"} or path.startswith(('"', "'", "[", "{")):
             return True
         try:
@@ -131,7 +135,7 @@ class ConditionEngine:
             pass
         if path.startswith((
             "actor.need.", "actor.urgency.", "actor.state.", "actor.inventory.",
-            "actor.permission.", "actor.knowledge.", "actor.can_", "actor.is_", "world.",
+            "actor.permission.", "actor.knowledge.", "actor.goal.", "actor.can_", "actor.is_", "world.",
             "context.", "event.recent.", "target.inventory.", "target.state.",
         )):
             return True
@@ -165,6 +169,10 @@ class ConditionEngine:
         if path == "actor.incapacitated":
             vital_zero = self.vital_attribute and float(state.get(self.vital_attribute, 0) or 0) <= 0
             return bool(vital_zero or INCAPACITATED_CONDITION in state.get("conditions", []) or is_inactive(state))
+        if path.startswith("actor.goal."):
+            goal = agent.get("goal") or {}
+            field = path.split(".", 2)[2]
+            return goal.get("status") == "completed" if field == "completed" else goal.get(field)
         if path == "actor.role":
             return agent.get("role")
         if path == "actor.id":

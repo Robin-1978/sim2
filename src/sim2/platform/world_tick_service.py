@@ -554,6 +554,7 @@ class WorldTickService(PlatformService):
             minute = start + 1
             agents = self.store.repositories.entities.list_agents()
             agent_ids = {str(agent["id"]) for agent in agents}
+            self._context.services["story"].expire_story_beats(minute)
             self._recover_incapacitated(minute, agents)
             self._apply_minute_effects(minute, agents=agents)
             for agent in agents:
@@ -572,7 +573,7 @@ class WorldTickService(PlatformService):
             self._context.services["evolution"].emit_world_rule_signals(minute, agent_ids=agent_ids)
             self._emit_resource_safety_signals(minute)
             self.proposal_evaluator.evaluate_due(minute)
-            self._context.services["evolution"].emit_evolution_triggers(minute, agent_ids=agent_ids)
+            self._context.services["evolution"].emit_evolution_triggers(minute)
             self._context.services["stagnation"].emit_stagnation_signal(minute, agents=agents)
             if not defer_director:
                 self._context.services["director"].tick(minute)

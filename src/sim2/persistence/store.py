@@ -93,6 +93,9 @@ CREATE INDEX IF NOT EXISTS event_log_access_denials_idx ON event_log(actor_id, e
   WHERE event_type='behavior.denied';
 CREATE INDEX IF NOT EXISTS event_log_behavior_outcomes_idx ON event_log(actor_id, world_minute, event_id)
   WHERE event_type IN ('behavior.completed','behavior.failed','behavior.interrupted');
+CREATE INDEX IF NOT EXISTS event_log_story_activation_source_idx
+  ON event_log(json_extract(data_json,'$.source_event_id'))
+  WHERE event_type='story.beat.activated' AND json_extract(data_json,'$.beat_id') GLOB 'emergent:*';
 CREATE INDEX IF NOT EXISTS event_log_completed_action_idx
   ON event_log(json_extract(data_json,'$.action_id'), world_minute, actor_id)
   WHERE event_type='action.completed';

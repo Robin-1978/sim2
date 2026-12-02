@@ -41,8 +41,14 @@ class StructuralContract:
         if not self.applies(session):
             return ""
         plan = session.context.get("season_plan") if isinstance(session.context.get("season_plan"), dict) else {}
-        plan_id = str(plan.get("plan_id") or plan.get("target_cell") or "no-plan")
-        return f"{session.actor_id}:{session.task_type}:{plan_id}"
+        plan_id = plan.get("plan_id")
+        if session.evolution_task_id:
+            # Existing Director saves already identify the same task by plan.
+            director_tasks = {f"director:growth:{plan_id}", f"director:growth:{plan.get('created_minute')}"}
+            if not plan_id or session.evolution_task_id not in director_tasks:
+                return f"{session.actor_id}:{session.task_type}:task:{session.evolution_task_id}"
+        scope = str(plan_id or plan.get("target_cell") or "no-plan")
+        return f"{session.actor_id}:{session.task_type}:{scope}"
 
     def restore(self, session: ReactSession) -> None:
         """Resume the persisted stage boundary after an interrupted session.

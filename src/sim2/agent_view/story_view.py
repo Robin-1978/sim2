@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..evolution.story import eligible_story_beats, story_evidence_event_types
+from ..evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..evolution.memory import role_memory_query
 
 
@@ -29,11 +29,14 @@ class StoryViewMixin:
             for item in list(story_root.get("beats", []) or []) + list(story_state.get("emergent_beats", []) or [])
             if isinstance(item, dict) and item.get("id")
         }
+        minute = self.store.repositories.metadata.world_minute()
         threads: list[dict[str, Any]] = []
         for beat_id, entry in story_state.items():
-            if beat_id == "emergent_beats" or not isinstance(entry, dict) or entry.get("status") != "active":
+            if beat_id == "emergent_beats" or not isinstance(entry, dict):
                 continue
             definition = story_defs.get(str(beat_id), {})
+            if story_beat_status(definition, entry, minute) != "active":
+                continue
             audience: list[str] = []
             for value in entry.get("audience", []) or []:
                 try:
@@ -58,7 +61,7 @@ class StoryViewMixin:
         story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
         story_state = self.store.repositories.metadata.get("story_state", {}) or {}
         recent_events = self.events_repo.recent_events(limit=80)
-        source_event = self._story_source_event(recent_events, source_event_id)
+        source_event = self._story_source_event(recent_events, source_event_id, story_root)
         story_memory_query = self._story_memory_query(source_event, story_state)
         story_memories = [self._humanize_record(item) for item in role_memory_query(self.store, "story", story_memory_query, limit=6)]
         validated_source: dict[str, Any] = {}
@@ -74,7 +77,7 @@ class StoryViewMixin:
         observed_events = {str(item.get("event_type", "")) for item in recent_events}
         fact_rows = self.store.connection.execute("SELECT fact_key,data_json FROM knowledge_fact ORDER BY id DESC").fetchall()
         observed_facts = {str(row["fact_key"]) for row in fact_rows}
-        choices = self._story_beat_choices(story_root, story_state, source_event, observed_events, observed_facts)
+        choices = self._story_beat_choices(story_root, story_state, source_event, observed_events, observed_facts, minute)
         prompt_protocol, platform_rules = self._prompt_sections(role)
         known_facts = self._story_known_facts(fact_rows)
         source_type = str((source_event or {}).get("event_type") or "")
@@ -130,36 +133,12 @@ class StoryViewMixin:
             if key in world and isinstance(title, str) and isinstance(world[key], (int, float, str, bool))
         ]
 
-    def _story_source_event(self, recent_events: list[dict[str, Any]], source_event_id: int | None) -> dict[str, Any] | None:
-        """Find the event the Story session is about: the one named by ``source_event_id`` or the latest validated one."""
-
-        # Prefer the validated information event over the later wrapper
-        # ``behavior.completed`` row.  The wrapper often says only
-        # ``research_progressed``; using it as the source hides the completed
-        # fact and makes Story search for evidence it already received.
+    def _story_source_event(
+        self, recent_events: list[dict[str, Any]], source_event_id: int | None, story: dict[str, Any],
+    ) -> dict[str, Any] | None:
         if source_event_id is not None:
             return next(iter(self.events_repo.events_by_ids([source_event_id])), None)
-        source_event = next(
-            (
-                item for item in recent_events
-                if str(item.get("event_type", "")) in {
-                    "exploration.completed", "research.completed", "object.recovered",
-                    "relationship.changed", "negotiation.result_recorded",
-                }
-                and item.get("actor_id") not in {"story", "god"}
-            ),
-            None,
-        )
-        if source_event is None:
-            source_event = next(
-                (
-                    item for item in recent_events
-                    if str(item.get("event_type", "")) == "behavior.completed"
-                    and item.get("actor_id") not in {"story", "god"}
-                ),
-                None,
-            )
-        return source_event
+        return select_story_source(recent_events, story)
 
     def _story_memory_query(self, source_event: dict[str, Any] | None, story_state: dict[str, Any]) -> str:
         """Build the query that recalls Story memories from the thread keywords, the source event and the latest beats."""
@@ -269,6 +248,7 @@ class StoryViewMixin:
         source_event: dict[str, Any] | None,
         observed_events: set[str],
         observed_facts: set[str],
+        minute: int,
     ) -> list[dict[str, Any]]:
         """List the configured and emergent beats the evidence supports, as choices the Story model can name."""
 
@@ -279,6 +259,7 @@ class StoryViewMixin:
             source_event_type=story_evidence_event_types(source_event),
             observed_events=observed_events,
             observed_facts=observed_facts,
+            world_minute=minute,
         )
         for beat in scoped_beats:
             beat_id = str(beat.get("id", ""))

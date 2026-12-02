@@ -28,6 +28,7 @@ def eligible_story_beats(
     source_event_type: str | Iterable[str] = "",
     observed_events: set[str] | None = None,
     observed_facts: set[str] | None = None,
+    world_minute: int = 0,
 ) -> list[dict[str, Any]]:
     """Return configured beats supported by the current causal evidence.
 
@@ -51,7 +52,7 @@ def eligible_story_beats(
             continue
         beat_id = str(beat.get("id") or "")
         current = state.get(beat_id) if isinstance(state.get(beat_id), dict) else {}
-        if current.get("status") in {"active", "completed"}:
+        if story_beat_status(beat, current, world_minute) in {"active", "completed"}:
             continue
         trigger_events = {str(item) for item in (beat.get("trigger_events") or [])}
         trigger_facts = {str(item) for item in (beat.get("trigger_facts") or [])}
@@ -63,3 +64,28 @@ def eligible_story_beats(
             continue
         result.append(beat)
     return result
+
+
+_DEFAULT_SOURCE_TYPES = {
+    "exploration.completed", "research.completed", "object.recovered",
+    "relationship.changed", "negotiation.result_recorded",
+}
+
+
+def select_story_source(events: list[dict[str, Any]], story: dict[str, Any]) -> dict[str, Any] | None:
+    types = _DEFAULT_SOURCE_TYPES | {str(item) for item in (story.get("emergent_source_event_types") or [])}
+    for event in events:
+        if event.get("story_source") or (event.get("event_type") in types and event.get("actor_id") not in {"story", "god"}):
+            return event
+    return next((event for event in events
+                 if event.get("event_type") == "behavior.completed" and event.get("actor_id") not in {"story", "god"}), None)
+
+
+def story_beat_status(beat: dict[str, Any], entry: dict[str, Any], minute: int) -> str:
+    """Project the effective status of a persisted chapter at a world minute."""
+
+    status = str(entry.get("status") or "")
+    ttl = int(beat.get("ttl_minutes", 0) or 0)
+    if status == "active" and ttl > 0 and minute >= int(entry.get("started_minute", 0) or 0) + ttl:
+        return "completed" if beat.get("one_shot") else "expired"
+    return status

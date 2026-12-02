@@ -1695,6 +1695,8 @@ class ActivityRuntimeMixin:
                 "completed_minute": int(minute),
                 "result": str(result),
             })
+            if source_id := assignment.get("source_event_id"):
+                self.store.repositories.evolution.close_behavior_assignment_wake(agent["id"], str(behavior_id), int(source_id))
             assignment_changed = True
         if assignment_changed:
             agent["behavior_assignments"] = assignments[-8:]
@@ -1798,6 +1800,8 @@ class ActivityRuntimeMixin:
             key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
             if not key:
                 return False
+            if str(declaration) in definitions:
+                return str(declaration) == str(behavior_id)
             definition = definitions.get(str(behavior_id), {})
             candidates = {str(behavior_id)} | {
                 str(definition.get(field) or "")
@@ -1814,7 +1818,9 @@ class ActivityRuntimeMixin:
             if str(actor_id) not in audience:
                 continue
             beat = beats.get(str(beat_id), {})
-            followups = beat.get("followup_behaviors")
+            followups = entry.get("followup_behaviors", beat.get("followup_behaviors"))
+            if str(beat_id).startswith("emergent:") and not followups:
+                continue
             if followups is not None and not any(matches(item) for item in (followups if isinstance(followups, list) else [followups])):
                 continue
             entry = dict(entry)
@@ -1868,9 +1874,7 @@ class ActivityRuntimeMixin:
 
         def declared_followups(beat_id: str) -> list[str] | None:
             beat = package_beats.get(str(beat_id))
-            if not isinstance(beat, dict):
-                return None
-            raw = beat.get("followup_behaviors")
+            raw = state[beat_id].get("followup_behaviors", (beat or {}).get("followup_behaviors"))
             if raw is None:
                 # Emergent Story beats are open chapters.  An unrelated
                 # maintenance action must not close the chapter before its
@@ -1886,6 +1890,8 @@ class ActivityRuntimeMixin:
             key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
             if not key:
                 return False
+            if str(declaration) in definitions:
+                return str(declaration) == str(behavior_id)
             candidates = {str(behavior_id)}
             definition = definitions.get(str(behavior_id), {})
             candidates.update(str(definition.get(field) or "") for field in ("agent_label", "summary", "description"))

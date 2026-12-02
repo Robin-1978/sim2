@@ -1230,7 +1230,7 @@ def test_scheduler_closes_staged_contract_only_after_final_checkpoint(platform: 
     task = store.connection.execute("SELECT status, due_minute FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
     assert task["status"] == "scheduled"
     assert task["due_minute"] > 0
-    assert store.repositories.metadata.get("structural_progress")["god:god_structural:no-plan"]["stage_index"] == 1
+    assert store.repositories.metadata.get("structural_progress")[f"god:god_structural:task:{task_id}"]["stage_index"] == 1
 
     with store.transaction():
         store.repositories.metadata.set("world_minute", task["due_minute"])
@@ -1238,7 +1238,7 @@ def test_scheduler_closes_staged_contract_only_after_final_checkpoint(platform: 
     runner = SimulationRunner(platform, {"god": provider})
     runner._run_due_evolution(SimulationReport(task["due_minute"], task["due_minute"]))
     assert store.connection.execute("SELECT status FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()[0] == "completed"
-    assert store.repositories.metadata.get("structural_progress")["god:god_structural:no-plan"]["status"] == "completed"
+    assert store.repositories.metadata.get("structural_progress")[f"god:god_structural:task:{task_id}"]["status"] == "completed"
 
 
 @pytest.mark.parametrize("stage_already_satisfied", [True, False])

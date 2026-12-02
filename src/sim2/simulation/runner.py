@@ -98,6 +98,7 @@ class SimulationRunner:
         self._provider_retry_pending = False
         self._wait_streak: dict[str, int] = {}
         self._decision_event_cursor = 0
+        self._event_decisions: dict[str, int] = {}
         self.turn_observer = turn_observer
         self._load_scheduler_state()
         # Claims are transient.  Restore due work before this runner starts
@@ -475,6 +476,8 @@ class SimulationRunner:
                     self._run_bt_only_decision(agent, report, minute)
                 continue
             agent_id = agent["id"]
+            if self._event_decisions.get(agent_id) == minute:
+                continue
             state = agent.get("initial_state", {}) or {}
             # An unconscious or dead character cannot act, so it is not asked for a turn.
             if state.get("status") in BUSY_STATUSES or is_inactive(state) or minute < max(self._decision_not_before.get(agent_id, 0), self._llm_not_before(agent_id), self._interaction_not_before.get(agent_id, 0)):
@@ -494,30 +497,33 @@ class SimulationRunner:
                 if self.continue_during_cooldown:
                     continue
                 return
-            if turn.result.get("status") == "wait":
-                report.waits += 1
-                streak = self._wait_streak.get(agent_id, 0) + 1
-                self._wait_streak[agent_id] = streak
-                empty_catalog = not (turn.initial_context.get("executable_behaviors") or turn.initial_context.get("open_trade_offers"))
-                delay = self._empty_catalog_delay(minute) if empty_catalog else self._wait_delay(streak)
-                self._decision_not_before[agent_id] = minute + delay
-            elif turn.result.get("status") == "accepted":
-                self._llm_error_count.pop(agent_id, None)
-                self._wait_streak.pop(agent_id, None)
-                if turn.result.get("interaction_committed") or turn.result.get("trade_committed") or any(key in turn.result for key in ("dialogue_id", "offer_id", "trade_status")):
-                    with self.platform.store.transaction():
-                        self._load_interaction_state(self.platform.store.repositories.metadata.get("runtime_scheduler_state", {}) or {})
-                        self._interaction_not_before[agent_id] = minute + self.interaction_cooldown_minutes
-                        self._persist_interaction_state()
-                # If a selected BT fails at its first boundary, avoid an
-                # unbounded same-minute retry loop while preserving prompt
-                # driven replanning at the next safe boundary.
-                self._decision_not_before[agent_id] = minute + 1
-            else:
-                # A rejected turn has already consumed its bounded ReAct
-                # budget. Let the world advance before trying again.
-                self._decision_not_before[agent_id] = minute + self.wait_cooldown_minutes
+            self._schedule_after_decision(agent_id, minute, turn, report)
             self._persist_scheduler_state()
+
+    def _schedule_after_decision(self, agent_id: str, minute: int, turn: AgentTurn, report: SimulationReport) -> None:
+        if turn.result.get("status") == "wait":
+            report.waits += 1
+            streak = self._wait_streak.get(agent_id, 0) + 1
+            self._wait_streak[agent_id] = streak
+            empty_catalog = not (turn.initial_context.get("executable_behaviors") or turn.initial_context.get("open_trade_offers"))
+            delay = self._empty_catalog_delay(minute) if empty_catalog else self._wait_delay(streak)
+            self._decision_not_before[agent_id] = minute + delay
+        elif turn.result.get("status") == "accepted":
+            self._llm_error_count.pop(agent_id, None)
+            self._wait_streak.pop(agent_id, None)
+            if turn.result.get("interaction_committed") or turn.result.get("trade_committed") or any(key in turn.result for key in ("dialogue_id", "offer_id", "trade_status")):
+                with self.platform.store.transaction():
+                    self._load_interaction_state(self.platform.store.repositories.metadata.get("runtime_scheduler_state", {}) or {})
+                    self._interaction_not_before[agent_id] = minute + self.interaction_cooldown_minutes
+                    self._persist_interaction_state()
+            # If a selected BT fails at its first boundary, avoid an
+            # unbounded same-minute retry loop while preserving prompt
+            # driven replanning at the next safe boundary.
+            self._decision_not_before[agent_id] = minute + 1
+        else:
+            # A rejected turn has already consumed its bounded ReAct
+            # budget. Let the world advance before trying again.
+            self._decision_not_before[agent_id] = minute + self.wait_cooldown_minutes
 
     def _run_bt_only_decision(self, agent: dict[str, Any], report: SimulationReport, minute: int) -> bool:
         """Run one configured full-BT choice for a non-LLM background actor.
@@ -745,12 +751,24 @@ class SimulationRunner:
                 self.platform.complete_evolution_task(task["task_id"])
                 continue
             if role == "agent_decision" and actor_id:
+                resident = self.platform.store.repositories.entities.get_agent(str(actor_id))
+                if task_type.startswith("behavior_assigned:"):
+                    source_id = task.get("source_event_id")
+                    assigned = any(
+                        item.get("source_event_id") == source_id and item.get("status", "assigned") == "assigned"
+                        for item in (resident.get("behavior_assignments") or []) if isinstance(item, dict)
+                    )
+                    if not assigned:
+                        self.platform.complete_evolution_task(task["task_id"])
+                        continue
                 condition = (decision_policy.get("wake_while") or {}).get(task.get("source_event_type"))
                 if condition and not self.platform.conditions.evaluate(
-                    condition, agent=self.platform.store.repositories.entities.get_agent(str(actor_id)),
-                    world=metadata.world_properties(),
+                    condition, agent=resident, world=metadata.world_properties(),
                 ):
                     self.platform.complete_evolution_task(task["task_id"])
+                    continue
+                state = resident.get("initial_state") or {}
+                if state.get("status") in BUSY_STATUSES or is_inactive(state):
                     continue
             if provider is None or actor_id is None:
                 if role == "story":
@@ -763,17 +781,10 @@ class SimulationRunner:
                     continue
                 return
             resident_task = role in {"agent_decision", "agent_reflection"}
-            if role == "agent_decision" and decision_policy.get("resident_model_wakes_only"):
-                resident = self.platform.store.repositories.entities.get_agent(str(actor_id))
-                state = resident.get("initial_state") or {}
-                if state.get("status") in BUSY_STATUSES or is_inactive(state):
-                    continue
             if role == "god" and task_type == "god_structural" and structural.get("behavior_constraints") and "player" in (structural.get("assign_to") or []):
                 players = self.platform.store.repositories.entities.list_agents()
                 if sum(agent.get("role") == "player" for agent in players) != 1:
                     continue
-            if task.get("trigger_id"):
-                task_type = f"trigger:{task.get('trigger_id')}"
             if not model_request_available(self.platform.store, role, task_type):
                 continue
             claimed = self.platform.claim_evolution_task(task["task_id"])
@@ -784,7 +795,7 @@ class SimulationRunner:
             # WorldStore returns evolution data flattened into the task view.
             # Some API callers may wrap it under ``data``; accept both without
             # dropping the causal source event at the Agent boundary.
-            task_data = task.get("data") if isinstance(task.get("data"), dict) else task
+            task_data = claimed.get("data") if isinstance(claimed.get("data"), dict) else claimed
             source_events = [item for item in (task_data.get("source_events") or []) if isinstance(item, dict)]
             source_event_id = task_data.get("source_event_id")
             if source_event_id is None and source_events:
@@ -801,6 +812,8 @@ class SimulationRunner:
                     task_type=task_type,
                     source_event_id=int(source_event_id) if source_event_id is not None else None,
                     source_events=source_events,
+                    evolution_task_id=task["task_id"],
+                    evolution_trigger_id=task_data.get("trigger_id"),
                 )
             except Exception:
                 self.platform.retry_evolution_task(task["task_id"], int(task["due_minute"]), "agent session interrupted")
@@ -812,6 +825,12 @@ class SimulationRunner:
                 report.story_sessions += 1
             elif role == "agent_decision":
                 report.decisions += 1
+                minute = metadata.world_minute()
+                self._refresh_decision_wakes(minute)
+                self._event_decisions[actor_id] = minute
+                if turn.result.get("status") in {"accepted", "wait"}:
+                    self._schedule_after_decision(actor_id, minute, turn, report)
+                    self._persist_scheduler_state()
             else:
                 report.reflections += 1
             self._record_turn(report, turn.result, actor_id)

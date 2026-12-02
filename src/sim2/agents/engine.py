@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 from ..agent_view.validator import validate_agent_view
 from ..evolution.config import role_enabled
+from ..evolution.story import select_story_source
 from ..llm.budget import ContextBudgetExceeded
 from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
 from ..platform.runtime import Platform
@@ -71,6 +72,8 @@ class AgentEngine:
         source_event_id: int | None = None,
         source_events: list[dict[str, Any]] | None = None,
         commit_intent: Callable[[Callable[[], dict[str, Any]]], dict[str, Any]] | None = None,
+        evolution_task_id: str | None = None,
+        evolution_trigger_id: str | None = None,
     ) -> AgentTurn:
         if role not in ROLE_NAMES:
             raise ValueError(f"unknown agent role: {role}")
@@ -79,11 +82,13 @@ class AgentEngine:
         skipped = self._skip_unavailable_character(role, actor_id, task_type)
         if skipped is not None:
             return skipped
-        compiled = self._compile_task_context(role, actor_id, task_type, interaction, source_event_id, source_events)
+        compiled = self._compile_task_context(
+            role, actor_id, task_type, interaction, source_event_id, source_events, evolution_trigger_id,
+        )
         unprepared = self._reflection_without_evidence(role, task_type, compiled.context)
         if unprepared is not None:
             return unprepared
-        session = self._start_session(role, actor_id, task_type, compiled, commit_intent)
+        session = self._start_session(role, actor_id, task_type, compiled, commit_intent, evolution_task_id)
         iteration_limit = self.max_iterations
         if not self._explicit_max_iterations and role == "god" and str(task_type) == "god_structural":
             # Structural work may contain many independent proposals; the
@@ -124,18 +129,33 @@ class AgentEngine:
         interaction: dict[str, Any] | None,
         source_event_id: int | None,
         source_events: list[dict[str, Any]] | None,
+        evolution_trigger_id: str | None = None,
     ) -> TaskContext:
         """Build the AgentView for one task: trigger contract, validated evidence and tool allow-list."""
 
         state_attributes = self.platform.attribute_schema.state_ids()
         with self.platform.store.read_transaction():
+            if role == "story" and source_event_id is None:
+                if source_events:
+                    source_event_id = max(
+                        (int(item.get("event_id") or 0) for item in source_events if isinstance(item, dict)),
+                        default=0,
+                    )
+                else:
+                    store = self.platform.store
+                    story = store.repositories.metadata.get("story", {}) or {}
+                    source = select_story_source(store.repositories.events.recent_events(limit=80), story.get("story", story))
+                    if source:
+                        source_event_id = source["event_id"]
             if role == "agent_decision" and interaction_tools(task_type) is not None:
                 context = self.view.build_interaction_view(actor_id, interaction or {}, trade="trade" in task_type)
             else:
                 context = self.view.build_decision_view(actor_id, role=role, source_event_id=source_event_id)
         context["role"] = role
-        trigger_contract = self._attach_evolution_trigger(context, task_type)
+        trigger_contract = self._attach_evolution_trigger(context, task_type, evolution_trigger_id)
         event_ids = self._attach_triggering_evidence(context, source_event_id, source_events)
+        if role == "story" and source_event_id is not None:
+            event_ids = [source_event_id]
         if interaction:
             context["interaction"] = dict(interaction)
         interaction_allowlist, session_tools = self._select_session_tools(context, role, task_type, trigger_contract)
@@ -148,12 +168,16 @@ class AgentEngine:
             raise ValueError("invalid AgentView: " + "; ".join(view_errors))
         return TaskContext(context, state_attributes, event_ids, trigger_contract, interaction_allowlist, session_tools)
 
-    def _attach_evolution_trigger(self, context: dict[str, Any], task_type: str) -> Any:
+    def _attach_evolution_trigger(self, context: dict[str, Any], task_type: str, trigger_id: str | None = None) -> Any:
         """Add the configured trigger or evidence-group contract to the view; return the contract."""
 
         trigger_config = configured_evolution_trigger(self.platform, task_type)
         group_contract = configured_evolution_group(self.platform, task_type)
         trigger_contract = ((trigger_config or {}).get("agent_contract") if isinstance(trigger_config, dict) else None) or group_contract
+        trigger = configured_evolution_trigger(self.platform, f"trigger:{trigger_id}") if trigger_id else None
+        if trigger:
+            trigger_config = trigger
+            trigger_contract = {**(trigger.get("agent_contract") or {}), **(trigger_contract or {})}
         if isinstance(trigger_contract, dict):
             context["evolution_trigger"] = {
                 "id": str((trigger_config or {}).get("id") or (task_type if group_contract else "")),
@@ -162,6 +186,7 @@ class AgentEngine:
                     or ("configured cadence contract" if (trigger_config or {}).get("contract") else "configured evidence group")
                 ),
                 **dict(trigger_contract),
+                **({"triggered": True} if trigger else {}),
             }
             if trigger_contract.get("evidence_sources"):
                 context["evolution_trigger"]["observed_evidence"] = self.platform.count_verified_evidence(trigger_contract.get("evidence_sources"))
@@ -275,6 +300,7 @@ class AgentEngine:
     def _start_session(
         self, role: str, actor_id: str, task_type: str, compiled: TaskContext,
         commit_intent: Callable[[Callable[[], dict[str, Any]]], dict[str, Any]] | None = None,
+        evolution_task_id: str | None = None,
     ) -> ReactSession:
         context = compiled.context
         task = task_text(role, task_type)
@@ -331,6 +357,7 @@ class AgentEngine:
             # the same event from different projections and leave the
             # evolution task unresolved.
             read_budget=read_budget,
+            evolution_task_id=evolution_task_id,
         )
         self.structural.restore(session)
         if self.structural.stages(session):

@@ -276,7 +276,7 @@ class EventsRepository:
     def recent_events_by_types(
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
-        since_minute: int | None = None,
+        since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return the newest events of the given types, newest first."""
 
@@ -288,6 +288,12 @@ class EventsRepository:
         if since_minute is not None:
             clauses.append("world_minute>=?")
             parameters.append(since_minute)
+        if after_event_id is not None:
+            clauses.append("event_id>?")
+            parameters.append(after_event_id)
+        if before_event_id is not None:
+            clauses.append("event_id<?")
+            parameters.append(before_event_id)
         if actor_id is not None:
             clauses.append("actor_id=?")
             parameters.append(actor_id)
@@ -313,6 +319,15 @@ class EventsRepository:
             (*parameters, max(1, min(int(limit), 200))),
         ).fetchall()
         return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+
+    def has_emergent_story_activation(self, source_event_id: int) -> bool:
+        row = self.store.connection.execute(
+            """SELECT 1 FROM event_log WHERE event_type='story.beat.activated'
+               AND json_extract(data_json,'$.beat_id') GLOB 'emergent:*'
+               AND json_extract(data_json,'$.source_event_id')=? LIMIT 1""",
+            (int(source_event_id),),
+        ).fetchone()
+        return row is not None
 
     def latest_chapter_for_player(self, player_id: str) -> dict[str, Any] | None:
         row = self.store.connection.execute(

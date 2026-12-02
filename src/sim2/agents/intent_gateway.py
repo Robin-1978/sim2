@@ -10,7 +10,7 @@ from ..intents.models import BehaviorIntent
 from ..platform.runtime import Platform
 from .protocol import normalize_provider_intent
 from .reflection_policy import MEANINGFUL_REFLECTION_EVENTS
-from .runtime_policy import configured_role_tools, interaction_tools
+from .runtime_policy import configured_role_tools, interaction_tools, is_triggered_task
 
 if TYPE_CHECKING:
     from .tool_executor import AgentToolExecutor
@@ -571,7 +571,7 @@ class AgentIntentGateway:
     def _propose_world_change(self, call: IntentCall) -> dict[str, Any]:
         proposal = self._proposal(call)
         if (
-            (str(call.task_type).startswith("trigger:") or str(call.task_type).startswith("event:"))
+            is_triggered_task(call.task_type, call.context or {})
             and proposal.get("change_type") == "event"
             and not proposal.get("property")
         ):

@@ -116,6 +116,7 @@ class DirectorRuntimeMixin:
                         task_id, review["role"], review["role"], review["task"],
                         minute, 0, status="ready", data={"season_plan": plan, "source_event_id": evidence.registration, "use_review": True},
                     )
+                self._ensure_plan_task(plan, minute)
                 return plan
             metadata.set("season_plan", plan)
             self._remember_plan(plan)
@@ -216,25 +217,38 @@ class DirectorRuntimeMixin:
             cells = [cell for cell in spec["targets"] if cell in targets]
             if not cells or not self.conditions.evaluate(spec.get("when", ""), agent={}, world=world):
                 continue
-            observations = store.repositories.events.recent_events_by_types(
-                spec["events"], since_minute=max(0, minute - spec["within_minutes"]), limit=48,
-            )
-            fresh = [
-                item for item in observations if item["event_id"] > source_cursors.get(spec["id"], 0)
-                and all(item.get(field) == expected for field, expected in spec.get("match", {}).items())
-            ]
             distinct = spec.get("distinct_by", "event_id")
             witnesses = {}
-            for item in fresh:
-                key = item.get(distinct)
-                if isinstance(key, (int, float, str)):
+            lower = source_cursors.get(spec["id"], 0)
+            before = None
+            newest = None
+            while len(witnesses) < spec["count"] + 2:
+                observations = store.repositories.events.recent_events_by_types(
+                    spec["events"], since_minute=max(0, minute - spec["within_minutes"]),
+                    after_event_id=lower, before_event_id=before, limit=48,
+                )
+                if not observations:
+                    break
+                for item in observations:
+                    if not all(item.get(field) == expected for field, expected in spec.get("match", {}).items()):
+                        continue
+                    key = item.get(distinct)
+                    if not isinstance(key, (int, float, str)):
+                        continue
+                    if newest is None:
+                        newest = item["event_id"]
                     witnesses.setdefault(key, item)
+                    if len(witnesses) >= spec["count"] + 2:
+                        break
+                if len(observations) < 48:
+                    break
+                before = observations[-1]["event_id"]
             if len(witnesses) < spec["count"]:
                 continue
             gaps.append({
                 "gap_id": spec["id"], "label": spec["label"], "targets": cells,
-                "count": len(witnesses), "events": list(witnesses.values())[:spec["count"] + 2],
-                "evidence_cursor": fresh[0]["event_id"],
+                "count": len(witnesses), "events": list(witnesses.values()),
+                "evidence_cursor": newest,
             })
         return gaps
 
@@ -272,6 +286,7 @@ class DirectorRuntimeMixin:
             metadata = store.repositories.metadata
             current = metadata.get("season_plan", {}) or {}
             if current.get("status") == "active":
+                self._ensure_plan_task(current, minute)
                 return current
             plan["event_cursor"] = store.repositories.events.latest_event_id()
             metadata.set("season_plan", plan)
@@ -284,19 +299,25 @@ class DirectorRuntimeMixin:
                     {"plan_id": plan["plan_id"], "target_cell": target, **mainline},
                     wake="configured",
                 )
-            ready = store.repositories.evolution.ready_evolution_tasks()
-            if plan.get("behavior_action") or not any(item.get("task_type") == "god_structural" for item in ready):
-                store.repositories.evolution.put_evolution_task(
-                    f"director:growth:{int(minute)}",
-                    "god",
-                    "god",
-                    "god_structural",
-                    int(minute),
-                    0,
-                    status="ready",
-                    data={"season_plan": plan},
-                )
+            self._ensure_plan_task(plan, minute)
         return plan
+
+    def _ensure_plan_task(self, plan: dict[str, Any], minute: int) -> None:
+        """Keep a task attached to this plan, including plans saved before this invariant."""
+
+        store = self._dependency("store")
+        task_id = f"director:growth:{plan['plan_id']}"
+        legacy_id = f"director:growth:{plan['created_minute']}"
+        row = store.connection.execute(
+            """SELECT 1 FROM evolution_task WHERE task_id=? OR
+               (task_id=? AND json_extract(data_json,'$.season_plan.plan_id')=?)""",
+            (task_id, legacy_id, plan["plan_id"]),
+        ).fetchone()
+        if row is None:
+            store.repositories.evolution.put_evolution_task(
+                task_id, "god", "god", "god_structural", minute, 0,
+                status="ready", data={"season_plan": plan},
+            )
 
     def plan_with_provider(self, provider: Any, minute: int) -> dict[str, Any] | None:
         """Let a separately configured Director model choose the next target cell.

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .runtime_policy import is_triggered_task
 from .session import ReactSession
 
 
@@ -79,7 +80,7 @@ def screen_tool_call(
         }
     if (
         session.role == "god"
-        and (str(session.task_type).startswith("trigger:") or str(session.task_type).startswith("event:"))
+        and is_triggered_task(session.task_type, session.context)
         and tool_name == "propose_world_change"
         and arguments.get("change_type") == "event"
         and not arguments.get("property")

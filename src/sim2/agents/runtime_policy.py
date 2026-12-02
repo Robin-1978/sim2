@@ -71,3 +71,7 @@ def interaction_tools(task_type: str) -> tuple[str, ...] | None:
     if task_type.removeprefix("instant:") in {"trade.offer_created", "trade.countered"}:
         return ("accept_trade_offer", "counter_trade_offer", "reject_trade_offer", "wait")
     return ("send_message", "wait")
+
+
+def is_triggered_task(task_type: str, context: dict[str, Any]) -> bool:
+    return task_type.startswith(("trigger:", "event:")) or bool((context.get("evolution_trigger") or {}).get("triggered"))

@@ -113,17 +113,21 @@ class EventWakeScheduler:
         *,
         task_type: str | None = None,
         explicit: bool = False,
+        policy_consumer: str | None = None,
     ) -> str | None:
         consumer = str(consumer or "").strip()
         if not consumer:
             return None
-        policy = self._policy(consumer)
-        actor_scoped = bool(policy.get("actor_scoped", False))
+        policy_name = policy_consumer or consumer
+        policy = self._policy(policy_name)
+        resident = consumer in {"agent_decision", "agent_reflection"}
+        actor_scoped = bool(policy.get("actor_scoped", resident and policy_name == consumer))
         if actor_scoped and not str(actor_id or "").strip():
             return None
         evidence_actor = str(actor_id) if actor_scoped else None
-        task_actor = evidence_actor if evidence_actor is not None else consumer
-        scope = f":{evidence_actor}" if evidence_actor is not None else ""
+        task_actor = str(actor_id) if resident or actor_scoped else consumer
+        scope = f":{task_actor}" if resident or actor_scoped else ""
+        group_scope = scope if policy_name == consumer else f"{scope}:{policy_name}"
         configured_groups = [
             item for item in (policy.get("event_groups") or [])
             if isinstance(item, dict)
@@ -135,7 +139,7 @@ class EventWakeScheduler:
         ]
         source = {"event_id": int(event_id), "event_type": str(event_type), "actor_id": actor_id}
         if groups:
-            state_key = f"{consumer}:event_wake_group_state{scope}"
+            state_key = f"{consumer}:event_wake_group_state{group_scope}"
             states = dict(self.store.repositories.metadata.get(state_key, {}) or {})
             task_ids: list[str] = []
             for group in groups:
@@ -218,7 +222,7 @@ class EventWakeScheduler:
 
         batch_minutes = int(policy.get("batch_minutes", 0) or 0)
         if batch_minutes <= 0:
-            task_id = f"{consumer}:event:{int(event_id)}"
+            task_id = f"{consumer}:event:{int(event_id)}{scope}"
             self.store.repositories.evolution.put_evolution_task(
                 task_id,
                 consumer,
@@ -232,7 +236,7 @@ class EventWakeScheduler:
             return task_id
 
         batch_key = int(minute) // batch_minutes
-        task_id = f"{consumer}:event_batch{scope}:{batch_key}"
+        task_id = f"{consumer}:event_batch{group_scope}:{batch_key}"
         row = self.store.connection.execute(
             "SELECT status,data_json FROM evolution_task WHERE task_id=?", (task_id,)
         ).fetchone()

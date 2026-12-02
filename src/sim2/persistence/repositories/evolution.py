@@ -113,6 +113,13 @@ class EvolutionRepository:
             (int(due_minute), json_dumps(data), task_id),
         )
 
+    def close_behavior_assignment_wake(self, actor_id: str, behavior_id: str, source_event_id: int) -> None:
+        self.store.connection.execute(
+            """UPDATE evolution_task SET status='completed'
+               WHERE task_id=? AND actor_id=? AND task_type=? AND status IN ('ready','scheduled')""",
+            (f"agent_decision:event:{source_event_id}:{actor_id}", actor_id, f"behavior_assigned:{behavior_id}"),
+        )
+
     def complete_evolution_task(self, task_id: str, completed_minute: int) -> None:
         row = self.store.connection.execute("SELECT cadence_minutes,data_json FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
         if row is None:

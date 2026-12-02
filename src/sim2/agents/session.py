@@ -70,6 +70,7 @@ class ReactSession:
     max_tool_calls: int
     max_repeated_tool_calls: int
     read_budget: int
+    evolution_task_id: str | None = None
     last_response: dict[str, Any] = field(default_factory=dict)
     last_result: dict[str, Any] = field(default_factory=lambda: {"status": "no_result"})
     stage_index: int = 0

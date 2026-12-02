@@ -34,6 +34,7 @@ _RUNTIME_EVENTS = {
     "world.location.created",
     "world.resource.created",
     "world.stagnation",
+    "story.beat.activated",
 }
 
 
@@ -501,6 +502,8 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             if not event_types:
                 raise ValueError(f"wake {index + 1} is missing on")
             consumer = dict(consumers.get(role) or {})
+            if role in {"agent_decision", "agent_reflection"}:
+                consumer["actor_scoped"] = True
             direct = list(consumer.get("direct_event_types") or [])
             groups = list(consumer.get("event_groups") or [])
             manual_events = list(consumer.get("manual_event_types") or [])

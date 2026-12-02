@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from ..evolution.memory import remember_role
-from ..evolution.story import eligible_story_beats, story_evidence_event_types
+from ..evolution.memory import remember_role, update_role_memory_status
+from ..evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
 _NUMBER = re.compile(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?")
@@ -91,30 +91,31 @@ class StoryRuntimeMixin:
     ) -> dict[str, Any]:
         """Activate one configured story beat after Platform checks its evidence.
 
-        Each gate returns a rejection or wait result that ends the submission,
-        or ``None`` to let the next gate run.  Nothing is written before
-        ``_commit_beat``, except the audit record of a rejected intent.
+        Read the evidence and chapter state under the same write transaction
+        that commits the activation, audience effects, and follow-up wakes.
         """
 
-        submission = self._open_submission(actor_id, proposal, source_event_ids)
-        if source_event_ids and submission.source_event is None:
-            return self._reject(submission, "source_event", "The selected source event does not exist.", True)
-        for gate in (
-            self._choose_beat,
-            self._check_beat_state,
-            self._check_emergent_evidence,
-            self._check_research_source_evidence,
-            self._check_beat_triggers,
-            self._resolve_audience,
-            self._resolve_research_source,
-            self._resolve_followups,
-            self._check_followups_executable,
-            self._check_duplicate_continuation,
-        ):
-            verdict = gate(submission)
-            if verdict is not None:
-                return verdict
-        return self._commit_beat(submission)
+        with self.store.transaction():
+            self.expire_story_beats(self.store.repositories.metadata.world_minute())
+            submission = self._open_submission(actor_id, proposal, source_event_ids)
+            if source_event_ids and submission.source_event is None:
+                return self._reject(submission, "source_event", "The selected source event does not exist.", True)
+            for gate in (
+                self._choose_beat,
+                self._check_beat_state,
+                self._check_emergent_evidence,
+                self._check_research_source_evidence,
+                self._check_beat_triggers,
+                self._resolve_audience,
+                self._resolve_research_source,
+                self._resolve_followups,
+                self._check_followups_executable,
+                self._check_duplicate_continuation,
+            ):
+                verdict = gate(submission)
+                if verdict is not None:
+                    return verdict
+            return self._commit_beat(submission)
 
     # ----------------------------------------------------------------- intake
 
@@ -132,19 +133,10 @@ class StoryRuntimeMixin:
         story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
         beats = list(story_root.get("beats", []) or []) if isinstance(story_root, dict) else []
         state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
-        self._expire_story_beats(story_root, state, int(self.store.repositories.metadata.get("world_minute", 0) or 0))
         recent = self.store.repositories.events.recent_events(limit=500)
         bound_sources = self.store.repositories.events.events_by_ids([int(item) for item in (source_event_ids or []) if int(item) > 0])
-        configured_source_types = {str(item) for item in (story_root.get("emergent_source_event_types") or [])}
-        source_event = next(reversed(bound_sources), None) if source_event_ids else next(
-            (
-                item for item in recent[:30]
-                if bool(item.get("story_source"))
-                or str(item.get("event_type", "")) in configured_source_types
-            ),
-            None,
-        )
-        observed_events = {str(item.get("event_type", "")) for item in recent}
+        source_event = next(reversed(bound_sources), None) if source_event_ids is not None else select_story_source(recent[:80], story_root)
+        observed_events = {str(item.get("event_type", "")) for item in recent[:80]}
         observed_events.update(story_evidence_event_types(source_event))
         fact_rows = self.store.connection.execute("SELECT fact_key FROM knowledge_fact").fetchall()
         observed_facts = {str(row["fact_key"]) for row in fact_rows}
@@ -154,13 +146,14 @@ class StoryRuntimeMixin:
             source_event_type=story_evidence_event_types(source_event),
             observed_events=observed_events,
             observed_facts=observed_facts,
+            world_minute=self.store.repositories.metadata.world_minute(),
         )
         return _Submission(
             intent_id, actor_id, proposal, story_root, beats, state, recent,
             source_event, observed_events, observed_facts, scoped_beats,
         )
 
-    def _expire_story_beats(self, story_root: dict[str, Any], state: dict[str, Any], minute: int) -> None:
+    def expire_story_beats(self, minute: int) -> None:
         """Close or expire a beat whose configured lifetime has elapsed.
 
         Global beats have no audience follow-up, so without a lifetime they
@@ -169,28 +162,35 @@ class StoryRuntimeMixin:
         becomes ``expired`` and can be activated by a later validated event.
         """
 
-        beats = {
-            str(item.get("id")): item
+        metadata = self.store.repositories.metadata
+        story_root = metadata.get("story", {}) or {}
+        story_root = story_root.get("story", story_root)
+        timed_beats = {
+            str(item["id"]): item
             for item in (story_root.get("beats") or [])
-            if isinstance(item, dict) and item.get("id")
+            if isinstance(item, dict) and item.get("id") and item.get("ttl_minutes")
         }
+        if not timed_beats:
+            return
+        state = dict(metadata.get("story_state", {}) or {})
         changed = False
-        for beat_id, entry in list(state.items()):
-            if beat_id == "emergent_beats" or not isinstance(entry, dict) or entry.get("status") != "active":
+        for beat_id, definition in timed_beats.items():
+            entry = state.get(beat_id)
+            if not isinstance(entry, dict) or entry.get("status") != "active":
                 continue
-            definition = beats.get(str(beat_id)) or {}
-            ttl = int(definition.get("ttl_minutes", 0) or 0)
-            started = int(entry.get("started_minute", 0) or 0)
-            if ttl <= 0 or minute < started + ttl:
+            status = story_beat_status(definition, entry, minute)
+            if status == "active":
                 continue
             entry = dict(entry)
-            entry["status"] = "completed" if definition.get("one_shot") else "expired"
+            entry["status"] = status
             entry["completed_minute"] = int(minute)
             state[beat_id] = entry
+            update_role_memory_status(
+                self.store, "story", beat_id=beat_id, status=entry["status"], world_minute=minute,
+            )
             changed = True
         if changed:
-            with self.store.transaction():
-                self.store.repositories.metadata.set("story_state", state)
+            metadata.set("story_state", state)
 
     def _reject(self, submission: _Submission, failed_check: str, message: str, retryable: bool, **extra: Any) -> dict[str, Any]:
         return self._context.services["intent"].reject_intent(
@@ -238,13 +238,6 @@ class StoryRuntimeMixin:
             "unlock_choices": list(proposal.get("unlock_choices", []) or []),
             "public_event": "story.emergent_beat",
         }
-        # An emergent chapter must not disappear because its audience did an
-        # unrelated maintenance action. If Story names follow-up choices, use
-        # those visible choices as the completion boundary; otherwise leave
-        # the chapter active until a later Story result explicitly supersedes
-        # or closes it.
-        if beat["unlock_choices"]:
-            beat["followup_behaviors"] = list(beat["unlock_choices"])
         return beat
 
     def _check_beat_state(self, submission: _Submission) -> dict[str, Any] | None:
@@ -265,7 +258,10 @@ class StoryRuntimeMixin:
             return None
         beat = submission.beat
         prior_emergent = list(submission.state.get("emergent_beats", []) or [])
-        if any(int(item.get("source_event_id", -1)) == int(source_event.get("event_id", -2)) for item in prior_emergent if isinstance(item, dict)):
+        if (
+            any(item.get("source_event_id") == source_event["event_id"] for item in prior_emergent if isinstance(item, dict))
+            or self.store.repositories.events.has_emergent_story_activation(source_event["event_id"])
+        ):
             return {"status": "wait", "reason": "This validated result already has an active emergent story beat; wait for a new discovery or relationship result."}
         beat["source_event_id"] = int(source_event.get("event_id"))
         beat["source_event_type"] = str(source_event.get("event_type") or "validated.result")
@@ -436,7 +432,17 @@ class StoryRuntimeMixin:
                 True,
                 invalid_choices=unresolved_unlocks,
             )
-        beat["unlock_behavior_ids"] = [labels[_fold(value)] for value in beat.get("unlock_choices", []) if _fold(value) in labels]
+        configured_ids = [str(value) for value in (beat.get("unlock_behavior_ids") or [])]
+        unknown_ids = [value for value in configured_ids if value not in submission.registered]
+        if unknown_ids:
+            return self._reject(
+                submission, "story_followup_choice", "A configured unlock references an unknown behavior.", True,
+                invalid_choices=unknown_ids,
+            )
+        selected = [labels[_fold(value)] for value in submission.requested_unlocks]
+        beat["unlock_behavior_ids"] = list(dict.fromkeys(configured_ids + selected))
+        if submission.emergent and selected:
+            beat["followup_behaviors"] = selected
         return None
 
     def _check_followups_executable(self, submission: _Submission) -> dict[str, Any] | None:
@@ -448,7 +454,7 @@ class StoryRuntimeMixin:
         """
 
         beat, audience = submission.beat, submission.audience
-        if not (audience and beat.get("unlock_behavior_ids")):
+        if not (submission.emergent and audience and beat.get("unlock_behavior_ids")):
             return None
         unavailable_followups: list[dict[str, Any]] = []
         for behavior_id in beat["unlock_behavior_ids"]:
@@ -515,6 +521,7 @@ class StoryRuntimeMixin:
                 "started_minute": minute,
                 "actor_id": actor_id,
                 "audience": list(audience),
+                "followup_behaviors": beat.get("followup_behaviors"),
                 # Persist the Story Agent's public continuation so a later
                 # God review can consume the same grounded thread without
                 # reading private memory or reconstructing lost prose.
@@ -532,7 +539,7 @@ class StoryRuntimeMixin:
             for audience_id in audience:
                 self._grant_to_audience_member(submission, audience_id)
             source_event = submission.source_event
-            event_id = self._context.services["events"].append("story.beat.activated", actor_id, minute, {
+            event_id = self._context.services["events"].publish("story.beat.activated", actor_id, minute, {
                 "beat_id": beat_id,
                 **({"source_event_id": source_event["event_id"], "source_event_type": source_event["event_type"]}
                    if source_event else {}),
@@ -544,7 +551,7 @@ class StoryRuntimeMixin:
                 "research_source_id": submission.research_source_id,
                 "public_event": beat.get("public_event"),
                 "reason": proposal.get("reason", ""),
-            })
+            }, wake="configured")
             remember_role(self.store, "story", "story_thread", {
                 "summary": str(beat.get("summary") or beat.get("fact") or ""),
                 "beat_id": beat_id,

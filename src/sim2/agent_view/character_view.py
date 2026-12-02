@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..actions.institutions import describe_institution_terms
+from ..evolution.story import story_beat_status
 from ..world.context import conflict_context
 from .decision_frame import DecisionFrame
 
@@ -206,6 +207,7 @@ class CharacterViewMixin:
             for item in list(story_root.get("beats", []) or []) + list(story_state.get("emergent_beats", []) or [])
             if isinstance(item, dict) and item.get("id")
         }
+        minute = self.store.repositories.metadata.world_minute()
         active_story_beats: list[dict[str, Any]] = []
         closed_goals, active_goals = set(), set()
         for beat_id, entry in story_state.items():
@@ -216,7 +218,7 @@ class CharacterViewMixin:
                 continue
             definition = story_defs.get(str(beat_id), {})
             goal = str(entry.get("goal_hint") or definition.get("goal_hint") or "")
-            if entry.get("status") != "active":
+            if story_beat_status(definition, entry, minute) != "active":
                 closed_goals.add(goal)
                 continue
             active_goals.add(goal)

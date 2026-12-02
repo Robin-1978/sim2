@@ -5,6 +5,7 @@ import os
 from threading import RLock
 from typing import Any, BinaryIO
 
+from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from ..evolution.config import role_enabled
 from ..world.time import world_time_view
 from .services import PlatformContext, PlatformService
@@ -101,7 +102,7 @@ class EvolutionService(PlatformService):
             state[state_key] = state_key in active_ids
         self.store.repositories.metadata.set("world_rule_signal_state", state)
 
-    def emit_evolution_triggers(self, minute: int, *, agent_ids: set[str] | None = None) -> None:
+    def emit_evolution_triggers(self, minute: int) -> None:
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         config = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
         triggers = config.get("triggers", []) if isinstance(config, dict) else []
@@ -109,32 +110,69 @@ class EvolutionService(PlatformService):
             return
         states = dict(self.store.repositories.metadata.get("evolution_trigger_state", {}) or {})
         world = self.world_trigger_context()
-        known_agents = agent_ids if agent_ids is not None else {agent["id"] for agent in self.store.repositories.entities.list_agents()}
+        residents = None
         for trigger in triggers:
             trigger_id = str(trigger.get("id", ""))
-            if not trigger_id:
-                continue
             expression = str(trigger.get("when", ""))
-            active = self.conditions.evaluate(expression, agent={}, target={}, world=world, context={}) if expression else False
-            previous = bool(states.get(trigger_id, False))
-            if active and not previous:
-                self._context.services["events"].append("evolution.triggered", None, minute, {"trigger_id": trigger_id, "condition": expression, "invoke": trigger.get("invoke", [])})
-                for index, target in enumerate(trigger.get("invoke", []) or []):
-                    target = str(target)
-                    role_target, resolved_actor = self._context.services["api"].resolve_evolution_consumer(target)
-                    if role_target == "agent_decision":
-                        role, task_type, actor_id = role_target, f"trigger:{trigger_id}", resolved_actor
-                    elif role_target == "god":
-                        role, task_type, actor_id = "god", target, None
-                    elif role_target == "story":
-                        role, task_type, actor_id = "story", target, None
-                    elif target in known_agents:
-                        role, task_type, actor_id = "agent_reflection", f"trigger:{trigger_id}", target
-                    else:
-                        role, task_type, actor_id = "agent_reflection", target, None
-                    self.uow.evolution.put_task(f"trigger:{trigger_id}:{minute}:{index}", role, actor_id, task_type, minute, 0, data={"trigger_id": trigger_id})
-            states[trigger_id] = active
+            if not trigger_id or not expression:
+                continue
+            try:
+                paths = set(reference_paths(parse_expression(expression)))
+            except ExpressionSyntaxError:
+                continue
+            if any(path.startswith(("actor.", "agent.")) for path in paths):
+                if residents is None:
+                    residents = self.store.repositories.entities.list_agents()
+                goal_scoped = any(path.startswith(("actor.goal.", "agent.goal.")) for path in paths)
+                previous = states.get(trigger_id)
+                previous = set(previous) if isinstance(previous, list) else set()
+                active = set()
+                for resident in residents:
+                    goals = (
+                        [item for item in (resident.get("goals") or []) if isinstance(item, dict) and item.get("id")]
+                        if goal_scoped else [None]
+                    )
+                    for goal in goals:
+                        actor_id = str(resident["id"])
+                        scope = f"{actor_id}:{goal['id']}" if goal else actor_id
+                        actor = {**resident, "goal": goal} if goal else resident
+                        if self.conditions.evaluate(expression, agent=actor, world=world):
+                            active.add(scope)
+                            if scope not in previous:
+                                self._queue_trigger(trigger, minute, actor_id=actor_id, goal=goal)
+                states[trigger_id] = sorted(active)
+            else:
+                active = self.conditions.evaluate(expression, agent={}, world=world)
+                if active and not states.get(trigger_id):
+                    self._queue_trigger(trigger, minute)
+                states[trigger_id] = active
         self.store.repositories.metadata.set("evolution_trigger_state", states)
+
+    def _queue_trigger(
+        self, trigger: dict[str, Any], minute: int, *, actor_id: str | None = None,
+        goal: dict[str, Any] | None = None,
+    ) -> None:
+        trigger_id = str(trigger["id"])
+        consumers = trigger.get("invoke") or []
+        data = {"trigger_id": trigger_id, "condition": trigger["when"], "invoke": consumers}
+        if goal:
+            data.update(goal_id=goal["id"], summary=goal.get("statement"), goal_status=goal.get("status"))
+        event_type = "evolution.triggered"
+        event_id = self._context.services["events"].append(event_type, actor_id, minute, data)
+        for index, target in enumerate(consumers):
+            role, resolved_actor = self._context.services["api"].resolve_evolution_consumer(str(target), actor_id)
+            if role in {"agent_decision", "agent_reflection"}:
+                if not resolved_actor:
+                    continue
+                task_type = f"trigger:{trigger_id}"
+            elif role in {"god", "story"}:
+                task_type = str(target)
+            else:
+                continue
+            self.uow.evolution.put_task(
+                f"trigger:{trigger_id}:{event_id}:{index}", role, resolved_actor, task_type, minute, 0,
+                data={"trigger_id": trigger_id, "source_event_id": event_id, "source_event_type": event_type},
+            )
 
     def emit_due_evolution_tasks(self, minute: int) -> None:
         config = self.store.repositories.metadata.get("evolution", {}) or {}
