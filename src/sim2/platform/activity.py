@@ -1736,8 +1736,6 @@ class ActivityRuntimeMixin:
         self._clear_active_action(state)
         state["last_platform_result"] = {"status": status, "behavior_ref": f"behavior:{behavior_id}", "result": result, "outcome": outcome}
         state["last_outcome"] = outcome
-        agent["initial_state"] = state
-        self.store.repositories.entities.update_agent(agent["id"], agent)
         bt_data["outcome"] = outcome
         bt_data["result"] = result
         self.store.repositories.activity.update_bt_instance(execution_id, status=status, current_node=int(state.get("active_action_index", 0)), data=bt_data, updated_minute=minute)
@@ -1758,6 +1756,10 @@ class ActivityRuntimeMixin:
             },
         )
         behavior_event_id = self._context.services["events"].append(f"behavior.{status}", agent["id"], minute, {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome})
+        if str(behavior_id) in blocked_behaviors:
+            blocked_behaviors[str(behavior_id)]["failed_event_id"] = behavior_event_id
+        agent["initial_state"] = state
+        self.store.repositories.entities.update_agent(agent["id"], agent)
         if status == "completed":
             self._record_active_institution_entries(behavior_event_id, "behavior.completed", agent["id"], minute, {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome})
             self._complete_story_beats_for_actor(agent["id"], behavior_id, minute, behavior_event_id, result)

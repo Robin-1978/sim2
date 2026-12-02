@@ -347,12 +347,28 @@ export function startStream() {
       state.streamFailures = 0;
     });
     source.addEventListener("instance.changed", () => {
-      if (state.stream !== source) return;
-      state.world = null;
-      state.entry = null;
-      showEntry("当前世界已切换，请选择角色继续。");
-      loadEntryContext().catch(() => {});
+      if (state.stream === source) showWorldChanged();
     });
+    const reloadWorld = () => {
+      if (state.stream !== source || !state.playerId) return;
+      worldReadGeneration += 1;
+      pendingRevision = 0;
+      state.view = null;
+      state.feedEvents = [];
+      state.agentEvents = [];
+      state.taskProgress = null;
+      state.dialogueTyping = false;
+      if (state.dialogueReplyTimer) window.clearTimeout(state.dialogueReplyTimer);
+      state.dialogueReplyTimer = null;
+      renderFeed();
+      loadView().then((view) => {
+        if (view) return Promise.allSettled([loadFeed(), loadDialogue(), loadTrades(), loadRuntime()]);
+      }).catch((error) => {
+        if (error.status === 404) expirePlayerSession();
+      });
+    };
+    source.addEventListener("world.restored", reloadWorld);
+    source.addEventListener("stream.reset", reloadWorld);
     source.addEventListener("player.view.changed", requestViewRefresh);
     source.addEventListener("task.progress", (event) => {
       let payload = {};
@@ -446,12 +462,20 @@ export function restartStream() {
     startStream();
   }
 
+function showWorldChanged() {
+    state.world = null;
+    state.entry = null;
+    showEntry("当前世界已切换，请选择角色继续。");
+    loadEntryContext().catch(() => {});
+}
+
 
 async function readPlayer(suffix) {
     const playerId = state.playerId;
     if (!playerId) return null;
     const instanceId = state.entry?.instance_id;
-    const samePlayer = () => state.playerId === playerId && state.entry?.instance_id === instanceId;
+    const generation = worldReadGeneration;
+    const samePlayer = () => state.playerId === playerId && state.entry?.instance_id === instanceId && generation === worldReadGeneration;
     const path = `/api/v1/player/${encodeURIComponent(playerId)}/${suffix}`;
     let token = state.playerToken;
     let result;
@@ -460,6 +484,10 @@ async function readPlayer(suffix) {
     } catch (error) {
       if (!samePlayer()) return null;
       if (!isSessionError(error)) throw error;
+      if (error.code === "instance_changed" && state.streamConnected) {
+        showWorldChanged();
+        return null;
+      }
       if (token === state.playerToken && !await recoverPlayerSession()) {
         if (samePlayer() && token === state.playerToken) expirePlayerSession();
         throw error;
@@ -474,6 +502,7 @@ async function readPlayer(suffix) {
 
 let nextViewRead = 0;
 let appliedViewRead = 0;
+let worldReadGeneration = 0;
 
 export async function loadView() {
     const read = ++nextViewRead;
@@ -933,9 +962,10 @@ function updateFeed(events, append = false) {
 
 
 export async function loadFeed(force = false) {
+    const generation = worldReadGeneration;
     try {
       const response = await request("/api/v1/observer/timeline?view=chronicle&limit=80&latest=1");
-      updateFeed(Array.isArray(response.events) ? response.events : []);
+      if (generation === worldReadGeneration) updateFeed(Array.isArray(response.events) ? response.events : []);
     } catch (error) {
       if (force) toast("世界动态暂不可用。", "error");
     }
@@ -1042,8 +1072,11 @@ export function renderRuntimeStatus() {
 
 
 export async function loadRuntime() {
+    const generation = worldReadGeneration;
     try {
-      state.runtime = await request("/api/v1/runtime");
+      const runtime = await request("/api/v1/runtime");
+      if (generation !== worldReadGeneration) return;
+      state.runtime = runtime;
       renderRuntimeStatus();
     } catch (error) {
       setOnline(false);

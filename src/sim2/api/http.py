@@ -7,13 +7,15 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import time
 from collections.abc import Callable
-from threading import RLock, Thread
+from threading import Event, RLock, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+from ..persistence.repositories.metadata import MetadataRepository
 
 from .authoring import AuthoringService
 from .catalog import bundled_world_catalog, catalog_artwork, merge_catalog
@@ -245,6 +247,8 @@ class ControlHTTPServer(ThreadingHTTPServer):
     ):
         resolved_db = Path(db_path).expanduser().resolve() if db_path is not None else None
         self._control_lock = RLock()
+        self._background_runtime_calls = 0
+        self.world_generation = 0
         self._sessions_lock = RLock()
         self.control = (
             ControlService(resolved_db, authoring_root=authoring_root)
@@ -488,10 +492,14 @@ class ControlHTTPServer(ThreadingHTTPServer):
                 return {"status": "rejected", "message": str(exc), "failed_check": "instance"}
             if target == self.database_path:
                 return {"status": "accepted", "already_active": True, "runtime": self.runtime_status()}
+            if self._background_runtime_calls:
+                return {"status": "rejected", "message": "Wait for the current world operation to finish.", "failed_check": "runtime_busy"}
             self.tasks.cancel_all()
             previous = self.control
             if self.runtime is not None:
                 self.runtime.close()
+                if self.runtime.running:
+                    return {"status": "rejected", "message": "The current runtime is still stopping.", "failed_check": "runtime_busy"}
             try:
                 replacement = ControlService(target, authoring_root=self.authoring_root)
             except Exception as exc:
@@ -505,7 +513,9 @@ class ControlHTTPServer(ThreadingHTTPServer):
             self.registry.active_db = target
             self.registry.mark_active(target)
             self.instance_id = str(self.registry.describe(target)["instance_id"])
+            self.world_generation += 1
             self.runtime = RuntimeSupervisor(replacement, provider_factory=self.runtime_provider_factory)
+            self.stream.reset_after_activation(replacement.platform.store.repositories.events.latest_event_id())
             if previous is not None:
                 previous.close()
             return {
@@ -657,6 +667,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
         provider_name: str | None = None,
         instance_id: str = "",
         follow_active_task: bool = False,
+        cancel: Event | None = None,
     ) -> dict[str, Any]:
         """Advance one bounded chunk without holding the server control lock.
 
@@ -667,6 +678,8 @@ class ControlHTTPServer(ThreadingHTTPServer):
 
         with self._control_lock:
             runtime = self._runtime_or_error()
+            if cancel is not None and cancel.is_set():
+                return {"status": "rejected", "failed_check": "task_cancelled"}
             if instance_id and str(instance_id) != str(self.instance_id):
                 return {
                     "status": "rejected",
@@ -682,10 +695,15 @@ class ControlHTTPServer(ThreadingHTTPServer):
                     "failed_check": "runtime_running",
                     "message": "The autonomous world is already advancing; pause or stop it before using manual wait.",
                 }
-        return runtime.advance_manual(
-            minutes, provider_name=provider_name, reason="web-player-wait",
-            until_actor_idle=resolved if follow_active_task else None,
-        )
+            self._background_runtime_calls += 1
+        try:
+            return runtime.advance_manual(
+                minutes, provider_name=provider_name, reason="web-player-wait",
+                until_actor_idle=resolved if follow_active_task else None,
+            )
+        finally:
+            with self._control_lock:
+                self._background_runtime_calls -= 1
 
     def manual_wait_chunk_minutes(self) -> int:
         """Group offline ticks while keeping provider-backed waits responsive."""
@@ -708,15 +726,22 @@ class ControlHTTPServer(ThreadingHTTPServer):
             instance_id=self.instance_id,
         )
 
-    def resolve_dialogue_reply(self, player_id: str, *, provider_name: str | None = None, token: str | None = None) -> dict[str, Any]:
+    def resolve_dialogue_reply(self, player_id: str, *, provider_name: str | None = None, token: str | None = None,
+                               generation: int | None = None) -> dict[str, Any]:
         with self._control_lock:
+            if generation is not None and generation != self.world_generation:
+                return {"status": "rejected", "failed_check": "instance_changed"}
             runtime = self._runtime_or_error()
             resolved = self._resolve_agent_id_locked(player_id)
             allowed, message = self.authorize_session(str(token or ""), "player", player_id=resolved)
             if not allowed:
                 raise PermissionError(message)
-        # Provider calls must not hold the server control lock.
-        return runtime.resolve_pending_interactions(provider_name)
+            self._background_runtime_calls += 1
+        try:
+            return runtime.resolve_pending_interactions(provider_name)
+        finally:
+            with self._control_lock:
+                self._background_runtime_calls -= 1
 
     def queue_dialogue_reply(self, player_id: str, *, provider_name: str | None = None, token: str | None = None) -> None:
         """Generate one NPC reply in the background and publish it on the stream.
@@ -727,19 +752,24 @@ class ControlHTTPServer(ThreadingHTTPServer):
         the refreshed exchange list.
         """
 
+        generation = self.world_generation
+
+        def publish(payload: dict[str, Any]) -> None:
+            with self._control_lock:
+                if generation == self.world_generation:
+                    self.stream.publish("dialogue.append", {"player_id": str(player_id), **payload})
+
         def run() -> None:
             try:
                 with self._dialogue_reply_lock:
-                    reply = self.resolve_dialogue_reply(player_id, provider_name=provider_name, token=token)
-                self.stream.publish("dialogue.append", {
-                    "player_id": str(player_id),
+                    reply = self.resolve_dialogue_reply(player_id, provider_name=provider_name, token=token, generation=generation)
+                publish({
                     "status": str((reply or {}).get("status") or "accepted"),
                     "reply": reply,
                 })
             except Exception as exc:  # noqa: BLE001 - a failed reply must not kill the server
                 _LOGGER.warning("dialogue reply failed for %s: %s", player_id, exc)
-                self.stream.publish("dialogue.append", {
-                    "player_id": str(player_id),
+                publish({
                     "status": "failed",
                     "message": "NPC 回复暂不可用。",
                 })
@@ -872,28 +902,30 @@ class ControlHTTPServer(ThreadingHTTPServer):
             root = self.snapshots_root()
             items: list[dict[str, Any]] = []
             for path in sorted(root.glob("*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True):
+                if path.is_symlink():
+                    continue
                 try:
                     stat = path.stat()
-                except OSError:
+                    metadata = MetadataRepository.read_saved_fields(path, "instance_id", "world_id")
+                except (OSError, ValueError, sqlite3.Error):
                     continue
                 items.append({
                     "snapshot_id": path.stem,
                     "path": str(path),
                     "size": int(stat.st_size),
                     "modified_at": stat.st_mtime,
-                    "instance_id": str(self.instance_id),
+                    "instance_id": str(metadata.get("instance_id") or ""),
+                    "world_id": str(metadata.get("world_id") or ""),
                 })
             return {"status": "ok", "snapshots": items, "instance_id": str(self.instance_id)}
 
     def snapshot_create(self, body: dict[str, Any]) -> dict[str, Any]:
         with self._control_lock:
-            import time
-
             if self.control is None:
                 raise NoActiveWorldError("no world instance is open")
             label = str(body.get("label") or "manual").strip().replace("/", "-").replace("\\", "-") or "manual"
             minute = int(self.control.status().get("world_minute", 0))
-            filename = f"{self.instance_id}_m{minute}_{label}_{int(time.time())}.sqlite3"
+            filename = f"{self.instance_id}_m{minute}_{label}_{time.time_ns()}.sqlite3"
             destination = self.snapshots_root() / filename
             snapshot_path = self.control.snapshot(destination)
             return {"status": "ok", "snapshot_id": Path(snapshot_path).stem, "path": str(snapshot_path), **self.snapshot_list()}
@@ -902,41 +934,44 @@ class ControlHTTPServer(ThreadingHTTPServer):
         """Read one server-side snapshot for download without touching the live DB."""
 
         with self._control_lock:
-            name = str(snapshot_id or "").strip()
-            if not name:
-                return {"status": "rejected", "message": "snapshot_id is required", "failed_check": "snapshot"}
-            candidate = Path(name)
-            if not candidate.is_file():
-                candidate = self.snapshots_root() / (name if name.endswith(".sqlite3") else name + ".sqlite3")
             try:
-                resolved = candidate.resolve()
-                resolved.relative_to(self.snapshots_root().resolve())
-            except (OSError, ValueError):
-                return {"status": "rejected", "message": f"snapshot does not exist: {name}", "failed_check": "snapshot"}
-            if not resolved.is_file():
-                return {"status": "rejected", "message": f"snapshot does not exist: {name}", "failed_check": "snapshot"}
-            try:
-                return (resolved.name, resolved.read_bytes())
-            except OSError as exc:
+                path = self._snapshot_path(snapshot_id)
+                return (path.name, path.read_bytes())
+            except (OSError, ValueError) as exc:
                 return {"status": "rejected", "message": str(exc), "failed_check": "snapshot"}
+
+    def _snapshot_path(self, snapshot_id: str) -> Path:
+        name = str(snapshot_id or "").strip()
+        if not name or name in {".", ".."} or any(part in name for part in ("/", "\\")):
+            raise ValueError("snapshot_id must name a saved snapshot")
+        root = self.snapshots_root().resolve()
+        candidate = (root / (name if name.endswith(".sqlite3") else name + ".sqlite3")).resolve()
+        if candidate.parent != root or not candidate.is_file():
+            raise FileNotFoundError(f"snapshot does not exist: {name}")
+        return candidate
 
     def snapshot_restore(self, body: dict[str, Any]) -> dict[str, Any]:
         with self._control_lock:
             if self.control is None or self.runtime is None:
                 raise NoActiveWorldError("no world instance is open")
-            snapshot_id = str(body.get("snapshot_id") or body.get("path") or "").strip()
-            if not snapshot_id:
-                return {"status": "rejected", "message": "snapshot_id is required", "failed_check": "snapshot"}
-            candidate = Path(snapshot_id)
-            if not candidate.is_file():
-                candidate = self.snapshots_root() / (snapshot_id if snapshot_id.endswith(".sqlite3") else snapshot_id + ".sqlite3")
-            if not candidate.is_file():
-                return {"status": "rejected", "message": f"snapshot does not exist: {snapshot_id}", "failed_check": "snapshot"}
-            self.runtime.close()
+            if self._background_runtime_calls:
+                return {"status": "rejected", "message": "Wait for the current world operation to finish.", "failed_check": "runtime_busy"}
+
+            def stop_runtime() -> None:
+                self.runtime.close()
+                if self.runtime.running:
+                    raise ApiError(409, "runtime_busy", "The current runtime is still stopping.", failed_check="runtime_busy")
+                self.tasks.cancel_all()
+
             try:
-                result = self.control.restore(candidate)
-            except (FileNotFoundError, ValueError, OSError) as exc:
+                candidate = self._snapshot_path(body.get("snapshot_id", ""))
+                result = self.control.restore(candidate, before_apply=stop_runtime)
+            except (ValueError, OSError, sqlite3.Error) as exc:
                 return {"status": "rejected", "message": str(exc), "failed_check": "snapshot"}
+            self.runtime = RuntimeSupervisor(self.control, provider_factory=self.runtime_provider_factory)
+            self.world_generation += 1
+            event_id = self.control.platform.store.repositories.events.latest_event_id()
+            self.stream.reset_after_restore(event_id)
             return {"status": "ok", "restored": str(candidate), "world_status": result, "runtime": self.runtime.status()}
 
     def issue_session(self, role: str, *, player_id: str | None = None) -> str:

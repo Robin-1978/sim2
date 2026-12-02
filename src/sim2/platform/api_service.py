@@ -9,6 +9,7 @@ from ..actions.capacity import check_action_capacity
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..behavior.recovery import failure_block_recovered
 from ..intents.models import BehaviorIntent
+from ..persistence.store import WorldStore
 from ..world.context import configured_context_values
 from ..world.player_template import PlayerTemplateError, parse_player_template
 from ..world.navigation import (
@@ -22,6 +23,7 @@ from ..world.time import world_time_view
 from ..world.rules import RuleCompiler
 from ..world.schema import AttributeSchema
 from ..actions.conditions import ConditionEngine
+from ..actions.effects import EffectPipeline
 from .services import PlatformService
 
 
@@ -29,24 +31,29 @@ class RuntimeApiService(PlatformService):
     """Public runtime API and shared rule/consumer resolution."""
 
     def new_rule_compiler(self) -> RuleCompiler:
-        rules = self.store.repositories.metadata.get("rules", {}) or {}
+        return self._rule_compiler_for(self.store, self.conditions)
+
+    @staticmethod
+    def _rule_compiler_for(store: WorldStore, conditions: ConditionEngine) -> RuleCompiler:
+        rules = store.repositories.metadata.get("rules", {}) or {}
+        world_properties = store.repositories.metadata.get("world_properties", {}) or {}
         aliases = {}
-        for key in (self.store.repositories.metadata.get("world_properties", {}) or {}):
+        for key in world_properties:
             aliases[str(key)] = str(key)
             aliases[str(key).replace("_", " ")] = str(key)
         for entity_type in ("resource", "material", "location", "object", "faction", "agent"):
-            for item in self.store.repositories.entities.entities_of_type(entity_type):
+            for item in store.repositories.entities.entities_of_type(entity_type):
                 identifier, visible = str(item.get("id") or ""), str(item.get("name") or "")
                 if identifier and visible:
                     aliases[visible] = identifier
         aliases.update({str(key): str(value) for key, value in (rules.get("condition_aliases", {}) or {}).items()})
         return RuleCompiler(
             rules,
-            self.conditions,
+            conditions,
             aliases,
-            known_behaviors=list(self.store.repositories.entities.get_definitions("bt_def")),
-            known_actions=list(self.store.repositories.entities.get_definitions("action_def")),
-            world_keys=set((self.store.repositories.metadata.get("world_properties", {}) or {}).keys()),
+            known_behaviors=list(store.repositories.entities.get_definitions("bt_def")),
+            known_actions=list(store.repositories.entities.get_definitions("action_def")),
+            world_keys=set(world_properties.keys()),
         )
 
     def resolve_evolution_consumer(self, consumer: str, actor_id: str | None = None) -> tuple[str, str | None]:
@@ -491,6 +498,24 @@ class RuntimeApiService(PlatformService):
     def snapshot(self, destination: Path) -> Path:
         return self.snapshots.snapshot(destination)
 
-    def restore_snapshot(self, source: Path) -> dict[str, Any]:
-        self.snapshots.restore(source)
-        return self.status()
+    def restore_snapshot(self, source: Path, *, before_apply: Callable[[], None] | None = None) -> dict[str, Any]:
+        with self.snapshots.prepare_restore(source) as staged:
+            metadata = staged.repositories.metadata
+            rules, attributes = metadata.rules(), metadata.attributes()
+            try:
+                conditions = ConditionEngine(rules)
+                dependencies = {
+                    "attribute_schema": AttributeSchema(attributes, rules),
+                    "conditions": conditions,
+                    "effects": EffectPipeline(attributes, resolve_location=self.targets.location_id),
+                    "rule_compiler": self._rule_compiler_for(staged, conditions),
+                }
+            except (AttributeError, TypeError, ValueError) as exc:
+                raise ValueError(f"snapshot contains invalid runtime configuration: {exc}") from exc
+            if before_apply:
+                before_apply()
+            with self.store.read_transaction():
+                self.snapshots.apply_restore(staged)
+                for name, value in dependencies.items():
+                    self._context.set_dependency(name, value)
+                return self.status()

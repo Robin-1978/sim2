@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import unquote
 
 from .context import ApiError, RawResponse, RequestContext
 
@@ -28,7 +29,7 @@ def snapshot_create(ctx: RequestContext) -> dict[str, Any]:
 
 
 def snapshot_download(ctx: RequestContext) -> RawResponse:
-    result = ctx.server.snapshot_download(ctx.param("snapshot_id"))
+    result = ctx.server.snapshot_download(unquote(ctx.param("snapshot_id")))
     if isinstance(result, dict):
         status = 404 if result.get("failed_check") == "snapshot" else 400
         raise ApiError(status, "snapshot_not_found", str(result.get("message") or "snapshot not found"), failed_check="snapshot")
@@ -37,7 +38,10 @@ def snapshot_download(ctx: RequestContext) -> RawResponse:
 
 
 def snapshot_restore(ctx: RequestContext) -> dict[str, Any]:
-    return ctx.server.snapshot_restore(dict(ctx.body))
+    snapshot_id = unquote(ctx.param("snapshot_id"))
+    if ctx.body.get("snapshot_id") not in (None, snapshot_id):
+        raise ApiError(400, "snapshot_id_mismatch", "the snapshot ID in the body must match the URL", failed_check="snapshot_id")
+    return ctx.server.snapshot_restore({"snapshot_id": snapshot_id})
 
 
 def decide(ctx: RequestContext) -> dict[str, Any]:

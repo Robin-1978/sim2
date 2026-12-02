@@ -83,6 +83,13 @@ def test_a_safe_location_by_tag_needs_the_declared_group_but_the_safe_flag_does_
     assert nearest_safe_location(_corridor({}, c={"safe": True}), "a") == "c"
 
 
+def test_nearest_safe_location_cannot_use_a_closed_destination_or_passage():
+    closed = {"safe": True, "initial_state": {"closed": True}}
+    assert nearest_safe_location(_corridor({}, b=closed, c={"safe": True}), "a") is None
+    return_to_open = _corridor({}, b={**closed, "routes": ["c"]}, c={"safe": True})
+    assert nearest_safe_location(return_to_open, "b") == "c"
+
+
 def _seek_treatment(
     tmp_path: Path,
     name: str,

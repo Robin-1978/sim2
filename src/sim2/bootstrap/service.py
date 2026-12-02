@@ -1280,21 +1280,37 @@ def _instance_package(config_dir: Path) -> tuple[CompiledWorldPackage, RuntimePa
 
 
 def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | None = None) -> Path:
-    compiled, package, data = _instance_package(config_dir)
-    instance_setting, artwork_blobs = resolved_setting_artwork(package.setting, package.artwork)
+    if not instance_id or instance_id in {".", ".."} or any(part in instance_id for part in ("/", "\\")):
+        raise ValueError("invalid instance_id")
     runtime_root = Path(runtime_root or (Path.home() / ".sim2"))
-    db_path = runtime_root / "instances" / instance_id / "world.sqlite3"
+    instances = runtime_root / "instances"
+    db_path = instances / instance_id / "world.sqlite3"
     if db_path.exists():
         raise FileExistsError(f"world instance already exists: {instance_id}")
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    instances.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".bootstrap-", dir=instances) as directory:
+        staged = Path(directory) / "staged.sqlite3"
+        _bootstrap_instance(config_dir, instance_id, staged)
+        db_path.parent.mkdir(exist_ok=True)
+        if db_path.parent.is_symlink():
+            raise ValueError("instance directory must not be a symbolic link")
+        # The completed file becomes visible in one step, with exclusive ownership.
+        db_path.hardlink_to(staged)
+    return db_path
+
+
+def _bootstrap_instance(config_dir: Path, instance_id: str, db_path: Path) -> None:
+    compiled, package, data = _instance_package(config_dir)
+    instance_setting, artwork_blobs = resolved_setting_artwork(package.setting, package.artwork)
     store = WorldStore(db_path)
     try:
         manifest = compiled.manifest
+        start_minute = int(manifest.get("start_world_minute", 0))
         with store.transaction():
             store.repositories.metadata.set("world_id", manifest.get("world_id", instance_id))
             store.repositories.metadata.set("instance_id", instance_id)
             _record_package_version(store, compiled)
-            store.repositories.metadata.set("world_minute", manifest.get("start_world_minute", 0))
+            store.repositories.metadata.set("world_minute", start_minute)
             store.repositories.metadata.set("time_unit", manifest.get("time_unit", "minute"))
             store.repositories.metadata.set("runtime_status", "running")
             store.repositories.metadata.set("random_seed", manifest.get("random_seed"))
@@ -1388,14 +1404,14 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                     store.repositories.memory.put_knowledge_fact(agent["id"], fact_key, fact_data)
             schedule = evolution.get("evolution", evolution).get("schedule", {}) if isinstance(evolution, dict) else {}
             for agent in data["agents"]:
-                store.repositories.evolution.sync_resident_cadence(agent, 0, schedule)
+                store.repositories.evolution.sync_resident_cadence(agent, start_minute, schedule)
             for task_type, role, key in [
                 ("god_local", "god", "god_local_minutes"),
                 ("god_structural", "god", "god_structural_minutes"),
             ]:
                 cadence = int(schedule.get(key, 0) or 0)
                 if cadence > 0:
-                    store.repositories.evolution.put_evolution_task(task_type, role, None, task_type, cadence, cadence)
+                    store.repositories.evolution.put_evolution_task(task_type, role, None, task_type, start_minute + cadence, cadence)
             for relation in data["relationships"]:
                 relation_data = dict(relation)
                 from_id = str(relation_data.pop("from"))
@@ -1419,16 +1435,8 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
             if people.positions:
                 store.repositories.metadata.set("package_positions", people.model_dump()["positions"])
             store.repositories.metadata.set("bootstrap_report", {"status": "complete", "config_dir": str(compiled.config_dir), "validation_errors": []})
-        return db_path
-    except Exception:
-        store.close()
-        shutil.rmtree(db_path.parent, ignore_errors=True)
-        raise
     finally:
-        try:
-            store.close()
-        except Exception:
-            pass
+        store.close()
 
 
 def write_world_package_from_template(

@@ -23,6 +23,7 @@ class TaskRecord:
     instance_id: str
     provider: str | None
     requested_minutes: int
+    generation: int
     state: str = "queued"
     completed_minutes: int = 0
     start_minute: int = 0
@@ -71,10 +72,9 @@ class ManualTaskRunner:
         instance_id: str,
     ) -> dict[str, Any]:
         minutes = max(1, min(int(minutes), 480))
-        with self._lock:
-            current = self._active.get(player_id)
-            if current and current in self._tasks and self._tasks[current].state in {"queued", "running", "cancelling"}:
-                raise ApiError(409, "task_running", "a manual advance is already running for this player", failed_check="task_running")
+        with self.server._control_lock:
+            if instance_id != self.server.instance_id:
+                raise ApiError(409, "instance_changed", "the world instance changed", failed_check="instance_changed")
             runtime = self.server.runtime_status()
             if runtime.get("running"):
                 raise ApiError(
@@ -89,24 +89,30 @@ class ManualTaskRunner:
                 instance_id=str(instance_id),
                 provider=str(provider).strip() if provider else None,
                 requested_minutes=minutes,
+                generation=self.server.world_generation,
             )
             state = self.server.player_state(player_id)
+            if not state.get("exists"):
+                raise ApiError(404, "player_not_found", f"player does not exist: {player_id}", failed_check="player_id")
             record.world_minute = int(state.get("world_minute", 0) or 0)
             record.start_minute = record.world_minute
             record.follow_active_task = bool(state.get("active"))
-            self._tasks[record.task_id] = record
-            self._active[player_id] = record.task_id
-            self._evict_locked()
-            thread = threading.Thread(
-                target=self._run,
-                args=(record,),
-                name=f"sim2-manual-task-{record.task_id[-6:]}",
-                daemon=True,
-            )
-            record.thread = thread
+            with self._lock:
+                if player_id in self._active:
+                    raise ApiError(409, "task_running", "a manual advance is already running for this player", failed_check="task_running")
+                record.thread = thread = threading.Thread(
+                    target=self._run,
+                    args=(record,),
+                    name=f"sim2-manual-task-{record.task_id[-6:]}",
+                    daemon=True,
+                )
+                self._tasks[record.task_id] = record
+                self._active[player_id] = record.task_id
+                self._evict_locked()
+            self._publish("task.progress", record)
+            snapshot = record.snapshot()
             thread.start()
-        self._publish("task.progress", record)
-        return record.snapshot()
+            return snapshot
 
     def get(self, player_id: str, task_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -131,10 +137,11 @@ class ManualTaskRunner:
         with self._lock:
             if record.state == "cancelling":
                 record.state = "cancelled"
+            else:
+                record.state = "running"
         if record.state == "cancelled":
             self._finish(record, "cancelled")
             return
-        record.state = "running"
         self._publish("task.progress", record)
         chunk_minutes = self.server.manual_wait_chunk_minutes()
         while record.completed_minutes < record.requested_minutes:
@@ -149,11 +156,15 @@ class ManualTaskRunner:
                     provider_name=record.provider,
                     instance_id=record.instance_id,
                     follow_active_task=record.follow_active_task,
+                    cancel=record.cancel,
                 )
             except Exception as exc:  # pragma: no cover - unexpected service failure
                 record.state = "failed"
                 record.error = str(exc)
                 self._finish(record, "failed")
+                return
+            if result.get("failed_check") == "task_cancelled":
+                self._finish(record, "cancelled")
                 return
             if result.get("status") != "accepted":
                 record.state = "failed"
@@ -200,17 +211,17 @@ class ManualTaskRunner:
         self._publish("task.completed", record)
 
     def _publish(self, kind: str, record: TaskRecord) -> None:
-        try:
-            state = self.server.player_state(record.player_id)
-            revision = int(state.get("world_revision", 0) or 0)
-        except Exception:
-            revision = 0
-        self.server.stream.publish(
-            kind,
-            {"player_id": record.player_id, "task": record.snapshot()},
-            revision=revision,
-            world_minute=record.world_minute,
-        )
+        with self.server._control_lock:
+            if record.generation != self.server.world_generation:
+                return
+            if record.cancel.is_set() and kind == "task.progress":
+                return
+            self.server.stream.publish(
+                kind,
+                {"player_id": record.player_id, "task": record.snapshot()},
+                revision=self.server.world_revision(),
+                world_minute=record.world_minute,
+            )
 
     def _evict_locked(self) -> None:
         if len(self._tasks) <= self.MAX_TASKS:

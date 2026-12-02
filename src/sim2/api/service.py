@@ -1279,10 +1279,11 @@ class ControlService:
     def snapshot(self, destination: Path) -> str:
         return str(self.platform.snapshot(destination))
 
-    def restore(self, source: Path) -> dict[str, Any]:
+    def restore(self, source: Path, **kwargs: Any) -> dict[str, Any]:
+        result = self.platform.restore_snapshot(source, **kwargs)
         with self._view_cache_lock:
             self._view_cache.clear()
-        return self.platform.restore_snapshot(source)
+        return result
 
     def authoring_schema(self) -> dict[str, Any]:
         return self.authoring.schema()

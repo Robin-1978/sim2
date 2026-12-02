@@ -6,6 +6,8 @@ import json
 import logging
 import re
 import secrets
+from concurrent.futures import Future
+from threading import Lock
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -44,6 +46,8 @@ class V1Router:
 
     def __init__(self, server: Any):
         self.server = server
+        self._idempotency_lock = Lock()
+        self._in_flight: dict[tuple[str, str], Future[JsonResponse]] = {}
 
     def match(self, method: str, path: str) -> tuple[Route, dict[str, str]] | None:
         for route, pattern in _COMPILED:
@@ -91,10 +95,35 @@ class V1Router:
         self._authorize(route, ctx)
         ctx.body = self._validate_request(route, ctx)
         idem_key = self._idempotency_key(route, ctx, idempotency_key)
-        if idem_key:
+        if not idem_key:
+            return self._invoke(route, ctx)
+        scope = (ctx.token, idem_key)
+        with self._idempotency_lock:
             stored = self.server.idem_lookup(ctx.token, idem_key)
             if stored is not None:
                 return JsonResponse(stored["status"], dict(stored["value"]))
+            pending = self._in_flight.get(scope)
+            owner = pending is None
+            if pending is None:
+                pending = self._in_flight[scope] = Future()
+        if not owner:
+            return pending.result()
+        try:
+            response = self._invoke(route, ctx)
+            if not isinstance(response, JsonResponse):
+                raise ApiError(500, "contract_violation", "an idempotent route must return JSON")
+            if response.status < 500:
+                self.server.idem_store(ctx.token, idem_key, response.status, response.payload)
+            pending.set_result(response)
+            return response
+        except BaseException as exc:
+            pending.set_exception(exc)
+            raise
+        finally:
+            with self._idempotency_lock:
+                self._in_flight.pop(scope)
+
+    def _invoke(self, route: Route, ctx: RequestContext) -> JsonResponse | RawResponse | StreamResponse:
         try:
             result = route.handler(ctx)
         except ApiError:
@@ -112,10 +141,7 @@ class V1Router:
         except Exception as exc:  # pragma: no cover - exercised by failure-injection tests
             _LOGGER.exception("unhandled v1 route error for %s: %s", route.name, exc)
             raise ApiError(500, "internal_error", "internal server error") from exc
-        response = self._response(route, result)
-        if idem_key and response.status < 500:
-            self.server.idem_store(ctx.token, idem_key, response.status, response.payload)
-        return response
+        return self._response(route, result)
 
     # ---- middleware ---------------------------------------------------------
 
@@ -139,7 +165,11 @@ class V1Router:
         player_id = ctx.param("player_id") if route.role == "player" else None
         allowed, message = self.server.authorize_session(ctx.token, route_role, player_id=player_id)
         if not allowed:
-            raise ApiError(403, "forbidden", message, failed_check="session")
+            changed = (
+                route_role == "player" and ctx.session.get("role") == "player"
+                and ctx.session.get("instance_id") != self.server.instance_id
+            )
+            raise ApiError(403, "forbidden", message, failed_check="instance_changed" if changed else "session")
 
     def _validate_request(self, route: Route, ctx: RequestContext) -> dict[str, Any]:
         if route.method != "POST":
@@ -159,7 +189,7 @@ class V1Router:
         raw = str(header_value or "").strip() or str(ctx.body.get("idempotency_key") or "").strip()
         if not raw or len(raw) > 128:
             return ""
-        return f"{route.name}:{raw}"
+        return json.dumps((route.name, ctx.params, raw), sort_keys=True)
 
     def _response(self, route: Route, result: Any) -> JsonResponse | RawResponse | StreamResponse:
         if isinstance(result, (JsonResponse, RawResponse, StreamResponse)):

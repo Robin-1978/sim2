@@ -81,11 +81,21 @@ def test_restoring_a_legacy_snapshot_keeps_shared_plans_available_for_new_runs(t
     with closing(WorldStore(source)) as old:
         with old.transaction() as connection:
             connection.execute("DROP TABLE bt_plan_snapshot")
+            connection.execute("DROP TABLE interaction_claim")
+            old.repositories.metadata.set("instance_id", "village")
+            old.repositories.metadata.set("world_id", "starter_village")
             old.repositories.metadata.set("world_minute", 24)
+            delivered = old.repositories.events.append_event("dialogue.completed", "resident", 24, {})
+            pending = old.repositories.events.append_event("dialogue.completed", "resident", 24, {})
+            old.repositories.metadata.set("runtime_scheduler_state", {"interaction_events_seen": [delivered]})
 
     with closing(WorldStore(tmp_path / "world.sqlite3")) as store:
+        with store.transaction():
+            store.repositories.metadata.set("instance_id", "village")
+            store.repositories.metadata.set("world_id", "starter_village")
         SnapshotService(store).restore(source)
         assert store.repositories.metadata.world_minute() == 24
+        assert [item["event_id"] for item in store.repositories.events.pending_interactions()] == [pending]
         activity = store.repositories.activity
         with store.transaction():
             activity.put_bt_instance("next", "resident", "routine_repeated", "executing", 0, PLAN, 24, 24)

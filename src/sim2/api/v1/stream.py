@@ -7,10 +7,13 @@ import queue
 import threading
 import time
 from collections import deque
+from contextlib import nullcontext
 from typing import Any
 
 
 _OBSERVER_TYPES = {"ready", "timeline", "runtime", "dialogue", "decisions"}
+_RESET_TYPES = {"world.restored", "stream.reset"}
+_HISTORY_LIMIT = 1200
 _PLAYER_TYPES = {
     "ready",
     "timeline",
@@ -33,7 +36,7 @@ class Subscription:
         self.ticks = ticks
         self.compact = compact and role == "player"
         self.instance_id = instance_id
-        self.queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1000)
+        self.queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=_HISTORY_LIMIT + 1)
         self.closed = False
 
     def put(self, envelope: dict[str, Any]) -> None:
@@ -42,17 +45,13 @@ class Subscription:
         try:
             self.queue.put_nowait(envelope)
         except queue.Full:
-            try:
-                self.queue.get_nowait()
-            except queue.Empty:
-                pass
-            try:
-                self.queue.put_nowait(envelope)
-            except queue.Full:
-                pass
+            # The transport reconnects using the last cursor actually received.
+            self.closed = True
 
     def accepts(self, envelope: dict[str, Any]) -> bool:
         kind = str(envelope.get("type") or "")
+        if kind in _RESET_TYPES:
+            return True
         audience = envelope.get("audience")
         if kind == "timeline" and self.compact:
             return False
@@ -81,7 +80,9 @@ class StreamHub:
         self.server = server
         self._lock = threading.RLock()
         self._subs: set[Subscription] = set()
-        self._history: deque[dict[str, Any]] = deque(maxlen=1200)
+        self._history: deque[dict[str, Any]] = deque(maxlen=_HISTORY_LIMIT)
+        self._history_floor = 0
+        self._world_reset_after = 0
         self._seq = 0
         self._after_event = 0
         self._after_chronicle = 0
@@ -125,13 +126,12 @@ class StreamHub:
             instance_id = self.server.instance_id
             if instance_id != self._instance_id:
                 return envelope
+            if len(self._history) == _HISTORY_LIMIT:
+                self._history_floor = self._history[0]["cursor"]
             self._history.append(envelope)
-            targets = [
-                sub for sub in self._subs
-                if (sub.instance_id is None or sub.instance_id == instance_id) and sub.accepts(envelope)
-            ]
-        for sub in targets:
-            sub.put(envelope)
+            for sub in self._subs:
+                if self._is_current(sub) and sub.accepts(envelope):
+                    sub.put(envelope)
         return envelope
 
     def _is_current(self, sub: Subscription) -> bool:
@@ -144,24 +144,51 @@ class StreamHub:
         role = role if role in {"operator", "player"} else "observer"
         sub = Subscription(role, player_id, ticks, compact=compact, instance_id=instance_id)
         with self._lock:
-            self._subs.add(sub)
+            after = max(0, int(after))
             latest = self._seq
-            replay = []
+            sub.put({
+                "cursor": min(after, latest),
+                "event_id": 0,
+                "revision": 0,
+                "type": "ready",
+                "world_minute": 0,
+                "data": {"after": after, "cursor": latest},
+            })
             if self._is_current(sub) and self._instance_id == self.server.instance_id:
-                replay = [item for item in self._history if int(item["cursor"]) > max(0, int(after))]
-            seq = latest
-        sub.put({
-            "cursor": seq,
-            "event_id": 0,
-            "revision": 0,
-            "type": "ready",
-            "world_minute": 0,
-            "data": {"after": max(0, int(after)), "cursor": seq},
-        })
-        for envelope in replay:
-            if sub.accepts(envelope):
-                sub.put(envelope)
+                if after < self._history_floor or after > latest:
+                    sub.put({"cursor": latest, "type": "stream.reset", "data": {}})
+                else:
+                    for envelope in self._history:
+                        if envelope["cursor"] > after and sub.accepts(envelope):
+                            sub.put(envelope)
+            self._subs.add(sub)
         return sub
+
+    def reset_after_restore(self, event_id: int) -> None:
+        self._reset_world(event_id, "world.restored")
+
+    def reset_after_activation(self, event_id: int) -> None:
+        self._reset_world(event_id, "stream.reset")
+
+    def _reset_world(self, event_id: int, kind: str) -> None:
+        with self._lock:
+            self._instance_id = self.server.instance_id
+            self._history.clear()
+            self._history_floor = self._seq
+            self._world_reset_after = self._seq
+            for sub in self._subs:
+                while True:
+                    try:
+                        sub.queue.get_nowait()
+                    except queue.Empty:
+                        break
+                if not self._is_current(sub):
+                    sub.put({"cursor": self._seq, "type": "instance.changed", "data": {"instance_id": self._instance_id}})
+            self._after_event = self._after_chronicle = event_id
+            self._last_runtime = ""
+            self._last_dialogue = self._last_decision = 0
+            self._primed = True
+            self.publish(kind, {})
 
     def unsubscribe(self, sub: Subscription) -> None:
         sub.closed = True
@@ -179,7 +206,7 @@ class StreamHub:
             handler.send_header("x-accel-buffering", "no")
             handler.end_headers()
             last_beat = time.monotonic()
-            while not self._stop.is_set():
+            while not self._stop.is_set() and not sub.closed:
                 if not self._is_current(sub):
                     _emit(handler, {
                         "cursor": self._seq, "type": "instance.changed",
@@ -192,7 +219,7 @@ class StreamHub:
                     envelope = None
                 if not self._is_current(sub):
                     continue
-                if envelope is not None:
+                if envelope is not None and (envelope["type"] == "ready" or envelope["cursor"] > self._world_reset_after):
                     if not _emit(handler, envelope):
                         return
                 if time.monotonic() - last_beat >= self.HEARTBEAT_SECONDS:
@@ -219,15 +246,21 @@ class StreamHub:
                 continue
 
     def _poll_once(self) -> None:
+        # Keep a poll and its cursor updates on the same side of restore/activation.
+        with getattr(self.server, "_control_lock", nullcontext()):
+            self._poll_current_world()
+
+    def _poll_current_world(self) -> None:
         with self._lock:
             instance_id = self.server.instance_id
             if instance_id != self._instance_id:
                 self._instance_id = instance_id
                 self._history.clear()
+                self._history_floor = self._seq
                 self._primed = False
                 self._last_runtime = ""
                 self._last_dialogue = self._last_decision = 0
-            subs = [sub for sub in self._subs if self._is_current(sub)]
+            subs = [sub for sub in self._subs if not sub.closed and self._is_current(sub)]
             if not subs:
                 return
             standard = any(not sub.compact for sub in subs)
@@ -377,9 +410,8 @@ class StreamHub:
 def _emit(handler: Any, envelope: dict[str, Any]) -> bool:
     try:
         body = json.dumps(envelope, ensure_ascii=False)
-        handler.wfile.write(
-            f"id: {envelope['cursor']}\nevent: {envelope['type']}\ndata: {body}\n\n".encode("utf-8")
-        )
+        event_id = "" if envelope["type"] == "ready" else f"id: {envelope['cursor']}\n"
+        handler.wfile.write(f"{event_id}event: {envelope['type']}\ndata: {body}\n\n".encode("utf-8"))
         handler.wfile.flush()
         return True
     except (ConnectionError, ValueError):

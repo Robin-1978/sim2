@@ -72,12 +72,14 @@ export async function toggleCausal(row, toggle, eventId) {
 
 
 export async function refreshRuntime(full = false) {
+    const generation = state.worldReadGeneration;
     try {
       const [status, observer, map, timeline, runtime] = await Promise.all([
         request("/api/v1/status"), request("/api/v1/observer/summary?limit=30"), request("/api/v1/map?observer=1"),
         request(`/api/v1/observer/timeline?limit=80&after=${full ? 0 : state.after}&ticks=${state.includeTicks ? 1 : 0}`),
         request("/api/v1/runtime"),
       ]);
+      if (generation !== state.worldReadGeneration) return;
       if (full) { state.events.clear(); state.after = 0; }
       for (const event of timeline.events || []) state.events.set(event.event_id, event);
       state.after = Math.max(state.after, Number(timeline.next_after_event_id || 0));
@@ -146,8 +148,10 @@ export function updateOriginPreview() {
 
 export async function loadPlayerView() {
     if (!state.playerId) return;
+    const generation = state.worldReadGeneration;
     try {
       const data = await request(`/api/v1/player/${encodeURIComponent(state.playerId)}/view`);
+      if (generation !== state.worldReadGeneration) return;
       if (data.status !== "ok") throw new Error(data.message || "无法读取玩家状态");
       state.playerData = data;
       renderPlayerWorld(data);
@@ -432,7 +436,7 @@ export async function refreshConsoleInstances() {
         for (const item of result.instances || []) box.append(make("div", "", `${item.instance_id} · ${item.world_id || ""} · minute ${item.world_minute ?? "—"}${item.active ? " · active" : ""}`));
         for (const item of result.snapshots || []) {
           const row = make("div", "snapshot-row");
-          row.append(make("span", "", `snapshot ${item.snapshot_id} · ${(item.size / 1024).toFixed(0)} KB`));
+          row.append(make("span", "", `snapshot ${item.snapshot_id} · ${item.instance_id} · ${(item.size / 1024).toFixed(0)} KB`));
           const download = make("button", "text-button", "下载");
           download.type = "button";
           download.addEventListener("click", () => downloadSnapshot(item.snapshot_id, download));

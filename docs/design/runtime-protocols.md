@@ -30,6 +30,13 @@ performs a final truncate checkpoint. A process or OS crash leaves the database
 consistent. A host power loss may lose the latest WAL commit, so operators use
 snapshots as explicit recovery points.
 
+Restore verifies the backup's SQLite integrity, world identity and required
+tables in a temporary copy, then runs the normal save migrations. The active
+connection receives that copy in a SQLite backup transaction. A successful
+restore advances the world revision even when the clock and the event log
+move backward. Audit exports use the save's instance ID, including for legacy
+events stamped with the world package ID.
+
 ## Activity lifecycle
 
 One primary activity is represented by one `bt_instance` (`execution_id`).

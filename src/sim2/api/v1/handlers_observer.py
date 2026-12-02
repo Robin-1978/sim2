@@ -88,14 +88,11 @@ def event_related(ctx: RequestContext) -> dict[str, Any]:
 def stream(ctx: RequestContext) -> StreamResponse:
     if not ctx.session:
         ctx.session = ctx.server.session_context(ctx.query_value("session_token"))
-    after = 0
     header = str(getattr(ctx, "last_event_id", "") or "")
-    if header:
-        try:
-            after = int(header)
-        except (TypeError, ValueError):
-            after = 0
-    after = ctx.query_int("after", after, minimum=0)
+    try:
+        after = max(int(header), 0)
+    except ValueError:
+        after = ctx.query_int("after", 0, minimum=0)
     role = str(ctx.session.get("role") or "observer")
     return StreamResponse(
         after=after,

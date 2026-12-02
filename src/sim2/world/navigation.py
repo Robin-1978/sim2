@@ -264,7 +264,11 @@ def nearest_safe_location(store: Any, origin_id: str | None) -> str | None:
             continue
         safe_tags = configured_location_tags(store, "safe")
         public_safe = bool((store.repositories.metadata.get("rules", {}) or {}).get("public_locations_are_safe", True))
-        if bool(location.get("safe", False)) or (public_safe and location.get("public", False) is True) or set(location.get("tags", []) or []) & safe_tags:
+        if location_is_open(location) and (
+            bool(location.get("safe", False))
+            or (public_safe and location.get("public", False) is True)
+            or set(location.get("tags", []) or []) & safe_tags
+        ):
             return current_id
         for neighbor_id in location.get("routes", []) or []:
             neighbor_id = str(neighbor_id)
@@ -274,7 +278,7 @@ def nearest_safe_location(store: Any, origin_id: str | None) -> str | None:
                 neighbor = store.repositories.entities.get_entity(neighbor_id)
             except KeyError:
                 continue
-            if neighbor.get("entity_type") != "location":
+            if neighbor.get("entity_type") != "location" or not location_is_open(neighbor):
                 continue
             visited.add(neighbor_id)
             queue.append(neighbor_id)

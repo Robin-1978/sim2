@@ -35,12 +35,26 @@ class EventWakeScheduler:
     # behavior for a long-running world.
     _SEEN_KEY_LIMIT = 512
 
+    def _evidence_rows(self, after: int, event_types: list[str], actor_id: str | None) -> list[Any]:
+        placeholders = ",".join("?" for _ in event_types)
+        parameters = [after, *event_types]
+        actor_filter = ""
+        if actor_id is not None:
+            actor_filter = " AND actor_id=?"
+            parameters.append(actor_id)
+        return self.store.connection.execute(
+            "SELECT event_id,event_type,actor_id,data_json FROM event_log "
+            f"WHERE event_id>? AND event_type IN ({placeholders}){actor_filter} ORDER BY event_id",
+            parameters,
+        ).fetchall()
+
     def _novel_rows(
         self,
         group_state: dict[str, Any],
         event_types: list[str],
         distinct_by: list[str],
         last_event_id: int,
+        actor_id: str | None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Return pending events whose evidence key has not woken this group.
 
@@ -54,13 +68,7 @@ class EventWakeScheduler:
         seen = [str(item) for item in (group_state.get("seen_keys") or [])]
         pending = [item for item in (group_state.get("pending") or []) if isinstance(item, dict) and "key" in item]
         known = set(seen) | {str(item["key"]) for item in pending}
-        placeholders = ",".join("?" for _ in event_types)
-        fetched = self.store.connection.execute(
-            "SELECT event_id,event_type,actor_id,data_json FROM event_log "
-            f"WHERE event_id>? AND event_type IN ({placeholders}) ORDER BY event_id",
-            (scanned, *event_types),
-        ).fetchall()
-        for row in fetched:
+        for row in self._evidence_rows(scanned, event_types, actor_id):
             key = self._distinct_key(row, distinct_by)
             scanned = int(row["event_id"])
             if key in known:
@@ -110,9 +118,12 @@ class EventWakeScheduler:
         if not consumer:
             return None
         policy = self._policy(consumer)
-        if bool(policy.get("actor_scoped", False)) and not str(actor_id or "").strip():
+        actor_scoped = bool(policy.get("actor_scoped", False))
+        if actor_scoped and not str(actor_id or "").strip():
             return None
-        task_actor = str(actor_id) if bool(policy.get("actor_scoped", False)) else consumer
+        evidence_actor = str(actor_id) if actor_scoped else None
+        task_actor = evidence_actor if evidence_actor is not None else consumer
+        scope = f":{evidence_actor}" if evidence_actor is not None else ""
         configured_groups = [
             item for item in (policy.get("event_groups") or [])
             if isinstance(item, dict)
@@ -124,7 +135,7 @@ class EventWakeScheduler:
         ]
         source = {"event_id": int(event_id), "event_type": str(event_type), "actor_id": actor_id}
         if groups:
-            state_key = f"{consumer}:event_wake_group_state"
+            state_key = f"{consumer}:event_wake_group_state{scope}"
             states = dict(self.store.repositories.metadata.get(state_key, {}) or {})
             task_ids: list[str] = []
             for group in groups:
@@ -132,8 +143,8 @@ class EventWakeScheduler:
                 group_state = states.get(group_id) or {}
                 last_event_id = int(group_state.get("last_event_id", 0) or 0)
                 cooldown_minutes = max(0, int(group.get("cooldown_minutes", 0) or 0))
-                last_wake_minute = int(group_state.get("last_wake_minute", -10**9) or -10**9)
-                if cooldown_minutes and int(minute) - last_wake_minute < cooldown_minutes:
+                last_wake_minute = group_state.get("last_wake_minute")
+                if cooldown_minutes and last_wake_minute is not None and int(minute) - int(last_wake_minute) < cooldown_minutes:
                     continue
                 event_types = [str(value) for value in (group.get("event_types") or [])]
                 if not event_types:
@@ -142,7 +153,7 @@ class EventWakeScheduler:
                 distinct_by = [str(value) for value in (group.get("distinct_by") or []) if str(value)]
                 new_state: dict[str, Any] = {}
                 if distinct_by:
-                    rows, new_state = self._novel_rows(group_state, event_types, distinct_by, last_event_id)
+                    rows, new_state = self._novel_rows(group_state, event_types, distinct_by, last_event_id, evidence_actor)
                     if len(rows) < minimum:
                         # Keep the scan position and the novel evidence seen so
                         # far, so repeated events never re-enter the count.
@@ -157,11 +168,7 @@ class EventWakeScheduler:
                         "pending": [],
                     }
                 else:
-                    placeholders = ",".join("?" for _ in event_types)
-                    rows = self.store.connection.execute(
-                        f"SELECT event_id,event_type,actor_id FROM event_log WHERE event_id>? AND event_type IN ({placeholders}) ORDER BY event_id",
-                        (last_event_id, *event_types),
-                    ).fetchall()
+                    rows = self._evidence_rows(last_event_id, event_types, evidence_actor)
                     if len(rows) < minimum:
                         continue
                 states[group_id] = {
@@ -225,7 +232,7 @@ class EventWakeScheduler:
             return task_id
 
         batch_key = int(minute) // batch_minutes
-        task_id = f"{consumer}:event_batch:{batch_key}"
+        task_id = f"{consumer}:event_batch{scope}:{batch_key}"
         row = self.store.connection.execute(
             "SELECT status,data_json FROM evolution_task WHERE task_id=?", (task_id,)
         ).fetchone()

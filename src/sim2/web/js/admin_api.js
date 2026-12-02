@@ -1,5 +1,6 @@
 import { $, clearOperatorSession, newIdempotencyKey, openOperatorDialog, setConnection, state } from "./admin_core.js";
 import { renderNpcDecisions, renderNpcDialogue, renderRuntime, renderTimeline } from "./admin_render.js";
+import { loadPlayerView, refreshRuntime } from "./admin_actions.js";
 
 
 export async function request(path, options = {}) {
@@ -76,6 +77,18 @@ export function startStream() {
     } catch (error) { return; }
     state.stream = source;
     state.streamFailures = 0;
+    const reloadWorld = (event) => {
+      if (state.stream !== source) return;
+      state.streamCursor = Number(event.lastEventId || 0);
+      state.worldReadGeneration += 1;
+      state.events.clear();
+      state.after = 0;
+      renderTimeline();
+      refreshRuntime();
+      if (state.playerId) loadPlayerView();
+    };
+    source.addEventListener("world.restored", reloadWorld);
+    source.addEventListener("stream.reset", reloadWorld);
     source.addEventListener("timeline", (event) => {
       try {
         const envelope = JSON.parse(event.data || "{}");

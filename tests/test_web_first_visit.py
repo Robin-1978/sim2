@@ -40,6 +40,35 @@ def server_url(tmp_path: Path, database: Path | None = None):
             thread.join()
 
 
+def test_open_player_page_refreshes_after_snapshot_restore(tmp_path, browser):
+    database = create_instance(WORLDS / "starter_village", "rewind", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), database, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    page = browser.new_page()
+    try:
+        assert server.control.enter_player("hero", "courier", "回档主角")["status"] == "accepted"
+        page.goto(f"http://127.0.0.1:{server.server_port}")
+        page.get_by_role("button", name="继续 回档主角").first.click()
+        page.wait_for_function("async () => (await import('/js/core.js')).state.streamConnected")
+        saved = server.snapshot_create({"label": "opening"})["snapshot_id"]
+        with server.control.platform.store.transaction():
+            server.control.platform.store.repositories.metadata.set("world_minute", 85)
+        page.evaluate("async () => (await import('/js/actions.js')).loadView()")
+        page.wait_for_function("async () => (await import('/js/core.js')).state.view?.world_time.minute === 85")
+
+        assert server.snapshot_restore({"snapshot_id": saved})["status"] == "ok"
+        page.wait_for_function("async () => (await import('/js/core.js')).state.view?.world_time.minute === 0")
+        with server.control.platform.store.transaction():
+            server.control.platform.store.repositories.metadata.set("world_minute", 1)
+            server.control.platform.store.repositories.events.append_event("story.beat.activated", None, 1, {})
+        page.wait_for_function("async () => (await import('/js/core.js')).state.view?.world_time.minute === 1")
+    finally:
+        page.close()
+        server.close()
+        thread.join(timeout=5)
+
+
 def test_gate_town_resume_shows_owned_businesses_and_an_affordable_next_step(tmp_path, browser):
     database = create_instance(WORLDS / "gate_town", "town-resume-businesses", tmp_path)
     with closing(ControlService(database)) as service:

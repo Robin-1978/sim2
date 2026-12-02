@@ -144,7 +144,7 @@ flowchart LR
 }
 ```
 
-幂等存储以 `instance_id + session_id + route + key` 为键，保存状态码和响应体。重放同一键返回原响应，不重复执行。实例切换时清空该实例的幂等缓存。
+幂等存储按会话、路由、路径参数和请求键索引，保存状态码和响应体。同键请求并发到达时，首个请求执行命令，其余请求等待并复用结果。
 
 验证方式：Auth 矩阵测试覆盖每个 route 的匿名、observer、错误 player、正确 player、operator 五种请求；幂等测试对同一 action 连续提交两次，断言只产生一个事件；错误测试断言非法 query 返回 400 而不是 500，且响应不含 `Traceback`。
 
@@ -187,7 +187,9 @@ flowchart LR
 设置自定义头，因此连接可以用 `?session_token=` 传入本地会话；服务端日志会把该
 查询参数重写为 `[redacted]`。
 
-`Stream Hub` 由单个后台轮询线程读取事件日志与 revision，向所有连接扇出；每个连接只保留自己的 cursor，不直接查询 SQLite。客户端使用 `EventSource`，断线后带 `Last-Event-ID` 重连；服务端从该 ID 之后补发。心跳每 15 秒发送 `: ping`。浏览器不支持 `EventSource` 或连续三次连接失败时，客户端降级为 15 秒轮询。
+`Stream Hub` 由单个后台轮询线程读取事件日志与 revision，向所有连接扇出。浏览器重连时优先使用 `Last-Event-ID`，首次连接可以用 `after`。握手事件 `ready` 不携带 SSE ID，回放事件和实时事件按 cursor 依次交付。超出回放窗口时发送 `stream.reset`，客户端重新读取当前视图。心跳每 15 秒发送 `: ping`。浏览器不支持 `EventSource` 或连续三次连接失败时，客户端降级为轮询。
+
+恢复快照使用 URL 中的快照 ID。旧客户端仍可在请求体重复该 ID，两处必须一致。快照列表标出备份内记录的实例，恢复仅接受属于当前实例的快照。成功恢复后，`world.restored` 通知客户端刷新世界投影，事件流从备份中的最新世界事件之后继续。
 
 验证方式：SSE 测试覆盖 ready 事件、断线续传、重复事件去重、player 隔离（A 玩家收不到 B 玩家的 view 事件）、observer 只收公开事件；浏览器测试断言行动完成后 1 秒内发起新的 view fetch，空闲 20 秒内没有重复轮询。
 

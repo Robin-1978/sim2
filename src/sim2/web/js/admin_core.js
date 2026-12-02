@@ -32,6 +32,7 @@ export const state = {
     stream: null,
     streamFailures: 0,
     streamCursor: 0,
+    worldReadGeneration: 0,
     advancing: false,
     expandedCollections: new Set(),
     openItem: null,

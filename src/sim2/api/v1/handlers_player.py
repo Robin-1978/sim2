@@ -46,7 +46,7 @@ def player_wait(ctx: RequestContext) -> JsonResponse:
         player_id,
         minutes=int(body.get("minutes", 1) or 1),
         provider=body.get("provider"),
-        instance_id=ctx.server.instance_id,
+        instance_id=ctx.session.get("instance_id") if ctx.session.get("role") == "player" else ctx.server.instance_id,
     )
     return JsonResponse(202, {"status": "accepted", "task": task})
 

@@ -357,7 +357,7 @@ class SnapshotRequestV1(WireModel):
 
 
 class SnapshotRestoreRequestV1(WireModel):
-    snapshot_id: str
+    snapshot_id: str | None = None
     idempotency_key: str | None = None
 
 

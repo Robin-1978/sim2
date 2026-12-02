@@ -17,6 +17,7 @@ from sim2.agent_view.action_text import predicate_text
 from sim2.agent_view.compiler import AgentViewCompiler
 from sim2.actions.conditions import ConditionEngine
 from sim2.actions.effects import EffectPipeline
+from sim2.behavior.recovery import failure_block_recovered
 from sim2.world.drives import DriveCalculator
 from sim2.api.service import ControlService
 from sim2.api.http import ControlHTTPServer
@@ -486,7 +487,7 @@ def test_intent_revisions_are_observational_and_events_carry_causation(tmp_path:
         assert result["stale_observation"] is True
         started = next(item for item in platform.store.repositories.events.recent_events(limit=20) if item["event_type"] == "behavior.started")
         assert started["world_revision"] >= 1
-        assert started["world_instance_id"] == platform.store.repositories.metadata.get("world_id")
+        assert started["world_instance_id"] == "revision-world"
         assert started["causation_id"] == "revision-intent"
         assert started["correlation_id"] == "revision-intent"
     finally:
@@ -2862,7 +2863,15 @@ def test_action_failure_condition_is_evaluated_at_completion(tmp_path: Path):
         result = platform.submit_behavior(BehaviorIntent("su_wu", "behavior:stun_sensitive_behavior", {}, {}, "Try the action.", 0.8, "stun-failure"))
         assert result["status"] == "accepted"
         platform.step()
-        assert any(item["event_type"] == "behavior.failed" and item["actor_id"] == "su_wu" for item in platform.store.repositories.events.recent_events(limit=10))
+        store = platform.store
+        failure = next(item for item in store.repositories.events.recent_events(limit=10)
+                       if item["event_type"] == "behavior.failed" and item["actor_id"] == "su_wu")
+        block = store.repositories.entities.get_agent("su_wu")["initial_state"]["blocked_behaviors"][behavior["id"]]
+        assert block["failed_event_id"] == failure["event_id"]
+        assert not failure_block_recovered(store, block)
+        with store.transaction():
+            platform._services["events"].append("resource.changed", "su_wu", failure["world_minute"], {})
+        assert failure_block_recovered(store, block)
     finally:
         platform.close()
 

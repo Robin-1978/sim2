@@ -52,13 +52,16 @@ class WakeService:
         if not role_enabled(evolution, role):
             return None
         consumers = ((evolution.get("event_wake_policy", {}) or {}).get("consumers", {}) or {}) if isinstance(evolution, dict) else {}
+        policy = consumers.get(role, {}) or {}
         manual_events = {
             str(item)
-            for item in ((consumers.get(role, {}) or {}).get("manual_event_types") or [])
+            for item in (policy.get("manual_event_types") or [])
         }
         if not explicit and str(event_type) in manual_events:
             return None
-        if role in {"agent_decision", "agent_reflection"} and resolved_actor:
+        if role in {"agent_decision", "agent_reflection"} and resolved_actor and (
+            str(consumer) != role or not policy.get("actor_scoped")
+        ):
             task_id = f"{role}:event:{int(event_id)}:{resolved_actor}"
             self.uow.evolution.put_task(
                 task_id,

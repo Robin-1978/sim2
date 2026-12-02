@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pytest
 
 from sim2.api.errors import NoActiveWorldError
@@ -455,6 +458,57 @@ def test_idempotency_replays_the_first_response():
     second = _call(router, "POST", "/api/v1/operator/events", token=OPERATOR_SESSION, body={**body, "payload": {"n": 2}}, headers_idem="k1")
     assert first.payload == second.payload
     assert len([item for item in server.calls if item[1] == "inject"]) == calls_after_first
+
+
+def test_concurrent_idempotent_requests_share_one_execution(monkeypatch):
+    server = FakeServer()
+    router = V1Router(server)
+    running, replay_checked, release = Event(), Event(), Event()
+    service_call = server.service_call
+    idem_lookup = server.idem_lookup
+
+    def blocked_write(*args, **kwargs):
+        running.set()
+        assert release.wait(5)
+        return service_call(*args, **kwargs)
+
+    def lookup(*args):
+        if running.is_set():
+            replay_checked.set()
+        return idem_lookup(*args)
+
+    monkeypatch.setattr(server, "service_call", blocked_write)
+    monkeypatch.setattr(server, "idem_lookup", lookup)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        def dispatch():
+            return _call(router, "POST", "/api/v1/operator/events", token=OPERATOR_SESSION,
+                         body={"event_type": "story.note"}, headers_idem="shared")
+
+        first = pool.submit(dispatch)
+        assert running.wait(5)
+        second = pool.submit(dispatch)
+        try:
+            assert replay_checked.wait(5)
+        finally:
+            release.set()
+        assert first.result(timeout=5).payload == second.result(timeout=5).payload
+    assert [entry[1] for entry in server.calls].count("inject") == 1
+
+
+def test_snapshot_restore_uses_url_identity():
+    router = _router()
+    path = "/api/v1/operator/snapshots/snap1/restore"
+    assert _call(router, "POST", path, token=OPERATOR_SESSION).payload["restored"] == "snap1"
+    with pytest.raises(ApiError) as mismatch:
+        _call(router, "POST", path, token=OPERATOR_SESSION, body={"snapshot_id": "snap2"})
+    assert mismatch.value.code == "snapshot_id_mismatch"
+
+
+def test_stream_reconnect_prefers_last_delivered_cursor():
+    response = _router().dispatch(
+        "GET", "/api/v1/stream", query_string="after=1", body={}, token=PLAYER_SESSION, last_event_id="8",
+    )
+    assert response.after == 8
 
 
 def test_error_mapping_covers_permission_world_and_input_errors():

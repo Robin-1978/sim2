@@ -20,8 +20,52 @@ def test_runtime_events_have_one_platform_owner(tmp_path: Path) -> None:
         assert service.queue_consumer.__self__ is service
         event_id = service.append("audit.fact", "luo_shan", 3, {"summary": "A fact was committed."})
         event = platform.store.repositories.events.events_by_ids([event_id])[0]
-        assert event["world_instance_id"] == platform.store.repositories.metadata.get("world_id")
+        assert event["world_instance_id"] == "event-owner"
         assert event["world_revision"] == int(platform.store.repositories.metadata.get("world_revision", 0) or 0)
+    finally:
+        platform.close()
+
+
+@pytest.mark.parametrize(("batch", "distinct"), [(True, False), (False, True), (False, False)])
+def test_actor_scoped_wakes_keep_evidence_per_resident(tmp_path: Path, batch: bool, distinct: bool) -> None:
+    platform = Platform(create_instance(WORLD, "wake-scope", tmp_path))
+    try:
+        store = platform.store
+        policy = {"actor_scoped": True}
+        if batch:
+            policy["batch_minutes"] = 10
+        else:
+            policy["event_groups"] = [{
+                "id": "resident_work", "event_types": ["review.work"], "minimum_events": 2,
+                **({"distinct_by": ["stage"]} if distinct else {}),
+            }]
+        with store.transaction():
+            store.repositories.metadata.set("evolution", {"event_wake_policy": {"consumers": {"agent_reflection": policy}}})
+            events = platform._services["events"]
+            for stage in ("first", "second"):
+                for actor in ("luo_shan", "mei_lan"):
+                    events.publish("review.work", actor, 0, {"stage": stage}, wake="configured")
+        tasks = store.repositories.evolution.ready_evolution_tasks()
+        assert {task["actor_id"] for task in tasks} == {"luo_shan", "mei_lan"}
+        for task in tasks:
+            assert [event["actor_id"] for event in task["source_events"]] == [task["actor_id"]] * 2
+    finally:
+        platform.close()
+
+
+def test_minute_zero_wake_respects_configured_cooldown(tmp_path: Path) -> None:
+    platform = Platform(create_instance(WORLD, "wake-cooldown", tmp_path))
+    try:
+        store = platform.store
+        with store.transaction():
+            store.repositories.metadata.set("evolution", {"event_wake_policy": {"consumers": {"story": {
+                "event_groups": [{"id": "review", "event_types": ["review.work"], "cooldown_minutes": 60}],
+            }}}})
+            events = platform._services["events"]
+            for minute in (0, 1, 60):
+                events.publish("review.work", "luo_shan", minute, {}, wake="configured")
+        tasks = store.repositories.evolution.ready_evolution_tasks()
+        assert [task["due_minute"] for task in tasks] == [0, 60]
     finally:
         platform.close()
 

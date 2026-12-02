@@ -15,7 +15,8 @@ class EventsRepository:
 
     def append_event(self, event_type: str, actor_id: str | None, world_minute: int, data: dict[str, Any]) -> int:
         data = dict(data)
-        data.setdefault("world_instance_id", self.store.repositories.metadata.get("world_id", self.store.repositories.metadata.get("instance_id", "")))
+        metadata = self.store.repositories.metadata
+        data["world_instance_id"] = metadata.instance_id() or metadata.world_id()
         data.setdefault("world_revision", int(self.store.repositories.metadata.get("world_revision", 0) or 0))
         if data.get("intent_id") and not data.get("causation_id"):
             data["causation_id"] = str(data["intent_id"])
