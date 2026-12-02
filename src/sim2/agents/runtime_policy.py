@@ -63,10 +63,11 @@ def configured_evolution_group(platform: Platform, task_type: str) -> dict[str, 
                 return dict(contract) if isinstance(contract, dict) else None
     return None
 
-ROLE_INTENTS = {
-    "agent_decision": {"select_behavior", "send_message", "create_trade_offer", "accept_trade_offer", "counter_trade_offer", "reject_trade_offer", "wait"},
-    "agent_reflection": {"record_experience", "update_capability", "update_belief", "update_goal", "propose_behavior", "wait"},
-    "god": {"record_world_progress", "propose_entity", "propose_definition", "propose_world_change", "propose_institution", "approve_institution", "revise_institution", "wait"},
-    "story": {"record_world_progress", "propose_story_beat", "wait"},
-    "world_builder": {"submit_world_template", "wait"},
-}
+def interaction_tools(task_type: str) -> tuple[str, ...] | None:
+    """Only allow a reply to the kind of interaction that woke the character."""
+
+    if not task_type.startswith("instant:"):
+        return None
+    if task_type.removeprefix("instant:") in {"trade.offer_created", "trade.countered"}:
+        return ("accept_trade_offer", "counter_trade_offer", "reject_trade_offer", "wait")
+    return ("send_message", "wait")

@@ -69,3 +69,63 @@ def parse_tool_call(response: dict[str, Any]) -> tuple[str, dict[str, Any]] | No
     if not isinstance(arguments, dict):
         raise ValueError("tool arguments must be an object")
     return name, arguments
+
+
+def parse_tool_batch(
+    response: dict[str, Any], *, exchange: int
+) -> list[tuple[str, dict[str, Any], dict[str, Any] | None]]:
+    """Parse the entire reply before any call can have side effects."""
+
+    native_calls = response.get("tool_calls")
+    if not native_calls:
+        # JSON-only providers may use the SDK-style array without native
+        # correlation IDs. Parse all entries before executing any of them.
+        uses = response.get("tool_uses")
+        if uses and "tool_call" not in response and "function_call" not in response:
+            if not isinstance(uses, list):
+                raise ValueError("tool_uses must be an array")
+            calls = []
+            for item in uses:
+                call = parse_tool_call({"tool_call": item})
+                if call is None:
+                    raise ValueError("each tool use must have a name")
+                calls.append((call[0], call[1], None))
+            return calls
+        call = parse_tool_call(response)
+        return [(call[0], call[1], None)] if call else []
+    if not isinstance(native_calls, list):
+        raise ValueError("tool_calls must be an array")
+    calls = []
+    ids: set[str] = set()
+    for index, native_call in enumerate(native_calls):
+        if not isinstance(native_call, dict):
+            raise ValueError("each native tool call must be an object")
+        parsed = parse_tool_call({"tool_calls": [native_call]})
+        if parsed is None:
+            raise ValueError("each native tool call must have a name")
+        call_id = str(native_call.get("id") or "").strip() or f"platform-tool-{exchange}-{index}"
+        if call_id in ids:
+            raise ValueError("native tool call IDs must be unique within a reply")
+        ids.add(call_id)
+        calls.append((parsed[0], parsed[1], {**native_call, "id": call_id}))
+    return calls
+
+
+def append_tool_results(
+    messages: list[dict[str, Any]],
+    response: dict[str, Any],
+    exchanges: list[tuple[str, dict[str, Any] | None, dict[str, Any]]],
+) -> None:
+    """Keep all declared native calls paired with their results."""
+
+    if exchanges and exchanges[0][1] is not None:
+        messages.append({"role": "assistant", "tool_calls": [call for _, call, _ in exchanges]})
+        for name, call, result in exchanges:
+            messages.append({
+                "role": "tool", "tool_call_id": call["id"], "name": name,
+                "content": json.dumps(result, ensure_ascii=False),
+            })
+    else:
+        messages.append({"role": "assistant", "content": json.dumps(response, ensure_ascii=False)})
+        for _, _, result in exchanges:
+            messages.append({"role": "user", "content": "Tool results: " + json.dumps(result, ensure_ascii=False)})

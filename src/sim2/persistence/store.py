@@ -96,6 +96,8 @@ CREATE INDEX IF NOT EXISTS event_log_behavior_outcomes_idx ON event_log(actor_id
 CREATE INDEX IF NOT EXISTS event_log_completed_action_idx
   ON event_log(json_extract(data_json,'$.action_id'), world_minute, actor_id)
   WHERE event_type='action.completed';
+CREATE INDEX IF NOT EXISTS event_log_interaction_idx ON event_log(event_id)
+  WHERE event_type IN ('dialogue.completed','trade.offer_created','trade.countered');
 CREATE TABLE IF NOT EXISTS interaction_claim (
   event_id INTEGER PRIMARY KEY,
   claimed_minute INTEGER NOT NULL

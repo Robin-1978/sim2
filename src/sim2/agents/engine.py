@@ -2,28 +2,27 @@ from __future__ import annotations
 
 import copy
 import json
-from typing import Any
+from typing import Any, Callable
 
 from ..agent_view.validator import validate_agent_view
-from ..intents.models import BehaviorIntent
 from ..evolution.config import role_enabled
 from ..llm.budget import ContextBudgetExceeded
 from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
 from ..platform.runtime import Platform
 from ..prompting.renderer import render_context_with_metrics
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
-from ..world.growth import growth_count
 from .runtime_policy import (
-    ROLE_INTENTS, ROLE_NAMES, configured_evolution_group, configured_evolution_trigger,
-    configured_role_tools, role_policy,
+    ROLE_NAMES, configured_evolution_group, configured_evolution_trigger, interaction_tools, role_policy,
 )
 from ..agent_view.policies import task_text
 from .intent_gateway import AgentIntentGateway
 from .audit import AgentAudit
-from .protocol import ProviderProtocol, normalize_provider_intent, readable_model_response
+from .protocol import ProviderProtocol, readable_model_response
+from .structural_contract import StructuralContract
 from .session import AgentTurn, ReactSession, TaskContext, latest_exchange_size, model_tool_result, trim_conversation_messages
 from .tool_guards import read_signature, screen_tool_call
-from .tools import AgentToolExecutor, TOOL_DEFINITIONS, parse_tool_call
+from .tools import AgentToolExecutor, TOOL_DEFINITIONS
+from .tool_protocol import append_tool_results, parse_tool_batch
 
 
 def _closed_turn(role: str, task_type: str, step: str, result: dict[str, Any]) -> AgentTurn:
@@ -59,6 +58,7 @@ class AgentEngine:
         self._last_usage: dict[str, Any] = {}
         self.audit = AgentAudit(platform)
         self.protocol = ProviderProtocol(provider)
+        self.structural = StructuralContract(platform)
         self.intent_gateway = AgentIntentGateway(platform)
 
     def run(
@@ -70,6 +70,7 @@ class AgentEngine:
         interaction: dict[str, Any] | None = None,
         source_event_id: int | None = None,
         source_events: list[dict[str, Any]] | None = None,
+        commit_intent: Callable[[Callable[[], dict[str, Any]]], dict[str, Any]] | None = None,
     ) -> AgentTurn:
         if role not in ROLE_NAMES:
             raise ValueError(f"unknown agent role: {role}")
@@ -82,7 +83,7 @@ class AgentEngine:
         unprepared = self._reflection_without_evidence(role, task_type, compiled.context)
         if unprepared is not None:
             return unprepared
-        session = self._start_session(role, actor_id, task_type, compiled)
+        session = self._start_session(role, actor_id, task_type, compiled, commit_intent)
         iteration_limit = self.max_iterations
         if not self._explicit_max_iterations and role == "god" and str(task_type) == "god_structural":
             # Structural work may contain many independent proposals; the
@@ -90,6 +91,8 @@ class AgentEngine:
             # explicit caller limit still wins for tests and bounded probes.
             iteration_limit = max(iteration_limit, 20)
         session.iteration_budget = iteration_limit
+        if self.structural.resume_completed(session):
+            return session.finish({"status": "accepted", "task_status": "completed"}, iterations=0)
         for iteration in range(1, iteration_limit + 1):
             turn = self._react_step(session, iteration)
             if turn is not None:
@@ -125,13 +128,17 @@ class AgentEngine:
         """Build the AgentView for one task: trigger contract, validated evidence and tool allow-list."""
 
         state_attributes = self.platform.attribute_schema.state_ids()
-        context = self.view.build_decision_view(actor_id, role=role, source_event_id=source_event_id)
+        with self.platform.store.read_transaction():
+            if role == "agent_decision" and interaction_tools(task_type) is not None:
+                context = self.view.build_interaction_view(actor_id, interaction or {}, trade="trade" in task_type)
+            else:
+                context = self.view.build_decision_view(actor_id, role=role, source_event_id=source_event_id)
         context["role"] = role
         trigger_contract = self._attach_evolution_trigger(context, task_type)
         event_ids = self._attach_triggering_evidence(context, source_event_id, source_events)
         if interaction:
             context["interaction"] = dict(interaction)
-        interaction_tools, session_tools = self._select_session_tools(context, role, task_type, trigger_contract)
+        interaction_allowlist, session_tools = self._select_session_tools(context, role, task_type, trigger_contract)
         # Event tasks carry the exact validated source. They still may read a
         # small, budgeted amount of related world state: a God reviewer often
         # needs one read to see what the world lacks before choosing a
@@ -139,7 +146,7 @@ class AgentEngine:
         view_errors = validate_agent_view(context, role=role)
         if view_errors:
             raise ValueError("invalid AgentView: " + "; ".join(view_errors))
-        return TaskContext(context, state_attributes, event_ids, trigger_contract, interaction_tools, session_tools)
+        return TaskContext(context, state_attributes, event_ids, trigger_contract, interaction_allowlist, session_tools)
 
     def _attach_evolution_trigger(self, context: dict[str, Any], task_type: str) -> Any:
         """Add the configured trigger or evidence-group contract to the view; return the contract."""
@@ -229,29 +236,23 @@ class AgentEngine:
         ``allowed_tools``, anything else the role's configured tools.
         """
 
-        interaction_tools = self._interaction_tools(task_type)
-        role_tools = configured_role_tools(self.platform, role)
-        trigger_tools = None
+        interaction_allowlist = interaction_tools(task_type)
+        allowed = {item["name"] for item in (context.get("tools") or [])}
         if isinstance(trigger_contract, dict):
-            # World YAML uses the author-facing ``tools`` key; compiled
-            # contracts use ``allowed_tools``.  Accept both so a raw contract
-            # cannot silently expose the role's entire tool catalog.
-            allowed = trigger_contract.get("allowed_tools")
-            if not isinstance(allowed, list):
-                allowed = trigger_contract.get("tools")
-            if isinstance(allowed, list):
-                trigger_tools = [str(item) for item in allowed if str(item)]
-        if interaction_tools is not None:
-            self._compact_interaction_context(context, task_type, interaction_tools)
-        session_tools = interaction_tools if interaction_tools is not None else trigger_tools if trigger_tools is not None else role_tools
-        if session_tools is not None:
-            context["tools"] = [item for item in (context.get("tools") or []) if item.get("name") in set(session_tools)]
-        return interaction_tools, session_tools
+            trigger_tools = trigger_contract.get("allowed_tools", trigger_contract.get("tools"))
+            if isinstance(trigger_tools, list):
+                allowed.intersection_update(trigger_tools)
+        if interaction_allowlist is not None:
+            allowed.intersection_update(interaction_allowlist)
+            self._compact_interaction_context(context, task_type)
+        context["tools"] = [item for item in (context.get("tools") or []) if item["name"] in allowed]
+        session_tools = [item["name"] for item in context["tools"]]
+        return list(interaction_allowlist) if interaction_allowlist is not None else None, session_tools
 
     def _reflection_without_evidence(self, role: str, task_type: str, context: dict[str, Any]) -> AgentTurn | None:
         """A scheduled reflection needs a completed outcome or meaningful event; without one it waits."""
 
-        if role == "agent_reflection" and task_type in {"daily_reflection", "integration_verification"} and not self.intent_gateway.reflection_has_evidence(context):
+        if role == "agent_reflection" and task_type in {"daily_reflection", "integration_verification"} and not AgentIntentGateway.reflection_has_evidence(context):
             result = {"status": "wait", "reason": "No completed outcome or meaningful event is available for reflection."}
             return _closed_turn(role, task_type, "guard", result)
         return None
@@ -271,7 +272,10 @@ class AgentEngine:
         max_tokens = int(max_tokens_value) if isinstance(max_tokens_value, (int, float)) and not isinstance(max_tokens_value, bool) and max_tokens_value > 0 else None
         return max_chars, max_tokens
 
-    def _start_session(self, role: str, actor_id: str, task_type: str, compiled: TaskContext) -> ReactSession:
+    def _start_session(
+        self, role: str, actor_id: str, task_type: str, compiled: TaskContext,
+        commit_intent: Callable[[Callable[[], dict[str, Any]]], dict[str, Any]] | None = None,
+    ) -> ReactSession:
         context = compiled.context
         task = task_text(role, task_type)
         plan = context.get("season_plan") or {}
@@ -291,6 +295,10 @@ class AgentEngine:
             visible_choices=[*context.get("executable_behaviors", []),
                              *(item for item in context.get("blocked_behaviors", []) if item.get("attemptable"))],
             evolution_contract=compiled.trigger_contract if isinstance(compiled.trigger_contract, dict) else None,
+            task_type=task_type,
+            context=context,
+            gateway=self.intent_gateway,
+            commit_intent=commit_intent,
         )
         initial_context = copy.deepcopy(context)
         system_policy = role_policy(self.platform, role)
@@ -324,74 +332,10 @@ class AgentEngine:
             # evolution task unresolved.
             read_budget=read_budget,
         )
-        self._restore_structural_progress(session)
+        self.structural.restore(session)
+        if self.structural.stages(session):
+            executor.commit_intent = lambda submit: self.structural.commit_proposal(session, submit)
         return session
-
-    def _structural_progress_key(self, session: ReactSession) -> str:
-        """Identify one structural plan across retries of the same God task."""
-
-        if session.role != "god" or str(session.task_type) != "god_structural":
-            return ""
-        plan = session.context.get("season_plan") if isinstance(session.context.get("season_plan"), dict) else {}
-        plan_id = str(plan.get("plan_id") or plan.get("target_cell") or "no-plan")
-        return f"{session.actor_id}:{session.task_type}:{plan_id}"
-
-    def _restore_structural_progress(self, session: ReactSession) -> None:
-        """Resume the persisted stage boundary after an interrupted session.
-
-        Stage instructions tell the model what to propose next; accepted facts
-        remain in SQLite and are re-checked semantically.  Persisting only the
-        stage index and a short accepted summary therefore keeps the prompt
-        bounded while avoiding a full replay of old proposals.
-        """
-
-        key = self._structural_progress_key(session)
-        stages = self._structural_stages(session)
-        if not key or not stages:
-            return
-        progress = (self.platform.store.repositories.metadata.get("structural_progress", {}) or {}).get(key)
-        if not isinstance(progress, dict):
-            return
-        stage_index = max(0, int(progress.get("stage_index", 0) or 0))
-        if stage_index >= len(stages):
-            return
-        session.stage_index = stage_index
-        accepted = [str(item) for item in (progress.get("accepted") or []) if str(item)]
-        if accepted:
-            session.messages.append({
-                "role": "user",
-                "content": "Structural progress already accepted: " + ", ".join(accepted[-12:]) + ". Continue from the current stage.",
-            })
-
-    def _save_structural_progress(self, session: ReactSession, result: dict[str, Any] | None = None, *, status: str = "") -> None:
-        """Persist the stage boundary and a bounded accepted-proposal summary."""
-
-        key = self._structural_progress_key(session)
-        if not key:
-            return
-        with self.platform.store.transaction():
-            progress = dict(self.platform.store.repositories.metadata.get("structural_progress", {}) or {})
-            entry = dict(progress.get(key) or {})
-            entry["stage_index"] = int(session.stage_index)
-            entry["updated_minute"] = int(self.platform.store.repositories.metadata.get("world_minute", 0) or 0)
-            if status:
-                entry["status"] = status
-            else:
-                entry.setdefault("status", "in_progress")
-            if isinstance(result, dict) and str(result.get("status")) == "accepted":
-                label = (
-                    result.get("name")
-                    or result.get("choice")
-                    or result.get("definition_type")
-                    or result.get("kind")
-                    or result.get("summary")
-                    or "accepted proposal"
-                )
-                accepted = [str(item) for item in (entry.get("accepted") or [])]
-                accepted.append(str(label)[:120])
-                entry["accepted"] = accepted[-30:]
-            progress[key] = entry
-            self.platform.store.repositories.metadata.set("structural_progress", progress)
 
     def _react_step(self, session: ReactSession, iteration: int) -> AgentTurn | None:
         """Run one ReAct iteration; return the finished turn, or ``None`` to continue the session."""
@@ -415,7 +359,7 @@ class AgentEngine:
             result = {"status": "rejected", "failed_check": check, "retryable": True, "message": str(exc)}
             session.transcript.append({"step": "guard", "result": result})
             self.audit.record(session.actor_id, session.role, session.task_type, iteration, prompt, result, check, context_metrics=metrics)
-            return session.finish(result, iterations=iteration - 1)
+            return session.finish(self.structural.unfinished(session, result), iterations=iteration - 1)
         except Exception as exc:
             return self._llm_error_turn(session, iteration, prompt, exc)
         readable_response = self._readable_model_response(response)
@@ -423,15 +367,15 @@ class AgentEngine:
         session.transcript.append({"step": "llm", "response": readable_response})
         self.audit.record(session.actor_id, session.role, session.task_type, iteration, prompt, readable_response, "response", usage=self._last_usage, context_metrics=metrics)
         try:
-            call = parse_tool_call(response)
+            calls = parse_tool_batch(response, exchange=iteration)
         except (TypeError, ValueError) as exc:
             session.last_result = {"status": "rejected", "failed_check": "tool_arguments", "message": str(exc)}
             session.context["last_platform_result"] = session.last_result
             session.transcript.append({"step": "tool_error", "error": str(exc)})
             return None
-        if call is None:
+        if not calls:
             return self._submit_intent(session, iteration, response)
-        return self._run_tool_calls(session, iteration, response, call)
+        return self._run_tool_calls(session, iteration, response, calls)
 
     @staticmethod
     def _messages_for_prompt(messages: list[dict[str, Any]], prompt: str) -> list[dict[str, Any]]:
@@ -454,7 +398,7 @@ class AgentEngine:
             available = session.session_tools if session.session_tools is not None else [str(item.get("name")) for item in (session.context.get("tools") or [])]
             call_tools = [name for name in available if TOOL_DEFINITIONS.get(name, {}).get("kind") != "read"]
         task = session.task
-        stages = self._structural_stages(session)
+        stages = self.structural.stages(session)
         if stages and session.stage_index < len(stages):
             stage = stages[session.stage_index] or {}
             task += f"\n  Structural stage {session.stage_index + 1}/{len(stages)}: {stage.get('instruction') or ''}"
@@ -526,244 +470,12 @@ class AgentEngine:
         # A provider/configuration failure is outside the model's
         # ReAct loop. Retrying it immediately six times creates an
         # error storm; the scheduler will retry after backoff.
-        return session.finish(session.last_result, iterations=iteration)
+        return session.finish(self.structural.unfinished(session, session.last_result), iterations=iteration)
 
-    def _multi_proposal(self, session: ReactSession, result: dict[str, Any] | None) -> bool:
-        """Whether an accepted structural God proposal should continue the same turn.
-
-        The broad structural contract allows several proposals in one turn.  A
-        God turn therefore keeps the ReAct session open after an accepted
-        proposal so the model can submit the next one, instead of stopping at
-        the first Intent.  Other roles and tasks retain the one-final-Intent
-        contract.
-        """
-
-        return bool(
-            result
-            and str(result.get("status")) == "accepted"
-            and session.role == "god"
-            and str(session.task_type) == "god_structural"
-        )
-
-    def _required_content_missing(self, session: ReactSession, required: dict[str, Any] | None = None) -> list[str]:
-        """Return contract-required content that does not exist yet.
-
-        Exact ids are supported, but the preferred contract uses semantic
-        requirements: an effect family, an authorization operation, or an
-        authorization rule mode.  Content may then choose its own visible
-        names without failing the structural gate.
-        """
-
-        if required is None:
-            contract = session.context.get("evolution_trigger")
-            required = contract.get("required_content") if isinstance(contract, dict) else None
-        if not isinstance(required, dict):
-            return []
-        entities = self.platform.store.repositories.entities
-        missing: list[str] = []
-        if required.get("growth_cell"):
-            plan = session.context.get("season_plan") if isinstance(session.context.get("season_plan"), dict) else {}
-            raw_cell = required.get("growth_cell")
-            cell = str((plan.get("target_cell") if raw_cell is True else raw_cell) or "").strip()
-            if cell:
-                count = growth_count(self.platform.store, cell, behavior_action=plan.get("behavior_action"))
-                baseline = int(plan.get("baseline", 0) or 0)
-                if count <= baseline:
-                    missing.append(f"growth: {cell} count must exceed {baseline}")
-        for raw in required.get("entities") or []:
-            name = str(raw)
-            canonical = self.platform.targets.canonical_id(name)
-            found = False
-            if canonical:
-                try:
-                    entities.get_entity(str(canonical))
-                    found = True
-                except KeyError:
-                    found = False
-            if not found:
-                missing.append(f"entity: {name}")
-        behavior_values: set[str] = set()
-        behaviors = list(entities.get_definitions("bt_def"))
-        for item in behaviors:
-            behavior_values.update({
-                str(item.get("id") or "").casefold(),
-                str(item.get("agent_label") or "").casefold(),
-                str(item.get("name") or "").casefold(),
-            })
-        for raw in required.get("behaviors") or []:
-            if str(raw).casefold() not in behavior_values:
-                missing.append(f"behavior: {raw}")
-        for raw in required.get("behaviors_using_action") or []:
-            wanted = str(raw).casefold()
-            if not any(
-                str(node.get("action_id") or "").casefold() == wanted
-                for item in behaviors
-                for node in (item.get("nodes") or [])
-                if isinstance(node, dict)
-            ):
-                missing.append(f"behavior using action: {raw}")
-        action_defs = list(entities.get_definitions("action_def"))
-        effect_types: set[str] = set()
-        for action in action_defs:
-            for effect in action.get("effects") or []:
-                if isinstance(effect, dict):
-                    effect_types.add(str(effect.get("type") or effect.get("op") or "").casefold())
-        for raw in required.get("behavior_effects") or []:
-            if str(raw).casefold() not in effect_types:
-                missing.append(f"effect: {raw}")
-        for raw in required.get("generic_parameters") or []:
-            parameter = str(raw)
-            found = False
-            for action in action_defs:
-                if parameter not in (action.get("parameters") or {}):
-                    continue
-                if any(
-                    isinstance(effect, dict)
-                    and any(str(value) == f"context.{parameter}" for value in effect.values())
-                    for field in ("effects", "progress_effects")
-                    for effect in (action.get(field) or [])
-                ):
-                    found = True
-                    break
-            if not found:
-                missing.append(f"generic parameter: {parameter}")
-        operations: set[tuple[str, str]] = set()
-        for behavior in behaviors:
-            operation = str(behavior.get("authorization_operation") or "").casefold()
-            decision = str(behavior.get("authorization_decision") or "").casefold()
-            operations.add((operation, decision))
-            operations.add((operation, ""))
-        for raw in required.get("behavior_operations") or []:
-            value = str(raw)
-            if ":" in value:
-                operation, decision = value.split(":", 1)
-                found = (operation.casefold(), decision.casefold()) in operations
-            else:
-                found = (value.casefold(), "") in operations
-            if not found:
-                missing.append(f"operation: {value}")
-        relationships = list(entities.list_relationships())
-        for raw in required.get("relationships") or []:
-            if not isinstance(raw, dict):
-                continue
-            source = str(self.platform.targets.canonical_id(str(raw.get("from") or "")) or raw.get("from") or "")
-            target = str(self.platform.targets.canonical_id(str(raw.get("to") or "")) or raw.get("to") or "")
-            kind = str(raw.get("type") or "")
-            found = any(
-                str(item.get("from") or "") == source
-                and str(item.get("to") or "") == target
-                and str(item.get("type") or "") == kind
-                for item in relationships
-            )
-            if not found:
-                missing.append(f"relationship: {raw.get('from')} -> {raw.get('to')} ({kind})")
-        rules = (self.platform.store.repositories.metadata.get("rules", {}) or {}).get("world_rules", []) or []
-        rule_values: set[str] = set()
-        authorization_modes: set[str] = set()
-        for item in rules:
-            rule_values.update({str(item.get("id") or "").casefold(), str(item.get("name") or "").casefold()})
-            effect = item.get("effect") if isinstance(item.get("effect"), dict) else {}
-            if str(effect.get("type") or "") == "authorization":
-                authorization_modes.add(str(effect.get("mode") or "resource_access").casefold())
-        for raw in required.get("rules") or []:
-            if str(raw).casefold() not in rule_values:
-                missing.append(f"rule: {raw}")
-        for raw in required.get("authorization_modes") or []:
-            if str(raw).casefold() not in authorization_modes:
-                missing.append(f"authorization mode: {raw}")
-        return missing
-
-    def _contract_correction(self, session: ReactSession) -> dict[str, Any] | None:
-        if session.role != "god" or str(session.task_type) != "god_structural":
-            return None
-        missing = self._required_content_missing(session)
-        if not missing:
-            return None
-        return {
-            "status": "incomplete",
-            "failed_check": "required_content",
-            "missing": missing,
-            "message": (
-                "The structural contract is incomplete. Missing: "
-                + ", ".join(missing)
-                + ". Submit the missing proposals now; do not wait until every required item exists."
-            ),
-        }
-
-    def _apply_contract_correction(self, session: ReactSession, correction: dict[str, Any]) -> None:
-        session.last_result = correction
-        session.context["last_platform_result"] = correction
-        session.context["contract_missing"] = list(correction.get("missing") or [])
-        session.messages.append({"role": "user", "content": str(correction["message"])})
-
-    def _structural_required(self, session: ReactSession) -> bool:
-        contract = session.context.get("evolution_trigger")
-        return bool(isinstance(contract, dict) and isinstance(contract.get("required_content"), dict) and contract.get("required_content"))
-
-    def _structural_stages(self, session: ReactSession) -> list[dict[str, Any]] | None:
-        contract = session.context.get("evolution_trigger")
-        stages = contract.get("stages") if isinstance(contract, dict) else None
-        return stages if isinstance(stages, list) and stages else None
-
-    def _advance_structural_stage(self, session: ReactSession) -> str:
-        """Check the current atomic stage, advance when complete, and tell the caller whether to finish."""
-
-        stages = self._structural_stages(session)
-        if not stages:
-            return "none"
-        if session.stage_index >= len(stages):
-            return "finish"
-        stage = stages[session.stage_index] if isinstance(stages[session.stage_index], dict) else {}
-        required = stage.get("required_content") if isinstance(stage.get("required_content"), dict) else {}
-        missing = self._required_content_missing(session, required)
-        if missing:
-            self._apply_contract_correction(session, {
-                "status": "incomplete",
-                "failed_check": "required_content",
-                "missing": missing,
-                "message": (
-                    f"Structural stage {session.stage_index + 1}/{len(stages)}: "
-                    + str(stage.get("instruction") or "")
-                    + " Missing: " + ", ".join(missing)
-                    + ". Submit the next proposal for this stage."
-                ),
-            })
-            return "continue"
-        session.stage_index += 1
-        self._save_structural_progress(session)
-        if session.stage_index >= len(stages):
-            return "finish"
-        return "continue"
-
-    def _append_structural_progress(self, session: ReactSession, missing: list[str]) -> None:
-        session.context["contract_missing"] = list(missing)
-        session.messages.append({
-            "role": "user",
-            "content": "Structural progress: still missing " + ", ".join(missing) + ". Submit the next proposal.",
-        })
-
-    @staticmethod
-    def _proposal_limit(session: ReactSession) -> int:
-        contract = session.context.get("evolution_trigger") or {}
-        return int(contract.get("max_proposals") or 0)
-
-    @staticmethod
-    def _proposal_budget_rejection() -> dict[str, Any]:
-        return {"status": "rejected", "failed_check": "proposal_budget", "retryable": True, "message": "The accepted proposal limit for this task has been reached."}
-
-    def _run_tool_calls(self, session: ReactSession, iteration: int, response: dict[str, Any], call: tuple[str, dict[str, Any]]) -> AgentTurn | None:
-        """Execute the tool call(s) of one model response; finish the turn once an Intent is accepted."""
-
-        native_tool_calls = response.get("tool_calls") if isinstance(response.get("tool_calls"), list) else None
-        calls = self._collect_calls(session, iteration, call, native_tool_calls)
-        batched = bool(native_tool_calls) and len(calls) > 1
-        accepted_result, intent_results, model_result = self._execute_calls(session, calls, batched=batched)
-        if not native_tool_calls:
-            # Native tool messages already contain every result. An extra
-            # user copy is redundant and can invalidate strict providers when
-            # a response contains multiple calls.
-            session.messages.append({"role": "assistant", "content": json.dumps(response, ensure_ascii=False)})
-            session.messages.append({"role": "user", "content": f"Tool results: {json.dumps(model_result, ensure_ascii=False)}"})
+    def _run_tool_calls(self, session: ReactSession, iteration: int, response: dict[str, Any], calls: list[tuple[str, dict[str, Any], dict[str, Any] | None]]) -> AgentTurn | None:
+        accepted_result, intent_results, exchanges = self._execute_calls(session, calls)
+        append_tool_results(session.messages, response, exchanges)
+        model_result = exchanges[-1][2]
         # Keep the stable system prompt and initial snapshot, plus a
         # bounded tail of the current ReAct exchange.  Without this
         # cap every read result is resent on every iteration, so a
@@ -783,115 +495,65 @@ class AgentEngine:
             }
             session.last_result = result
             session.context["last_platform_result"] = result
-            return session.finish(result, iterations=iteration)
+            return session.finish(self.structural.unfinished(session, result), iterations=iteration)
         if accepted_result is None:
             return None
         session.accepted_proposals += sum(result.get("status") == "accepted" for result in intent_results)
         if len(intent_results) > 1:
             accepted_result = {
-                **intent_results[-1],
-                "status": "accepted",
+                **accepted_result,
                 "submission_results": intent_results,
                 "submission_count": len(intent_results),
             }
-        if self._structural_stages(session):
-            self._save_structural_progress(session, accepted_result)
-            transition = self._advance_structural_stage(session)
-            if transition == "finish":
-                self._save_structural_progress(session, status="completed")
-                return session.finish(accepted_result, iterations=iteration)
-            return None
-        if not batched and self._multi_proposal(session, accepted_result):
-            if self._structural_required(session):
-                missing = self._required_content_missing(session)
-                if not missing:
-                    return session.finish(accepted_result, iterations=iteration)
-                if (limit := self._proposal_limit(session)) and session.accepted_proposals >= limit:
-                    return session.finish(self._proposal_budget_rejection(), iterations=iteration)
-                self._append_structural_progress(session, missing)
-                return None
-            limit = self._proposal_limit(session)
-            if limit and session.accepted_proposals >= limit:
-                return session.finish(accepted_result, iterations=iteration)
-            return None
-        correction = self._contract_correction(session) if str(accepted_result.get("status")) == "wait" or batched else None
-        if correction is not None:
-            self._apply_contract_correction(session, correction)
-            return None
-        return session.finish(accepted_result, iterations=iteration)
-
-    @staticmethod
-    def _collect_calls(
-        session: ReactSession,
-        iteration: int,
-        call: tuple[str, dict[str, Any]],
-        native_tool_calls: list[dict[str, Any]] | None,
-    ) -> list[tuple[str, dict[str, Any], dict[str, Any] | None]]:
-        """List the ``(tool, arguments, native call)`` triples of a response, declaring native calls in the messages."""
-
-        if not native_tool_calls:
-            return [(call[0], call[1], None)]
-        calls: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = []
-        normalized_native_calls: list[dict[str, Any]] = []
-        for native_call in native_tool_calls:
-            native_call = dict(native_call)
-            # A malformed compatible endpoint may omit the native
-            # correlation id. Generate a session-local protocol
-            # id so multiple results cannot collide. This is not a
-            # world/entity id and is never used for Platform state.
-            if not str(native_call.get("id") or "").strip():
-                native_call["id"] = f"platform-tool-{iteration}-{len(normalized_native_calls)}"
-            normalized_native_calls.append(native_call)
-            parsed = parse_tool_call({"tool_calls": [native_call]})
-            if parsed is not None:
-                calls.append((parsed[0], parsed[1], native_call))
-        session.messages.append({"role": "assistant", "tool_calls": normalized_native_calls})
-        return calls
+        return self.structural.after_submission(session, iteration, accepted_result)
 
     def _execute_calls(
         self,
         session: ReactSession,
         calls: list[tuple[str, dict[str, Any], dict[str, Any] | None]],
-        *,
-        batched: bool,
-    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]], dict[str, Any]]:
-        """Run the calls in order; return the last accepted Intent result, all Intent results and the last model result."""
-
-        accepted_result: dict[str, Any] | None = None
-        intent_results: list[dict[str, Any]] = []
-        model_result: dict[str, Any] = {}
-        limit = self._proposal_limit(session)
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[tuple[str, dict[str, Any] | None, dict[str, Any]]]]:
+        accepted_result = None
+        intent_results = []
+        exchanges = []
+        limit = self.structural.proposal_limit(session)
         accepted_count = session.accepted_proposals
+        # Ordered proposals can depend on each other for world-level tasks.
+        # Staged contracts submit one proposal before checking the next stage.
+        multiple = session.role in {"god", "story"} and not self.structural.stages(session)
         for tool_name, arguments, native_call in calls:
-            is_read_tool = TOOL_DEFINITIONS.get(tool_name, {}).get("kind") == "read"
+            kind = TOOL_DEFINITIONS.get(tool_name, {}).get("kind")
+            is_read_tool = kind == "read"
             repeats = session.register_call(tool_name, arguments, is_read_tool=is_read_tool)
             tool_result = screen_tool_call(session, tool_name, arguments, is_read_tool=is_read_tool, repeats=repeats)
-            if tool_result is None and limit and accepted_count >= limit and not is_read_tool and tool_name != "wait":
-                tool_result = self._proposal_budget_rejection()
+            if tool_result is None and kind == "intent" and accepted_result is not None and (
+                not multiple or accepted_result.get("status") == "wait"
+                or (tool_name == "wait" and not self.structural.applies(session))
+            ):
+                tool_result = {"status": "rejected", "failed_check": "turn_already_submitted",
+                               "message": "This reply already submitted its decision."}
+            if tool_result is None and limit and accepted_count >= limit and kind == "intent" and tool_name != "wait":
+                tool_result = self.structural.proposal_budget_rejection()
             if tool_result is None:
                 tool_result = session.executor.execute(tool_name, arguments)
-            model_result, internal_tool_result = self._record_tool_result(session, tool_name, arguments, native_call, tool_result, is_read_tool)
-            if TOOL_DEFINITIONS.get(tool_name, {}).get("kind") == "intent" and model_result.get("status") in {"accepted", "wait"}:
-                # A provider may return several deliberately ordered
-                # intents in one native response.  Execute each exactly
-                # once in that order so a fact proposal precedes the
-                # narrative/rule that references it.  The batch remains
-                # a single bounded Agent turn.
-                accepted_result = internal_tool_result
-                intent_results.append(internal_tool_result)
+                raw_result = session.executor.raw_intent_result
+            else:
+                raw_result = None
+            model_result, internal_result = self._record_tool_result(session, tool_name, arguments, tool_result, is_read_tool, raw_result)
+            exchanges.append((tool_name, native_call, model_result))
+            if kind == "intent" and model_result.get("status") in {"accepted", "wait"}:
+                accepted_result = internal_result
+                intent_results.append(internal_result)
                 accepted_count += model_result.get("status") == "accepted"
-                if not is_read_tool and not batched:
-                    break
-        return accepted_result, intent_results, model_result
+        return accepted_result, intent_results, exchanges
 
     def _record_tool_result(
         self,
         session: ReactSession,
         tool_name: str,
         arguments: dict[str, Any],
-        native_call: dict[str, Any] | None,
         tool_result: dict[str, Any],
         is_read_tool: bool,
+        raw_result: dict[str, Any] | None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Record one tool result in the session; return ``(model_result, internal_tool_result)``."""
 
@@ -900,9 +562,7 @@ class AgentEngine:
             if session.role == "agent_decision":
                 session.context["decision_guidance"] = f"{session.read_tool_calls} focused read(s) completed. Use those results now; choose one listed behavior or wait."
         model_result = model_tool_result(tool_name, tool_result, state_attributes=session.state_attributes)
-        internal_tool_result = self._restore_internal_tool_result(tool_name, arguments, tool_result)
-        if tool_name == "request_behavior" and tool_result.get("status") == "accepted" and session.executor.behavior_submission:
-            internal_tool_result = {**internal_tool_result, **session.executor.behavior_submission}
+        internal_tool_result = {**(raw_result or {}), **tool_result}
         session.transcript.append({
             "step": "tool",
             "name": tool_name,
@@ -915,8 +575,8 @@ class AgentEngine:
             "result": internal_tool_result,
         })
         structural = session.role == "god" and str(session.task_type) == "god_structural"
-        history_result = self._structural_history_result(tool_name, model_result) if structural else model_result
-        history_arguments = self._structural_history_arguments(tool_name, arguments) if structural else arguments
+        history_result = self.structural.history_result(tool_name, model_result) if structural else model_result
+        history_arguments = self.structural.history_arguments(tool_name, arguments) if structural else arguments
         history = session.context.setdefault("interaction_history", [])
         history.extend([
             {"kind": "assistant_tool_call", "name": tool_name, "arguments": history_arguments},
@@ -933,60 +593,7 @@ class AgentEngine:
             session.context["tool_results"] = tool_results[-3:]
         session.context["last_platform_result"] = model_result
         session.last_result = internal_tool_result
-        if native_call is not None:
-            session.messages.append({"role": "tool", "tool_call_id": native_call.get("id", "tool_call"), "name": tool_name, "content": json.dumps(model_result, ensure_ascii=False)})
         return model_result, internal_tool_result
-
-    @staticmethod
-    def _structural_history_arguments(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Summarize a submitted proposal instead of resending its full definition.
-
-        The accepted content already lives in SQLite and the immediate tool
-        message carries the exact platform result.  Re-rendering every earlier
-        Action tree on each later stage is the largest avoidable source of
-        structural prompt growth.
-        """
-
-        if tool_name not in {
-            "propose_entity", "propose_definition", "propose_world_change",
-            "propose_institution", "approve_institution", "revise_institution",
-        }:
-            return arguments
-        summary: dict[str, Any] = {}
-        for key in ("entity_type", "name", "definition_type", "change_type", "summary", "property", "reason"):
-            value = arguments.get(key)
-            if value not in (None, "", [], {}):
-                summary[key] = value if not isinstance(value, str) else value[:160]
-        for key in ("definition", "followup_behavior", "followup_recipe", "rule", "route", "relationship", "faction", "event"):
-            value = arguments.get(key)
-            if not isinstance(value, dict):
-                continue
-            label = value.get("name") or value.get("id") or value.get("label") or value.get("summary")
-            summary[key] = {"name": str(label)[:160]} if label else {"submitted": True}
-        return summary or {"submitted": tool_name}
-
-    @staticmethod
-    def _structural_history_result(tool_name: str, result: dict[str, Any]) -> dict[str, Any]:
-        """Keep structural read history small; the full result is in the tool message."""
-
-        if tool_name == "query_world_index":
-            items = result.get("items") if isinstance(result.get("items"), list) else []
-            return {
-                "status": result.get("status"),
-                "cell": result.get("cell"),
-                "total": result.get("total"),
-                "names": [str(item.get("name") or "") for item in items[:6] if isinstance(item, dict)],
-                "next_offset": result.get("next_offset"),
-            }
-        if tool_name == "inspect_definition":
-            definition = result.get("definition") if isinstance(result.get("definition"), dict) else {}
-            return {
-                "status": result.get("status"),
-                "found": result.get("found"),
-                "kind": definition.get("kind"),
-                "name": definition.get("name") or result.get("name"),
-            }
-        return result
 
     def _submit_intent(self, session: ReactSession, iteration: int, response: dict[str, Any]) -> AgentTurn | None:
         """Submit a response without a tool call as the final Intent; it ends the session when accepted or a wait."""
@@ -995,54 +602,34 @@ class AgentEngine:
             session.role,
             session.actor_id,
             response,
-            context=session.context,
+            context=session.executor.intent_context(),
             task_type=session.task_type,
             source_event_ids=session.event_ids,
+            allowed_tools=session.session_tools,
+            executor=session.executor,
         )
         session.transcript.append({"step": "intent", "response": response, "result": result})
+        model_result = model_tool_result("intent", session.executor.publicize(result), state_attributes=session.state_attributes)
         session.messages.append({"role": "assistant", "content": json.dumps(response, ensure_ascii=False)})
-        session.messages.append({"role": "user", "content": f"Platform result: {json.dumps(result, ensure_ascii=False)}"})
+        session.messages.append({"role": "user", "content": f"Platform result: {json.dumps(model_result, ensure_ascii=False)}"})
         session.context.setdefault("interaction_history", []).extend([
             {"kind": "assistant_intent", "intent": response},
-            {"kind": "platform_result", "result": result},
+            {"kind": "platform_result", "result": model_result},
         ])
-        session.context["last_platform_result"] = result
+        session.context["last_platform_result"] = model_result
         session.last_result = result
+        if result.get("status") == "accepted":
+            session.accepted_proposals += 1
         if result.get("status") in {"accepted", "wait"}:
-            if result.get("status") == "accepted":
-                session.accepted_proposals += 1
-            if self._structural_stages(session):
-                self._save_structural_progress(session, result)
-                transition = self._advance_structural_stage(session)
-                if transition == "finish":
-                    self._save_structural_progress(session, status="completed")
-                    return session.finish(result, iterations=iteration, response=response)
-                return None
-            if self._multi_proposal(session, result):
-                if self._structural_required(session):
-                    missing = self._required_content_missing(session)
-                    if not missing:
-                        return session.finish(result, iterations=iteration, response=response)
-                    if (limit := self._proposal_limit(session)) and session.accepted_proposals >= limit:
-                        return session.finish(self._proposal_budget_rejection(), iterations=iteration, response=response)
-                    self._append_structural_progress(session, missing)
-                    return None
-                limit = self._proposal_limit(session)
-                if limit and session.accepted_proposals >= limit:
-                    return session.finish(result, iterations=iteration, response=response)
-                return None
-            correction = self._contract_correction(session) if result.get("status") == "wait" else None
-            if correction is not None:
-                self._apply_contract_correction(session, correction)
-                return None
-            return session.finish(result, iterations=iteration, response=response)
+            return self.structural.after_submission(session, iteration, result, response=response)
         return None
 
     def _exhausted_turn(self, session: ReactSession, iteration_limit: int | None = None) -> AgentTurn:
         """End a session whose iterations ran out before a valid final Intent."""
 
         last_result = session.last_result
-        if last_result.get("status") not in {"accepted", "wait", "skipped"}:
+        incomplete = self.structural.applies(session)
+        if incomplete or last_result.get("status") not in {"accepted", "wait", "skipped"}:
             last_result = {
                 **last_result,
                 "status": "rejected",
@@ -1050,7 +637,7 @@ class AgentEngine:
                 "retryable": True,
                 "message": "The ReAct session reached its iteration limit before a valid final Intent.",
             }
-        return session.finish(last_result, iterations=int(iteration_limit or self.max_iterations))
+        return session.finish(self.structural.unfinished(session, last_result), iterations=int(iteration_limit or self.max_iterations))
 
     def _visible_actor_name(self, actor_id: Any) -> str:
         if not actor_id:
@@ -1081,28 +668,7 @@ class AgentEngine:
         return trim_conversation_messages(messages, max_tail=max_tail)
 
     @staticmethod
-    def _interaction_tools(task_type: str) -> list[str] | None:
-        """Return the small tool surface for a zero-minute interaction.
-
-        A reply to a message is not a new planning session.  It may answer,
-        settle a trade offer, or wait; unrelated BT selection is deferred to
-        the next ordinary decision boundary.  Keeping this contract explicit
-        prevents the model from spending tokens reconsidering travel, food,
-        and other long-running work while replying to one message.
-        """
-
-        task = str(task_type or "")
-        if not task.startswith("instant:"):
-            return None
-        event_type = task.removeprefix("instant:")
-        if event_type == "dialogue.completed":
-            return ["send_message", "wait"]
-        if event_type in {"trade.offer_created", "trade.countered"}:
-            return ["accept_trade_offer", "counter_trade_offer", "reject_trade_offer", "wait"]
-        return ["send_message", "wait"]
-
-    @staticmethod
-    def _compact_interaction_context(context: dict[str, Any], task_type: str, tools: list[str]) -> None:
+    def _compact_interaction_context(context: dict[str, Any], task_type: str) -> None:
         """Trim unrelated planning state from an instant interaction view.
 
         The complete decision view remains available for ordinary planning.
@@ -1113,7 +679,6 @@ class AgentEngine:
         """
 
         context["interaction_only"] = True
-        context["tools"] = [item for item in (context.get("tools") or []) if item.get("name") in set(tools)]
         if "trade" in str(task_type):
             context["prompt_protocol"] = [
                 "This is one bounded instant trade response.",
@@ -1147,7 +712,6 @@ class AgentEngine:
         context["capability_update_candidates"] = []
         context["drives"] = []
         context["drive_model"] = {}
-        context["identity"] = {"traits": {}, "beliefs": [], "capabilities": {}}
         context["recent_actions"] = (context.get("recent_actions") or [])[:1]
         context["known_facts"] = (context.get("known_facts") or [])[:4]
         context["nearby_entities"] = (context.get("nearby_entities") or [])[:4]
@@ -1161,23 +725,6 @@ class AgentEngine:
             context["open_trade_offers"] = []
         context["interaction_history"] = []
         context.setdefault("interaction", {})
-
-    def _restore_internal_tool_result(self, tool_name: str, arguments: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-        """Keep internal audit details on AgentTurn without exposing them to the model."""
-
-        if tool_name != "propose_entity" or result.get("status") != "accepted" or result.get("entity_id"):
-            return result
-        name = str(arguments.get("name") or "").strip()
-        if not name:
-            return result
-        row = self.platform.store.connection.execute(
-            "SELECT id FROM entity WHERE name=? ORDER BY rowid DESC LIMIT 1", (name,)
-        ).fetchone()
-        if row is None:
-            return result
-        restored = dict(result)
-        restored["entity_id"] = row["id"]
-        return restored
 
     @staticmethod
     def _readable_model_response(response: dict[str, Any]) -> dict[str, Any]:

@@ -1179,3 +1179,80 @@ def test_access_request_publishes_the_configured_story_wake(platform: Platform) 
         if item.get("role") == "story" and item.get("source_event_type") == "access.requested"
     ]
     assert story_tasks
+
+
+def test_structural_iteration_limit_leaves_pending_contract_and_resumes(platform: Platform) -> None:
+    places = ["Limited First Place", "Limited Second Place"]
+    _set_stages(platform, [
+        {"instruction": f"Create {name}", "required_content": {"entities": [name]}} for name in places
+    ])
+    proposals = [
+        {"intent_type": "propose_entity", "entity_type": "location", "name": name,
+         "description": "A required place.", "state": {"routes": ["relay_station"]}}
+        for name in places
+    ]
+    provider = _ProgressAwareProvider(proposals)
+    first = AgentEngine(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
+    assert first.result["status"] == "rejected"
+    assert first.result["task_status"] == "incomplete"
+    assert first.result["accepted_proposals"] == 1
+    second = AgentEngine(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
+    assert second.result["task_status"] == "completed"
+    assert "Structural stage 2/2" in provider.prompts[1]
+    names = {entity["name"] for entity in platform.store.repositories.entities.entities_of_type("location")}
+    assert set(places) <= names
+
+
+def test_scheduler_closes_staged_contract_only_after_final_checkpoint(platform: Platform) -> None:
+    from sim2.simulation.runner import SimulationReport, SimulationRunner
+
+    places = ["Scheduled First Place", "Scheduled Second Place"]
+    _set_contract(platform, max_tool_calls=1)
+    _set_stages(platform, [
+        {"instruction": f"Create {name}", "required_content": {"entities": [name]}} for name in places
+    ])
+    store = platform.store
+    task_id = "architecture-review:structural"
+    with store.transaction():
+        store.repositories.evolution.put_evolution_task(
+            task_id, "god", "god", "god_structural", 0, 0, status="ready",
+        )
+    responses = [
+        {"tool_calls": [{"id": f"place-{index}", "function": {"name": "propose_entity", "arguments": {
+            "entity_type": "location", "name": name, "description": "A required place.",
+            "state": {"routes": ["relay_station"]},
+        }}}]}
+        for index, name in enumerate([places[0], places[1], places[1]])
+    ]
+    provider = _ProgressAwareProvider(responses)
+    runner = SimulationRunner(platform, {"god": provider})
+    runner._run_due_evolution(SimulationReport(0, 0))
+    task = store.connection.execute("SELECT status, due_minute FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
+    assert task["status"] == "scheduled"
+    assert task["due_minute"] > 0
+    assert store.repositories.metadata.get("structural_progress")["god:god_structural:no-plan"]["stage_index"] == 1
+
+    with store.transaction():
+        store.repositories.metadata.set("world_minute", task["due_minute"])
+        store.repositories.evolution.mark_evolution_task_ready(task_id)
+    runner = SimulationRunner(platform, {"god": provider})
+    runner._run_due_evolution(SimulationReport(task["due_minute"], task["due_minute"]))
+    assert store.connection.execute("SELECT status FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()[0] == "completed"
+    assert store.repositories.metadata.get("structural_progress")["god:god_structural:no-plan"]["status"] == "completed"
+
+
+def test_native_structural_batch_does_not_finish_an_open_contract(platform: Platform) -> None:
+    _set_required_content(platform, {})
+    _set_contract(platform, max_proposals=3)
+    names = ["Batch Faction A", "Batch Faction B", "Batch Faction C"]
+    calls = [
+        {"id": f"faction-{index}", "function": {"name": "propose_entity", "arguments": {
+            "entity_type": "faction", "name": name, "description": "A required faction.",
+        }}}
+        for index, name in enumerate(names)
+    ]
+    provider = _ProgressAwareProvider([{"tool_calls": calls[:2]}, {"tool_calls": calls[2:]}])
+    turn = AgentEngine(platform, provider, max_iterations=2).run(role="god", actor_id="god", task_type="god_structural")
+    assert turn.result["task_status"] == "completed"
+    assert provider.calls == 2
+    assert set(names) <= {row["name"] for row in platform.store.repositories.entities.entities_of_type("faction")}

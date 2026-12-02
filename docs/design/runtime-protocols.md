@@ -45,6 +45,33 @@ BT completed/failed/interrupted → reflection input`.
 An active process survives `run(N)` boundaries and resumes after restart from
 these rows; an unfinished process is not silently cancelled.
 
+## Agent turns and interaction delivery
+
+The role catalog, world tool policy, task contract, and interaction type determine
+the turn's tool allow-list. Native tool calls, JSON tool calls, and direct
+intents share the submission gateway and Platform handlers. Direct JSON supports
+legacy field aliases. Resident and reflection turns stop after one accepted
+submission. World-level turns may submit ordered proposals within their task
+budget. Staged God contracts advance one proposal at a time.
+
+Provider batches are decoded before execution. Every well-formed native call
+gets a matching result, including calls refused after the turn has submitted
+its decision. WorldBuilder uses the same protocol and validation in both entry
+points. Its submit operation requires the exact template previously executed
+successfully in a temporary instance during the same session.
+
+A structural task completes when its contract is satisfied. Its staged proposal
+and checkpoint commit together. A task interrupted by a budget or provider
+failure can resume from that checkpoint. The scheduler consumes the task only
+after the contract reports completion.
+
+The interaction consumer reads eligible events in event ID order using a
+durable cursor. A per-instance file lock serializes dialogue and trade delivery.
+A successful reply, its event acknowledgement, and the updated thread history
+commit together. Provider failures preserve the pending event and thread budget.
+The reply view reads the incoming interaction, visible people, relevant memories,
+and applicable trade offers without compiling the planning catalog.
+
 ## Outcome and learning
 
 At BT completion the Platform writes `outcome.evaluated` and the terminal BT

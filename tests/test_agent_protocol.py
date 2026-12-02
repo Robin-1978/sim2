@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from sim2.agents.protocol import ProviderProtocol, normalize_provider_intent, readable_model_response
-from sim2.agents.tool_executor import _message_sentences
+from sim2.agents.intent_gateway import _message_sentences
 
 
 class Provider:

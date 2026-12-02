@@ -151,9 +151,9 @@ def test_omission_telemetry_marks_required_sections_lost_to_compaction() -> None
 
 
 def test_structural_history_keeps_only_a_name_level_index_summary() -> None:
-    from sim2.agents.engine import AgentEngine
+    from sim2.agents.structural_contract import StructuralContract
 
-    compact = AgentEngine._structural_history_result(
+    compact = StructuralContract.history_result(
         "query_world_index",
         {
             "status": "ok",
@@ -168,10 +168,9 @@ def test_structural_history_keeps_only_a_name_level_index_summary() -> None:
     assert "items" not in compact
 
 
-def test_contract_tools_alias_filters_the_role_catalog(monkeypatch) -> None:
+def test_contract_tools_alias_filters_the_role_catalog() -> None:
     from sim2.agents.engine import AgentEngine
 
-    monkeypatch.setattr("sim2.agents.engine.configured_role_tools", lambda platform, role: None)
     engine = AgentEngine.__new__(AgentEngine)
     engine.platform = None
     context = {
@@ -195,9 +194,9 @@ def test_contract_tools_alias_filters_the_role_catalog(monkeypatch) -> None:
 
 
 def test_structural_history_summarizes_proposal_arguments() -> None:
-    from sim2.agents.engine import AgentEngine
+    from sim2.agents.structural_contract import StructuralContract
 
-    compact = AgentEngine._structural_history_arguments(
+    compact = StructuralContract.history_arguments(
         "propose_definition",
         {
             "definition_type": "action",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import fcntl
 import json
 import re
 import unicodedata
@@ -95,6 +96,7 @@ class SimulationRunner:
         self._interaction_messages: dict[tuple[str, str], list[tuple[int, str]]] = {}
         self._interaction_not_before: dict[str, int] = {}
         self._provider_retry_pending = False
+        self._interaction_quota_blocked = False
         self._wait_streak: dict[str, int] = {}
         self._decision_event_cursor = 0
         self.turn_observer = turn_observer
@@ -109,11 +111,14 @@ class SimulationRunner:
         self._llm_error_count = {str(key): int(value) for key, value in (state.get("llm_error_count") or {}).items()}
         self._llm_retry_until = {str(key): int(value) for key, value in (state.get("llm_retry_until") or {}).items()}
         self._failure_seen = {str(key): int(value) for key, value in (state.get("failure_seen") or {}).items()}
-        self._interaction_not_before = {str(key): int(value) for key, value in (state.get("interaction_not_before") or {}).items()}
-        self._interaction_events_seen = {int(value) for value in (state.get("interaction_events_seen") or [])}
         self._provider_retry_pending = bool(state.get("provider_retry_pending", False))
         self._wait_streak = {str(key): int(value) for key, value in (state.get("wait_streak") or {}).items()}
         self._decision_event_cursor = int(state.get("decision_event_cursor", 0) or 0)
+        self._load_interaction_state(state)
+
+    def _load_interaction_state(self, state: dict[str, Any]) -> None:
+        self._interaction_not_before = {str(key): int(value) for key, value in (state.get("interaction_not_before") or {}).items()}
+        self._interaction_events_seen = {int(value) for value in (state.get("interaction_events_seen") or [])}
         self._interaction_rounds = {
             tuple(str(value) for value in item.get("key", [])): (int(item.get("last_minute", 0)), int(item.get("rounds", 0)))
             for item in (state.get("interaction_rounds") or []) if isinstance(item, dict) and item.get("key")
@@ -124,16 +129,26 @@ class SimulationRunner:
         }
 
     def _persist_scheduler_state(self) -> None:
-        state = {
-            "decision_not_before": self._decision_not_before,
-            "llm_error_count": self._llm_error_count,
-            "llm_retry_until": self._llm_retry_until,
-            "failure_seen": self._failure_seen,
+        metadata = self.platform.store.repositories.metadata
+        with self.platform.store.transaction():
+            state = dict(metadata.get("runtime_scheduler_state", {}) or {})
+            state.update({
+                "decision_not_before": self._decision_not_before,
+                "llm_error_count": self._llm_error_count,
+                "llm_retry_until": self._llm_retry_until,
+                "failure_seen": self._failure_seen,
+                "provider_retry_pending": self._provider_retry_pending,
+                "wait_streak": self._wait_streak,
+                "decision_event_cursor": self._decision_event_cursor,
+            })
+            metadata.set("runtime_scheduler_state", state)
+
+    def _persist_interaction_state(self) -> None:
+        metadata = self.platform.store.repositories.metadata
+        state = dict(metadata.get("runtime_scheduler_state", {}) or {})
+        state.update({
             "interaction_not_before": self._interaction_not_before,
             "interaction_events_seen": sorted(self._interaction_events_seen)[-2000:],
-            "provider_retry_pending": self._provider_retry_pending,
-            "wait_streak": self._wait_streak,
-            "decision_event_cursor": self._decision_event_cursor,
             "interaction_rounds": [
                 {"key": list(key), "last_minute": value[0], "rounds": value[1]}
                 for key, value in sorted(self._interaction_rounds.items())
@@ -142,9 +157,8 @@ class SimulationRunner:
                 {"key": list(key), "messages": [[minute, message] for minute, message in values[-8:]]}
                 for key, values in sorted(self._interaction_messages.items())
             ],
-        }
-        with self.platform.store.transaction():
-            self.platform.store.repositories.metadata.set("runtime_scheduler_state", state)
+        })
+        metadata.set("runtime_scheduler_state", state)
 
     def _observe_turn(self, turn: AgentTurn, actor_id: str) -> None:
         if self.turn_observer is not None:
@@ -252,139 +266,123 @@ class SimulationRunner:
         return max((self._cooldown_seconds(provider) for provider in self.providers.values()), default=0.0)
 
     def _run_instant_interactions(self, report: SimulationReport) -> bool:
-        """Dispatch zero-minute dialogue/trade events as bounded micro-turns."""
+        """Drain pending interactions in event order with one consumer per instance."""
 
+        store = self.platform.store
+        events = store.repositories.events
+        with store.read_transaction():
+            events.migrate_interaction_consumption()
+            if not events.pending_interactions(limit=1):
+                return True
+        # The OS releases the lock on process exit. A failed or interrupted
+        # call leaves its event durable and available to the next consumer.
+        path = store.db_path.resolve()
+        lock_path = path.with_name(path.name + ".interactions.lock")
+        with lock_path.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            self._load_interaction_state(store.repositories.metadata.get("runtime_scheduler_state", {}) or {})
+            while True:
+                with store.read_transaction():
+                    pending = events.pending_interactions()
+                if not pending:
+                    return True
+                for event in pending:
+                    if not self._dispatch_interaction(event, report):
+                        return self.continue_during_cooldown
+                    if self._interaction_quota_blocked:
+                        return True
+
+    def _dispatch_interaction(self, event: dict[str, Any], report: SimulationReport) -> bool:
+        self._interaction_quota_blocked = False
+        store = self.platform.store
+        minute = store.repositories.metadata.world_minute()
+        event_id = int(event["event_id"])
+        actor_id = str(event.get("actor_id") or "")
+        recipient_id = str(event.get("target_id") or event.get("recipient_id") or "")
+        if not self.resolve_interactions or not actor_id or actor_id == recipient_id or not self._uses_model_controller(recipient_id):
+            self._finish_interaction(event_id, minute)
+            return True
         provider = self.providers.get("agent_decision")
-        pending = [
-            event for event in reversed(self.platform.store.repositories.events.recent_events(limit=100))
-            if int(event.get("event_id", 0)) not in self._interaction_events_seen
-            and event.get("event_type") in {"dialogue.completed", "trade.offer_created", "trade.countered"}
-            and event.get("reply_mode") != "offline"
-        ]
-        if not pending:
-            return True
-        if not self.resolve_interactions:
-            # No model provider can answer these interactions.  Keep the
-            # authored world playable instead of freezing the clock on an
-            # unanswerable dialogue; the events remain in the public log.
-            self._interaction_events_seen.update(int(event.get("event_id", 0)) for event in pending)
-            self._persist_scheduler_state()
-            return True
-        model_pending = []
-        for event in pending:
-            actor = str(event.get("actor_id") or "")
-            recipient = str(event.get("target_id") or event.get("recipient_id") or "")
-            if actor and recipient and actor != recipient and self._uses_model_controller(recipient):
-                model_pending.append(event)
-            else:
-                self._interaction_events_seen.add(int(event.get("event_id", 0)))
-        if len(model_pending) != len(pending):
-            self._persist_scheduler_state()
-        if not model_pending:
-            return True
-        if provider is None:
-            return self.continue_during_cooldown
-        for event in model_pending:
-            if self._provider_cooling_down(provider):
-                return False
-            event_id = int(event.get("event_id", 0))
-            if event_id in self._interaction_events_seen:
-                continue
-            if event.get("event_type") not in {"dialogue.completed", "trade.offer_created", "trade.countered"}:
-                continue
-            minute = int(self.platform.store.repositories.metadata.get("world_minute", 0))
-            actor_id = str(event.get("actor_id") or "")
-            recipient_id = str(event.get("target_id") or event.get("recipient_id") or "")
-            if not self.platform.store.repositories.events.claim_interaction(event_id, minute):
-                # A concurrent runner (dialogue reply thread or manual
-                # advancement) already owns this interaction.  Never answer
-                # the same message twice.
-                self._interaction_events_seen.add(event_id)
-                continue
-            self._interaction_events_seen.add(event_id)
-            self._persist_scheduler_state()
-            if not self._uses_model_controller(recipient_id):
-                continue
-            pair = tuple(sorted((actor_id, recipient_id)))
-            dialogue = None
-            event_data = event.get("data") if isinstance(event.get("data"), dict) else event
-            dialogue_id = event_data.get("dialogue_id") if isinstance(event_data, dict) else None
-            if dialogue_id is not None:
-                dialogue = self.platform.store.repositories.social.get_dialogue_exchange(dialogue_id)
-            topic = str((dialogue or {}).get("topic") or event_data.get("topic") or "general")
-            message = str((dialogue or {}).get("message") or "").strip()
-            # The model may rephrase a topic on every reply.  A dialogue
-            # thread is therefore the participant pair within the configured
-            # window, not model-controlled topic text. Trade exchanges use a
-            # separate pair thread so conversation and offer rounds do not
-            # consume each other's budget.
-            interaction_kind = "dialogue" if event.get("event_type") == "dialogue.completed" else "trade"
-            thread_key = (interaction_kind, *pair)
-            last_minute, rounds = self._interaction_rounds.get(thread_key, (minute, 0))
-            if minute - last_minute >= self.interaction_thread_window_minutes:
-                rounds = 0
-            explicit_player_message = dialogue is not None and dialogue.get("origin") == "player"
-            if (
-                event.get("event_type") == "dialogue.completed"
-                and not explicit_player_message
-                and self._is_repeated_message(pair, minute, message)
-            ):
-                report.interaction_replies_suppressed += 1
-                continue
-            if rounds >= self.max_interaction_rounds:
-                report.interaction_replies_suppressed += 1
-                report.interaction_threads_closed += 1
-                continue
-            self._interaction_rounds[thread_key] = (minute, rounds + 1)
-            if message:
-                self._interaction_messages.setdefault(pair, []).append((minute, message))
-                self._interaction_messages[pair] = self._interaction_messages[pair][-8:]
-            self._persist_scheduler_state()
-            interaction = {
-                "from": self._visible_name(actor_id),
-                "topic": topic,
-                "message": message or "The other participant opened this topic without a written message.",
-                "origin": "player" if explicit_player_message else "agent",
-            }
-            interaction_task = "instant:player_dialogue.completed" if explicit_player_message and interaction_kind == "dialogue" else f"instant:{event['event_type']}"
-            turn = AgentEngine(self.platform, provider).run(
-                role="agent_decision",
-                actor_id=recipient_id,
-                task_type=interaction_task,
-                interaction=interaction,
-            )
-            self._observe_turn(turn, recipient_id)
-            report.decisions += 1
-            self._record_turn(report, turn.result, recipient_id)
-            if turn.result.get("failed_check") == "llm_response":
-                # A provider outage must not consume the interaction event;
-                # it remains eligible after the scheduler backoff.
-                self._interaction_events_seen.discard(event_id)
-                self.platform.store.repositories.events.release_interaction(event_id)
-                self._persist_scheduler_state()
-                return False
-            if turn.result.get("status") == "accepted" and (
-                turn.result.get("interaction_committed")
-                or turn.result.get("trade_committed")
-                or any(key in turn.result for key in ("dialogue_id", "offer_id", "trade_status"))
-            ):
-                self._interaction_not_before[recipient_id] = minute + self.interaction_cooldown_minutes
-                self._interaction_not_before[actor_id] = minute + self.interaction_cooldown_minutes
-            if turn.result.get("status") == "wait":
-                report.waits += 1
+        if provider is None or self._provider_cooling_down(provider):
+            return False
 
-        # Replies append new zero-minute events after the snapshot above was
-        # read. Drain them now at the same world minute. The configured round
-        # limit guarantees termination, while a provider error returns above
-        # with the triggering event still persisted for the next run.
-        if any(
-            int(event.get("event_id", 0)) not in self._interaction_events_seen
-            and event.get("event_type") in {"dialogue.completed", "trade.offer_created", "trade.countered"}
-            and event.get("reply_mode") != "offline"
-            for event in self.platform.store.repositories.events.recent_events(limit=100)
-        ):
-            return self._run_instant_interactions(report)
-        return self.continue_during_cooldown or not self._provider_cooling_down(provider)
+        data = event.get("data") if isinstance(event.get("data"), dict) else event
+        dialogue_id = data.get("dialogue_id")
+        dialogue = store.repositories.social.get_dialogue_exchange(dialogue_id) if dialogue_id is not None else None
+        topic = str((dialogue or {}).get("topic") or data.get("topic") or "general")
+        message = str((dialogue or {}).get("message") or "").strip()
+        pair = tuple(sorted((actor_id, recipient_id)))
+        kind = "dialogue" if event["event_type"] == "dialogue.completed" else "trade"
+        thread_key = (kind, *pair)
+        last_minute, rounds = self._interaction_rounds.get(thread_key, (minute, 0))
+        if minute - last_minute >= self.interaction_thread_window_minutes:
+            rounds = 0
+        player_message = kind == "dialogue" and bool(dialogue and dialogue.get("origin") == "player")
+        repeated = kind == "dialogue" and not player_message and self._is_repeated_message(pair, minute, message)
+        if repeated or rounds >= self.max_interaction_rounds:
+            report.interaction_replies_suppressed += 1
+            report.interaction_threads_closed += not repeated and rounds >= self.max_interaction_rounds
+            self._finish_interaction(event_id, minute)
+            return True
+
+        task_type = "instant:player_dialogue.completed" if player_message else f"instant:{event['event_type']}"
+        if not model_request_available(store, "agent_decision", task_type):
+            self._interaction_quota_blocked = True
+            return True
+        interaction = {
+            "from": self._visible_name(actor_id), "topic": topic,
+            "message": message or "The other participant opened this topic without a written message.",
+            "origin": "player" if player_message else "agent",
+        }
+        completed = False
+
+        def acknowledge(*, committed: bool) -> None:
+            nonlocal completed
+            self._interaction_rounds[thread_key] = (minute, rounds + 1)
+            if kind == "dialogue" and message:
+                history = self._interaction_messages.setdefault(pair, [])
+                self._interaction_messages[pair] = [*history[-7:], (minute, message)]
+            if committed:
+                for participant in pair:
+                    self._interaction_not_before[participant] = minute + self.interaction_cooldown_minutes
+            self._finish_interaction(event_id, minute)
+            completed = True
+
+        def commit_intent(submit: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+            with store.transaction():
+                result = submit()
+                if result.get("status") == "accepted":
+                    acknowledge(committed=True)
+                return result
+
+        turn = AgentEngine(self.platform, provider).run(
+            role="agent_decision", actor_id=recipient_id, task_type=task_type, interaction=interaction,
+            commit_intent=commit_intent,
+        )
+        self._observe_turn(turn, recipient_id)
+        report.decisions += 1
+        self._record_turn(report, turn.result, recipient_id)
+        if completed:
+            return True
+        if turn.result.get("failed_check") == "llm_response":
+            return False
+        if turn.result.get("failed_check") == "model_request_budget":
+            self._interaction_quota_blocked = True
+            return True
+        if turn.result.get("status") == "wait":
+            report.waits += 1
+        acknowledge(committed=False)
+        return True
+
+    def _finish_interaction(self, event_id: int, minute: int) -> None:
+        with self.platform.store.transaction():
+            self.platform.store.repositories.events.complete_interaction(event_id, minute)
+            self.platform.store.repositories.metadata.set("interaction_event_cursor", event_id)
+            self._interaction_events_seen.add(event_id)
+            self._persist_interaction_state()
 
     @staticmethod
     def _message_similarity(left: str, right: str) -> float:
@@ -484,7 +482,10 @@ class SimulationRunner:
                 self._llm_error_count.pop(agent_id, None)
                 self._wait_streak.pop(agent_id, None)
                 if turn.result.get("interaction_committed") or turn.result.get("trade_committed") or any(key in turn.result for key in ("dialogue_id", "offer_id", "trade_status")):
-                    self._interaction_not_before[agent_id] = minute + self.interaction_cooldown_minutes
+                    with self.platform.store.transaction():
+                        self._load_interaction_state(self.platform.store.repositories.metadata.get("runtime_scheduler_state", {}) or {})
+                        self._interaction_not_before[agent_id] = minute + self.interaction_cooldown_minutes
+                        self._persist_interaction_state()
                 # If a selected BT fails at its first boundary, avoid an
                 # unbounded same-minute retry loop while preserving prompt
                 # driven replanning at the next safe boundary.
@@ -791,7 +792,11 @@ class SimulationRunner:
             else:
                 report.reflections += 1
             self._record_turn(report, turn.result, actor_id)
-            if turn.result.get("status") in {"accepted", "wait"}:
+            if role == "god" and task_type == "god_structural":
+                completed = turn.result.get("task_status") == "completed"
+            else:
+                completed = turn.result.get("status") in {"accepted", "wait"}
+            if completed:
                 self.platform.complete_evolution_task(task["task_id"])
             else:
                 provider_cooldown = self._provider_cooling_down(provider)

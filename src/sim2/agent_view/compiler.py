@@ -190,6 +190,50 @@ class AgentViewCompiler(
             })
         return sorted(briefs, key=lambda item: item["remaining_minutes"])[:3]
 
+    def _active_action_description(self, state: dict[str, Any], definition: dict[str, Any]) -> str | None:
+        action_id = state.get("active_action")
+        description = definition.get("description") or (label(str(action_id)) if action_id else None)
+        if (state.get("active_action_parameters") or {}).get("kind"):
+            setting = self.store.repositories.metadata.setting()
+            labels = (setting.get("ui") or {}).get("resident_actions") or {}
+            return resident_action_label(state, labels) or description
+        return description
+
+    def build_interaction_view(
+        self, agent_id: str, interaction: dict[str, Any], *, trade: bool,
+    ) -> dict[str, Any]:
+        """Project a reply from the character's scene and relevant testimony."""
+
+        agent = self.entities_repo.get_agent(agent_id)
+        state = agent.get("initial_state") or {}
+        location_id = state.get("location_id")
+        try:
+            location = self.entities_repo.get_entity(location_id) if location_id else {}
+        except KeyError:
+            location = {}
+        metadata = self.store.repositories.metadata
+        role = "agent_decision"
+        protocol, rules = self._prompt_sections(role)
+        subject = " ".join(str(interaction.get(key) or "") for key in ("from", "topic", "message"))
+        _, memories, recent, durable, facts = self._memory_context(agent, location, location_id, [], [], subject=subject[:500])
+        return {
+            "context_version": "1", "role": role, "world_time": self._world_time(),
+            "world_revision": metadata.world_revision(), "agent_revision": agent.get("agent_revision", 0),
+            "self": {"id": agent_id, "name": agent.get("name", agent_id), "role": agent.get("role", "agent"),
+                     "status": state.get("status", "idle"), "location": location.get("name", location_id)},
+            "identity": {"traits": agent.get("traits", {}), "beliefs": [], "capabilities": {}},
+            "needs": agent.get("needs", {}), "drives": [], "executable_behaviors": [],
+            "tools": self._role_tools(role), "prompt_protocol": protocol, "platform_rules": rules,
+            "active_task": {
+                "action": self._active_action_description(state, state.get("active_action_definition") or {}),
+                "remaining_minutes": state.get("remaining_minutes"),
+            },
+            "nearby_entities": self.perception.nearby_entities(agent_id, location_id, limit=4) if location_id else [],
+            "known_facts": facts, "memories": memories, "short_term_memories": recent,
+            "long_term_memories": durable, "direct_relationships": self._relationship_view(agent_id),
+            "open_trade_offers": self._trade_offer_view(agent_id) if trade else [],
+        }
+
     def build_decision_view(
         self,
         agent_id: str,
@@ -252,11 +296,7 @@ class AgentViewCompiler(
         active_action_id = state.get("active_action")
         active_behavior = bt_defs.get(active_behavior_id, {})
         active_action = state.get("active_action_definition") or action_defs.get(active_action_id, {})
-        action_description = active_action.get("description") or (label(str(active_action_id)) if active_action_id else None)
-        if (state.get("active_action_parameters") or {}).get("kind"):
-            setting = self.store.repositories.metadata.setting()
-            labels = (setting.get("ui") or {}).get("resident_actions") or {}
-            action_description = resident_action_label(state, labels) or action_description
+        action_description = self._active_action_description(state, active_action)
         available_actions = [
             {"choice": action.get("agent_label") or label(str(action.get("id", "action"))), "name": action.get("agent_label") or label(str(action.get("id", "action"))), "summary": action.get("agent_summary") or label(str(action.get("id", "action")))}
             for action in action_defs.values()
@@ -264,7 +304,7 @@ class AgentViewCompiler(
         needs = agent.get("needs", {})
         drives = DriveCalculator(self.store.repositories.metadata.get("rules", {})).calculate(agent)
         drive_model = (self.store.repositories.metadata.get("rules", {}) or {}).get("motivation_model", {})
-        memory_query, memories, short_term_memories, long_term_memories, known_facts = self._memory_context(frame, available, drives)
+        memory_query, memories, short_term_memories, long_term_memories, known_facts = self._memory_context(agent, current_location, location_id, available, drives)
         research_tracks = self._research_tracks(frame)
         relationships = self._relationship_view(agent_id)
         authorization = self.store.repositories.authorization

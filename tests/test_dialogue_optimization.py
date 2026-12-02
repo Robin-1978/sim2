@@ -309,7 +309,7 @@ def test_instant_message_prompt_states_transaction_boundary(tmp_path: Path):
     platform = Platform(create_instance(_config(), "message-boundary", tmp_path / "runtime"))
     try:
         context = platform.decision_view("yu_ge")
-        AgentEngine._compact_interaction_context(context, "instant:dialogue.completed", ["send_message", "wait"])
+        AgentEngine._compact_interaction_context(context, "instant:dialogue.completed")
         prompt = render_context(context, "Reply to the incoming message.")
         assert "send_message records testimony only" in prompt
         assert "cannot transfer items or currency" in prompt

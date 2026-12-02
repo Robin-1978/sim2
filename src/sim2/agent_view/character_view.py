@@ -17,10 +17,12 @@ class CharacterViewMixin:
 
         return conflict_context(self.store, agent["id"], participants)
 
-    def _memory_context(self, frame: DecisionFrame, available: list[dict[str, Any]], drives: list[dict[str, Any]]) -> tuple[str, list[Any], list[Any], list[Any], list[Any]]:
-        agent_id, agent = frame.agent_id, frame.agent
-        current_location, location_id = frame.current_location, frame.location_id
-        memory_query_parts = [str(agent.get("ultimate_goal", ""))]
+    def _memory_context(
+        self, agent: dict[str, Any], current_location: dict[str, Any], location_id: str | None,
+        available: list[dict[str, Any]], drives: list[dict[str, Any]], *, subject: str = "",
+    ) -> tuple[str, list[Any], list[Any], list[Any], list[Any]]:
+        agent_id = agent["id"]
+        memory_query_parts = [subject or str(agent.get("ultimate_goal", ""))]
         if current_location:
             memory_query_parts.append(str(current_location.get("name", location_id)))
         for drive in drives[:3]:
