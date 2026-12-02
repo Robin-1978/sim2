@@ -55,6 +55,9 @@ Add a focused regression test for each behavior change and keep tests determinis
 
 ## Commits and Pull Requests
 
+For commit requests in this repository, use Git directly. Skip the
+`git-commit-tools` skill unless the user explicitly asks to use it.
+
 Use short imperative commit subjects, matching the existing history (for example, `Add snapshot recovery`). Keep unrelated changes separate. Pull requests should explain behavior and affected modules, link an issue when available, list commands and results, and include a sample CLI/API interaction for user-facing changes. Update the relevant world or design documentation when schemas or configuration contracts change.
 
 ## Security and Licensing
