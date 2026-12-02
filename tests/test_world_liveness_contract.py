@@ -16,7 +16,7 @@ import yaml
 
 from sim2.agents.engine import AgentEngine
 from sim2.agent_view.tool_registry import ROLE_TOOLS
-from sim2.bootstrap.service import create_instance
+from sim2.bootstrap.service import create_instance, load_yaml
 from sim2.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
 from sim2.simulation.runner import SimulationRunner
@@ -49,7 +49,7 @@ class WaitProvider:
 
 
 def _yaml(world: Path, name: str) -> dict:
-    return yaml.safe_load((world / name).read_text(encoding="utf-8")) or {}
+    return load_yaml(world, name, {})
 
 
 def _consumer_event_types(evolution: dict, role: str) -> set[str]:

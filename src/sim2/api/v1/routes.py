@@ -78,6 +78,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", "/api/v1/authoring/create", "operator", operator.instance_create, request_model="instance", idempotent=True, name="authoring.create"),
     Route("POST", "/api/v1/authoring/build", "operator", lambda ctx: operator._authoring(ctx, "authoring_build"), request_model="command", idempotent=True, name="authoring.build"),
     Route("POST", "/api/v1/authoring/compile", "operator", lambda ctx: operator._authoring(ctx, "authoring_compile"), request_model="command", idempotent=True, name="authoring.compile"),
+    Route("POST", "/api/v1/authoring/plan", "operator", lambda ctx: operator._authoring(ctx, "authoring_plan"), request_model="command", idempotent=True, name="authoring.plan"),
     Route("POST", "/api/v1/authoring/smoke", "operator", lambda ctx: operator._authoring(ctx, "authoring_smoke"), request_model="command", idempotent=True, name="authoring.smoke"),
     Route("POST", "/api/v1/authoring/export", "operator", lambda ctx: operator._authoring(ctx, "authoring_export"), request_model="command", idempotent=True, name="authoring.export"),
     Route("POST", "/api/v1/authoring/validate", "operator", lambda ctx: operator._authoring(ctx, "authoring_validate"), request_model="command", idempotent=True, name="authoring.validate"),

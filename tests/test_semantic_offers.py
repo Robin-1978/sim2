@@ -46,7 +46,7 @@ def test_another_world_can_use_the_same_gather_contract_from_the_text_client(tmp
         update(data)
         path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
 
-    amend("manifest.yaml", lambda d: d["files"].extend(["offers.yaml", "shore.yaml"]))
+    amend("manifest.yaml", lambda d: d["sources"].extend(["offers.yaml", "shore.yaml"]))
     amend("behavior_trees.yaml", lambda d: d.update(templates=[{"id": "common.go_and_act", "from": "common"}]))
     amend("actions.yaml", lambda d: d.update(common_actions={"gather": {}}, variant_includes=[{"family": "shore.yaml"}]))
     amend("player_template.yaml", lambda d: d["initial_bt_ids"].append("pick_reeds"))

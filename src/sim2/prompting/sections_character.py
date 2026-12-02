@@ -324,8 +324,8 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
         behaviors = behaviors[:limit]
     full_count = max(1, int(context.get("behavior_full_choices", 5) or 5))
     compact_fields = {
-        "summary": 100, "target": 70, "parameters": 90, "parameter_options": 120,
-        "time": 30, "cost": 70, "impact": 90,
+        "summary": 100, "why_now": 120, "history": 120, "target": 70, "parameters": 90,
+        "parameter_options": 120, "time": 30, "cost": 70, "impact": 90,
     }
     if compact:
         full_count = min(full_count, 3)
@@ -336,7 +336,7 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
     for behavior in behaviors[:full_count]:
         lines.append("    <behavior>")
         previous_values: dict[str, str] = {}
-        for label in ("name", "summary", "purpose", "when", "requires", "target", "parameters", "parameter_options", "steps", "time", "cost", "impact", "success", "failure", "interrupt", "cooldown_minutes", "tags", "goal_tags", "drive_tags", "supports_drive_tags"):
+        for label in ("name", "summary", "why_now", "history", "purpose", "when", "requires", "target", "parameters", "parameter_options", "steps", "time", "cost", "impact", "success", "failure", "interrupt", "cooldown_minutes", "tags", "goal_tags", "drive_tags", "supports_drive_tags"):
             if compact and label not in compact_fields:
                 continue
             value = behavior.get(label)

@@ -21,6 +21,11 @@ package.
 
 ## Authoring actions and behavior trees in a larger package
 
+The proposed package contract is available in the
+[world configuration architecture](design/world-package-architecture.md); the
+file layout, cast/position, contract and LLM projection migration plan is in
+[world config refactor](design/world-config-refactor-plan.md).
+
 An Action defines one operation, its preconditions, reservations and settlement.
 A behavior tree calls Actions or other trees. For example, Gate Town's cloth
 purchase tree calls `travel_to(location_id=stone_bay)` followed by the shared
@@ -31,7 +36,7 @@ Start at `actions.yaml` for basic Actions and its `includes` list for
 domain-specific Actions. Start at `behavior_trees.yaml` for sequences and
 their compact travel-and-act bindings. An ordinary included Action or binding file has
 one collection, named `actions` or `behavior_bindings`. Each path is relative
-to the package root and must appear in `manifest.yaml` under `files`.
+to the package root and must be covered by `manifest.yaml` under `sources`.
 `action_defaults` can supply `kind`, `executor`, `interrupt_policy`,
 `interaction_policy`, `version`, `parameters` and the standard `failure`.
 An explicit field on an Action takes precedence. Omit empty cost sections.
@@ -46,11 +51,11 @@ from its Action. The Action checks the full conditions again on arrival.
 
 | Definition | Owns | Gate Town entry |
 | --- | --- | --- |
-| Action | Admission at the site, duration, reservations, settlement and receipts | [`actions.yaml`](../worlds/gate_town/actions.yaml), [`actions/kinds.yaml`](../worlds/gate_town/actions/kinds.yaml) |
+| Action | Admission at the site, duration, reservations, settlement and receipts | [`actions.yaml`](../worlds/gate_town/actions.yaml), [Production](../worlds/gate_town/economy/production.yaml) |
 | Behavior tree | Execution order, branches, waits and fallback | [`behavior_trees.yaml`](../worlds/gate_town/behavior_trees.yaml) |
 | Intent | Option ID, label, audience-facing conditions, BT arguments and allowed inputs | [`intents.yaml`](../worlds/gate_town/intents.yaml) |
-| Rules | World-wide policies such as resource limits, timed effects, resident schedules and progression | [`rules.yaml`](../worlds/gate_town/rules.yaml) |
-| Entities and starting state | Item and facility definitions, sites and routes, starting stock and accounts, and initial world properties | [`objects.yaml`](../worlds/gate_town/objects.yaml), [`locations.yaml`](../worlds/gate_town/locations.yaml), [`resources.yaml`](../worlds/gate_town/resources.yaml), [`world_state.yaml`](../worlds/gate_town/world_state.yaml) |
+| Rules | World-wide policies such as resource limits, timed effects, resident schedules and progression | [Society rules](../worlds/gate_town/society/rules.yaml) |
+| Entities and starting state | Item and facility definitions, sites and routes, starting stock and accounts, and initial world properties | [Places and stocks](../worlds/gate_town/places.yaml), [World state](../worlds/gate_town/world.yaml) |
 
 `locations.yaml` can include declared files with a `resources` list. An `at`
 field records the initial location. `project: true` makes the resource's
@@ -62,6 +67,23 @@ a duplicate source for an initial amount, projection or limit.
 `agents.yaml` may declare `agent_defaults` for a shared `routine_bt_id` and
 `initial_bt_ids`. List profession-specific grants on each resident. Shared
 grants are appended during loading.
+
+
+In a domain package, `manifest.layout: domains` allows `documents` to map
+logical entries such as `agents.yaml` to `people.yaml#agents`. Each physical
+source appears in `sources`, either explicitly or within a listed directory
+such as `economy/`. Use section references to attach multiple collections in
+one source file. The workbench opens and exports physical files with their
+original paths.
+
+In `people.yaml`, `positions` records the facility and its members. A position
+can grant capabilities, offers and a resident routine profile. Use
+`actor.can_<capability>` in a portable position's conditions. A cast-specific
+row can declare `cast` and use `actor.id == cast.<id>`. The compiler resolves
+the named resident and interpolates `{actor.name}` in that row's label.
+Contracts declare initial values and stable storage keys. Use
+`contract.<id>.<field>` in source conditions and effects. A contract's escrow
+references a tracked resource. [Gate Town residents](../worlds/gate_town/people.yaml)
 
 ### Shared Actions, BT templates and semantic offers
 
@@ -120,13 +142,33 @@ use the same commercial terms can use a row family to generate these offers.
 A resident's schedule may reference the same ID. The registered BT and the
 chosen Action kind are bound before execution. [Gate Town offers](../worlds/gate_town/intents.yaml)
 
+An offer shown to an Agent should carry the wording needed to decide, not only
+a title. Prefer deriving the facts from the offer's own parameters. A freight
+route declares structured `decision_facts` such as `route`, `units`,
+`unit_label`, `payment`, `wage`, `supplier_payment` and `stage`; the decision
+view resolves entity names and current world state into `summary`, `why_now`
+and `history`. The `summary` is generated unless the offer declares its own
+`summary` or `description`, which then acts as an override. `why_now` and
+`history` are derived from world properties and recent behavior outcomes; do
+not hand-write them per offer.
+
+A table row can also declare `details` with `summary`, `purpose`,
+`success_results` and `failure_results`; `merge: details` copies them onto the
+offer after binding `${...}` placeholders. An explicit offer field overrides a
+merged default, so a load, delivery and return stage can share the same route
+summary while stating different outcomes. Use this for intent and exceptional
+wording that cannot be derived from parameters. `sim2 describe-world <package>`
+returns `offer_semantics` with the total, complete count and the offers still
+missing summary, purpose or result text; freight offers with complete
+`decision_facts` count as having a projected summary.
+
 For personal gathering, import `gather` and reference the same family file
 from Action `variant_includes` and offer `includes`. A file with
 `extends: gathering` supplies rows with the stock, item, location, units
 and duration for each site. The common family reserves the source stock and
 delivers the held quantity to the actor. Paid work shifts and freight routes
 declare their own payers and stock destinations.
-[Gathering family](../src/sim2/world/library/families.yaml) · [Gate Town sites](../worlds/gate_town/intents/gathering_sites.yaml)
+[Gathering family](../src/sim2/world/library/families.yaml) · [Gate Town sites](../worlds/gate_town/society/everyday.yaml)
 
 For a shop that buys from world stock using the player's currency, register a
 retail table once in the manifest, for example
@@ -168,7 +210,7 @@ involves a payer and a payee and uses its own settlement contract.
 
 When several Action kinds and travel options share the same parameters, a
 package can declare them together in a family file. Gate Town references
-`{family: intents/freight_routes.yaml}` in `actions.yaml.variant_includes` and
+`{family: economy/freight.yaml#freight_routes}` in `actions.yaml.variant_includes` and
 in `intents.yaml.includes`. The manifest lists the family file once. Include
 order determines the order of the compiled entries.
 
@@ -186,11 +228,19 @@ can constrain the combined row. A list item with `when` and `emit` includes
 the bound entry only when the named row field is truthy. The regular freight
 family computes the supplier's share from the total less the carrier's wage.
 
-The `intents/freight_routes.yaml` table in Gate Town binds each regular route to the
-three registered Actions for loading, receiving and returning a parcel. A
-route supplies stock, locations, amounts and labels once. Its three choices
-retain independent conditions and cooldowns. Grant those behavior IDs to the
-appropriate actors when making a new route playable.
+Add a regular route under `freight_routes.rows` in Gate Town's
+`economy/freight.yaml`. Its fields include the two stocks, locations, parcel
+ID and name, payer, total payment, wage, and separate limits for loading,
+receiving and returning. The compiler registers the parcel, escrow resource,
+result labels and player grants for all three stages. Resident grants remain
+part of each resident's assignment. Move an instance to a new package version
+with `scripts/upgrade_instance.py` after stopping its runtime. Carriers with a
+pending order see the continuation quoted at load time.
+
+`sim2 world plan BEFORE_DIR AFTER_DIR` reports changes to compiled definitions,
+including nested settings and assets. Use `sim2 world convert SOURCE DESTINATION`
+to copy a format 1 package into format 2 and check that its compiled content
+matches. Existing format 1 packages are still readable.
 
 NPCs choose from projected executable behaviors. A shared Action can therefore
 have several labeled BT choices with different entry conditions or audiences.

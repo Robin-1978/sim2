@@ -1,0 +1,304 @@
+economy:
+  currency:
+    item: coin
+    minor_per_major: 100
+    label: 分
+    accounts:
+    - hefeng_deposit
+    - public_cash
+    - relief_cash
+    - coop_cash
+    - kitchen_cash
+    - workshop_cash
+    - inn_cash
+    - freight_cash
+    - clinic_cash
+    - reed_cash
+    - bay_cash
+    - opening_meal_funds
+    - opening_ore_funds
+    - reed_guest_funds
+    - bay_guest_funds
+    - holding_farm_cash
+    - holding_inn_cash
+    - holding_freight_cash
+    - toll_cash
+    - mutual_cash
+    - work_escrow
+    - carry_grain_escrow
+    - carry_kitchen_fuel_escrow
+    - carry_court_fuel_escrow
+    - carry_shop_fuel_escrow
+    - carry_kitchen_water_escrow
+    - carry_clinic_water_escrow
+    - carry_herbs_escrow
+    - carry_ore_escrow
+    - carry_shop_ore_escrow
+    - farm_buyer_escrow
+    - farm_inn_remaining
+    - farm_manager_escrow
+    - haul_buyer_escrow
+    - haul_small_buyer
+    - haul_small_cost
+    - haul_pay_escrow
+    - haul_cost_escrow
+    - credit_buyer_escrow
+    - bay_tool_escrow
+    - plot_funds
+    opening_total: 20000
+  generated_economy:
+    protect_settlement: true
+    paid_location_states: [rest_shelter]
+    protected_properties: [haul_relay_ore, haul_relay_site, haul_relay_sender, haul_relay_at, haul_small_wage, haul_small_order, contract.inn_supply.last_supplier, contract.inn_supply.enrolled, contract.inn_supply.counter_buyer, contract.inn_supply.advance_buyer, plot_communal_table, plot_meal_floor, plot_staff_limit, plot_staff_spent, plot_evening_last, contract.inn_supply.last_visit, contract.inn_supply.misses, hefeng_deposit, fair_start, fair_end, fair_window, fair_sessions, fair_sales, fair_today, fair_herbs_last, fair_tools_last, fair_counter, freight_slots, wages_dispute, freight_open, farm_open, inn_open, inn_beds, inn_offer, inn_managed,
+      charter_opened_at, charter_convener, charter_support_commons, charter_support_trade, charter_support_housing, charter_stage, town_charter, gate_status, lane_closed, credit_receipt, farm_managed, haul_managed, migration_beds, relief_slot,
+      bay_tool_lot, bay_tools, plot_key, plot_stage, plot_name, plot_owner, plot_capacity, plot_has_workbench,
+      plot_trial_since, plot_meals, plot_medicine, plot_shift_slot, plot_delegated, plot_customers, plot_checkout, plot_owned_since,
+      cistern_raw, cistern_construction, cistern_built, farm_inn_order_slot, farm_inn_order_owner,
+      inn_day_open, inn_day_opened, inn_day_visits, inn_day_gross, inn_day_meals_enabled, inn_day_water, inn_day_tea, inn_day_meals, inn_day_seats, inn_lockers, inn_wash_slot, inn_bench_offer, workshop_boards, kitchen_tea, inn_thermal_tech, kitchen_urn_installed, inn_bench_position, inn_locker_position, inn_wash_position, inn_lamp_position, inn_urn_position]
+
+markets:
+  market_quotes:
+    meal_price: {base: 35, stock: kitchen_meals, opening_demand: 25, sales_event: town.retail_meal, every_minutes: 720, reserve: 4, history_days: 3,
+      responsiveness: 0.5, minimum_ratio: 0.6, maximum_ratio: 1.5, max_change_ratio: 0.1}
+    water_price: {base: 10, stock: water_stock, opening_demand: 50, sales_event: town.retail_water, every_minutes: 720, reserve: 16, history_days: 3,
+      responsiveness: 0.5, minimum_ratio: 0.6, maximum_ratio: 1.5, max_change_ratio: 0.1}
+  action_catalogs:
+    shop_book:
+    - id: set_table
+      label: 摆共食桌 · 留灶台，柜容缩到四份
+      location: gate_shop_plot
+      requires: [actor.role == 'player', world.plot_owner == actor.id, world.plot_stage == 3, world.plot_communal_table == 0, world.plot_meals
+          + world.plot_medicine <= 4]
+      costs:
+        reserve: {plot_shift_slot: 1, plot_checkout: 1}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+      - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+      - {type: world_property_set, property: plot_communal_table, value: 1}
+      - {type: world_property_set, property: plot_has_workbench, value: 1}
+      - {type: world_property_set, property: plot_capacity, value: 4}
+      - type: public_event
+        event: town.shop_order
+        summary: 摆共食桌 · 留灶台，柜容缩到四份
+        data: {location_id: gate_shop_plot, order: set_table}
+    - id: keep_supper
+      label: 为夜班留两份饭
+      location: gate_shop_plot
+      requires: [actor.role == 'player', world.plot_owner == actor.id, world.plot_stage == 3, world.plot_communal_table == 1, world.plot_meal_floor
+          == 0]
+      costs:
+        reserve: {}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_property_set, property: plot_meal_floor, value: 2}
+      - type: public_event
+        event: town.shop_order
+        summary: 为夜班留两份饭
+        data: {location_id: gate_shop_plot, order: keep_supper}
+    - id: open_counter
+      label: 放开留饭，柜上现货都可零卖
+      location: gate_shop_plot
+      requires: [actor.role == 'player', world.plot_owner == actor.id, world.plot_stage == 3, world.plot_meal_floor > 0]
+      costs:
+        reserve: {}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_property_set, property: plot_meal_floor, value: 0}
+      - type: public_event
+        event: town.shop_order
+        summary: 放开留饭，柜上现货都可零卖
+        data: {location_id: gate_shop_plot, order: open_counter}
+    - id: budget_125
+      label: 从现在起准用 125 分备货
+      location: gate_shop_plot
+      requires: [actor.role == 'player', world.plot_owner == actor.id, world.plot_stage >= 3, world.plot_staff_limit != 125 or world.plot_staff_spent
+          > 0]
+      costs:
+        reserve: {plot_shift_slot: 1}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+      - {type: world_property_set, property: plot_staff_limit, value: 125}
+      - {type: world_property_set, property: plot_staff_spent, value: 0}
+      - type: public_event
+        event: town.shop_order
+        summary: 从现在起准用 125 分备货
+        data: {location_id: gate_shop_plot, order: budget_125}
+    - id: budget_250
+      label: 从现在起准用 250 分备货
+      location: gate_shop_plot
+      requires: [actor.role == 'player', world.plot_owner == actor.id, world.plot_stage >= 3, world.plot_staff_limit != 250 or world.plot_staff_spent
+          > 0]
+      costs:
+        reserve: {plot_shift_slot: 1}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+      - {type: world_property_set, property: plot_staff_limit, value: 250}
+      - {type: world_property_set, property: plot_staff_spent, value: 0}
+      - type: public_event
+        event: town.shop_order
+        summary: 从现在起准用 250 分备货
+        data: {location_id: gate_shop_plot, order: budget_250}
+    town_market:
+    - id: meals_to_court
+      label: 给水庭公仓交两份饭
+      location: water_court
+      quote: {group: farm, buyer: town_steward, account: public_cash, item: meal, stock: public_food, stock_limit: 10, from_minute: 360, until_minute: 660,
+        purpose: 饭进入公仓，供缺粮的居民领取。}
+      requires: [actor.role == 'player', world.farm_open == 1]
+      costs:
+        reserve: {meal: 2, public_cash: 70}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: public_food, delta: 2}
+      - {type: inventory_add, item: coin, quantity: 70}
+      - {type: world_property_delta, property: farm_gross, delta: 70}
+      - {type: world_property_delta, property: food_season, delta: 1}
+      - {type: relationship_delta, target_id: town_steward, direction: incoming, relation: trust, delta: 0.12}
+      - type: public_event
+        event: town.market_delivery
+        summary: 给水庭公仓交两份饭。饭进入公仓，供缺粮的居民领取。
+        data: {location_id: water_court, order: meals_to_court, holding: farm, buyer_id: town_steward, item: meal, units: 2, paid: 70}
+    - id: meals_to_inn
+      label: 给何风交两份饭
+      location: south_inn
+      quote: {group: farm, buyer: host_hefeng, account: inn_cash, item: meal, stock: inn_food, stock_limit: 4, from_minute: 360, until_minute: 900,
+        purpose: 饭进入南巷柜台，交割信用可打开何风的预支单。}
+      requires: [actor.role == 'player', world.farm_open == 1, world.farm_inn_order_slot == 1]
+      costs:
+        reserve: {meal: 2, inn_cash: 80}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+      - {type: inventory_add, item: coin, quantity: 80}
+      - {type: world_property_delta, property: farm_gross, delta: 80}
+      - {type: world_property_delta, property: food_season, delta: 1}
+      - {type: relationship_delta, target_id: host_hefeng, direction: incoming, relation: trust, delta: 0.25}
+      - type: public_event
+        event: town.market_delivery
+        summary: 给何风交两份饭。饭进入南巷柜台，交割信用可打开何风的预支单。
+        data: {location_id: south_inn, order: meals_to_inn, holding: farm, buyer_id: host_hefeng, item: meal, units: 2, paid: 80}
+    - id: ore_to_bay
+      label: 给石湾货栈交两份矿
+      location: stone_bay
+      quote: {group: freight, buyer: bay_broker_wenlu, account: bay_cash, item: ore, stock: bay_ore, stock_limit: 20, from_minute: 360, until_minute: 690,
+        purpose: 石湾用矿做修具，按已验货量结算。}
+      requires: [actor.role == 'player', world.freight_open == 1, world.bay_ore < 8 or world.bay_cash >= 230]
+      costs:
+        reserve: {ore: 2, bay_cash: 130}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: bay_ore, delta: 2}
+      - {type: inventory_add, item: coin, quantity: 130}
+      - {type: world_property_delta, property: freight_gross, delta: 130}
+      - {type: world_property_delta, property: freight_season, delta: 1}
+      - {type: relationship_delta, target_id: bay_broker_wenlu, direction: incoming, relation: trust, delta: 0.15}
+      - type: public_event
+        event: town.market_delivery
+        summary: 给石湾货栈交两份矿。石湾用矿做修具，按已验货量结算。
+        data: {location_id: stone_bay, order: ore_to_bay, holding: freight, buyer_id: bay_broker_wenlu, item: ore, units: 2, paid: 130}
+    - id: ore_to_workshop
+      label: 给旧站修具台交两份矿
+      location: old_workshop
+      quote: {group: freight, buyer: workshop_master, account: workshop_cash, item: ore, stock: workshop_ore, stock_limit: 6, from_minute: 360,
+        until_minute: 960, purpose: 矿留在唐真的工台，下一班能用这批原料做修具。}
+      requires: [actor.role == 'player', world.freight_open == 1]
+      costs:
+        reserve: {ore: 2, workshop_cash: 100}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: workshop_ore, delta: 2}
+      - {type: inventory_add, item: coin, quantity: 100}
+      - {type: world_property_delta, property: freight_gross, delta: 100}
+      - {type: world_property_delta, property: freight_season, delta: 1}
+      - {type: relationship_delta, target_id: workshop_master, direction: incoming, relation: trust, delta: 0.15}
+      - type: public_event
+        event: town.market_delivery
+        summary: 给旧站修具台交两份矿。矿留在唐真的工台，下一班能用这批原料做修具。
+        data: {location_id: old_workshop, order: ore_to_workshop, holding: freight, buyer_id: workshop_master, item: ore, units: 2, paid: 100}
+    - id: tea_to_shed
+      label: 给北棚班组送两杯热茶
+      location: north_shed
+      quote: {group: inn, buyer: carrier_ruansheng, account: freight_cash, item: hot_tea, stock: shed_staff_tea, stock_limit: 0, from_minute: 360,
+        until_minute: 780, purpose: 货棚班组从茶箱补水和歇脚。}
+      requires: [actor.role == 'player', world.inn_open == 1]
+      costs:
+        reserve: {hot_tea: 2, freight_cash: 80}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: shed_staff_tea, delta: 2}
+      - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 80}
+      - {type: world_property_delta, property: inn_day_gross, delta: 80}
+      - type: public_event
+        event: town.market_delivery
+        summary: 给北棚班组送两杯热茶。货棚班组从茶箱补水和歇脚。
+        data: {location_id: north_shed, order: tea_to_shed, holding: inn, buyer_id: carrier_ruansheng, item: hot_tea, units: 2, paid: 80}
+    - id: tea_to_workshop
+      label: 给旧站工台送两杯热茶
+      location: old_workshop
+      quote: {group: inn, buyer: workshop_master, account: workshop_cash, item: hot_tea, stock: workshop_staff_tea, stock_limit: 0, from_minute: 360,
+        until_minute: 960, purpose: 工作坊的工人从茶箱补水和歇脚。}
+      requires: [actor.role == 'player', world.inn_open == 1]
+      costs:
+        reserve: {hot_tea: 2, workshop_cash: 90}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: workshop_staff_tea, delta: 2}
+      - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 90}
+      - {type: world_property_delta, property: inn_day_gross, delta: 90}
+      - type: public_event
+        event: town.market_delivery
+        summary: 给旧站工台送两杯热茶。工作坊的工人从茶箱补水和歇脚。
+        data: {location_id: old_workshop, order: tea_to_workshop, holding: inn, buyer_id: workshop_master, item: hot_tea, units: 2, paid: 90}
+    - id: buy_small_ore
+      label: 北棚进两份矿 · 80 分
+      location: north_shed
+      requires: [actor.role == 'player', world.freight_open == 1, actor.inventory.ore <= 2]
+      costs:
+        reserve: {coin: 80, shed_ore: 2}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: world_resource_delta, resource_id: freight_cash, delta: 80}
+      - {type: inventory_add, item: ore, quantity: 2}
+      - type: public_event
+        event: town.market_purchase
+        summary: 北棚交出两份矿，收八十分。
+        data: {location_id: north_shed, paid: 80, units: 2}

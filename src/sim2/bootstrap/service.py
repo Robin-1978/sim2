@@ -13,7 +13,7 @@ from ..actions.conditions import ConditionEngine
 from ..behavior.bindings import departure_conditions, expand_behavior_binding
 from ..behavior.controllers import routine_error
 from ..evolution.config import normalize_evolution_config
-from ..persistence.store import WorldStore, config_hash
+from ..persistence.store import WorldStore
 from ..world.action_tools import validate_tool_duration
 from ..world.lifecycle import validate_incapacitation_rule
 from ..world.player_template import PlayerTemplateError, parse_player_template
@@ -23,8 +23,14 @@ from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .catalog_validation import validate_action_catalogs
-from .content import TARGETS, ContentError, expand_content, read_package_yaml
-from .offers import compile_offers
+from .content import TARGETS, ContentError, _read_fragment, expand_content, read_package_yaml
+from .freight import append_freight_rows, freight_support, preserve_in_transit_terms
+from .layout import document_reference, validate_layout
+from .manifest import asset_files, expand_source, source_hash, yaml_sources
+from .snapshot import package_document, package_snapshot
+from .people import apply_position_routines, apply_positions, authored_people_diagnostics, lower_references, package_people
+from .offers import compile_offers, offer_authoring_diagnostics, offer_semantic_report
+from .package import COMPILER_VERSION, WorldPackageCompiler, _digest, _stable
 from ..behavior.offers import BehaviorCatalog
 from .template_validation import validate_world_template
 
@@ -41,6 +47,14 @@ CONFIG_COLLECTIONS = {
     "attributes.yaml": "attributes",
     "opening_events.yaml": "opening_events",
 }
+
+PACKAGE_COMPILER = WorldPackageCompiler()
+
+
+def compile_world_package(config_dir: Path, *, include_artwork: bool = False):
+    """Compile a package through the canonical package boundary."""
+
+    return PACKAGE_COMPILER.compile(config_dir, include_artwork=include_artwork)
 
 
 def world_template_schema() -> dict[str, Any]:
@@ -393,24 +407,18 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
     """Return a concise author-facing package inventory and validation report."""
 
     config_dir = Path(config_dir).resolve()
-    validation = validate_config(config_dir)
+    compiled = compile_world_package(config_dir, include_artwork=False)
+    validation = compiled.validation
     manifest = validation.get("manifest") or {}
     counts: dict[str, int] = {}
     try:
-        for filename, key in CONFIG_COLLECTIONS.items():
-            values = (load_yaml(config_dir, filename, {}) or {}).get(key, [])
+        template = compiled.template or {}
+        for key in CONFIG_COLLECTIONS.values():
+            values = template.get(key, [])
             counts[key] = len(values) if isinstance(values, list) else 0
-        counts["behavior_trees"] += len((load_yaml(config_dir, "core_behavior_trees.yaml", {}) or {}).get("behavior_trees", []) or [])
-        bindings = load_yaml(config_dir, "behavior_trees.yaml", {}).get("behavior_bindings", [])
-        if isinstance(bindings, list) and bindings:
-            counts["behavior_bindings"] = len(bindings)
-        locations = load_yaml(config_dir, "locations.yaml", {}) or {}
-        counts["resources"] = len(locations.get("resources", []) or [])
-        if sources := package_offer_sources(config_dir):
-            plans, offers = compile_offers(sources, sources["bt_templates"], load_yaml(config_dir, "actions.yaml", {})["actions"],
-                                           {loc["id"] for loc in locations.get("locations", [])})
-            counts["behavior_trees"] += len(plans)
-            counts["offers"] = len(offers)
+        counts["resources"] = len(template.get("resources", []) or [])
+        counts["offers"] = len(template.get("offers", []) or [])
+        counts["bt_templates"] = len(template.get("bt_templates", []) or [])
     except (ValueError, KeyError, TypeError, AttributeError):
         counts = {}  # The validation report identifies the broken source.
     return {
@@ -418,12 +426,22 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
         "errors": validation["errors"],
         "world_id": manifest.get("world_id"),
         "config_version": manifest.get("config_version"),
+        "format_version": manifest.get("format_version", 1),
+        "content_version": manifest.get("content_version", manifest.get("config_version")),
         "time_unit": manifest.get("time_unit", "minute"),
         "counts": counts,
-        "files": manifest.get("files", []),
+        "files": list(asset_files(manifest)),
+        "source_files": list(compiled.source_files),
+        "source_hash": compiled.source_hash,
+        "semantic_hash": compiled.semantic_hash,
+        "offer_semantics": validation.get("offer_semantics", {}),
+        "people": validation.get("people", {}),
+        "authoring_diagnostics": validation.get("authoring_diagnostics", {}),
+        "source_index": {key: value.as_dict() for key, value in compiled.source_index.items()},
     }
 
 
+@package_snapshot
 def world_package_template(config_dir: Path, *, include_artwork: bool = True) -> dict[str, Any]:
     """Read a reviewed package back into the unified authoring template.
 
@@ -451,7 +469,7 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
         "properties": dict(world_state.get("properties", {}) or {}),
         "setting": {key: value for key, value in setting.items() if key not in {"name", "premise", "genre", "locale", "public_history", "secrets", "calendar", "world_clock", "ui_text", "ui"}},
         "initial_state": {key: value for key, value in world_state.items() if key != "properties"},
-        "package": {key: value for key, value in manifest.items() if key not in {"config_version", "world_id", "name", "time_unit", "start_world_minute", "random_seed", "files", "content"}},
+        "package": {key: value for key, value in manifest.items() if key not in {"format_version", "content_version", "config_version", "world_id", "name", "time_unit", "start_world_minute", "random_seed", "files", "sources", "content", "layout", "documents"}},
     }
     for key in ("public_history", "secrets", "calendar", "world_clock", "ui_text", "ui"):
         if key in setting:
@@ -469,7 +487,7 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
     behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir, actions, legacy_only=True)]
     semantics = package_offer_sources(config_dir)
     return {
-        "template_version": str(manifest.get("config_version", "draft-1")),
+        "template_version": str(manifest.get("content_version", manifest.get("config_version", "draft-1"))),
         "world": world,
         "attributes": collection("attributes.yaml", "attributes"),
         "locations": collection("locations.yaml", "locations"),
@@ -492,15 +510,54 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
     }
 
 
+@package_document
 def _load_package_document(config_dir: Path, name: str, default: Any) -> Any:
-    path = config_dir / name
-    body = read_package_yaml(path) if path.is_file() else None
+    manifest = {} if name == "manifest.yaml" else _load_package_document(config_dir, "manifest.yaml", {})
+    reference = name if name == "manifest.yaml" else document_reference(config_dir, manifest, name)
+    body = None
+    if reference:
+        filename, marker, section = reference.partition("#")
+        path = config_dir / filename
+        if path.is_file() and path.resolve().is_relative_to(config_dir.resolve()):
+            try:
+                body = read_package_yaml(path, section if marker else None)
+            except ContentError:
+                raise
+            except ValueError as exc:
+                raise ContentError(f"{reference}: {exc}") from exc
     if body is None:
         body = default
     if isinstance(default, dict) and not isinstance(body, dict):
         raise ContentError(f"{name} must contain an object")
+    if name != "manifest.yaml":
+        try:
+            body = lower_references(body, package_people(config_dir, "people.yaml"))
+        except ValueError as exc:
+            raise ContentError(f"{name}: {exc}") from exc
+    if name in {"locations.yaml", "objects.yaml", "player_template.yaml", "setting.yaml"} and (
+        isinstance(manifest.get("content"), dict) and manifest["content"].get("freight")
+    ):
+        try:
+            support = freight_support(config_dir, "freight", manifest)
+            if name == "setting.yaml":
+                labels = body.setdefault("shared_result_labels", {})
+                duplicates = labels.keys() & support["shared_result_labels"].keys()
+                if duplicates:
+                    raise ValueError(f"duplicate freight labels: {', '.join(sorted(duplicates))}")
+                labels.update(support["shared_result_labels"])
+            elif name == "player_template.yaml":
+                grants = body.get("initial_bt_ids", [])
+                body["initial_bt_ids"] = [
+                    grant
+                    for item in grants
+                    for grant in (support["initial_bt_ids"] if item == {"from": "freight.routes"} else [item])
+                ]
+            else:
+                target = {"locations.yaml": "resources", "objects.yaml": "objects"}[name]
+                append_freight_rows(body, target, support[target])
+        except ValueError as exc:
+            raise ContentError(f"{name}: {exc}") from exc
     if name in TARGETS:
-        manifest = _load_package_document(config_dir, "manifest.yaml", {})
         has_sources = isinstance(body, dict) and (
             bool(body.keys() & {"includes", "families", "tables", "behavior_defaults"})
             or name == "actions.yaml" and bool(body.keys() & {"action_defaults", "variant_includes", "common_actions"})
@@ -509,14 +566,38 @@ def _load_package_document(config_dir: Path, name: str, default: Any) -> Any:
         if isinstance(manifest, dict) and ("content" in manifest or has_sources):
             if not isinstance(body, dict):
                 raise ContentError(f"{name} must contain an object")
-            return expand_content(config_dir, name, dict(body), manifest)
+            body = expand_content(config_dir, name, dict(body), manifest)
     return body
 
 
+@package_snapshot
+@package_document
 def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
     body = _load_package_document(config_dir, name, default)
     if name == "setting.yaml" and isinstance(body, dict):
-        body.pop("shared_result_labels", None)
+        manifest = _load_package_document(config_dir, "manifest.yaml", {})
+        declared = yaml_sources(manifest, config_dir)
+        included_defaults: dict[str, Any] = {}
+        includes = body.pop("includes", [])
+        if not isinstance(includes, list):
+            raise ContentError("setting.yaml includes must be a list")
+        for source in includes:
+            fragment = _read_fragment(config_dir, str(source), declared)
+            values = fragment.get("shared_result_labels", {})
+            if not isinstance(values, dict):
+                raise ContentError(f"{source}: shared_result_labels must be a mapping")
+            included_defaults.update(values)
+        values = body.pop("shared_result_labels", {})
+        if not isinstance(values, dict):
+            raise ContentError("setting.yaml shared_result_labels must be a mapping")
+        included_defaults.update(values)
+        ui = body.get("ui")
+        if included_defaults and isinstance(ui, dict):
+            for field in ("result_labels", "resident_actions"):
+                overrides = ui.get(field, {})
+                if not isinstance(overrides, dict):
+                    raise ContentError(f"setting.yaml ui.{field} must be a mapping")
+                ui[field] = {**included_defaults, **overrides}
     if name in {"locations.yaml", "rules.yaml", "world_state.yaml"} and isinstance(body, dict):
         locations = body if name == "locations.yaml" else _load_package_document(config_dir, "locations.yaml", {})
         if isinstance(locations, dict):
@@ -544,6 +625,21 @@ def load_yaml(config_dir: Path, name: str, default: Any) -> Any:
                 agent.setdefault("routine_bt_id", defaults["routine_bt_id"])
             if grants:
                 agent["initial_bt_ids"] = list(dict.fromkeys([*agent.get("initial_bt_ids", []), *grants]))
+    if isinstance(body, dict) and name in {"agents.yaml", "rules.yaml", "world_state.yaml"}:
+        people = package_people(config_dir, "people.yaml")
+        try:
+            if name == "agents.yaml":
+                apply_positions(body, people)
+            elif name == "rules.yaml":
+                apply_position_routines(body, people)
+            elif defaults := people.defaults():
+                props = body.setdefault("world_state", {}).setdefault("properties", {})
+                for key, value in defaults.items():
+                    if key in props:
+                        raise ValueError(f"duplicate contract initial state {key}")
+                    props[key] = value
+        except ValueError as exc:
+            raise ContentError(f"{name}: {exc}") from exc
     return body
 
 
@@ -556,6 +652,14 @@ def _expand_resource_fields(body: dict, name: str, resource: dict) -> None:
     if name == "locations.yaml":
         resource.pop("project", None)
         resource.pop("limits", None)
+        if "initial" in resource:
+            initial = resource.pop("initial")
+            state = resource.setdefault("initial_state", {})
+            if not isinstance(state, dict) or state.keys() - {"location_id", "quantity", "amount"}:
+                raise ContentError(f"resource {ref}: initial cannot replace an existing state mapping")
+            if "quantity" in state or "amount" in state:
+                raise ContentError(f"resource {ref}: initial and initial_state quantity are both declared")
+            state["quantity"] = initial
         if "at" in resource:
             at = resource.pop("at")
             state = resource.setdefault("initial_state", {})
@@ -572,7 +676,7 @@ def _expand_resource_fields(body: dict, name: str, resource: dict) -> None:
         state = resource.get("initial_state", {})
         if not isinstance(state, dict):
             raise ContentError(f"resource {ref}: initial_state must be a mapping")
-        amount = resource.get("amount", state.get("quantity", state.get("amount")))
+        amount = resource.get("amount", resource.get("initial", state.get("quantity", state.get("amount"))))
         if type(amount) not in (int, float):
             raise ContentError(f"resource {ref}: project requires an initial numeric amount")
         world_state = body.setdefault("world_state", {})
@@ -589,7 +693,7 @@ def _declare_resource_field(fields: dict, ref: str, value: Any, field: str) -> N
 
 
 def package_offer_sources(config_dir: Path) -> dict:
-    filename = next((name for name in ("intents.yaml", "offers.yaml") if (config_dir / name).is_file()), None)
+    filename = next((name for name in ("intents.yaml", "offers.yaml") if load_yaml(config_dir, name, {})), None)
     if not filename:
         return {}
     sources = load_yaml(config_dir, filename, {})
@@ -614,9 +718,24 @@ def _inherit_binding_conditions(item: dict, actions: dict) -> dict:
 
 
 def _package_behavior_definitions(
-    config_dir: Path, action_rows: list[dict[str, Any]], errors: list[str] | None = None, *, raw: bool = False, legacy_only: bool = False,
+    config_dir: Path, action_rows: list[dict[str, Any]], errors: list[str] | None = None, *,
+    raw: bool = False, legacy_only: bool = False,
 ) -> list[dict[str, Any]]:
-    issues = errors if errors is not None else []
+    definitions, issues, legacy_count = _compile_package_behaviors(config_dir, "behaviors", action_rows, legacy_only)
+    if errors is None and issues:
+        raise ValueError("; ".join(issues))
+    if errors is not None:
+        errors.extend(issues)
+    if raw or legacy_only:
+        return definitions
+    plans = [row for row in definitions[legacy_count:] if row.get("template_only")]
+    offers = [row for row in definitions[legacy_count:] if "bt" in row]
+    return [*definitions[:legacy_count], *BehaviorCatalog(plans, offers).values()]
+
+
+@package_document
+def _compile_package_behaviors(config_dir: Path, _name: str, action_rows: list[dict[str, Any]], legacy_only: bool):
+    issues: list[str] = []
     actions = {row["id"]: row for row in action_rows if isinstance(row, dict) and row.get("id")}
     result = []
     for filename in ("core_behavior_trees.yaml", "behavior_trees.yaml"):
@@ -656,16 +775,15 @@ def _package_behavior_definitions(
                 result.append(_inherit_binding_conditions(item, actions) if isinstance(item, dict) else item)
             except (ValueError, KeyError, TypeError, AttributeError) as error:
                 issues.append(f"{filename} behavior {item.get('id')}: {error}")
+    legacy_count = len(result)
     if not legacy_only and (sources := package_offer_sources(config_dir)):
         try:
             locations = {item["id"] for item in load_yaml(config_dir, "locations.yaml", {}).get("locations", [])}
             plans, offers = compile_offers(sources, sources["bt_templates"], action_rows, locations)
-            result.extend([*plans, *offers] if raw else BehaviorCatalog(plans, offers).values())
+            result.extend([*plans, *offers])
         except (TypeError, KeyError, AttributeError, ValueError) as exc:
             issues.append(f"semantic offers: {exc}")
-    if errors is None and issues:
-        raise ValueError("; ".join(issues))
-    return result
+    return result, issues, legacy_count
 
 
 def _ids(values: list[dict[str, Any]], label: str, errors: list[str]) -> set[str]:
@@ -825,6 +943,7 @@ def _validate_event_wake_references(
         )
 
 
+@package_snapshot
 def validate_config(config_dir: Path) -> dict[str, Any]:
     """Validate generic package references before creating a SQLite file."""
 
@@ -844,16 +963,59 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     manifest = load_yaml(config_dir, "manifest.yaml", {})
     if not isinstance(manifest, dict):
         return {"valid": False, "errors": ["manifest.yaml must contain an object"]}
-    if not manifest.get("config_version"):
-        errors.append("manifest.config_version is required")
-    declared_files = manifest.get("files", [])
-    if declared_files and not isinstance(declared_files, list):
-        errors.append("manifest.files must be a list")
-    for name in declared_files if isinstance(declared_files, list) else []:
-        if not isinstance(name, str) or not name or Path(name).is_absolute() or ".." in Path(name).parts:
-            errors.append(f"invalid manifest file path: {name!r}")
-        elif not (config_dir / name).is_file():
-            errors.append(f"declared config file is missing: {name}")
+    version = manifest.get("format_version", 1)
+    if type(version) is not int or version not in {1, 2}:
+        return {"valid": False, "errors": ["manifest.format_version must be 1 or 2"], "manifest": manifest}
+    if not manifest.get("content_version") and not manifest.get("config_version"):
+        errors.append("manifest.content_version is required")
+    declared = manifest.get("files", [])
+    sources = manifest.get("sources", [])
+    if version >= 2:
+        if not isinstance(sources, list) or not sources:
+            errors.append("manifest.sources must list the YAML source files for format_version 2")
+        if declared and not isinstance(declared, list):
+            errors.append("manifest.files must be a list")
+        for name in declared if isinstance(declared, list) else []:
+            if isinstance(name, str) and Path(name).suffix in {".yaml", ".yml"}:
+                errors.append(f"manifest.files holds assets; declare YAML in manifest.sources: {name}")
+    elif sources:
+        errors.append("manifest.sources requires format_version 2")
+
+    paths: dict[Path, str] = {}
+    for field, values in (("files", declared), ("sources", sources)):
+        if not isinstance(values, list):
+            if field == "files":
+                errors.append("manifest.files must be a list")
+            continue
+        for entry in values:
+            if not isinstance(entry, str) or not entry or Path(entry).is_absolute() or ".." in Path(entry).parts:
+                errors.append(f"invalid manifest {field} path: {entry!r}")
+                continue
+            names = expand_source(entry, config_dir) if field == "sources" else [entry]
+            if not names:
+                errors.append(f"manifest.sources accepts YAML files only or a nonempty source directory: {entry}")
+            for name in names:
+                path = config_dir / name
+                resolved = path.resolve()
+                if not resolved.is_relative_to(config_dir) or name == "manifest.yaml":
+                    errors.append(f"invalid manifest {field} path: {name!r}")
+                elif not path.is_file():
+                    errors.append(f"declared config file is missing: {name}")
+                elif resolved in paths:
+                    errors.append(f"duplicate declaration for {name}: {paths[resolved]} and {entry}")
+                else:
+                    paths[resolved] = entry
+    if version == 2:
+        for path in sorted(config_dir.rglob("*")):
+            if path.suffix in {".yaml", ".yml"} and path != config_dir / "manifest.yaml" and path.resolve() not in paths:
+                errors.append(f"undeclared_sources: {path.relative_to(config_dir)}")
+    errors.extend(validate_layout(config_dir, manifest))
+    if errors:
+        return {"valid": False, "errors": errors, "manifest": manifest}
+    if version == 2:
+        for name in yaml_sources(manifest, config_dir):
+            read_package_yaml(config_dir / name)
+    package_assets = set(asset_files(manifest))
 
     data: dict[str, list[dict[str, Any]]] = {}
     for filename, key in CONFIG_COLLECTIONS.items():
@@ -895,6 +1057,18 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     resource_ids = _ids(resources, "resources", errors)
 
     location_ids = ids_by_key["locations"]
+    people = package_people(config_dir, "people.yaml")
+    for name, role in people.positions.items():
+        if role.location not in location_ids or set(role.members) - ids_by_key["agents"]:
+            errors.append(f"position {name}: unknown location or member")
+        if set(role.offers) - ids_by_key["behavior_trees"]:
+            errors.append(f"position {name}: unknown offer")
+    for name, cast in people.cast.items():
+        if cast not in ids_by_key["agents"]:
+            errors.append(f"cast {name}: unknown agent {cast}")
+    for name, contract in people.contracts.items():
+        if contract.escrow_resource and contract.escrow_resource not in resource_ids:
+            errors.append(f"contract {name}: unknown escrow resource {contract.escrow_resource}")
     action_ids = ids_by_key["actions"]
     behavior_ids = ids_by_key["behavior_trees"]
     agent_ids = ids_by_key["agents"]
@@ -1024,21 +1198,66 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     if not errors:
         try:
             for name in artwork_paths(setting.get("ui")):
-                if name not in declared_files:
+                if name not in package_assets:
                     errors.append(f"package artwork must be declared in manifest.files: {name}")
             if not errors:
                 errors.extend(validate_world_template(world_package_template(config_dir))["errors"])
         except ValueError as exc:
             errors.append(str(exc))
 
-    return {"valid": not errors, "errors": errors, "manifest": manifest}
+    return {
+        "valid": not errors,
+        "errors": errors,
+        "manifest": manifest,
+        "offer_semantics": offer_semantic_report(data.get("behavior_trees", [])),
+        "people": people.model_dump(exclude={"names"}, exclude_defaults=True),
+        "authoring_diagnostics": {
+            **authored_people_diagnostics(config_dir, yaml_sources(manifest, config_dir), people),
+            **offer_authoring_diagnostics(
+                data["behavior_trees"],
+                set((player_template or {}).get("initial_bt_ids", [])) | {
+                    ref for actor in data["agents"] for ref in actor.get("initial_bt_ids", []) or []
+                    if isinstance(ref, str)
+                },
+                known_entities | behavior_ids | action_ids,
+                rules.get("resident_routines") or {},
+            ),
+        } if manifest.get("layout") == "domains" and not errors else {},
+    }
 
 
 def _package_prompts(config_dir: Path) -> dict[str, Any]:
-    directory = config_dir / "prompts"
-    return {path.stem: load_yaml(directory, path.name, {}) or {} for path in sorted(directory.glob("*.yaml"))}
+    manifest = load_yaml(config_dir, "manifest.yaml", {})
+    names = (
+        manifest.get("documents", {}).keys() if manifest.get("layout") == "domains"
+        else yaml_sources(manifest, config_dir)
+    )
+    names = set(names)
+    if manifest.get("format_version", 1) == 1:
+        names.update(path.relative_to(config_dir).as_posix() for path in (config_dir / "prompts").glob("*.yaml"))
+    return {
+        Path(name).stem: load_yaml(config_dir, name, {}) or {}
+        for name in sorted(names)
+        if Path(name).parent == Path("prompts")
+    }
 
 
+def _record_package_version(store: WorldStore, root: Path, manifest: dict) -> None:
+    version = manifest.get("content_version", manifest.get("config_version", "unknown"))
+    fingerprint = source_hash(root, manifest)
+    store.repositories.metadata.set("config_version", version)
+    store.repositories.metadata.set("config_hash", fingerprint)
+    store.repositories.metadata.set("package_build", {
+        "world_id": manifest.get("world_id"),
+        "format_version": manifest.get("format_version", 1),
+        "content_version": version,
+        "source_hash": fingerprint,
+        "semantic_hash": _digest(_stable(world_package_template(root, include_artwork=False))),
+        "compiler_version": COMPILER_VERSION,
+    })
+
+
+@package_snapshot
 def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | None = None) -> Path:
     config_dir = Path(config_dir).resolve()
     validation = validate_config(config_dir)
@@ -1058,8 +1277,7 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
         with store.transaction():
             store.repositories.metadata.set("world_id", manifest.get("world_id", instance_id))
             store.repositories.metadata.set("instance_id", instance_id)
-            store.repositories.metadata.set("config_version", manifest.get("config_version", "unknown"))
-            store.repositories.metadata.set("config_hash", config_hash(config_dir, artwork))
+            _record_package_version(store, config_dir, manifest)
             store.repositories.metadata.set("world_minute", manifest.get("start_world_minute", 0))
             store.repositories.metadata.set("time_unit", manifest.get("time_unit", "minute"))
             store.repositories.metadata.set("runtime_status", "running")
@@ -1176,7 +1394,7 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                 ("recipe_def", "recipes.yaml", "recipes"),
                 ("capability_def", "capabilities.yaml", "capabilities"),
             ]:
-                definitions = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def"), raw=True) if table == "bt_def"
+                definitions = (_package_behavior_definitions(config_dir, load_yaml(config_dir, "actions.yaml", {}).get("actions", []), raw=True) if table == "bt_def"
                                else load_yaml(config_dir, filename, {}).get(key, []))
                 for definition in definitions:
                     store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in definition else table, definition["id"], definition)
@@ -1185,6 +1403,9 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
             for event in load_yaml(config_dir, "opening_events.yaml", {}).get("opening_events", []):
                 minute = int(event.get("world_minute", event.get("minute", 0)))
                 store.repositories.events.append_event(event["type"], None, minute, event.get("payload", {}))
+            people = package_people(config_dir, "people.yaml")
+            if people.positions:
+                store.repositories.metadata.set("package_positions", people.model_dump()["positions"])
             store.repositories.metadata.set("bootstrap_report", {"status": "complete", "config_dir": str(config_dir), "validation_errors": []})
         return db_path
     except Exception:
@@ -1217,7 +1438,8 @@ def write_world_package_from_template(
     if output_dir.exists() and any(output_dir.iterdir()) and not overwrite:
         raise FileExistsError(f"world package directory is not empty: {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=True)
-    files: list[str] = []
+    sources: list[str] = []
+    assets: list[str] = []
 
     def values(key: str) -> list[dict[str, Any]]:
         raw = template.get(key, [])
@@ -1241,7 +1463,7 @@ def write_world_package_from_template(
             yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
             encoding="utf-8",
         )
-        files.append(name)
+        sources.append(name)
 
     setting = {
         **dict(world.get("setting") or {}),
@@ -1260,7 +1482,7 @@ def write_world_package_from_template(
             raise ValueError(f"artwork {name} must be inside its package")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-        files.append(name)
+        assets.append(name)
     write("world_state.yaml", {"world_state": {**dict(world.get("initial_state") or {}), "properties": dict(world.get("properties") or {})}})
     write("locations.yaml", {"locations": collections["locations"], "resources": values("resources")})
     write("objects.yaml", {"objects": collections["objects"]})
@@ -1291,16 +1513,24 @@ def write_world_package_from_template(
         for name, payload in prompts.items():
             path = f"prompts/{name}.yaml"
             (output_dir / path).write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding="utf-8")
-            files.append(path)
+            sources.append(path)
+    package = {
+        key: value for key, value in (world.get("package") or {}).items()
+        if key not in {"format_version", "content_version", "config_version", "world_id", "name", "time_unit",
+                       "start_world_minute", "random_seed", "files", "sources", "content", "layout", "documents"}
+    }
     manifest = {
-        **dict(world.get("package") or {}),
+        **package,
+        "format_version": 2,
+        "content_version": str(template.get("template_version", "template-1")),
         "config_version": str(template.get("template_version", "template-1")),
         "world_id": str(world.get("id")),
         "name": str(world.get("title") or world.get("id")),
         "time_unit": str(world.get("time_unit", "minute")),
         "start_world_minute": int(world.get("start_world_minute", 0)),
         "random_seed": world.get("random_seed"),
-        "files": sorted(set(files)),
+        "sources": sorted(set(sources)),
+        **({"files": sorted(set(assets))} if assets else {}),
     }
     (output_dir / "manifest.yaml").write_text(
         yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
@@ -1350,6 +1580,7 @@ def _rule_key(rule: Any) -> str:
     return str(rule.get("id") or rule.get("name") or "") if isinstance(rule, dict) else ""
 
 
+@package_snapshot
 def upgrade_instance(
     config_dir: Path, db_path: Path, *, preserve_controllers: bool = False,
 ) -> dict[str, Any]:
@@ -1406,7 +1637,7 @@ def upgrade_instance(
         artwork = read_package_artwork(config_dir, authored_setting.get("ui"))
         instance_setting, artwork_blobs = resolved_setting_artwork(authored_setting, artwork)
         next_setting.update(instance_setting)
-        fingerprint = config_hash(config_dir, artwork)
+        fingerprint = source_hash(config_dir, manifest)
         next_evolution = normalize_evolution_config(load_yaml(config_dir, "evolution.yaml", {"roles": {}}) or {"roles": {}})
         configured_attributes = load_yaml(config_dir, "attributes.yaml", {}).get("attributes", [])
         attribute_labels = {
@@ -1461,14 +1692,16 @@ def upgrade_instance(
                 schedule = next_evolution.get("evolution", next_evolution).get("schedule", {})
                 for task_type, key in (("god_local", "god_local_minutes"), ("god_structural", "god_structural_minutes")):
                     store.repositories.evolution.sync_recurring_task(task_type, "god", None, task_type, minute, int(schedule.get(key, 0)))
+            next_actions = load_yaml(config_dir, "actions.yaml", {}).get("actions", [])
+            preserve_in_transit_terms(store, next_actions)
             authored_behavior_ids: set[str] = set()
             for filename, key, table in (
                 ("recipes.yaml", "recipes", "recipe_def"),
                 ("actions.yaml", "actions", "action_def"),
                 ("behavior_trees.yaml", "behavior_trees", "bt_def"),
             ):
-                items = (_package_behavior_definitions(config_dir, store.repositories.entities.get_definitions("action_def"), raw=True) if table == "bt_def"
-                         else load_yaml(config_dir, filename, {}).get(key, []))
+                items = (_package_behavior_definitions(config_dir, load_yaml(config_dir, "actions.yaml", {}).get("actions", []), raw=True) if table == "bt_def"
+                         else next_actions if table == "action_def" else load_yaml(config_dir, filename, {}).get(key, []))
                 for item in items:
                     if isinstance(item, dict) and item.get("id"):
                         store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in item else table, str(item["id"]), item)
@@ -1485,6 +1718,14 @@ def upgrade_instance(
             controller_keys = ("bt_priority", "routine_bt_id") if preserve_controllers else (
                 "controller", "controller_fallback", "bt_priority", "routine_bt_id",
             )
+            people = package_people(config_dir, "people.yaml")
+            previous_roles = store.repositories.metadata.get("package_positions")
+            current_roles = people.model_dump()["positions"]
+            if not isinstance(previous_roles, dict):
+                previous_roles = {
+                    key: {**role, "members": [role["legacy_member"]]}
+                    for key, role in current_roles.items() if role["legacy_member"]
+                }
             for item in configured_agents:
                 if not isinstance(item, dict) or not item.get("id"):
                     continue
@@ -1500,12 +1741,25 @@ def upgrade_instance(
                     if previous_routine not in authored_behavior_ids:
                         retired_routine_ids.add(previous_routine)
                     current = [value for value in current if value != previous_routine]
-                additions = [str(value) for value in (item.get("initial_bt_ids") or []) if str(value) not in current]
+                configured_grants = item.get("initial_bt_ids") or []
+                former_roles = [role for role in previous_roles.values() if agent_id in role["members"]]
+                revoked = {offer for role in former_roles for offer in role["offers"]} - set(configured_grants)
+                current = [offer for offer in current if offer not in revoked]
+                additions = [str(value) for value in configured_grants if str(value) not in current]
+                capabilities = dict(existing_agent.get("capabilities") or {})
+                configured_capabilities = item.get("capabilities") or {}
+                obsolete = {cap for role in former_roles for cap in role["capabilities"]} - set(configured_capabilities)
+                for capability in obsolete:
+                    capabilities.pop(capability, None)
+                for capability in people.capabilities_for(agent_id):
+                    capabilities.setdefault(capability, configured_capabilities[capability])
                 controller_config = {
                     key: item[key] for key in controller_keys
                     if key in item and item[key] != existing_agent.get(key)
                 }
-                if additions or controller_config:
+                if additions or revoked or controller_config or capabilities != (existing_agent.get("capabilities") or {}):
+                    if capabilities or "capabilities" in existing_agent:
+                        existing_agent["capabilities"] = capabilities
                     existing_agent["initial_bt_ids"] = [*current, *additions]
                     existing_agent.update(controller_config)
                     store.repositories.entities.put_agent(
@@ -1521,6 +1775,8 @@ def upgrade_instance(
             if next_evolution is not None:
                 for agent in store.repositories.entities.list_agents():
                     store.repositories.evolution.sync_resident_cadence(agent, minute, schedule)
+            if previous_roles or current_roles:
+                store.repositories.metadata.set("package_positions", current_roles)
             counts["agents_updated"] = agents_updated
             player_template = load_yaml(config_dir, "player_template.yaml", {})
             if player_template:
@@ -1545,8 +1801,7 @@ def upgrade_instance(
                     )
                     players_updated += 1
             counts["players_updated"] = players_updated
-            store.repositories.metadata.set("config_hash", fingerprint)
-            store.repositories.metadata.set("config_version", manifest.get("config_version", "unknown"))
+            _record_package_version(store, config_dir, manifest)
         return {"status": "ok", "db_path": str(db_path), "config_hash": fingerprint, **counts}
     finally:
         store.close()

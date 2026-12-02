@@ -43,6 +43,7 @@ class DecisionFrame:
     available: list[dict[str, Any]] = field(default_factory=list)
     blocked: list[dict[str, Any]] = field(default_factory=list)
     diagnostics: list[dict[str, Any]] = field(default_factory=list)
+    behavior_history: dict[str, dict] | None = None
 
 
 @dataclass
@@ -54,6 +55,9 @@ class Simulation:
     steps: list[str] = field(default_factory=list)
     costs: list[str] = field(default_factory=list)
     impacts: list[str] = field(default_factory=list)
+    project_business: bool = False
+    business_steps: list[str] = field(default_factory=list)
+    business_terms: list[str] = field(default_factory=list)
     successes: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     unavailable: bool = False

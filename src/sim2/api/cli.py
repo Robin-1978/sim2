@@ -13,6 +13,7 @@ from typing import Any, Callable
 import yaml
 
 from ..agents.engine import AgentEngine
+from ..bootstrap.package import compile_plan
 from ..bootstrap.service import create_instance, describe_config, validate_config, world_template_schema, write_world_package_from_template
 from ..llm.gateway import LLMRouter
 from ..persistence.compaction import compact_save
@@ -103,6 +104,15 @@ def _add_world_package_commands(sub: argparse._SubParsersAction[argparse.Argumen
 
     describe_world = sub.add_parser("describe-world", help="show a world package inventory and validation result")
     describe_world.add_argument("--config", type=Path, required=True)
+
+    world = sub.add_parser("world", help="inspect and convert world packages")
+    commands = world.add_subparsers(dest="world_command", required=True)
+    plan = commands.add_parser("plan", help="compare two world packages")
+    plan.add_argument("before", type=Path)
+    plan.add_argument("after", type=Path)
+    convert = commands.add_parser("convert", help="convert a format 1 source package into format 2")
+    convert.add_argument("source", type=Path)
+    convert.add_argument("destination", type=Path)
 
     sub.add_parser("world-schema", help="print the machine-readable WorldBuilder template schema")
 
@@ -277,6 +287,22 @@ def _run_describe_world(args: argparse.Namespace) -> None:
     report = describe_config(args.config)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not report["valid"]:
+        raise SystemExit(1)
+
+
+def _run_world(args: argparse.Namespace) -> None:
+    if args.world_command == "plan":
+        result = compile_plan(args.before, args.after)
+    else:
+        from ..bootstrap.package import convert_legacy_package
+
+        try:
+            target = convert_legacy_package(args.source, args.destination)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        result = {"status": "converted", "path": str(target)}
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result["status"] == "invalid":
         raise SystemExit(1)
 
 
@@ -536,6 +562,7 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "validate-world": _run_validate_world,
     "describe-world": _run_describe_world,
     "world-schema": _run_world_schema,
+    "world": _run_world,
     "artwork": _run_artwork,
     "build-world": _run_build_world,
     "decide": _run_decide,

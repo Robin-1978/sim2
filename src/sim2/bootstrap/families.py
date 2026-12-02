@@ -85,17 +85,20 @@ def bind_row(value: Any, arguments: dict) -> Any:
         return _SLOT.sub(scalar, value)
     if isinstance(value, dict):
         result = {}
+        merged: set[str] = set()
         if "merge" in value:
             key = value["merge"]
             mapping = arguments.get(key) if isinstance(key, str) else None
             if not isinstance(mapping, dict):
                 raise ValueError("merge requires a named mapping parameter")
-            result.update(deepcopy(mapping))
+            for field, item in mapping.items():
+                result[field] = bind_row(item, arguments)
+                merged.add(field)
         for key, item in value.items():
             if key == "merge":
                 continue
             field = bind_row(key, arguments)
-            if not isinstance(field, str) or field in result:
+            if not isinstance(field, str) or (field in result and field not in merged):
                 raise ValueError(f"invalid or duplicate field {field!r}")
             result[field] = bind_row(item, arguments)
         return result

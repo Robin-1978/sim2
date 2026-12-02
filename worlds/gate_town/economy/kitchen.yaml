@@ -1,0 +1,579 @@
+kitchen:
+  # 河滩炊坊的开张、雇工、备餐和委托。
+  offers:
+  - id: deliver_kitchen_relief
+    label: 把炊坊的应急饭送到水庭
+    goals: [food, trade]
+    version: 1
+    summary: 公仓见底、镇账和合作社都凑不出一份饭款时，荀莲可从店里留足周转后的现饭中带四份去水庭。满仓就把饭带回炊坊。
+    entry_conditions: [actor.alive and actor.state.profession == 'cook', '(actor.inventory.parcel_relief_meals >= 4 and (world.public_food <=
+        20 or world.kitchen_meals <= 20)) or (actor.inventory.parcel_relief_meals == 0 and world.town_charter != 1 and world.public_food <= 1
+        and world.relief_slot == 1 and world.kitchen_meals >= 12 and world.kitchen_cash >= 330 and world.relief_cash + max(0, world.public_cash
+        - world.relief_town_float) < world.meal_price and world.relief_cash + max(0, world.coop_cash - world.relief_coop_float - max(0, world.floor_water
+        - world.water_stock) * world.water_price) < world.meal_price)']
+    bt: common.choose_route
+    args:
+      branches:
+      - when: actor.inventory.parcel_relief_meals >= 4 and world.public_food <= 20
+        destination: water_court
+        operations:
+        - action: freight_receive
+          params: {kind: relief_meals}
+      - when: actor.inventory.parcel_relief_meals >= 4 and world.public_food > 20
+        destination: river_kitchen
+        operations:
+        - action: freight_return
+          params: {kind: relief_meals}
+      - when: actor.inventory.parcel_relief_meals == 0
+        destination: river_kitchen
+        operations:
+        - action: freight_load
+          params: {kind: relief_meals}
+  tables:
+  - extends: travel_intents
+    rows:
+      accept_promotion:
+        label: 接受正式管事推举
+        action: record_decision
+        at: river_kitchen
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 同意接下正式管事席位
+          result: accept_promotion
+          minutes: 5
+          requires: [actor.state.location_id == 'river_kitchen', actor.state.profession == 'cook', world.cook_promotion == 1]
+          reserve: {}
+          effects:
+          - {type: resident_controller_set, controller: llm}
+          - {type: world_property_set, property: cook_promotion, value: 2}
+          - type: public_event
+            event: town.resident_promoted
+            summary: 荀莲接受了正式管事席位，保留了原来的工作关系和床位。
+            data: {resident: cook_xunlian, location_id: river_kitchen}
+      cancel_commission:
+        label: 撤回未开工的炊坊委托
+        action: refund_order
+        at: river_kitchen
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 撤回尚未开工的委托并退回材料
+          result: cancel_commission
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.commission_food == 0, world.commission_batches
+              == 2, world.work_escrow >= 200, world.farm_manager_escrow >= 50, world.farm_buyer_escrow >= 560, world.coop_cash >= 220, world.kitchen_grain
+              <= 14, world.kitchen_fuel <= 12, world.kitchen_water <= 14]
+          reserve: {commission_batches: 2, commission_grain: 4, commission_fuel: 2, commission_water: 4, work_escrow: 200, farm_manager_escrow: 50,
+            farm_buyer_escrow: 560, coop_cash: 220}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 470}
+          - {type: world_resource_delta, resource_id: public_cash, delta: 560}
+          - {type: world_resource_delta, resource_id: kitchen_grain, delta: 4}
+          - {type: world_resource_delta, resource_id: kitchen_fuel, delta: 2}
+          - {type: world_resource_delta, resource_id: kitchen_water, delta: 4}
+          - {type: world_property_set, property: farm_managed, value: 0}
+          - type: public_event
+            event: town.commission_cancelled
+            summary: 两炉还未开工，预付、已留的班费和可退材料全部退回。
+            data: {location_id: river_kitchen}
+          minutes: 4
+      cancel_commission_small:
+        label: 撤回尚未开工的一炉委托
+        action: refund_order
+        at: river_kitchen
+        goals: [trade]
+        details: {summary: 收回 235 分店账和原材料，水庭取回全部 280 分。已开工的班由荀莲交割。, cooldown_minutes: 0}
+        terms:
+          description: 撤回尚未开工的一炉委托
+          result: cancel_commission_small
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.commission_food == 0, world.commission_batches
+              == 1, world.work_escrow == 100, world.farm_manager_escrow == 25, world.farm_buyer_escrow == 280, world.coop_cash >= 110, world.kitchen_grain
+              <= 16, world.kitchen_fuel <= 13, world.kitchen_water <= 16]
+          reserve: {commission_batches: 1, commission_grain: 2, commission_fuel: 1, commission_water: 2, work_escrow: 100, farm_manager_escrow: 25,
+            farm_buyer_escrow: 280, coop_cash: 110}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 235}
+          - {type: world_resource_delta, resource_id: public_cash, delta: 280}
+          - {type: world_resource_delta, resource_id: kitchen_grain, delta: 2}
+          - {type: world_resource_delta, resource_id: kitchen_fuel, delta: 1}
+          - {type: world_resource_delta, resource_id: kitchen_water, delta: 2}
+          - {type: world_property_set, property: farm_managed, value: 0}
+          - type: public_event
+            event: town.commission_cancelled
+            summary: 一炉委托尚未开工，水庭的预付、店账和原材料已经退回。
+            data: {holding: farm, location_id: river_kitchen}
+          interrupt_if: world.kitchen_grain > 16 or world.kitchen_fuel > 13 or world.kitchen_water > 16
+          minutes: 4
+      carry_commission_food:
+        label: 把做好的一炉饭装箱送水庭
+        action: freight_receive
+        at: river_kitchen
+        goals: [trade]
+        details:
+          cooldown_minutes: 0
+          summary: 把一炉八份委托饭装箱送到水庭公仓；委托方已预付 280 分，验收后结清。
+          purpose: 完成水庭的委托饭订单；送错或超量会被拒收。
+          success_results: [委托饭已入仓，委托款已结清]
+          failure_results: [委托饭未入仓，委托款未结清]
+        terms:
+          description: 装八份委托饭送水庭
+          result: carry_commission_food
+          minutes: 4
+          requires: [actor.state.location_id == 'river_kitchen', actor.state.profession == 'cook', world.commission_food >= 8, world.public_food
+              <= 16, world.farm_buyer_escrow >= 280, actor.inventory.commission_parcel == 0]
+          reserve: {commission_food: 8}
+          effects:
+          - {type: inventory_add, item: commission_parcel, quantity: 8}
+      change_supper_supplier:
+        label: 何风换到河滩买现饭
+        action: procure_stock
+        at: river_kitchen
+        goals: [trade]
+        terms:
+          description: 何风换到河滩买现饭
+          result: change_supper_supplier
+          minutes: 5
+          requires: [actor.state.location_id == 'river_kitchen', actor.can_inn_supply_duty, contract.inn_supply.enrolled == 1, contract.inn_supply.misses >= 2,
+            world.hefeng_deposit == 0, world.inn_food <= 4, world.kitchen_meals >= 2, world.inn_cash >= 70]
+          reserve: {inn_cash: 70, kitchen_meals: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: kitchen_cash, delta: 70}
+          - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+          - {type: world_property_set, property: contract.inn_supply.misses, value: 0}
+          - {type: world_property_set, property: contract.inn_supply.last_supplier, value: river}
+          - type: public_event
+            event: town.supplier_changed
+            summary: 何风改从河滩拿走两份现饭，七十分付给了炊坊。
+            data: {location_id: river_kitchen, paid: 70}
+          interrupt_if: world.inn_food > 4
+      claim_prepaid_meal:
+        label: 领首炉饭
+        action: settle_order
+        at: river_kitchen
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 领已经预付的首炉饭
+          result: claim_prepaid_meal
+          minutes: 3
+          requires: [actor.state.location_id == 'river_kitchen', actor.inventory.meal_ticket >= 1, world.opening_meals >= 1]
+          reserve: {meal_ticket: 1, opening_meals: 1}
+          effects:
+          - {type: inventory_add, item: meal, quantity: 1}
+      close_commission:
+        label: 结束已全数验收的代管班
+        action: settle_order
+        at: river_kitchen
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 核对两炉都已验收并领取管事费
+          result: close_commission
+          requires: [actor.state.location_id == 'river_kitchen', world.farm_buyer_escrow == 0, world.commission_batches == 0, world.commission_food
+              == 0, actor.state.profession == 'cook', world.farm_manager_escrow >= 50]
+          reserve: {farm_manager_escrow: 50}
+          effects:
+          - {type: inventory_add, item: coin, quantity: 50}
+          - {type: world_property_delta, property: manager_cost, delta: 50}
+          - {type: world_property_delta, property: manager_shifts, delta: 1}
+          - {type: world_property_delta, property: food_season, delta: 1}
+          - type: public_event
+            event: town.management_settled
+            summary: 两炉均已交付。两位班次工资各已结一百，管事领五十，产业账净入九十。
+            data: {units: 16, paid: 560, wage: 50, profit: 90, location_id: river_kitchen}
+          minutes: 4
+      close_commission_small:
+        label: 一炉饭验收后领取 25 分管事费
+        action: settle_order
+        at: river_kitchen
+        goals: [trade]
+        details: {summary: 公仓已录八份实物，产业账实收 280 分并扣过 235 分，净回 45 分。, cooldown_minutes: 0}
+        terms:
+          description: 一炉饭验收后领取 25 分管事费
+          result: close_commission_small
+          requires: [actor.state.location_id == 'river_kitchen', world.farm_buyer_escrow == 0, world.commission_batches == 0, world.commission_food
+              == 0, actor.can_kitchen_cook, world.farm_manager_escrow == 25, actor.inventory.commission_parcel == 0]
+          reserve: {farm_manager_escrow: 25}
+          effects:
+          - {type: inventory_add, item: coin, quantity: 25}
+          - {type: world_property_delta, property: manager_cost, delta: 25}
+          - {type: world_property_delta, property: manager_shifts, delta: 1}
+          - {type: world_property_delta, property: food_season, delta: 1}
+          - type: public_event
+            event: town.management_settled
+            summary: 荀莲送完一炉公仓饭，交货收二百八十分。材料、厨工和管事费共二百三十五分。
+            data: {units: 8, paid: 280, wage: 25, profit: 45, holding: farm, location_id: river_kitchen}
+          minutes: 4
+      cook_commission:
+        label: 按已锁款的工班做八份饭
+        action: produce_to_order
+        at: river_kitchen
+        goals: [work]
+        details: {cooldown_minutes: 25}
+        terms:
+          description: 按已锁款的工班做八份饭
+          result: cook_commission
+          minutes: 30
+          requires: [actor.state.location_id == 'river_kitchen', actor.state.stamina >= 45, actor.need.hydration >= 40, actor.need.satiety >=
+              40, context.day_phase != 'night', (actor.state.profession == 'cook' or actor.state.profession == 'server'), world.work_escrow >=
+              100, world.commission_batches >= 1, world.commission_grain >= 2, world.commission_fuel >= 1, world.commission_water >= 2, world.commission_food
+              <= 8]
+          reserve: {work_escrow: 100, commission_batches: 1, commission_grain: 2, commission_fuel: 1, commission_water: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: commission_food, delta: 8}
+          - {type: inventory_add, item: coin, quantity: 100}
+          - {type: attribute_delta, attribute: stamina, delta: -14}
+          - {type: attribute_delta, attribute: skill, delta: 1}
+          interrupt_if: (world.commission_food > 8)
+      cook_shift:
+        label: 替炊坊做八份饭
+        action: work_shift
+        at: river_kitchen
+        goals: [work]
+        details: {cooldown_minutes: 25}
+      cook_upgraded_shift:
+        label: 在改过的灶上做十份饭
+        action: work_shift
+        at: river_kitchen
+        goals: [work]
+        details: {cooldown_minutes: 25}
+      deliver_commission:
+        label: 分批验收并付款
+        action: settle_order
+        at: water_court
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 水庭验收八份并支付一炉的款
+          result: deliver_commission
+          minutes: 6
+          requires: [actor.state.location_id == 'water_court', actor.state.profession == 'cook', actor.inventory.commission_parcel >= 8, world.public_food
+              <= 16, world.farm_buyer_escrow >= 280]
+          reserve: {commission_parcel: 8, farm_buyer_escrow: 280}
+          effects:
+          - {type: world_resource_delta, resource_id: public_food, delta: 8}
+          - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 280}
+          - {type: world_property_delta, property: farm_gross, delta: 280}
+          - type: public_event
+            event: town.commission_lot_delivered
+            summary: 水庭验收八份实物饭，为已经交来的部分结款二百八十分。
+            data: {units: 8, paid: 280, location_id: water_court}
+          interrupt_if: (world.public_food > 16)
+      fund_farm_small:
+        label: 给炊坊留一炉周转金 · 235 分
+        action: deposit_account
+        at: river_kitchen
+        kind: farm_shift
+        goals: [trade]
+        details: {summary: 材料 110、厨工 100、管事 25。水庭签单后锁 280 分，交八份实物才结清。, cooldown_minutes: 0}
+        terms:
+          result: fund_farm_small
+          requires: [actor.role == 'player', world.farm_open == 1, actor.inventory.coin >= 235, actor.state.location_id == 'river_kitchen']
+          reserve: {coin: 235}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 235}
+      hire_manager:
+        label: 委托荀莲代管炊坊
+        action: manage_contract
+        at: river_kitchen
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 委托荀莲代管炊坊
+          result: hire_manager
+          requires: [actor.role == 'player', actor.state.location_id == 'river_kitchen', world.farm_open == 1, world.farm_managed == 0, world.holding_farm_cash
+              >= 235]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: farm_managed, value: 1}
+          - type: public_event
+            event: town.delegation
+            summary: 炊坊的委托范围已公布，当班负责人可以按账上余额决定是否接单。
+            data: {target_id: cook_xunlian, active: true, location_id: river_kitchen}
+          minutes: 4
+      lease_stove:
+        label: 租河滩炉位 · 80 分
+        action: manage_contract
+        at: river_kitchen
+        goals: [building]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 租下河滩的一口灶 · 80 分
+          result: lease_stove
+          minutes: 4
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.farm_open == 0, world.stove_slot >= 1, actor.inventory.coin
+              >= 80]
+          reserve: {coin: 80, stove_slot: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: kitchen_cash, delta: 80}
+          - {type: world_property_set, property: farm_open, value: 1}
+          - type: public_event
+            event: town.holding_opened
+            summary: 河滩的第二口灶换了东家，炉位租约已生效。
+            data: {holding: farm, location_id: river_kitchen}
+      manage_food:
+        label: 代管接单并落实两炉的资金
+        action: manage_contract
+        at: river_kitchen
+        goals: [work, trade]
+        details: {summary: 以已有的六百六十分公共预算接单，锁下十六份的货款。每炉完工先给厨工结薪。, cooldown_minutes: 60}
+        terms:
+          description: 接受水庭委托，锁两炉的料、班工和货款
+          result: manage_food
+          requires: [actor.state.location_id == 'river_kitchen', actor.can_kitchen_cook, world.farm_managed == 1, world.farm_buyer_escrow
+              == 0, world.farm_manager_escrow == 0, world.commission_batches == 0, world.commission_food == 0, actor.need.hydration >= 40, actor.need.satiety
+              >= 40, actor.state.stamina >= 45, context.day_phase != 'night', world.holding_farm_cash >= 470, world.public_cash >= 660, world.public_food
+              <= 8, world.kitchen_grain >= 4, world.kitchen_fuel >= 2, world.kitchen_water >= 4]
+          reserve: {holding_farm_cash: 470, public_cash: 560, kitchen_grain: 4, kitchen_fuel: 2, kitchen_water: 4}
+          effects:
+          - {type: world_resource_delta, resource_id: coop_cash, delta: 220}
+          - {type: world_resource_delta, resource_id: work_escrow, delta: 200}
+          - {type: world_resource_delta, resource_id: farm_manager_escrow, delta: 50}
+          - {type: world_resource_delta, resource_id: farm_buyer_escrow, delta: 560}
+          - {type: world_resource_delta, resource_id: commission_grain, delta: 4}
+          - {type: world_resource_delta, resource_id: commission_fuel, delta: 2}
+          - {type: world_resource_delta, resource_id: commission_water, delta: 4}
+          - {type: world_resource_delta, resource_id: commission_batches, delta: 2}
+          - type: public_event
+            event: town.commission_signed
+            summary: 水庭实际锁下两炉饭的钱，工钱与材料已经预留。
+            data: {units: 16, paid: 560, location_id: river_kitchen}
+          minutes: 7
+      manage_food_small:
+        label: 荀莲锁下一炉公仓饭
+        action: manage_contract
+        at: river_kitchen
+        goals: [trade]
+        details: {summary: 公仓为八份饭锁 280 分，炊坊支出 235 分。由有食水和体力的管事接班。, cooldown_minutes: 30}
+        terms:
+          description: 荀莲锁下一炉公仓饭
+          result: manage_food_small
+          requires: [actor.state.location_id == 'river_kitchen', actor.can_kitchen_cook, world.farm_managed == 1, world.farm_buyer_escrow
+              == 0, world.farm_manager_escrow == 0, world.commission_batches == 0, world.commission_food == 0, actor.need.hydration >= 40, actor.need.satiety
+              >= 40, actor.state.stamina >= 45, context.day_phase != 'night', world.holding_farm_cash >= 235, world.public_cash >= 380, world.public_food
+              <= 12, world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water >= 2]
+          reserve: {holding_farm_cash: 235, public_cash: 280, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
+          - {type: world_resource_delta, resource_id: work_escrow, delta: 100}
+          - {type: world_resource_delta, resource_id: farm_manager_escrow, delta: 25}
+          - {type: world_resource_delta, resource_id: farm_buyer_escrow, delta: 280}
+          - {type: world_resource_delta, resource_id: commission_grain, delta: 2}
+          - {type: world_resource_delta, resource_id: commission_fuel, delta: 1}
+          - {type: world_resource_delta, resource_id: commission_water, delta: 2}
+          - {type: world_resource_delta, resource_id: commission_batches, delta: 1}
+          - type: public_event
+            event: town.commission_signed
+            summary: 荀莲核对了公仓缺口，替东家锁下一炉八份饭和真实工钱。
+            data: {units: 8, paid: 280, cost: 235, holding: farm, location_id: river_kitchen}
+          interrupt_if: world.public_food > 16
+          minutes: 7
+      pause_manager:
+        label: 暂停炊坊接新单
+        action: manage_contract
+        at: river_kitchen
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 暂停炊坊接新单
+          result: pause_manager
+          requires: [actor.role == 'player', actor.state.location_id == 'river_kitchen', world.farm_open == 1, world.farm_managed == 1]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: farm_managed, value: 0}
+          - type: public_event
+            event: town.delegation
+            summary: 炊坊的委托范围已公布，当班负责人可以按账上余额决定是否接单。
+            data: {target_id: cook_xunlian, active: false, location_id: river_kitchen}
+          minutes: 4
+      promote_cook:
+        label: 请荀莲做正式管事
+        action: manage_contract
+        at: river_kitchen
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 让荀莲接下独立管事资格
+          result: promote_cook
+          minutes: 5
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.manager_shifts >= 3, world.charter_stage == 2,
+            world.cook_promotion == 0]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: cook_promotion, value: 1}
+          - type: public_event
+            event: town.promotion_offered
+            summary: 炊坊给荀莲一份可自愿接受的管事席位。
+            data: {target_id: cook_xunlian, location_id: river_kitchen}
+      refund_meal:
+        label: 把预付款退回自己的钱袋
+        action: refund_order
+        at: river_kitchen
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 退回未开炉的饭款
+          result: refund_meal
+          minutes: 2
+          requires: [actor.state.location_id == 'river_kitchen', actor.inventory.meal_ticket >= 1, world.opening_expired == 1, world.opening_meal_funds
+              >= 35]
+          reserve: {meal_ticket: 1, opening_meal_funds: 35}
+          effects:
+          - {type: inventory_add, item: coin, quantity: 35}
+      serve_first:
+        label: 把首批六份温饭交给邻居
+        action: settle_order
+        at: river_kitchen
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 给六位预购邻居交饭 · 收 210 分
+          result: serve_first
+          minutes: 4
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.first_food == 0, world.opening_meal_funds >= 210,
+            actor.inventory.meal >= 6]
+          reserve: {opening_meal_funds: 210, meal: 6}
+          effects:
+          - {type: world_resource_delta, resource_id: opening_meals, delta: 6}
+          - {type: inventory_add, item: coin, quantity: 210}
+          - {type: world_property_set, property: first_food, value: 1}
+          - {type: world_property_delta, property: food_season, delta: 1}
+          - {type: world_property_delta, property: farm_gross, delta: 210}
+          - type: public_event
+            event: town.food_delivered
+            summary: 六位邻居的预购饭已装好，炊坊实际收到二百一十分。
+            data: {units: 6, paid: 210, location_id: river_kitchen}
+      start_food:
+        label: 开半日炊坊并供上首班饭
+        action: produce_to_order
+        at: river_kitchen
+        kind: cook_and_serve_first
+        goals: [craft, trade]
+        details: {summary: 租灶 80 分、材料 110 分。六位邻居已预付 210 分。交货后还留两份饭。, cooldown_minutes: 0}
+        terms:
+          description: 租半日炉位、开炉并交付已付饭款的六份饭
+          result: cook_and_serve_first
+          minutes: 38
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.farm_open == 0, world.stove_slot >= 1, world.first_food
+              == 0, world.opening_meal_funds >= 210, actor.inventory.coin >= 190, world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water
+              >= 2, actor.inventory.meal < 8]
+          reserve: {stove_slot: 1, opening_meal_funds: 210, coin: 190, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: kitchen_cash, delta: 80}
+          - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
+          - {type: inventory_add, item: coin, quantity: 210}
+          - {type: inventory_add, item: meal, quantity: 2}
+          - {type: world_resource_delta, resource_id: opening_meals, delta: 6}
+          - {type: world_property_set, property: farm_open, value: 1}
+          - {type: world_property_set, property: first_food, value: 1}
+          - {type: world_property_delta, property: farm_gross, delta: 210}
+          - {type: world_property_delta, property: food_season, delta: 1}
+          - {type: attribute_delta, attribute: stamina, delta: -14}
+          - type: public_event
+            event: town.holding_opened
+            summary: 河滩租出一口空灶，炉工完成了第一批预订。
+            data: {holding: farm, location_id: river_kitchen}
+          - type: public_event
+            event: town.food_delivered
+            summary: 六位邻居的预购饭已装好，炊坊实际收到二百一十分。
+            data: {units: 6, paid: 210, location_id: river_kitchen}
+      top_up_farm_shift:
+        label: 补足荀莲这一班的周转金
+        action: deposit_account
+        at: river_kitchen
+        goals: [trade]
+        details: {summary: 去河滩把炊坊账补到 235 分，留给荀莲开炉和发工钱。}
+        terms:
+          description: 补足荀莲开一班所需的周转金
+          result: top_up_farm_shift
+          minutes: 2
+          requires: [actor.role == 'player', world.farm_open == 1, world.farm_managed == 1, world.holding_farm_cash < 235, actor.inventory.coin
+              >= 235 - world.holding_farm_cash, actor.state.location_id == 'river_kitchen']
+          reserve:
+            coin: {formula: 235 - world.holding_farm_cash, scope: agent}
+          effects:
+          - {type: resource_transfer, resource_id: holding_farm_cash, source_item: coin, quantity: reserved}
+          interrupt_if: world.holding_farm_cash >= 235
+      upgrade_kiln:
+        label: 把炊坊改成一炉十份
+        action: build_facility
+        at: river_kitchen
+        goals: [building]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 把炊坊改成一炉十份
+          result: upgrade_kiln
+          minutes: 75
+          requires: [actor.state.location_id == 'river_kitchen', actor.role == 'player', world.kiln_upgrade == 0, world.farm_open == 1, actor.inventory.repair_kit
+              >= 2, actor.inventory.fuel >= 2, actor.inventory.coin >= 100]
+          reserve: {repair_kit: 2, fuel: 2, coin: 100}
+          effects:
+          - {type: world_property_set, property: kiln_upgrade, value: 1}
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+          - type: public_event
+            event: town.construction
+            summary: 把炊坊改成一炉十份已经验收。
+            data: {project: upgrade_kiln, location_id: river_kitchen}
+          interrupt_if: (world.kiln_upgrade != 0)
+  - extends: local_intents
+    rows:
+      draw_farm:
+        label: 从产业账取出 100 分
+        action: withdraw_account
+        kind: farm
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          result: draw_farm
+          requires: [actor.role == 'player', world.farm_open == 1, location.safe, world.holding_farm_cash >= 100]
+          reserve: {holding_farm_cash: 100}
+          effects:
+          - {type: inventory_add, item: coin, quantity: reserved.holding_farm_cash}
+      fund_farm:
+        label: 向产业账存入 470 分
+        action: deposit_account
+        kind: farm
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          result: fund_farm
+          requires: [actor.role == 'player', world.farm_open == 1, location.safe, actor.inventory.coin >= 470]
+          reserve: {coin: 470}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 470}
+
+shift_tea:
+  action_catalogs:
+    shift_tea:
+    - id: drink_shed_tea
+      label: 在北棚喝班组热茶
+      location: north_shed
+      requires: [actor.role != 'player', actor.need.hydration < 86 or actor.state.stamina <= 85]
+      costs:
+        reserve: {shed_staff_tea: 1}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: need_delta, need: hydration, delta: 38}
+      - {type: attribute_delta, attribute: stamina, delta: 12}
+      - type: public_event
+        event: town.market_supply_used
+        summary: 北棚有工人喝了驿舍实送的热茶。
+        data: {location_id: north_shed, item: hot_tea, units: 1}
+    - id: drink_workshop_tea
+      label: 在旧站喝班组热茶
+      location: old_workshop
+      requires: [actor.role != 'player', actor.need.hydration < 86 or actor.state.stamina <= 85]
+      costs:
+        reserve: {workshop_staff_tea: 1}
+        per_minute: {}
+        on_success: {}
+        on_failure: {}
+        refund: {}
+      effects:
+      - {type: need_delta, need: hydration, delta: 38}
+      - {type: attribute_delta, attribute: stamina, delta: 12}
+      - type: public_event
+        event: town.market_supply_used
+        summary: 旧站有工人喝了驿舍实送的热茶。
+        data: {location_id: old_workshop, item: hot_tea, units: 1}

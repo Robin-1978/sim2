@@ -8,21 +8,24 @@ random_seed: 87231
 files:
 - assets/dawn.webp
 - assets/lantern-cape.webp
-- setting.yaml
-- world_state.yaml
+format_version: 2
+content_version: windward-skyfall-0.7.0
+sources:
+- actions.yaml
+- agents.yaml
+- attributes.yaml
+- behavior_trees.yaml
+- capabilities.yaml
+- evolution.yaml
+- factions.yaml
 - locations.yaml
 - objects.yaml
-- factions.yaml
-- capabilities.yaml
-- attributes.yaml
-- recipes.yaml
-- agents.yaml
-- actions.yaml
-- behavior_trees.yaml
-- rules.yaml
 - opening_events.yaml
 - player_template.yaml
-- prompts/world.yaml
 - prompts/agent.yaml
-- evolution.yaml
+- prompts/world.yaml
+- recipes.yaml
+- rules.yaml
+- setting.yaml
 - story.yaml
+- world_state.yaml

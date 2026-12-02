@@ -262,7 +262,7 @@ export const OBJECT_SECTIONS = ["rules", "evolution", "story", "prompts"];
 export const OBJECT_LABELS = { rules: "世界规则", evolution: "演化节奏", story: "故事生成", prompts: "提示词" };
 
 
-export function setDraft(value, { increment = false, sourcePath = undefined, clearSource = false, packageFiles = undefined } = {}) {
+export function setDraft(value, { increment = false, sourcePath = undefined, clearSource = false, packageFiles = undefined, packageAssets = undefined } = {}) {
     state.template = cloneValue(value || defaultTemplate());
     state.expandedCollections = new Set();
     state.openItem = null;
@@ -270,7 +270,7 @@ export function setDraft(value, { increment = false, sourcePath = undefined, cle
     else if (sourcePath !== undefined) state.sourcePath = sourcePath;
     if (clearSource || packageFiles !== undefined) {
       state.packageFiles = packageFiles ? { ...packageFiles } : null;
-      state.packageArtwork = state.template.world?.artwork || {};
+      state.packageArtwork = { ...(state.template.world?.artwork || {}), ...(packageAssets || {}) };
       $("source-mode").hidden = !state.packageFiles;
       const select = $("package-source-file");
       select.replaceChildren();
@@ -947,7 +947,7 @@ export async function copyTemplateFromPackage() {
           $("draft-status").textContent = "打开失败";
           return;
         }
-        setDraft(result.template, { sourcePath: result.source_path, increment: true, packageFiles: result.package_files || null });
+        setDraft(result.template, { sourcePath: result.source_path, increment: true, packageFiles: result.package_files || null, packageAssets: result.package_assets });
         $("draft-status").textContent = `已复制 ${result.description?.world_id || pkg.id}`;
         $("draft-dot").className = "status-dot";
         renderDiagnostics({ status: "passed", description: result.description });
@@ -977,6 +977,43 @@ export function renderDiagnostics(result, extra = null) {
         "已按导入包校验；$1 条模板格式提示不影响运行。",
       );
       box.append(make("div", "diagnostic-line warning", `兼容提示：${text}`));
+    }
+    const description = result?.description || {};
+    const people = description.people || {};
+    for (const [id, role] of Object.entries(people.positions || {})) {
+      box.append(make("div", "diagnostic-line", `岗位 ${id} · ${role.members.join("、")}`));
+    }
+    for (const [id, actor] of Object.entries(people.cast || {})) {
+      box.append(make("div", "diagnostic-line", `具名角色 ${id} · ${actor}`));
+    }
+    for (const [id, contract] of Object.entries(people.contracts || {})) {
+      box.append(make("div", "diagnostic-line", `合同 ${id} · ${Object.keys(contract.initial_state).join("、")}`));
+    }
+    const semantics = description.offer_semantics;
+    if (semantics?.total) {
+      const gaps = make("details", "diagnostic-line");
+      gaps.append(make("summary", "", `决策语义 ${semantics.complete} / ${semantics.total}`));
+      for (const gap of semantics.gaps || []) {
+        const reference = description.source_index?.[`offers/${gap.id}`];
+        const label = `${gap.id} · ${gap.missing.join("、")}`;
+        if (reference && state.packageFiles?.[reference.file]) {
+          const button = make("button", "", `${label} · ${reference.file}:${reference.line}`);
+          button.type = "button";
+          button.addEventListener("click", () => {
+            setEditorMode("source");
+            $("package-source-file").value = reference.file;
+            const text = $("package-source-text");
+            text.value = state.packageFiles[reference.file];
+            const offset = text.value.split("\n").slice(0, reference.line - 1).join("\n").length + (reference.line > 1 ? 1 : 0);
+            text.focus();
+            text.setSelectionRange(offset, offset);
+          });
+          gaps.append(button);
+        } else {
+          gaps.append(make("div", "", label));
+        }
+      }
+      box.append(gaps);
     }
     if (extra) {
       const smoke = extra.smoke;
@@ -1048,7 +1085,7 @@ export async function openPackage(path = "") {
     try {
       const result = await request("/api/v1/authoring/open", { method: "POST", body: JSON.stringify(path ? { path } : {}) });
       if (result.status !== "passed") { renderDiagnostics(result); $("draft-status").textContent = "打开失败"; return; }
-      setDraft(result.template, { sourcePath: result.source_path, packageFiles: result.package_files || null }); if (state.packageFiles) setEditorMode("source"); $("draft-status").textContent = `已打开 ${result.description?.world_id || "world"}`; $("draft-dot").className = "status-dot"; renderDiagnostics({ status: "passed", description: result.description });
+      setDraft(result.template, { sourcePath: result.source_path, packageFiles: result.package_files || null, packageAssets: result.package_assets }); if (state.packageFiles) setEditorMode("source"); $("draft-status").textContent = `已打开 ${result.description?.world_id || "world"}`; $("draft-dot").className = "status-dot"; renderDiagnostics({ status: "passed", description: result.description });
     } catch (error) { renderDiagnostics({ status: "rejected", errors: [error.message] }); $("draft-status").textContent = "打开失败"; }
   }
 

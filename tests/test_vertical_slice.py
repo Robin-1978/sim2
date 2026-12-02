@@ -1,4 +1,5 @@
 from pathlib import Path
+from shutil import copytree
 import pytest
 import json
 import threading
@@ -2620,10 +2621,7 @@ def test_starter_seed_knowledge_is_readable_and_source_bounded():
 def test_invalid_reference_fails_before_sqlite_creation(tmp_path: Path):
     source = Path(__file__).parents[1] / "worlds" / "starter_village"
     copied = tmp_path / "invalid-world"
-    copied.mkdir()
-    for path in source.iterdir():
-        if path.is_file():
-            copied.joinpath(path.name).write_bytes(path.read_bytes())
+    copytree(source, copied)
     behavior_file = copied / "behavior_trees.yaml"
     behavior_file.write_text(behavior_file.read_text().replace("action_id: explore_area", "action_id: missing_action", 1), encoding="utf-8")
     report = validate_config(copied)
@@ -2637,10 +2635,7 @@ def test_invalid_reference_fails_before_sqlite_creation(tmp_path: Path):
 def test_world_validation_rejects_unregistered_grouped_consumer_event(tmp_path: Path):
     source = Path(__file__).parents[1] / "worlds" / "starter_village"
     copied = tmp_path / "invalid-event-wake-world"
-    copied.mkdir()
-    for path in source.iterdir():
-        if path.is_file():
-            copied.joinpath(path.name).write_bytes(path.read_bytes())
+    copytree(source, copied)
     action_file = copied / "actions.yaml"
     action_file.write_text(
         action_file.read_text(encoding="utf-8").replace(
@@ -2665,10 +2660,7 @@ def test_world_validation_rejects_unregistered_grouped_consumer_event(tmp_path: 
 def test_world_validation_rejects_event_group_without_a_producer(tmp_path: Path):
     source = Path(__file__).parents[1] / "worlds" / "starter_village"
     copied = tmp_path / "dead-event-group-world"
-    copied.mkdir()
-    for path in source.iterdir():
-        if path.is_file():
-            copied.joinpath(path.name).write_bytes(path.read_bytes())
+    copytree(source, copied)
     evolution_file = copied / "evolution.yaml"
     evolution_file.write_text(
         evolution_file.read_text(encoding="utf-8").replace(

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import tempfile
 from pathlib import Path
@@ -7,10 +9,11 @@ from typing import Any
 
 import yaml
 
-from ..bootstrap.artwork import decode_template_artwork
-from ..bootstrap.content import read_package_yaml
+from ..bootstrap.artwork import artwork_paths, decode_template_artwork
+from ..bootstrap.manifest import asset_files
 from ..bootstrap.service import (
     describe_config,
+    load_yaml,
     validate_world_template,
     validate_config,
     world_template_schema,
@@ -18,6 +21,7 @@ from ..bootstrap.service import (
     write_world_package_from_template,
     create_instance as bootstrap_create_instance,
 )
+from ..bootstrap.package import compile_package, compile_plan
 from ..platform.runtime import Platform
 from ..llm.gateway import LLMRouter
 from ..world_builder.service import WorldBuilderError, WorldBuilderService
@@ -61,7 +65,8 @@ class AuthoringService:
                     "id": str(manifest.get("world_id") or path.name),
                     "name": str(manifest.get("name") or manifest.get("world_id") or path.name),
                     "path": str(path),
-                    "config_version": str(manifest.get("config_version") or "unknown"),
+                    "config_version": str(manifest.get("content_version") or manifest.get("config_version") or "unknown"),
+                    "format_version": int(manifest.get("format_version", 1) or 1),
                     "status": status,
                     "errors": errors,
                 })
@@ -118,33 +123,49 @@ class AuthoringService:
             return {"status": "rejected", "errors": errors, "diagnostics": self.diagnostics(errors)}
         if not path.is_dir():
             return {"status": "rejected", "errors": [f"config directory does not exist: {path}"]}
-        validation = validate_config(path)
-        try:
-            template = world_package_template(path)
-        except ValueError:
+        compiled = compile_package(path, include_artwork=True)
+        validation = compiled.validation
+        template = compiled.template
+        if template is None:
             try:
                 template = world_package_template(path, include_artwork=False)
-            except ValueError:
-                template = None
+            except (OSError, ValueError):
+                pass
         errors = list(validation["errors"])
         source_files = {}
+        package_assets = {}
         if validation["valid"]:
-            declared = ["manifest.yaml", *(validation["manifest"].get("files") or [])]
+            declared = ["manifest.yaml", *compiled.source_files]
             for name in declared:
                 file = (path / name).resolve()
-                if file.suffix == ".yaml" and file.is_relative_to(path) and file.is_file():
+                if file.suffix in {".yaml", ".yml"} and file.is_relative_to(path) and file.is_file():
                     source_files[name] = file.read_text(encoding="utf-8")
+            template_artwork = (template or {}).get("world", {}).get("artwork", {})
+            for name in asset_files(compiled.manifest):
+                if name in template_artwork:
+                    continue
+                package_assets[name] = base64.b64encode((path / name).read_bytes()).decode("ascii")
         return {
             "status": "passed" if validation["valid"] else "rejected",
             "source_path": str(path),
             "template": template,
             "package_files": source_files,
+            "package_assets": package_assets,
             "errors": errors,
             "diagnostics": self.diagnostics(errors),
             "description": {
                 "world_id": (validation.get("manifest") or {}).get("world_id"),
-                "config_version": (validation.get("manifest") or {}).get("config_version"),
+                "config_version": (validation.get("manifest") or {}).get("content_version", (validation.get("manifest") or {}).get("config_version")),
+                "format_version": (validation.get("manifest") or {}).get("format_version", 1),
+                "source_hash": compiled.source_hash,
+                "semantic_hash": compiled.semantic_hash,
+                "offer_semantics": validation.get("offer_semantics", {}),
+                "people": validation.get("people", {}),
+                "source_index": {key: value.as_dict() for key, value in compiled.source_index.items()},
             },
+            "source_hash": compiled.source_hash,
+            "semantic_hash": compiled.semantic_hash,
+            "source_index": {key: value.as_dict() for key, value in compiled.source_index.items()},
         }
 
     def schema(self) -> dict[str, Any]:
@@ -200,6 +221,22 @@ class AuthoringService:
         if not report.get("valid"):
             return {**report, "status": "rejected", "source_path": str(target)}
         return {**report, "status": "passed", "source_path": str(target)}
+
+    def plan(self, value: Any = None, *, source: Any = None, source_path: str | None = None) -> dict[str, Any]:
+        """Compile an edited draft and compare it with its source package."""
+
+        if not source_path:
+            return {"status": "unavailable", "reason": "source_path is required"}
+        template, errors = self._template(value, source)
+        if template is None:
+            return {"status": "invalid", "errors": errors}
+        try:
+            with tempfile.TemporaryDirectory(prefix="sim2-authoring-plan-") as directory:
+                draft = self._write_draft(template, Path(directory) / "world", overwrite=True, validate_template=False)
+                result = compile_plan(Path(source_path), draft)
+        except (TypeError, ValueError, OSError) as exc:
+            return {"status": "invalid", "errors": [str(exc)]}
+        return result
 
     def build_world_package(
         self,
@@ -307,17 +344,27 @@ class AuthoringService:
             if not isinstance(name, str) or not isinstance(source, str):
                 raise ValueError("package_files must map relative YAML paths to text")
             path = destination / name
-            if path.suffix != ".yaml" or Path(name).is_absolute() or ".." in Path(name).parts or not path.resolve().is_relative_to(destination):
+            if path.suffix not in {".yaml", ".yml"} or Path(name).is_absolute() or ".." in Path(name).parts or not path.resolve().is_relative_to(destination):
                 raise ValueError(f"invalid YAML source path {name!r}")
         for name, source in files.items():
             path = destination / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(source, encoding="utf-8")
-        settings = destination / "setting.yaml"
-        setting = read_package_yaml(settings) if settings.is_file() else None
-        if setting is not None and not isinstance(setting, dict):
-            raise ValueError("setting.yaml must contain an object")
-        artwork = decode_template_artwork({"ui": (setting or {}).get("ui"), "artwork": draft.get("artwork", {})})
+        setting = load_yaml(destination, "setting.yaml", {})
+        manifest = load_yaml(destination, "manifest.yaml", {})
+        encoded = draft.get("artwork", {})
+        names = set(asset_files(manifest))
+        if not isinstance(encoded, dict) or set(encoded) != names:
+            raise ValueError("source artwork must contain exactly the assets declared in manifest.files")
+        ui = setting.get("ui")
+        artwork = decode_template_artwork({"ui": ui, "artwork": {
+            name: encoded[name] for name in artwork_paths(ui) if name in encoded
+        }})
+        for name in names - artwork.keys():
+            try:
+                artwork[name] = base64.b64decode(encoded[name], validate=True)
+            except (ValueError, TypeError, binascii.Error) as exc:
+                raise ValueError(f"artwork {name} must be valid base64") from exc
         for name, data in artwork.items():
             path = destination / name
             if not path.resolve().is_relative_to(destination):
@@ -352,7 +399,7 @@ class AuthoringService:
             with tempfile.TemporaryDirectory(prefix="sim2-authoring-compile-") as directory:
                 package = self._write_draft(template, Path(directory) / "world", overwrite=True, validate_template=not existing_package)
                 description = describe_config(package)
-                files = sorted(path.relative_to(package).as_posix() for path in package.rglob("*.yaml"))
+                files = ["manifest.yaml", *description["source_files"]]
         except (TypeError, ValueError, OSError) as exc:
             return {
                 "status": "rejected",
@@ -372,6 +419,8 @@ class AuthoringService:
             ),
             "world_id": str(description.get("world_id") or ""),
             "description": description,
+            "source_hash": description.get("source_hash"),
+            "semantic_hash": description.get("semantic_hash"),
             "files": files,
         }
 
@@ -426,8 +475,8 @@ class AuthoringService:
             with tempfile.TemporaryDirectory(prefix="sim2-authoring-export-") as directory:
                 package = self._write_draft(template, Path(directory) / "world", overwrite=True, validate_template=not bool(source_path))
                 files = {
-                    path.relative_to(package).as_posix(): path.read_text(encoding="utf-8")
-                    for path in sorted(package.rglob("*.yaml"))
+                    name: (package / name).read_text(encoding="utf-8")
+                    for name in compiled["files"]
                 }
         except (TypeError, ValueError, OSError) as exc:
             return {**compiled, "status": "rejected", "errors": [str(exc)], "diagnostics": self.diagnostics([str(exc)])}

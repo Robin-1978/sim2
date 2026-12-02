@@ -77,6 +77,23 @@ class ActivityRepository:
     def execution_plan(self, data: dict[str, Any]) -> dict[str, Any]:
         return resolve_execution_plan(self.store.connection, data)
 
+    def active_action_kinds(self, action_ids: set[str]) -> dict[str, set[tuple[str, str]]]:
+        """Read registered Action kinds from unfinished execution plans."""
+
+        result: dict[str, set[tuple[str, str]]] = {}
+        rows = self.store.connection.execute(
+            "SELECT actor_id,current_node,data_json FROM bt_instance WHERE status IN ('executing','paused')"
+        )
+        for row in rows:
+            plan_data = json.loads(row["data_json"])
+            plan = plan_data | self.execution_plan(plan_data)
+            for action in (plan.get("actions") or [])[row["current_node"]:]:
+                action_id = action.get("action_id")
+                kind = (action.get("parameters") or {}).get("kind")
+                if action_id in action_ids and isinstance(kind, str):
+                    result.setdefault(row["actor_id"], set()).add((action_id, kind))
+        return result
+
     def snapshot_active_definitions(self) -> None:
         """Pin definitions for unfinished activities from saves predating snapshots."""
 

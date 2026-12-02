@@ -5,12 +5,15 @@ name: Aster Relay
 time_unit: minute
 start_world_minute: 0
 random_seed: 6021
-files:
+format_version: 2
+content_version: aster-relay-1
+sources:
 - actions.yaml
 - agents.yaml
 - attributes.yaml
 - behavior_trees.yaml
 - capabilities.yaml
+- director_probe.yaml
 - evolution.yaml
 - factions.yaml
 - locations.yaml

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
-from sim2.bootstrap.service import create_instance, upgrade_instance, validate_config
+from sim2.bootstrap.service import create_instance, upgrade_instance, validate_config, world_package_template
 from sim2.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.world.definition_compiler import compile_definition_shape
@@ -21,6 +21,8 @@ RESCUE = "rescue_kite_scout"
 
 
 def read_rows(package: Path, section: str) -> list[dict[str, Any]]:
+    if section == "behavior_trees":
+        return world_package_template(package, include_artwork=False)[section]
     return yaml.safe_load((package / f"{section}.yaml").read_text())[section]
 
 

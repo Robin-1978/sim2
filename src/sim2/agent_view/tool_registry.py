@@ -126,16 +126,16 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         },
     },
     "query_history": {
-        "purpose": "Search world history by event type, actor, keyword or time.",
+        "purpose": "Find world events by type, actor, text or time.",
         "kind": "read",
         "parameters": {
             "type": "object",
             "properties": {
                 "event_type": {"type": "string", "description": "Exact event type, e.g. research.completed."},
                 "actor": {"type": "string", "description": "Visible character name."},
-                "contains": {"type": "string", "description": "Optional word or phrase in the validated event details."},
-                "since_minute": {"type": "integer", "minimum": 0, "description": "Optional inclusive start of world time."},
-                "until_minute": {"type": "integer", "minimum": 0, "description": "Optional inclusive end of world time."},
+                "contains": {"type": "string", "description": "Text within event details."},
+                "since_minute": {"type": "integer", "minimum": 0, "description": "First world minute, inclusive."},
+                "until_minute": {"type": "integer", "minimum": 0, "description": "Last world minute, inclusive."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 12},
             },
             "required": [],
@@ -143,13 +143,13 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         },
     },
     "query_knowledge_gaps": {
-        "purpose": "List open or already answered research questions before proposing new research.",
+        "purpose": "Find open and answered research questions.",
         "kind": "read",
         "parameters": {
             "type": "object",
             "properties": {
-                "status": {"type": "string", "enum": ["active", "resolved", "all"], "description": "active means still unanswered; resolved means already answered."},
-                "contains": {"type": "string", "description": "Optional word or phrase from the question or source name."},
+                "status": {"type": "string", "enum": ["active", "resolved", "all"], "description": "Active questions lack answers."},
+                "contains": {"type": "string", "description": "Text in the question or source name."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 12},
             },
             "required": [],

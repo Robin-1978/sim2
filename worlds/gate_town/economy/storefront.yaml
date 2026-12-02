@@ -1,0 +1,745 @@
+storefront:
+  # 门前铺面的租用、开张、备货与熟客。
+  tables:
+  - extends: travel_intents
+    rows:
+      build_gate_meal_shop:
+        label: 挂牌建饭铺 · 60 分工钱
+        action: build_facility
+        at: gate_shop_plot
+        params: {shop_name: context.shop_name}
+        goals: [work]
+        details:
+          inputs:
+            shop_name: {type: string, required: true, max_length: 24, description: 给这间店取个名字，最多 24 个字}
+          summary: 需要一件修具、两卷布。完工后有四格室内空间，起步布置为一格柜台、两格工台和一格储藏。
+        terms:
+          description: 挂牌建饭铺 · 60 分工钱
+          result: build_gate_meal_shop
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage == 2,
+            actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2, actor.inventory.coin >= 60, world.plot_medicine == 0]
+          reserve: {coin: 60, repair_kit: 1, cloth: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 60}
+          - {type: world_property_set, property: plot_name, value: context.shop_name}
+          - {type: entity_state_set, entity_id: gate_shop_plot, state: display_name, value: context.shop_name}
+          - {type: world_property_set, property: plot_stage, value: 3}
+          - {type: world_property_set, property: plot_capacity, value: 6}
+          - {type: world_property_set, property: plot_has_workbench, value: 1}
+          - type: public_event
+            event: town.plot_built
+            summary: 宋桥验过饭铺的柜台和工位，工程款进入旧站工账。
+            data: {location_id: gate_shop_plot, shop_name: context.shop_name, use: meal, paid: 60}
+          minutes: 55
+          parameters:
+            shop_name: {type: string}
+      build_gate_medicine_shop:
+        label: 挂牌建药铺 · 60 分工钱
+        action: build_facility
+        at: gate_shop_plot
+        params: {shop_name: context.shop_name}
+        goals: [work]
+        inherit: false
+        details:
+          inputs:
+            shop_name: {type: string, required: true, max_length: 24, description: 给这间店取个名字，最多 24 个字}
+          summary: 需要一件修具、两卷布。完工后有四格室内空间，起步布置为一格柜台、两格工台和一格储藏。
+          entry_conditions: [actor.alive, actor.role == "player", world.plot_owner == actor.id, world.plot_stage == 2, world.plot_meals == 0,
+            actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2, actor.inventory.coin >= 60]
+        terms:
+          description: 挂牌建药铺 · 60 分工钱
+          result: build_gate_medicine_shop
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage == 2,
+            actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2, actor.inventory.coin >= 60, world.plot_meals == 0]
+          reserve: {coin: 60, repair_kit: 1, cloth: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 60}
+          - {type: world_property_set, property: plot_name, value: context.shop_name}
+          - {type: entity_state_set, entity_id: gate_shop_plot, state: display_name, value: context.shop_name}
+          - {type: world_property_set, property: plot_stage, value: 4}
+          - {type: world_property_set, property: plot_capacity, value: 6}
+          - {type: world_property_set, property: plot_has_workbench, value: 1}
+          - type: public_event
+            event: town.plot_built
+            summary: 宋桥验过药铺的柜台和工位，工程款进入旧站工账。
+            data: {location_id: gate_shop_plot, shop_name: context.shop_name, use: medicine, paid: 60}
+          minutes: 55
+          parameters:
+            shop_name: {type: string}
+      buy_plot_meal:
+        label: 到门前铺地买一份温饭
+        action: buy_goods
+        at: gate_shop_plot
+        params: {quantity: 1}
+        goals: [trade]
+        inherit: false
+        details:
+          summary: 柜台有货才接待。付到铺面账上后带走一份温饭。
+          entry_conditions: [actor.alive, actor.id != world.plot_owner, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since
+              + world.plot_trial_minutes) or world.plot_stage == 3), world.plot_meals > world.plot_meal_floor, actor.inventory.coin >= world.meal_price,
+            (actor.role == "player" or actor.need.satiety < 55), world.plot_checkout == 1]
+        terms:
+          description: 到门前铺地买一份温饭
+          result: buy_plot_meal
+          requires: [actor.state.location_id == "gate_shop_plot", actor.id != world.plot_owner, world.plot_checkout == 1, ((world.plot_stage ==
+              1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3), world.plot_meals > world.plot_meal_floor,
+            actor.inventory.coin >= world.meal_price, context.args.quantity == 1]
+          reserve: {plot_checkout: 1, coin: world.meal_price, plot_meals: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: resource_transfer, resource_id: plot_funds, source_item: coin, quantity: reserved}
+          - {type: inventory_add, item: meal, quantity: 1}
+          - {type: world_property_delta, property: plot_customers, delta: 1}
+          - type: public_event
+            event: town.plot_sale
+            summary: 顾客亲自到门前铺地买走一份温饭。
+            data: {location_id: gate_shop_plot, goods: meal, units: 1, paid: reserved.coin}
+          interrupt_if: (world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes)
+          minutes: 3
+      buy_plot_medicine:
+        label: 到门前铺地买一份疗剂
+        action: buy_goods
+        at: gate_shop_plot
+        params: {quantity: 1}
+        goals: [trade]
+        inherit: false
+        details:
+          summary: 柜台有货才接待。付到铺面账上后带走一份疗剂。
+          entry_conditions: [actor.alive, actor.id != world.plot_owner, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since
+              + world.plot_trial_minutes) or world.plot_stage == 4), world.plot_medicine >= 1, actor.inventory.coin >= 65, (actor.role == "player"
+              or actor.state.integrity < 72), world.plot_checkout == 1]
+        terms:
+          description: 到门前铺地买一份疗剂
+          result: buy_plot_medicine
+          requires: [actor.state.location_id == "gate_shop_plot", actor.id != world.plot_owner, world.plot_checkout == 1, ((world.plot_stage ==
+              1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 4), world.plot_medicine >=
+              1, actor.inventory.coin >= 65, context.args.quantity == 1]
+          reserve: {plot_checkout: 1, coin: 65, plot_medicine: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: resource_transfer, resource_id: plot_funds, source_item: coin, quantity: reserved}
+          - {type: inventory_add, item: medicine, quantity: 1}
+          - {type: world_property_delta, property: plot_customers, delta: 1}
+          - type: public_event
+            event: town.plot_sale
+            summary: 顾客亲自到门前铺地买走一份疗剂。
+            data: {location_id: gate_shop_plot, goods: medicine, units: 1, paid: reserved.coin}
+          interrupt_if: (world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes)
+          minutes: 3
+      claim_gate_plot:
+        label: 登记门前铺地 · 180 分
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 登记后可选建饭铺或药铺。后续工程需要修具、两卷布和木工费。}
+        terms:
+          description: 登记门前铺地 · 180 分
+          result: claim_gate_plot
+          minutes: 5
+          requires: [actor.role == "player", actor.state.location_id == "gate_shop_plot", world.plot_key == 1, actor.inventory.coin >= 180]
+          reserve: {coin: 180, plot_key: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: public_cash, delta: 180}
+          - {type: world_property_set, property: plot_owner, value: actor.id}
+          - {type: world_property_set, property: plot_owned_since, value: clock.minute}
+          - {type: world_property_set, property: plot_customers, value: 0}
+          - {type: world_property_set, property: plot_stage, value: 2}
+          - type: public_event
+            event: town.plot_leased
+            summary: 门前铺地完成登记，业主可筹备施工。
+            data: {location_id: gate_shop_plot, paid: 180}
+      clear_plot_use:
+        label: 歇业后调整经营种类
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [work]
+        terms:
+          description: 歇业后调整经营种类
+          result: clear_plot_use
+          minutes: 22
+          requires: [actor.role == "player", world.plot_owner == actor.id, world.plot_stage >= 3, world.plot_delegated == 0, world.plot_meals
+              + world.plot_medicine == 0, world.plot_funds == 0, world.hefeng_deposit == 0, world.plot_shift_slot == 1, actor.state.location_id
+              == "gate_shop_plot", world.plot_checkout == 1]
+          reserve: {plot_shift_slot: 1, plot_checkout: 1}
+          effects:
+          - {type: world_property_set, property: plot_staff_spent, value: 0}
+          - {type: world_property_set, property: plot_staff_limit, value: -1}
+          - {type: world_property_set, property: plot_communal_table, value: 0}
+          - {type: world_property_set, property: plot_meal_floor, value: 0}
+          - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_property_set, property: plot_stage, value: 2}
+          - {type: world_property_set, property: plot_has_workbench, value: 0}
+          - type: public_event
+            event: town.plot_reconfigured
+            summary: 腾出铺面。已结算货款和余货仍归业主。
+            data: {location_id: gate_shop_plot}
+      collect_plot_meal:
+        label: 领回未售温饭
+        action: transfer_stock
+        at: gate_shop_plot
+        goals: [trade]
+        details: {summary: 柜台余货全部退回行囊，可以改在别处用或重新上架。}
+        terms:
+          description: 领回未售温饭
+          result: collect_plot_meal
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage >= 1,
+            world.plot_meals >= 1]
+          reserve:
+            plot_meals: {formula: world.plot_meals}
+          effects:
+          - {type: inventory_add, item: meal, quantity: reserved.plot_meals}
+          minutes: 3
+      collect_plot_medicine:
+        label: 领回未售疗剂
+        action: transfer_stock
+        at: gate_shop_plot
+        goals: [trade]
+        details: {summary: 柜台余货全部退回行囊，可以改在别处用或重新上架。}
+        terms:
+          description: 领回未售疗剂
+          result: collect_plot_medicine
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage >= 1,
+            world.plot_medicine >= 1]
+          reserve:
+            plot_medicine: {formula: world.plot_medicine}
+          effects:
+          - {type: inventory_add, item: medicine, quantity: reserved.plot_medicine}
+          minutes: 3
+      draw_plot_funds:
+        label: 把已售货款取回行囊
+        action: withdraw_account
+        at: gate_shop_plot
+        goals: [trade]
+        details: {summary: 钱柜里只记已结清的收款。可留下这笔钱，也可取出进货。}
+        terms:
+          description: 把已售货款取回行囊
+          result: draw_plot_funds
+          minutes: 3
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage >= 1,
+            world.plot_funds > 0]
+          reserve:
+            plot_funds: {formula: world.plot_funds}
+          effects:
+          - {type: inventory_add, item: coin, quantity: reserved.plot_funds}
+          - type: public_event
+            event: town.plot_drawn
+            summary: 业主取走这段营业已经到账的现金。
+            data: {location_id: gate_shop_plot, paid: reserved.plot_funds}
+      eat_at_plot_table:
+        label: 冯禾下夜班前坐下来吃一顿
+        action: use_service
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: 冯禾下夜班前坐下来吃一顿
+          result: eat_at_plot_table
+          minutes: 8
+          requires: [actor.state.location_id == 'gate_shop_plot', actor.can_storefront_orderly, actor.need.hydration >= 35 and actor.state.stamina
+              >= 25, world.plot_stage == 3, world.plot_communal_table == 1, world.plot_meals >= 1, world.plot_checkout == 1, actor.inventory.coin
+              >= world.meal_price, actor.need.satiety < 95, context.minute_of_day >= 1020, context.minute_of_day < 1260, world.plot_evening_last
+              < context.world_minute - context.minute_of_day + 1020]
+          reserve: {plot_checkout: 1, plot_meals: 1, coin: world.meal_price}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: resource_transfer, resource_id: plot_funds, source_item: coin, quantity: reserved}
+          - {type: need_delta, need: satiety, delta: 28}
+          - {type: world_property_delta, property: plot_customers, delta: 1}
+          - {type: world_property_set, property: plot_evening_last, value: clock.minute}
+          - type: public_event
+            event: town.supper_served
+            summary: 冯禾在共食桌边吃了一份温饭，把当晚饭钱放进柜里。
+            data: {location_id: gate_shop_plot, paid: reserved.coin}
+          interrupt_if: context.minute_of_day >= 1260 or world.plot_communal_table != 1
+      fill_counter_pledge:
+        label: 把南巷预订的两份饭装进南巷柜台
+        action: settle_order
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: 把南巷预订的两份饭装进南巷柜台
+          result: fill_counter_pledge
+          minutes: 5
+          requires: [actor.state.location_id == 'gate_shop_plot', world.plot_stage == 3, world.hefeng_deposit == 80, world.plot_checkout == 1,
+            (actor.role == 'player' and world.plot_owner == actor.id) or (actor.can_kitchen_cook and world.plot_delegated == 1), world.plot_meals
+              >= world.plot_meal_floor + 2, world.inn_food <= 10]
+          reserve: {hefeng_deposit: 80, plot_checkout: 1, plot_meals: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_resource_delta, resource_id: plot_funds, delta: 80}
+          - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+          - {type: world_property_delta, property: plot_customers, delta: 1}
+          - {type: world_property_set, property: contract.inn_supply.misses, value: 0}
+          - {type: world_property_set, property: contract.inn_supply.last_supplier, value: plot}
+          - {type: relationship_delta, target_id: contract.inn_supply.counter_buyer, direction: incoming, relation: trust, delta: 0.2, description: 值班采购人拿到托款订下的两份饭，记得交货人。}
+          - type: public_event
+            event: town.counter_order_paid
+            summary: 两份订饭归南巷，南巷押下的八十分转进铺面钱柜。
+            data: {location_id: gate_shop_plot, buyer_id: contract.inn_supply.counter_buyer, paid: 80}
+          interrupt_if: world.inn_food > 10
+      fit_plot_shelves:
+        label: 把工台改成储物架
+        action: build_facility
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 改成一格柜台加三格储物，容量增到十二份，适合采购成品再卖。}
+        terms:
+          description: 把工台改成储物架
+          result: fit_plot_shelves
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage >= 3,
+            world.plot_shift_slot == 1, world.plot_has_workbench == 1]
+          reserve: {plot_shift_slot: 1}
+          effects:
+          - {type: world_property_set, property: plot_communal_table, value: 0}
+          - {type: world_property_set, property: plot_meal_floor, value: 0}
+          - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+          - {type: world_property_set, property: plot_capacity, value: 12}
+          - {type: world_property_set, property: plot_has_workbench, value: 0}
+          - type: public_event
+            event: town.plot_reconfigured
+            summary: 木棚腾出工台，库位增到十二份。
+            data: {location_id: gate_shop_plot, capacity: 12}
+          minutes: 15
+      fit_plot_workbench:
+        label: 拆储物架换回工台
+        action: build_facility
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 保留一格柜台、一格储藏，空出两格做加工。货物需先减至六份。}
+        terms:
+          description: 拆储物架换回工台
+          result: fit_plot_workbench
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage >= 3,
+            world.plot_shift_slot == 1, world.plot_has_workbench == 0, world.plot_meals + world.plot_medicine <= 6]
+          reserve: {plot_shift_slot: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+          - {type: world_property_set, property: plot_capacity, value: 6}
+          - {type: world_property_set, property: plot_has_workbench, value: 1}
+          - type: public_event
+            event: town.plot_reconfigured
+            summary: 铺面恢复加工工台，库位重新定为六份。
+            data: {location_id: gate_shop_plot, capacity: 6}
+          minutes: 15
+      fund_plot:
+        label: 向铺面存入 125 分周转金
+        action: deposit_account
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: 向铺面存入 125 分周转金
+          result: fund_plot
+          minutes: 3
+          requires: [actor.role == "player", world.plot_owner == actor.id, world.plot_stage >= 3, actor.inventory.coin >= 125, actor.state.location_id
+              == "gate_shop_plot"]
+          reserve: {coin: 125}
+          effects:
+          - {type: resource_transfer, resource_id: plot_funds, source_item: coin, quantity: reserved}
+          - type: public_event
+            event: town.plot_funded
+            summary: 业主预备好下一班工资和原料款。
+            data: {location_id: gate_shop_plot, paid: 125}
+      hire_plot_manager:
+        label: 委托管事备货 · 按实际班次结工钱
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [work]
+        terms:
+          description: 委托管事备货 · 按实际班次结工钱
+          result: hire_plot_manager
+          requires: [actor.role == "player", world.plot_owner == actor.id, world.plot_stage >= 3, actor.state.location_id == "gate_shop_plot",
+            world.plot_delegated == 0, world.plot_has_workbench == 1]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: plot_delegated, value: 1}
+          - type: public_event
+            event: town.delegation
+            summary: 铺面今后可按店账和库存安排有偿备货。
+            data: {location_id: gate_shop_plot}
+          minutes: 4
+      make_plot_meal:
+        label: 在店里加工3份温饭
+        action: craft_goods
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 用自己的工台和行囊原料直接备货。柜台库存须留有3份空间。}
+        terms:
+          description: 在店里加工3份温饭
+          result: make_plot_meal
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_has_workbench
+              == 1, actor.inventory.water >= 1, world.plot_stage == 3, world.plot_meals + world.plot_medicine + 3 <= world.plot_capacity, actor.inventory.grain
+              >= 2, actor.inventory.fuel >= 1]
+          reserve: {grain: 2, fuel: 1, water: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_meals, delta: 3}
+          - type: public_event
+            event: town.plot_stocked
+            summary: 店里的工台产出温饭，可等顾客上门。
+            data: {location_id: gate_shop_plot, goods: meal, units: 3}
+          interrupt_if: world.plot_meals + world.plot_medicine + 3 > world.plot_capacity
+          minutes: 20
+      make_plot_medicine:
+        label: 在店里加工2份疗剂
+        action: craft_goods
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 用自己的工台和行囊原料直接备货。柜台库存须留有2份空间。}
+        terms:
+          description: 在店里加工2份疗剂
+          result: make_plot_medicine
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_has_workbench
+              == 1, actor.inventory.water >= 1, world.plot_stage == 4, world.plot_meals + world.plot_medicine + 2 <= world.plot_capacity, actor.inventory.herb
+              >= 2, actor.inventory.cloth >= 1]
+          reserve: {herb: 2, cloth: 1, water: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_medicine, delta: 2}
+          - type: public_event
+            event: town.plot_stocked
+            summary: 店里的工台产出疗剂，可等顾客上门。
+            data: {location_id: gate_shop_plot, goods: medicine, units: 2}
+          minutes: 25
+          interrupt_if: world.plot_meals + world.plot_medicine + 2 > world.plot_capacity
+      manage_plot_meal:
+        label: 厨工用铺面周转金备下一班
+        action: work_shift
+        at: gate_shop_plot
+        goals: [work]
+        terms:
+          description: 厨工用铺面周转金备下一班
+          result: manage_plot_meal
+          requires: [actor.state.stamina >= 40, actor.need.satiety >= 35, actor.need.hydration >= 35, world.plot_delegated == 1, world.plot_has_workbench
+              == 1, world.plot_shift_slot == 1, actor.state.location_id == "gate_shop_plot", actor.can_storefront_server or actor.can_kitchen_cook,
+            world.plot_stage == 3, world.plot_staff_limit < 0 or world.plot_staff_spent + 125 <= world.plot_staff_limit, world.plot_customers
+              > 0 or world.hefeng_deposit > 0 or world.plot_meal_floor > 0, world.plot_meals <= 1, world.plot_meals + 4 <= world.plot_capacity,
+            world.plot_funds >= 125, world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water >= 1, 4 * world.meal_price >= 125]
+          reserve: {plot_shift_slot: 1, plot_funds: 125, kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 1}
+          effects:
+          - {type: world_property_delta, property: plot_staff_spent, delta: 125}
+          - {type: world_resource_delta, resource_id: kitchen_cash, delta: 100}
+          - {type: inventory_add, item: coin, quantity: 25}
+          - {type: world_resource_delta, resource_id: plot_meals, delta: 4}
+          - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+          - {type: attribute_delta, attribute: stamina, delta: -12}
+          - type: public_event
+            event: town.plot_shift_settled
+            summary: 当班厨工交了四份饭，店账付清原料和工钱。
+            data: {location_id: gate_shop_plot, goods: meal, units: 4, paid: 125, wages: 25}
+          interrupt_if: world.plot_stage != 3 or world.plot_meals + 4 > world.plot_capacity
+          minutes: 24
+      manage_plot_medicine:
+        label: 冯禾用铺面周转金备下一班
+        action: work_shift
+        at: gate_shop_plot
+        goals: [work]
+        terms:
+          description: 冯禾用铺面周转金备下一班
+          result: manage_plot_medicine
+          requires: [actor.state.stamina >= 40, actor.need.satiety >= 35, actor.need.hydration >= 35, world.plot_delegated == 1, world.plot_has_workbench
+              == 1, world.plot_shift_slot == 1, actor.state.location_id == "gate_shop_plot", actor.can_storefront_orderly, world.plot_stage ==
+              4, world.plot_staff_limit < 0 or world.plot_staff_spent + 115 <= world.plot_staff_limit, world.plot_customers > 0, world.plot_medicine
+              <= 1, world.plot_medicine + 2 <= world.plot_capacity, world.plot_funds >= 115, world.clinic_herbs >= 2, world.clinic_cloth >= 1,
+            world.clinic_water >= 1]
+          reserve: {plot_shift_slot: 1, plot_funds: 115, clinic_herbs: 2, clinic_cloth: 1, clinic_water: 1}
+          effects:
+          - {type: world_property_delta, property: plot_staff_spent, delta: 115}
+          - {type: world_resource_delta, resource_id: clinic_cash, delta: 90}
+          - {type: inventory_add, item: coin, quantity: 25}
+          - {type: world_resource_delta, resource_id: plot_medicine, delta: 2}
+          - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+          - {type: attribute_delta, attribute: stamina, delta: -12}
+          - type: public_event
+            event: town.plot_shift_settled
+            summary: 冯禾备货验收，店账已经支付原料和工钱。
+            data: {location_id: gate_shop_plot, goods: medicine, units: 2, paid: 115, wages: 25}
+          minutes: 30
+          interrupt_if: world.plot_stage != 4 or world.plot_medicine + 2 > world.plot_capacity
+      manage_table_pot:
+        label: 给共食桌补一小锅温饭
+        action: work_shift
+        at: gate_shop_plot
+        goals: [work]
+        terms:
+          description: 给共食桌补一小锅温饭
+          result: manage_table_pot
+          requires: [actor.state.stamina >= 40, actor.need.satiety >= 35, actor.need.hydration >= 35, world.plot_delegated == 1, world.plot_has_workbench
+              == 1, world.plot_shift_slot == 1, actor.state.location_id == "gate_shop_plot", actor.can_storefront_server or actor.can_kitchen_cook,
+            world.plot_stage == 3, world.plot_staff_limit < 0 or world.plot_staff_spent + 65 <= world.plot_staff_limit, world.plot_customers >
+              0 or world.hefeng_deposit > 0 or world.plot_meal_floor > 0, world.plot_communal_table == 1, world.plot_meals >= 1 and world.plot_meals
+              <= 2, world.plot_meals + world.plot_medicine + 2 <= world.plot_capacity, world.plot_funds >= 65, world.kitchen_grain >= 1, world.kitchen_fuel
+              >= 1, world.kitchen_water >= 1, 2 * world.meal_price >= 65]
+          reserve: {plot_shift_slot: 1, plot_funds: 65, kitchen_grain: 1, kitchen_fuel: 1, kitchen_water: 1}
+          effects:
+          - {type: world_property_delta, property: plot_staff_spent, delta: 65}
+          - {type: world_resource_delta, resource_id: kitchen_cash, delta: 45}
+          - {type: inventory_add, item: coin, quantity: 20}
+          - {type: world_resource_delta, resource_id: plot_meals, delta: 2}
+          - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
+          - {type: attribute_delta, attribute: stamina, delta: -8}
+          - type: public_event
+            event: town.plot_shift_settled
+            summary: 当班厨工添了两份新饭，四十五分付给炊坊，二十分是工钱。
+            data: {location_id: gate_shop_plot, goods: meal, units: 2, paid: 65, wages: 20}
+          minutes: 16
+          interrupt_if: world.plot_stage != 3 or world.plot_meals + world.plot_medicine + 2 > world.plot_capacity
+      pause_plot_manager:
+        label: 暂停管事接新的一班
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [work]
+        terms:
+          description: 暂停管事接新的一班
+          result: pause_plot_manager
+          requires: [actor.role == "player", world.plot_owner == actor.id, world.plot_stage >= 3, actor.state.location_id == "gate_shop_plot",
+            world.plot_delegated == 1]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: plot_delegated, value: 0}
+          - type: public_event
+            event: town.delegation
+            summary: 铺面已暂停新班，已经开工的班次依约结算。
+            data: {location_id: gate_shop_plot}
+          minutes: 3
+      pledge_counter_meals:
+        label: 值班采购人押 80 分订下两份饭
+        action: reserve_order
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: 值班采购人押 80 分订下两份饭
+          result: pledge_counter_meals
+          minutes: 4
+          requires: [actor.state.location_id == 'gate_shop_plot', actor.can_inn_supply_duty, contract.inn_supply.enrolled == 1, contract.inn_supply.misses >= 2,
+            world.hefeng_deposit == 0, world.inn_food <= 4, world.plot_stage == 3, world.inn_cash >= 80, world.plot_checkout == 1]
+          reserve: {inn_cash: 80, plot_checkout: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_resource_delta, resource_id: hefeng_deposit, delta: 80}
+          - {type: world_property_set, property: contract.inn_supply.misses, value: 0}
+          - {type: world_property_set, property: contract.inn_supply.counter_buyer, value: actor.id}
+          - type: public_event
+            event: town.counter_pledged
+            summary: 值班采购人留下八十分托款。两份饭交进南巷柜台后，货款才归店主。
+            data: {location_id: gate_shop_plot, paid: 80}
+          interrupt_if: world.inn_food > 4
+      release_trial_plot:
+        label: 交还短租木棚
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [trade]
+        details: {summary: 结清钱柜和余货后交还柜台，下一位居民就能使用。}
+        terms:
+          description: 交还短租木棚
+          result: release_trial_plot
+          minutes: 3
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage == 1,
+            world.plot_funds == 0, world.plot_meals + world.plot_medicine == 0, world.plot_checkout == 1]
+          reserve: {plot_checkout: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_resource_delta, resource_id: plot_key, delta: 1}
+          - {type: world_property_set, property: plot_stage, value: 0}
+          - {type: world_property_set, property: plot_owner, value: ''}
+          - {type: world_property_set, property: plot_name, value: ''}
+          - type: public_event
+            event: town.plot_released
+            summary: 试营货物和钱已经取走，木棚重新挂牌可租。
+            data: {location_id: gate_shop_plot}
+      return_counter_pledge:
+        label: 原款退回南巷，保留柜上的饭
+        action: refund_order
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: 原款退回南巷，保留柜上的饭
+          result: return_counter_pledge
+          minutes: 3
+          requires: [actor.state.location_id == 'gate_shop_plot', world.plot_stage == 3, world.hefeng_deposit == 80, world.plot_checkout == 1,
+            actor.role == 'player', world.plot_owner == actor.id]
+          reserve: {hefeng_deposit: 80, plot_checkout: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_resource_delta, resource_id: inn_cash, delta: 80}
+          - {type: world_property_set, property: contract.inn_supply.misses, value: 0}
+          - {type: world_property_set, property: contract.inn_supply.last_supplier, value: refunded}
+          - type: public_event
+            event: town.counter_refunded
+            summary: 店主把八十分托款退回南巷，柜上的饭另作安排。
+            data: {location_id: gate_shop_plot, buyer_id: contract.inn_supply.counter_buyer, paid: 80}
+      review_supper_supply:
+        label: position.inn_supply_duty.holder_name接下南巷的议价差事
+        action: inspect_stock
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: position.inn_supply_duty.holder_name接下南巷的议价差事
+          result: review_supper_supply
+          minutes: 2
+          requires: [actor.state.location_id == 'gate_shop_plot', actor.can_inn_supply_duty, contract.inn_supply.misses >= 2, contract.inn_supply.enrolled == 0]
+          reserve: {}
+          effects:
+          - {type: resident_controller_set, controller: llm}
+          - {type: world_property_set, property: contract.inn_supply.enrolled, value: 1}
+          - type: public_event
+            event: town.supply_review
+            wake: [agent_decision]
+            summary: 两次空跑后，position.inn_supply_duty.holder_name接下南巷的采购，预订还是另找货源由他拿主意。
+            data: {location_id: gate_shop_plot, resident: position.inn_supply_duty.holder}
+      stock_plot_meal:
+        label: 带一份温饭上架
+        action: transfer_stock
+        at: gate_shop_plot
+        goals: [trade]
+        details: {summary: 从行囊转一份温饭到仓。顾客亲自到店购买后，货款进铺面钱柜。}
+        terms:
+          description: 带一份温饭上架
+          result: stock_plot_meal
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_meals + world.plot_medicine
+              < world.plot_capacity, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or
+              world.plot_stage == 3), actor.inventory.meal >= 1]
+          reserve: {meal: 1}
+          effects:
+          - {type: resource_transfer, resource_id: plot_meals, source_item: meal, quantity: reserved}
+          - type: public_event
+            event: town.plot_stocked
+            summary: 一份温饭已上架。
+            data: {location_id: gate_shop_plot, goods: meal, units: 1}
+          interrupt_if: (world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes) or world.plot_meals
+            + world.plot_medicine >= world.plot_capacity
+          minutes: 2
+      stock_plot_medicine:
+        label: 带一份疗剂上架
+        action: transfer_stock
+        at: gate_shop_plot
+        goals: [trade]
+        details: {summary: 从行囊转一份疗剂到仓。顾客亲自到店购买后，货款进铺面钱柜。}
+        terms:
+          description: 带一份疗剂上架
+          result: stock_plot_medicine
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_meals + world.plot_medicine
+              < world.plot_capacity, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or
+              world.plot_stage == 4), actor.inventory.medicine >= 1]
+          reserve: {medicine: 1}
+          effects:
+          - {type: resource_transfer, resource_id: plot_medicine, source_item: medicine, quantity: reserved}
+          - type: public_event
+            event: town.plot_stocked
+            summary: 一份疗剂已上架。
+            data: {location_id: gate_shop_plot, goods: medicine, units: 1}
+          interrupt_if: (world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes) or world.plot_meals
+            + world.plot_medicine >= world.plot_capacity
+          minutes: 2
+      take_counter_meals:
+        label: position.inn_supply_duty.holder_name从柜台买两份现饭
+        action: procure_stock
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: position.inn_supply_duty.holder_name从柜台买两份现饭
+          result: take_counter_meals
+          minutes: 4
+          requires: [actor.state.location_id == 'gate_shop_plot', actor.can_inn_supply_duty, world.plot_stage == 3, world.inn_food <= 4, world.hefeng_deposit
+              == 0, context.minute_of_day >= 480, context.minute_of_day < 1080, contract.inn_supply.last_visit < context.world_minute - context.minute_of_day
+              + 480, world.plot_checkout == 1, world.plot_meals >= world.plot_meal_floor + 2, world.inn_cash >= 80]
+          reserve: {plot_checkout: 1, plot_meals: 2, inn_cash: 80}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_resource_delta, resource_id: plot_funds, delta: 80}
+          - {type: world_resource_delta, resource_id: inn_food, delta: 2}
+          - {type: world_property_delta, property: plot_customers, delta: 1}
+          - {type: world_property_set, property: contract.inn_supply.misses, value: 0}
+          - {type: world_property_set, property: contract.inn_supply.last_visit, value: clock.minute}
+          - {type: world_property_set, property: contract.inn_supply.last_supplier, value: plot}
+          - type: public_event
+            event: town.counter_order_paid
+            summary: position.inn_supply_duty.holder_name带两份温饭回南巷，八十分已进铺面钱柜。
+            data: {location_id: gate_shop_plot, buyer_id: position.inn_supply_duty.holder, paid: 80}
+          interrupt_if: world.inn_food > 4
+      trial_gate_plot:
+        label: 短租门前柜台 · 20 分
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 试卖两小时，柜台能摆三件货，租期过后可带走余货。}
+        terms:
+          description: 短租门前柜台 · 20 分
+          result: trial_gate_plot
+          minutes: 4
+          requires: [actor.role == "player", actor.state.location_id == "gate_shop_plot", world.plot_key == 1, actor.inventory.coin >= 20]
+          reserve: {coin: 20, plot_key: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: public_cash, delta: 20}
+          - {type: world_property_set, property: plot_owner, value: actor.id}
+          - {type: world_property_set, property: plot_owned_since, value: clock.minute}
+          - {type: world_property_set, property: plot_customers, value: 0}
+          - {type: world_property_set, property: plot_stage, value: 1}
+          - {type: world_property_set, property: plot_trial_since, value: clock.minute}
+          - type: public_event
+            event: town.plot_trial_opened
+            summary: 木棚的短租柜已开放，租金入镇账。
+            data: {location_id: gate_shop_plot, paid: 20}
+      upgrade_plot_tenure:
+        label: 把试租改为长期使用 · 180 分
+        action: manage_contract
+        at: gate_shop_plot
+        goals: [work]
+        details: {summary: 原来货物与已到账收入依旧留在柜台。可另择日完工。}
+        terms:
+          description: 把试租改为长期使用 · 180 分
+          result: upgrade_plot_tenure
+          minutes: 5
+          requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage == 1,
+            actor.inventory.coin >= 180]
+          reserve: {coin: 180}
+          effects:
+          - {type: world_resource_delta, resource_id: public_cash, delta: 180}
+          - {type: world_property_set, property: plot_stage, value: 2}
+          - type: public_event
+            event: town.plot_leased
+            summary: 短租业主登记长期使用权，原有库存已保留。
+            data: {location_id: gate_shop_plot, paid: 180}
+      visit_empty_counter:
+        label: position.inn_supply_duty.holder_name上门问两份饭
+        action: inspect_stock
+        at: gate_shop_plot
+        goals: [trade]
+        terms:
+          description: position.inn_supply_duty.holder_name上门问两份饭
+          result: visit_empty_counter
+          minutes: 3
+          requires: [actor.state.location_id == 'gate_shop_plot', actor.can_inn_supply_duty, world.plot_stage == 3, world.inn_food <= 4, world.hefeng_deposit
+              == 0, context.minute_of_day >= 480, context.minute_of_day < 1080, contract.inn_supply.last_visit < context.world_minute - context.minute_of_day
+              + 480, world.plot_checkout == 1, world.plot_meals < world.plot_meal_floor + 2, contract.inn_supply.misses < 2]
+          reserve: {plot_checkout: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
+          - {type: world_property_delta, property: contract.inn_supply.misses, delta: 1}
+          - {type: world_property_set, property: contract.inn_supply.last_visit, value: clock.minute}
+          - type: public_event
+            event: town.counter_missed
+            summary: position.inn_supply_duty.holder_name在柜台问两份饭，能卖的份数不够。他空手回南巷。
+            data: {location_id: gate_shop_plot}
+          interrupt_if: world.plot_meals >= world.plot_meal_floor + 2
+  - extends: local_intents
+    rows:
+      shop_book:
+        label: 在店里布置或写店规
+        action: operate_catalog
+        params: {entry_id: context.entry_id}
+        goals: [trade]
+        inherit: false
+        details:
+          inputs:
+            entry_id: {type: string, required: true, description: 选择当前可用的店内安排。}
+          entry_conditions: [actor.alive, actor.role == 'player', world.plot_owner == actor.id, world.plot_stage >= 3]
+          catalog: shop_book
+          catalog_entry_checks: true
+          catalog_hint: 回自家铺子可摆桌、留饭或核准备货开支。
+        terms:
+          description: 在店里布置或写店规
+          result: shop_book
+          minutes: 3
+          requires: [actor.state.location_id == 'gate_shop_plot', actor.role == 'player', world.plot_owner == actor.id, world.plot_stage >= 3]
+          reserve: {}
+          effects:
+          - {type: catalog_action, catalog: shop_book, entry: context.entry_id}
+          parameters: {entry_id: string}

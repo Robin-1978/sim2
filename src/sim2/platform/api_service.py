@@ -409,8 +409,8 @@ class RuntimeApiService(PlatformService):
             "migrated": changed,
         }
 
-    def decision_view(self, agent_id: str, role: str = "agent_decision") -> dict[str, Any]:
-        return self.view.build_decision_view(agent_id, role=role)
+    def decision_view(self, agent_id: str, role: str = "agent_decision", *, include_diagnostics: bool = False) -> dict[str, Any]:
+        return self.view.build_decision_view(agent_id, role=role, include_diagnostics=include_diagnostics)
 
     def observer_view(self, *, event_limit: int = 20) -> dict[str, Any]:
         """Return public whole-world telemetry without private memories."""

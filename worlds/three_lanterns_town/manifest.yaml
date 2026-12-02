@@ -5,7 +5,9 @@ name: 三灯镇
 time_unit: minute
 start_world_minute: 0
 random_seed: 3117
-files:
+format_version: 2
+content_version: three-lanterns-town-0.1
+sources:
 - actions.yaml
 - agents.yaml
 - attributes.yaml

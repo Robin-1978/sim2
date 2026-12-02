@@ -316,6 +316,32 @@ class EventsRepository:
         ).fetchall()
         return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
 
+    def behavior_history(self, actor_id: str, minute: int, *, window: int = 1440) -> dict[str, dict]:
+        """Summarize an actor's own outcomes before limiting any display samples."""
+
+        rows = self.store.connection.execute(
+            """WITH outcomes AS (
+                   SELECT json_extract(data_json, '$.behavior_id') AS behavior,
+                          event_type, world_minute,
+                          ROW_NUMBER() OVER (
+                              PARTITION BY json_extract(data_json, '$.behavior_id')
+                              ORDER BY world_minute DESC, event_id DESC
+                          ) AS rank
+                   FROM event_log
+                   WHERE actor_id = ? AND world_minute <= ?
+                     AND event_type IN ('behavior.completed','behavior.failed','behavior.interrupted')
+               )
+               SELECT behavior,
+                      SUM(world_minute > ? AND event_type = 'behavior.completed') AS completed,
+                      SUM(world_minute > ? AND event_type = 'behavior.failed') AS failed,
+                      SUM(world_minute > ? AND event_type = 'behavior.interrupted') AS interrupted,
+                      MAX(CASE WHEN rank = 1 THEN world_minute END) AS last_minute,
+                      MAX(CASE WHEN rank = 1 THEN event_type END) AS last_type
+               FROM outcomes WHERE behavior IS NOT NULL GROUP BY behavior""",
+            (actor_id, minute, minute - window, minute - window, minute - window),
+        ).fetchall()
+        return {row["behavior"]: dict(row) for row in rows}
+
     @staticmethod
     def _resource_amount(entity: dict[str, Any]) -> float | None:
         state = entity.get("initial_state") if isinstance(entity.get("initial_state"), dict) else {}

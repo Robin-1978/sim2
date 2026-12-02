@@ -329,7 +329,7 @@ def test_world_package_rejects_the_same_malformed_cost_as_a_model_proposal():
 
     template = world_package_template(WORLD, include_artwork=False)
     action = template["actions"][0]
-    action["costs"]["reserve"]["coin"] = "context.price"
+    action.setdefault("costs", {}).setdefault("reserve", {})["coin"] = "context.price"
     _, proposal_errors = compile_definition_shape("action", action["id"], action)
     package_errors = validate_world_template(template)["errors"]
     assert any("costs.reserve.coin requires a positive quantity" in error for error in proposal_errors)

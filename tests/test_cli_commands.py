@@ -20,7 +20,7 @@ import sim2.world_builder as world_builder
 from sim2.api import cli
 
 COMMANDS = (
-    "init", "validate-world", "describe-world", "world-schema", "build-world", "decide", "mud", "tui",
+    "init", "validate-world", "describe-world", "world", "world-schema", "build-world", "decide", "mud", "tui",
     "simulate", "serve", "play", "status", "health", "timeline", "map", "pause", "resume", "step", "metrics",
     "audit", "snapshot", "compact-save", "restore", "enter-player", "sync-player-template", "inject", "artwork",
 )
@@ -864,3 +864,12 @@ def test_sync_player_template_reports_a_missing_template_file(env, monkeypatch, 
     result = run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db", "--config", str(package))
     assert result.exit == f"player template not found: {package / 'player_template.yaml'}"
     assert env.log == [("Platform", Path("/db")), ("platform.close",)]
+
+
+def test_world_plan_routes_both_package_paths(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "compile_plan", lambda before, after: {
+        "status": "unchanged", "paths": [str(before), str(after)]
+    })
+    result = run_cli(monkeypatch, capsys, "world", "plan", "before", "after")
+    assert result.exit is None
+    assert json.loads(result.out) == {"status": "unchanged", "paths": ["before", "after"]}

@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS event_log (
   data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS event_log_type_idx ON event_log(event_type);
+CREATE INDEX IF NOT EXISTS event_log_behavior_outcomes_idx ON event_log(actor_id, world_minute, event_id)
+  WHERE event_type IN ('behavior.completed','behavior.failed','behavior.interrupted');
 CREATE INDEX IF NOT EXISTS event_log_completed_action_idx
   ON event_log(json_extract(data_json,'$.action_id'), world_minute, actor_id)
   WHERE event_type='action.completed';

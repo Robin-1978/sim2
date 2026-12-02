@@ -63,7 +63,7 @@ common_actions:
   record_decision: {}
 variant_includes:
 - {intent_terms: intents.yaml}
-- actions/kinds.yaml
-- {family: intents/freight_routes.yaml}
-- {family: intents/gathering_sites.yaml}
-- {family: actions/production_orders.yaml}
+- economy/production.yaml#kinds
+- {family: economy/freight.yaml#freight_routes}
+- {family: society/everyday.yaml#gathering_sites}
+- {family: economy/production.yaml#production_orders}

@@ -14,6 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 from ..world.common_actions import import_common_actions
 from .families import bind_row, expand_family
+from .layout import document_reference
+from .manifest import yaml_sources
+from .snapshot import package_bytes, package_document
+from .people import lower_references, package_people
 
 
 SAFE_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -46,6 +50,7 @@ Label = Annotated[str, Field(min_length=1)]
 
 class Sources(Source):
     retail: list[str] = []
+    freight: list[str] = []
 
 
 class Receipt(Source):
@@ -66,6 +71,10 @@ class Product(Source):
     tags: list[str] = ["trade"]
     version: PositiveInt = 1
     receipt: Receipt | None = None
+    summary: Label | None = None
+    purpose: Label | None = None
+    success_results: list[Label] = []
+    failure_results: list[Label] = []
 
     @model_validator(mode="after")
     def check_quantity(self):
@@ -140,9 +149,16 @@ def _purchase_terms(product: Product, retail: Retail, shop: Shop, location: str)
 
 def _purchase_binding(product: Product, location: str, purchase_action: str | None) -> dict:
     binding = {
-        "id": product.id, "version": product.version, "agent_label": product.label, "summary": product.label,
+        "id": product.id, "version": product.version, "agent_label": product.label,
+        "summary": product.summary or product.label,
         "at": location, "goal_tags": product.tags, "cooldown_minutes": 0, "inherit_action_conditions": True,
     }
+    if product.purpose:
+        binding["purpose"] = product.purpose
+    if product.success_results:
+        binding["success_results"] = list(product.success_results)
+    if product.failure_results:
+        binding["failure_results"] = list(product.failure_results)
     if product.max_quantity is not None:
         spec = {"type": "integer"}
         if product.quantity_label:
@@ -271,8 +287,14 @@ def _parse_yaml(text: str) -> Any:
 
 
 def read_package_yaml(path: Path, section: str | None = None) -> Any:
+    return _read_yaml_file(path.parent, path.name, section)
+
+
+@package_document
+def _read_yaml_file(root: Path, name: str, section: str | None = None) -> Any:
+    path = root / name
     try:
-        document = _parse_yaml(path.read_text(encoding="utf-8"))
+        document = _parse_yaml(package_bytes(root, name).decode("utf-8"))
     except (yaml.YAMLError, ValueError, TypeError) as exc:
         raise ContentError(f"{path.name}: {exc}") from exc
     if section is not None:
@@ -286,12 +308,12 @@ def _read_fragment(root: Path, source: str, declared: list[str]) -> dict:
     filename, marker, section = source.partition("#")
     path = root / filename
     if (Path(filename).is_absolute() or ".." in Path(filename).parts or filename not in declared
-            or not path.resolve().is_relative_to(root.resolve()) or path.suffix != ".yaml"):
+            or not path.resolve().is_relative_to(root.resolve()) or path.suffix not in {".yaml", ".yml"}):
         raise ValueError("expected a declared YAML file inside the package")
     fragment = read_package_yaml(path, section if marker else None)
     if not isinstance(fragment, dict):
         raise ValueError("expected a mapping")
-    return fragment
+    return lower_references(fragment, package_people(root, "people.yaml"))
 
 
 def _book_rows(book: dict) -> tuple[list[dict], dict]:
@@ -410,7 +432,7 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
     source = "manifest.yaml"
     try:
         sources = Sources.model_validate(manifest.get("content", {}))
-        declared = manifest.get("files", [])
+        declared = yaml_sources(manifest, root)
         source = name
         groups = {}
         if target == "actions":
@@ -452,7 +474,7 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                                 offer["parameter_defaults"] = binding["parameter_defaults"]
                             body.setdefault("offers", []).append(offer)
         elif target in {"actions", "initial_bt_ids"} or (
-            target == "behavior_bindings" and not any((root / file).is_file() for file in ("intents.yaml", "offers.yaml"))
+            target == "behavior_bindings" and not any(document_reference(root, manifest, file) and (file in manifest.get("documents", {}) or (root / file).is_file()) for file in ("intents.yaml", "offers.yaml"))
         ):
             groups["retail"] = sources.retail
         for kind, paths in groups.items():

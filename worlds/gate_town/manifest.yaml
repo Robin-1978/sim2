@@ -1,28 +1,80 @@
 world_id: gate_town
 name: 门下小镇
 order: 16
-config_version: gate-town-0.15.0
+config_version: gate-town-0.16.0
 time_unit: minute
 start_world_minute: 0
 random_seed: 6141
 content:
-  retail: [intents/retail.yaml]
-files: [intents.yaml, actions.yaml, agents.yaml, attributes.yaml, behavior_trees.yaml, capabilities.yaml, evolution.yaml, factions.yaml,
-  locations.yaml, objects.yaml, opening_events.yaml, player_template.yaml, prompts/agent.yaml, recipes.yaml, rules.yaml, setting.yaml, story.yaml,
-  world_state.yaml,
-  resources.yaml, actions/kinds.yaml, actions/production_orders.yaml, intents/civic.yaml, intents/everyday.yaml,
-  intents/freight.yaml, intents/freight_routes.yaml, intents/gathering_sites.yaml, intents/inn.yaml,
-  intents/kitchen.yaml, intents/livelihoods.yaml, intents/retail.yaml, intents/storefront.yaml, rules/economy.yaml,
-  rules/entity_creation.yaml, rules/inn_furnishings.yaml, rules/inn_services.yaml, rules/labels.yaml,
-  rules/markets.yaml, rules/minute_effects.yaml, rules/progression.yaml,
-  rules/resident_dialogue.yaml, rules/resident_routines.yaml, rules/residents_policy.yaml, rules/resources.yaml,
-  rules/shift_tea.yaml, rules/survival.yaml,
-  assets/gate-square.webp, assets/freight-gate.webp, assets/river-kitchen.webp, assets/reed-fields.webp, assets/shop-interior.webp,
-  assets/shop-supper.webp, assets/north-shed.webp, assets/south-inn.webp, assets/portrait-town_steward.webp, assets/portrait-workshop_master.webp,
-  assets/portrait-freight_broker.webp, assets/portrait-innkeeper.webp, assets/portrait-farmer_heting.webp, assets/portrait-grower_xujie.webp,
-  assets/portrait-water_yequ.webp, assets/portrait-pump_sutao.webp, assets/portrait-wood_wuzhi.webp, assets/portrait-carrier_ruansheng.webp,
-  assets/portrait-miner_guyan.webp, assets/portrait-miner_guhe.webp, assets/portrait-loader_shiqi.webp, assets/portrait-yard_yaoqi.webp, assets/portrait-cook_xunlian.webp,
-  assets/portrait-server_mizhao.webp, assets/portrait-host_hefeng.webp, assets/portrait-clerk_xuwen.webp, assets/portrait-orderly_fenghe.webp,
-  assets/portrait-medic_qinyi.webp, assets/portrait-grocer_luxian.webp, assets/portrait-carpenter_songqiao.webp, assets/portrait-accountant_zhengluo.webp,
-  assets/portrait-watch_shenmang.webp, assets/portrait-bank_broker_qiaosui.webp, assets/portrait-bay_broker_wenlu.webp, assets/portrait-visitor_mist.webp,
-  assets/portrait-visitor_clay.webp, assets/portrait-visitor_reed.webp, assets/portrait-visitor_dusk.webp]
+  freight: [economy/freight.yaml#freight_routes]
+  retail:
+  - economy/goods.yaml#retail
+files:
+- assets/freight-gate.webp
+- assets/gate-square.webp
+- assets/north-shed.webp
+- assets/portrait-accountant_zhengluo.webp
+- assets/portrait-bank_broker_qiaosui.webp
+- assets/portrait-bay_broker_wenlu.webp
+- assets/portrait-carpenter_songqiao.webp
+- assets/portrait-carrier_ruansheng.webp
+- assets/portrait-clerk_xuwen.webp
+- assets/portrait-cook_xunlian.webp
+- assets/portrait-farmer_heting.webp
+- assets/portrait-freight_broker.webp
+- assets/portrait-grocer_luxian.webp
+- assets/portrait-grower_xujie.webp
+- assets/portrait-host_hefeng.webp
+- assets/portrait-innkeeper.webp
+- assets/portrait-loader_shiqi.webp
+- assets/portrait-medic_qinyi.webp
+- assets/portrait-miner_guhe.webp
+- assets/portrait-miner_guyan.webp
+- assets/portrait-orderly_fenghe.webp
+- assets/portrait-pump_sutao.webp
+- assets/portrait-server_mizhao.webp
+- assets/portrait-town_steward.webp
+- assets/portrait-visitor_clay.webp
+- assets/portrait-visitor_dusk.webp
+- assets/portrait-visitor_mist.webp
+- assets/portrait-visitor_reed.webp
+- assets/portrait-watch_shenmang.webp
+- assets/portrait-water_yequ.webp
+- assets/portrait-wood_wuzhi.webp
+- assets/portrait-workshop_master.webp
+- assets/portrait-yard_yaoqi.webp
+- assets/reed-fields.webp
+- assets/river-kitchen.webp
+- assets/shop-interior.webp
+- assets/shop-supper.webp
+- assets/south-inn.webp
+format_version: 2
+content_version: gate-town-0.16.0
+sources:
+- actions.yaml
+- behavior_trees.yaml
+- intents.yaml
+- people.yaml
+- places.yaml
+- presentation.yaml
+- world.yaml
+- economy/
+- society/
+- story/
+layout: domains
+documents:
+  attributes.yaml: world.yaml#attributes
+  world_state.yaml: world.yaml#world_state
+  player_template.yaml: world.yaml#player_template
+  locations.yaml: places.yaml#locations
+  objects.yaml: places.yaml#objects
+  resources.yaml: places.yaml#resources
+  agents.yaml: people.yaml#agents
+  factions.yaml: people.yaml#factions
+  prompts/agent.yaml: people.yaml#agent
+  recipes.yaml: economy/goods.yaml#recipes
+  rules.yaml: society/rules.yaml#rules
+  story.yaml: story/errands.yaml#story
+  evolution.yaml: story/errands.yaml#evolution
+  setting.yaml: presentation.yaml#setting
+  setting_defaults.yaml: presentation.yaml#setting_defaults

@@ -1,0 +1,141 @@
+recipes:
+  recipes:
+  - id: town_meals
+    name: 河滩一炉八份饭
+    station_tags:
+    - craft
+    duration_minutes: 30
+    inputs:
+    - {item: grain, quantity: 2}
+    - {item: fuel, quantity: 1}
+    - {item: water, quantity: 2}
+    outputs:
+    - {item: meal, quantity: 8}
+  - id: town_tools
+    name: 旧站一炉两件修具
+    station_tags:
+    - craft
+    duration_minutes: 50
+    inputs:
+    - {item: ore, quantity: 2}
+    - {item: fuel, quantity: 1}
+    outputs:
+    - {item: repair_kit, quantity: 2}
+  - id: town_medicine
+    name: 诊所一批四份疗剂
+    station_tags:
+    - clinic
+    duration_minutes: 35
+    inputs:
+    - {item: herb, quantity: 2}
+    - {item: water, quantity: 1}
+    - {item: cloth, quantity: 1}
+    outputs:
+    - {item: medicine, quantity: 4}
+
+retail:
+  currency: coin
+  purchase_action: buy_goods
+  player_access: true
+  shops:
+    water_court:
+      account: coop_cash
+      products:
+      - id: buy_water
+        label: 到水庭买一份净水 · 按当前报价
+        item: water
+        stock: water_stock
+        price: world.water_price
+        tags: [water, recovery]
+        summary: 在水庭公仓按当前水价买 1 份净水；付款进入公账。
+        purpose: 口渴或需要备水时补充随身净水。
+        success_results: [净水已交付，水价已入公账]
+        failure_results: [净水未交付，钱未入账]
+        receipt:
+          event: town.retail_water
+          summary: 柜面完成一次零售。
+          data: {units: 1, market: water_price}
+    river_kitchen:
+      account: kitchen_cash
+      products:
+      - id: buy_meal
+        label: 到河滩买一份饭 · 按当前报价
+        item: meal
+        stock: kitchen_meals
+        price: world.meal_price
+        tags: [food, recovery]
+        summary: 在河滩炊坊按当前饭价买 1 份热饭；付款进入炊坊账。
+        purpose: 饥饿或需要带饭时补充随身食物。
+        success_results: [热饭已交付，饭价已入炊坊账]
+        failure_results: [热饭未交付，钱未入账]
+        receipt:
+          event: town.retail_meal
+          summary: 柜面完成一次零售。
+          data: {units: 1, market: meal_price}
+    south_clinic:
+      account: clinic_cash
+      products:
+      - id: buy_medicine
+        label: 到诊所买一份基础疗剂 · 65 分
+        item: medicine
+        stock: clinic_medicine
+        price: 65
+        tags: [recovery]
+        summary: 在南巷诊所花 65 分买 1 份基础疗剂；付款进入诊所账。
+        purpose: 受伤或生病时补充基础疗剂。
+        success_results: [疗剂已交付，65 分已入诊所账]
+        failure_results: [疗剂未交付，钱未入账]
+    old_workshop:
+      account: workshop_cash
+      products:
+      - id: buy_tool
+        label: 向唐真的修具台买一件修具 · 145 分
+        item: repair_kit
+        stock: workshop_tools
+        price: 145
+        summary: 在旧站修具台花 145 分买 1 件修具；付款进入修具台账。
+        purpose: 需要修具时补充随身工具。
+        success_results: [修具已交付，145 分已入修具台账]
+        failure_results: [修具未交付，钱未入账]
+    stone_bay:
+      account: bay_cash
+      products:
+      - id: buy_cloth
+        label: 在石湾按卷数买布
+        item: cloth
+        stock: bay_cloth
+        price: world.bay_cloth_price
+        version: 2
+        max_quantity: 24
+        quantity_label: 购买卷数（1 至 24），默认一卷
+        summary: 在石湾布铺按当前布价买布，可输入 1 至 24 卷；付款进入石湾账。
+        purpose: 需要布料做衣物、床铺或修建时按卷采购。
+        success_results: [布料已交付，货款已入石湾账]
+        failure_results: [布料未交付，钱未入账]
+        receipt:
+          event: town.cloth_purchased
+          summary: 石湾布铺已交货收款。
+          data: {units: reserved.bay_cloth, paid: reserved.coin}
+    reed_bank:
+      account: reed_cash
+      products:
+      - id: buy_reed_grain
+        label: 从芦岸购两袋谷 · 70 分
+        item: grain
+        stock: reed_grain
+        price: 70
+        pack: 2
+        summary: 从芦岸买 2 袋谷，付 70 分；付款进入芦岸账。
+        purpose: 需要谷料做饭、留种或转卖时采购。
+        success_results: [两袋谷已交付，70 分已入芦岸账]
+        failure_results: [谷未交付，钱未入账]
+      - id: buy_reed_fuel
+        label: 从芦岸购两束柴 · 40 分
+        item: fuel
+        stock: reed_fuel
+        price: 40
+        pack: 2
+        summary: 从芦岸买 2 束柴，付 40 分；付款进入芦岸账。
+        purpose: 需要柴火开炉或修建时采购。
+        success_results: [两束柴已交付，40 分已入芦岸账]
+        failure_results: [柴未交付，钱未入账]

@@ -1,20 +1,32 @@
 # 交互入口按玩法组织。选项绑定 BT 和参数，独有结算写在同行的 terms。
 travel_action: travel_to
 includes:
-- intents/everyday.yaml
-- intents/livelihoods.yaml
-- intents/kitchen.yaml
-- intents/freight.yaml
-- intents/inn.yaml
-- intents/storefront.yaml
-- intents/civic.yaml
-- {family: intents/freight_routes.yaml}
-- {family: intents/gathering_sites.yaml}
+- society/everyday.yaml#everyday
+- society/everyday.yaml#livelihoods
+- economy/kitchen.yaml#kitchen
+- economy/freight.yaml#freight
+- economy/inn.yaml#inn
+- economy/storefront.yaml#storefront
+- society/civic.yaml#civic
+- story/errands.yaml#cast_errands
+- {family: economy/freight.yaml#freight_routes}
+- {family: society/everyday.yaml#gathering_sites}
 families:
 - from: retail.products
   offer:
     id: ${id}
     label: ${label}
+    summary: ${summary}
+    purpose: ${purpose}
+    decision_facts:
+      kind: retail
+      item: ${item}
+      stock: ${stock}
+      price: ${price}
+      pack: ${pack}
+      location: ${location}
+    success_results: ${success_results}
+    failure_results: ${failure_results}
     goals: ${tags}
     inputs: ${quantity_input}
     version: ${version}

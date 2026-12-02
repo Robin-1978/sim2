@@ -1,0 +1,1033 @@
+freight:
+  # 北棚车队、石湾交割、货门和交接棚。
+  offers:
+  - id: start_freight
+    label: 跑一趟石湾矿单
+    goals: [trade]
+    version: 2
+    summary: 在北棚花 160 分装四份矿。走陆路去石湾，验过货收 260 分。
+    entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.coin >= 160, world.shed_ore >= 4, actor.inventory.ore <= 4, world.first_freight
+        == 0, world.opening_ore_funds >= 260, world.bay_ore <= 20]
+    cooldown_minutes: 0
+    bt: common.prepare_and_deliver
+    args:
+      preparation: load_own_ore
+      destination: stone_bay
+      operation:
+        action: freight_receive
+        params: {kind: unload_first_ore}
+  - id: ship_again
+    label: 北棚装货并发往石湾
+    goals: [trade]
+    version: 2
+    summary: 材料 160 分，买家付 260 分，依当下线路交通。
+    entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.coin >= 160, world.shed_ore >= 4, actor.inventory.ore <= 4, world.bay_cash
+        >= 260, world.bay_ore < 8 or world.bay_cash >= 360, world.bay_ore <= 20, world.first_freight == 1]
+    cooldown_minutes: 0
+    bt: common.prepare_and_deliver
+    args:
+      preparation: load_own_ore
+      destination: stone_bay
+      operation:
+        action: sell_goods
+        params: {kind: sell_regular_ore}
+  - id: haul_wholesale_return
+    label: 退回在途矿与双方托管金
+    goals: [trade]
+    version: 1
+    entry_conditions: [actor.alive, actor.inventory.wholesale_ore >= 8, world.haul_buyer_escrow >= 520, world.haul_pay_escrow >= 100, world.haul_cost_escrow
+        >= 345, world.shed_ore <= 32, ((world.haul_managed == 0 and world.wages_dispute == 0 and actor.state.location_id == 'north_shed') or world.wages_dispute
+        == 2)]
+    cooldown_minutes: 0
+    bt: common.go_and_try
+    args:
+      destination: north_shed
+      preferred:
+        action: freight_return
+        params: {kind: haul_return_compensated}
+      fallback:
+        action: freight_return
+        params: {kind: haul_return}
+  tables:
+  - extends: travel_intents
+    rows:
+      approve_haul_refund:
+        label: 退货并给车夫 30 分回程工钱
+        action: record_decision
+        at: north_shed
+        goals: [decision]
+        details: {summary: 车还在外面，可等石湾腾空，也可批准退货。回到北棚验收后再结工资和退款。}
+        terms:
+          description: 准予退货并从已锁工钱支付车夫 30 分
+          result: approve_haul_refund
+          minutes: 5
+          requires: [actor.state.location_id == 'north_shed', (actor.role == 'player' or actor.state.profession == 'steward'), world.wages_dispute
+              == 1, world.haul_pay_escrow >= 100]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: wages_dispute, value: 2}
+          - type: public_event
+            event: town.freight_resolution
+            summary: 北棚同意退还买方托管。车夫交回实物后凭拒收回执领取回程工钱。
+            data: {location_id: north_shed}
+          interrupt_if: world.wages_dispute != 1 or world.haul_pay_escrow < 100
+      buy_fair_tool:
+        label: 从北棚买赶集换回的修具 · 120 分
+        action: buy_goods
+        at: north_shed
+        params: {quantity: 1}
+        goals: [trade]
+        terms:
+          description: 从北棚买赶集换回的修具 · 120 分
+          result: buy_fair_tool
+          minutes: 4
+          requires: [actor.state.location_id == 'north_shed', actor.role == 'player', world.shed_tools >= 1, actor.inventory.coin >= 120, context.args.quantity
+              == 1]
+          reserve: {shed_tools: 1, coin: 120}
+          effects:
+          - {type: world_resource_delta, resource_id: freight_cash, delta: 120}
+          - {type: inventory_add, item: repair_kit, quantity: 1}
+          - type: public_event
+            event: town.fair_tool_used
+            summary: 北棚换来的修具卖给了需要它的街坊。
+            data: {location_id: north_shed, paid: 120}
+      close_credit:
+        label: 结清白砾担保的车货
+        action: settle_order
+        at: stone_bay
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 石湾验收担保矿并结本钱
+          result: close_credit
+          minutes: 6
+          requires: [actor.state.location_id == 'stone_bay', actor.role == 'player', actor.inventory.credit_ore >= 4, world.credit_buyer_escrow
+              >= 260, world.bay_ore <= 20]
+          reserve: {credit_ore: 4, credit_buyer_escrow: 260}
+          effects:
+          - {type: world_resource_delta, resource_id: freight_cash, delta: 160}
+          - {type: inventory_add, item: coin, quantity: 100}
+          - {type: world_resource_delta, resource_id: credit_receipt, delta: 1}
+          - {type: world_resource_delta, resource_id: bay_ore, delta: 4}
+          - {type: world_property_delta, property: freight_gross, delta: 260}
+          - {type: relationship_delta, target_id: freight_broker, relation: trust, delta: 0.3333333333333333, direction: incoming, description: 白砾核对过你送抵石湾的矿和结清的货款。}
+          - type: public_event
+            event: town.ore_delivered
+            summary: 担保的一车矿已经验收，商会收回本金，货主领到一百分。
+            data: {units: 4, paid: 260, location_id: stone_bay}
+          interrupt_if: (world.bay_ore > 20)
+      deliver_bay_tools:
+        label: 去芦岸送修具并结货款
+        action: freight_receive
+        at: reed_bank
+        kind: unload_bay_tools
+        goals: [trade]
+        terms:
+          description: 在芦岸验收两件修具，石湾回款 270 分
+          result: unload_bay_tools
+          minutes: 4
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'reed_bank', actor.inventory.bay_tool_parcel >= 2, world.bay_tool_escrow
+              == 270, world.reed_tools <= 6]
+          reserve: {bay_tool_parcel: 2, bay_tool_escrow: 270}
+          effects:
+          - {type: resource_transfer, resource_id: bay_cash, source_resource: bay_tool_escrow, quantity: reserved}
+          - {type: world_resource_delta, resource_id: reed_tools, delta: 2}
+          - {type: world_resource_delta, resource_id: bay_tool_lot, delta: 1}
+          - type: public_event
+            event: town.bay_tools_settled
+            summary: 芦岸验收两件修具，石湾用这笔货款恢复矿料采购。
+            data: {location_id: reed_bank, units: 2, paid: reserved.bay_tool_escrow}
+          interrupt_if: world.reed_tools > 6
+      forge_bay_tools:
+        label: 把矿铸成渡口需要的修具
+        action: craft_goods
+        at: stone_bay
+        goals: [work]
+        terms:
+          description: 用石湾已验矿料铸四件渡口修具
+          result: forge_bay_tools
+          minutes: 38
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'stone_bay', actor.state.stamina >= 35, world.bay_tools
+              <= 2, world.bay_ore >= 4, world.fuel_stock >= 2, world.bay_cash >= 100, world.reed_cash >= 270, world.reed_tools <= 2]
+          reserve: {bay_ore: 4, fuel_stock: 2, bay_cash: 100}
+          effects:
+          - {type: world_resource_delta, resource_id: bay_tools, delta: 4}
+          - {type: world_resource_delta, resource_id: coop_cash, delta: 40}
+          - {type: inventory_add, item: coin, quantity: 60}
+          - {type: attribute_delta, attribute: stamina, delta: -12}
+          - type: public_event
+            event: town.bay_tools_made
+            summary: 闻鹭把货架上验过的矿铸成修具，柴款和工钱已结清。
+            data: {location_id: stone_bay, units: 4, ore_used: 4, paid: 100}
+          interrupt_if: world.bay_tools > 4
+      haul_relay_drop:
+        label: 把已锁款的小车矿料送到交接棚
+        action: handoff_cargo
+        at: context.relay_destination
+        kind: handoff_small_ore_deposit
+        params: {location_id: context.relay_destination, order_id: context.order_id}
+        goals: [trade]
+        inherit: false
+        details:
+          summary: 走北棚这一段，交存两份实矿并领取首程工钱。
+          parameter_bindings: {relay_destination: 'active_route_stop:rest_shelter:north_shed:stone_bay', order_id: world.haul_small_order}
+          entry_conditions: ['actor.alive and actor.state.profession in [''broker'', ''carrier'']', actor.inventory.small_ore_parcel >= 2 and
+              world.haul_small_cost == 115, world.haul_relay_site == '' and world.haul_small_buyer == 130 and world.bay_ore <= 22, context.relay_destination
+              != null]
+        terms:
+          description: 在已建成的货线交接棚按原订单存取两份矿
+          result: handoff_small_ore
+          minutes: 3
+          requires: [actor.alive and actor.state.location_id == context.destination_id, context.current_location.initial_state.rest_shelter ==
+              true, context.order_id == world.haul_small_order and world.haul_small_buyer == 130 and world.freight_slots == 0, 'actor.state.profession
+              in [''broker'', ''carrier'']', '''north_shed'' in context.current_location.routes and ''stone_bay'' in context.current_location.routes',
+            world.haul_relay_site == '' and world.haul_relay_ore == 0 and world.haul_small_cost == 115, world.bay_ore <= 22 and actor.inventory.small_ore_parcel
+              >= 2]
+          reserve: {small_ore_parcel: 2, haul_small_cost: 15}
+          effects:
+          - {type: world_property_set, property: haul_relay_site, value: context.location_id}
+          - {type: world_property_set, property: haul_relay_sender, value: actor.id}
+          - {type: world_property_set, property: haul_relay_at, value: clock.minute}
+          - {type: world_property_set, property: haul_small_wage, value: 20}
+          - {type: world_resource_delta, resource_id: haul_relay_ore, delta: 2}
+          - {type: inventory_add, item: coin, quantity: reserved.haul_small_cost}
+          - type: public_event
+            event: town.ore_deposited
+            summary: 车夫把两份矿交存棚内，领取首程工钱。石湾货款仍在托管。
+            data: {location_id: actor.state.location_id, order_id: context.order_id, units: 2, wage: 15}
+          parameters: {location_id: string, order_id: number}
+      haul_relay_pickup:
+        label: 到交接棚接运两份矿
+        action: handoff_cargo
+        at: context.relay_site
+        kind: handoff_small_ore_collect
+        params: {location_id: context.relay_site, order_id: context.order_id}
+        goals: [trade]
+        inherit: false
+        details:
+          summary: 凭在途订单到原棚提货，送石湾或退回北棚。两小时无人接货，原车夫可以接回。
+          parameter_bindings: {relay_site: world.haul_relay_site, order_id: world.haul_small_order}
+          entry_conditions: ['actor.alive and actor.state.profession in [''broker'', ''carrier'', ''bay_broker'']', world.haul_relay_ore == 2
+              and world.haul_relay_site != '' and actor.inventory.small_ore_parcel == 0, world.haul_relay_sender != actor.id or context.world_minute
+              >= world.haul_relay_at + 120]
+        terms:
+          description: 在已建成的货线交接棚按原订单存取两份矿
+          result: handoff_small_ore
+          minutes: 3
+          requires: [actor.alive and actor.state.location_id == context.destination_id, context.current_location.initial_state.rest_shelter ==
+              true, context.order_id == world.haul_small_order and world.haul_small_buyer == 130 and world.freight_slots == 0, 'actor.state.profession
+              in [''broker'', ''carrier'', ''bay_broker'']', actor.state.location_id == world.haul_relay_site and world.haul_relay_ore == 2, world.haul_relay_sender
+              != actor.id or context.world_minute >= world.haul_relay_at + 120, world.haul_small_cost == 100 and actor.inventory.small_ore_parcel
+              == 0]
+          reserve: {haul_relay_ore: 2}
+          effects:
+          - {type: inventory_add, item: small_ore_parcel, quantity: reserved.haul_relay_ore}
+          - type: public_event
+            event: town.ore_collected
+            summary: 接运人从原棚提走两份矿，石湾验收或退货后结清余款。
+            data: {location_id: actor.state.location_id, order_id: context.order_id, units: 2}
+          parameters: {location_id: string, order_id: number}
+      haul_report_delay:
+        label: 到石湾记录整车矿的拒收情况
+        action: inspect_stock
+        at: stone_bay
+        goals: [trade]
+        details: {summary: 车夫需带着八份已锁矿料亲自到场。仓位仍不足时留下拒收凭证。}
+        terms:
+          description: 让石湾登记拒收的在途整车矿
+          result: haul_report_delay
+          minutes: 4
+          requires: [actor.state.location_id == 'stone_bay', actor.inventory.wholesale_ore >= 8, world.bay_ore > 16, world.wages_dispute == 0]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: wages_dispute, value: 1}
+          - type: public_event
+            event: town.freight_delay
+            summary: 石湾仓位不足，拒收了车夫带来的整车矿。北棚可以等下一班或从托管支付回程工钱。
+            data: {location_id: stone_bay}
+          interrupt_if: world.bay_ore <= 16
+      haul_small:
+        label: 北棚小车接两份矿
+        action: freight_load
+        at: north_shed
+        kind: haul_small_load
+        goals: [trade]
+        details: {summary: 正常整车发不了时，先锁石湾的 130 分并装两份矿。}
+        terms:
+          description: 装两份矿，锁买方与车夫的钱
+          result: haul_small_load
+          minutes: 5
+          requires: [actor.state.location_id == "north_shed", 'actor.state.profession in ["broker", "carrier"]', world.haul_managed == 1, world.freight_slots
+              == 1, actor.inventory.small_ore_parcel == 0, world.holding_freight_cash >= 115, world.bay_cash >= 130, world.bay_ore < 8 or world.bay_cash
+              >= 230, world.bay_ore <= 22, world.shed_ore >= 2, (world.holding_freight_cash < 445 or world.bay_cash < 520 or (world.bay_ore >=
+              8 and world.bay_cash < 620) or world.bay_ore > 16 or world.shed_ore < 8), actor.state.stamina >= 34]
+          reserve: {freight_slots: 1, holding_freight_cash: 115, shed_ore: 2, bay_cash: 130}
+          effects:
+          - {type: world_resource_delta, resource_id: haul_small_buyer, delta: 130}
+          - {type: world_resource_delta, resource_id: haul_small_cost, delta: 115}
+          - {type: inventory_add, item: small_ore_parcel, quantity: 2}
+          - {type: world_property_delta, property: haul_small_order, delta: 1}
+          - type: public_event
+            event: town.small_freight_dispatched
+            summary: 石湾锁两份矿的货款，北棚小车已装货。
+            data: {units: 2, order_id: world.haul_small_order, held: 130, location_id: north_shed}
+          interrupt_if: world.bay_ore > 22
+      haul_small_resume:
+        label: 送完已经装好的小车
+        action: freight_receive
+        at: stone_bay
+        kind: haul_small_receive
+        params: {driver_wage: context.driver_wage}
+        version: 2
+        goals: [trade]
+        details:
+          summary: 托管已锁价，到货过秤才结钱。
+          parameter_bindings: {driver_wage: world.haul_small_wage}
+        terms:
+          description: 过秤结两份矿货
+          result: haul_small_receive
+          minutes: 4
+          requires: [actor.state.location_id == "stone_bay", 'actor.state.profession in ["broker", "carrier", "bay_broker"]', actor.inventory.small_ore_parcel
+              >= 2, world.haul_small_buyer == 130, 'context.driver_wage in [20, 35] and world.haul_small_cost == 80 + context.driver_wage', world.bay_ore
+              <= 22]
+          reserve: {small_ore_parcel: 2, haul_small_buyer: 130, haul_small_cost: world.haul_small_cost}
+          effects:
+          - {type: world_resource_delta, resource_id: bay_ore, delta: 2}
+          - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 130}
+          - {type: world_resource_delta, resource_id: freight_cash, delta: 80}
+          - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
+          - {type: inventory_add, item: coin, quantity: context.driver_wage}
+          - {type: world_property_delta, property: freight_gross, delta: 130}
+          - {type: world_property_delta, property: freight_season, delta: 1}
+          - type: public_event
+            event: town.ore_delivered
+            summary: 石湾验收小批矿料。余下工钱已结，货运账留下 15 分利润。
+            data: {units: 2, paid: 130, order_id: world.haul_small_order, relay_site: world.haul_relay_site, wage: context.driver_wage, profit: 15,
+              location_id: stone_bay}
+          - {type: world_property_set, property: haul_relay_site, value: ''}
+          - {type: world_property_set, property: haul_relay_sender, value: ''}
+          - {type: world_property_set, property: haul_small_wage, value: 35}
+          interrupt_if: world.bay_ore > 22
+          parameters: {driver_wage: number}
+          parameter_defaults: {driver_wage: 35}
+      haul_small_return:
+        label: 把石湾收不下的两份矿原路退回
+        action: freight_return
+        at: north_shed
+        params: {driver_wage: context.driver_wage}
+        version: 2
+        goals: [trade]
+        details:
+          summary: 买方取回预付，实际返程仍付车夫工资。
+          entry_conditions: [world.bay_ore > 22]
+          parameter_bindings: {driver_wage: world.haul_small_wage}
+        terms:
+          description: 退回小批矿并解除付款
+          result: haul_small_return
+          minutes: 4
+          requires: [actor.state.location_id == "north_shed", 'actor.state.profession in ["broker", "carrier", "bay_broker"]', actor.inventory.small_ore_parcel
+              >= 2, world.haul_small_buyer == 130, 'context.driver_wage in [20, 35] and world.haul_small_cost == 80 + context.driver_wage', world.shed_ore
+              <= 38]
+          reserve: {small_ore_parcel: 2, haul_small_buyer: 130, haul_small_cost: world.haul_small_cost}
+          effects:
+          - {type: world_resource_delta, resource_id: shed_ore, delta: 2}
+          - {type: world_resource_delta, resource_id: bay_cash, delta: 130}
+          - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 80}
+          - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
+          - {type: inventory_add, item: coin, quantity: context.driver_wage}
+          - type: public_event
+            event: town.freight_returned
+            summary: 矿退北棚，石湾收回货款，车夫实际回程照约付薪。
+            data: {units: 2, refunded: 130, order_id: world.haul_small_order, relay_site: world.haul_relay_site, wage: context.driver_wage, location_id: north_shed}
+          - {type: world_property_set, property: haul_relay_site, value: ''}
+          - {type: world_property_set, property: haul_relay_sender, value: ''}
+          - {type: world_property_set, property: haul_small_wage, value: 35}
+          interrupt_if: world.shed_ore > 38
+          parameters: {driver_wage: number}
+          parameter_defaults: {driver_wage: 35}
+      haul_wholesale:
+        label: 代管北棚整车矿单
+        action: freight_load
+        at: north_shed
+        kind: haul_load
+        goals: [trade]
+        details: {cooldown_minutes: 45}
+        terms:
+          description: 锁好整车矿料、工钱和买方款
+          result: haul_load
+          minutes: 8
+          requires: [actor.state.location_id == 'north_shed', (actor.state.profession == 'carrier' or actor.state.profession == 'broker'), world.haul_managed
+              == 1, world.holding_freight_cash >= 445, world.bay_cash >= 520, world.bay_ore < 8 or world.bay_cash >= 620, world.bay_ore <= 16,
+            world.shed_ore >= 8, world.freight_slots >= 1, actor.inventory.wholesale_ore == 0, actor.need.hydration >= 40, actor.need.satiety
+              >= 40]
+          reserve: {holding_freight_cash: 445, freight_slots: 1, shed_ore: 8, bay_cash: 520}
+          effects:
+          - {type: world_resource_delta, resource_id: haul_cost_escrow, delta: 345}
+          - {type: world_resource_delta, resource_id: haul_pay_escrow, delta: 100}
+          - {type: world_resource_delta, resource_id: haul_buyer_escrow, delta: 520}
+          - {type: inventory_add, item: wholesale_ore, quantity: 8}
+          - type: public_event
+            event: town.freight_departed
+            summary: 八份矿已装车，双方资金锁定，车位在结算后释放。
+            data: {location_id: north_shed}
+      haul_wholesale_resume:
+        label: 把已锁款的矿送到石湾
+        action: freight_receive
+        at: stone_bay
+        kind: haul_receive
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 验收整车矿料并给车夫结薪
+          result: haul_receive
+          minutes: 10
+          requires: [actor.state.location_id == 'stone_bay', actor.inventory.wholesale_ore >= 8, world.haul_buyer_escrow >= 520, world.haul_pay_escrow
+              >= 100, world.haul_cost_escrow >= 345, world.bay_ore <= 16, world.wages_dispute != 2]
+          reserve: {wholesale_ore: 8, haul_buyer_escrow: 520, haul_pay_escrow: 100, haul_cost_escrow: 345}
+          effects:
+          - {type: world_resource_delta, resource_id: bay_ore, delta: 8}
+          - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 520}
+          - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
+          - {type: inventory_add, item: coin, quantity: 100}
+          - {type: world_resource_delta, resource_id: freight_cash, delta: 320}
+          - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+          - {type: world_property_delta, property: freight_gross, delta: 520}
+          - {type: world_property_delta, property: freight_season, delta: 1}
+          - {type: world_property_set, property: wages_dispute, value: 0}
+          - type: public_event
+            event: town.ore_delivered
+            summary: 石湾验收整车矿，给车夫发薪一百，货运账净入七十五分。
+            data: {units: 8, paid: 520, wage: 100, profit: 75, location_id: stone_bay}
+          interrupt_if: (world.bay_ore > 16)
+      hire_hauler:
+        label: 委托北棚班组按预算接矿单
+        action: manage_contract
+        at: north_shed
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 委托北棚班组按预算接矿单
+          result: hire_hauler
+          requires: [actor.role == 'player', actor.state.location_id == 'north_shed', world.freight_open == 1, world.haul_managed == 0, world.holding_freight_cash
+              >= 115]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: haul_managed, value: 1}
+          - type: public_event
+            event: town.delegation
+            summary: 委托北棚班组按预算接矿单。已装车的约定照常核销。
+            data: {target_id: freight_broker, active: true, location_id: north_shed}
+          minutes: 4
+      load_own_ore:
+        label: 北棚买四份矿 · 160 分
+        action: freight_load
+        at: north_shed
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 买四份矿并装货 · 160 分
+          result: load_own_ore
+          minutes: 4
+          requires: [actor.state.location_id == 'north_shed', actor.role == 'player', actor.inventory.coin >= 160, world.shed_ore >= 4, actor.inventory.ore
+              <= 4]
+          reserve: {coin: 160, shed_ore: 4}
+          effects:
+          - {type: inventory_add, item: ore, quantity: 4}
+          - {type: world_resource_delta, resource_id: freight_cash, delta: 160}
+          - {type: world_property_set, property: freight_open, value: 1}
+      open_credit:
+        label: 请白砾用履约记录为这一车担保
+        action: reserve_order
+        at: north_shed
+        params: {counterparty_id: freight_broker}
+        goals: [social, trade]
+        inherit: false
+        details:
+          entry_conditions: [actor.alive, actor.role == 'player', world.credit_receipt >= 1, world.shed_ore >= 4, world.bay_cash >= 260, world.bay_ore
+              < 8 or world.bay_cash >= 360, actor.inventory.credit_ore == 0, location.safe]
+          cooldown_minutes: 0
+        terms:
+          description: 有两次交割见证即可担保四份矿
+          result: open_credit
+          minutes: 5
+          requires: [actor.state.location_id == 'north_shed', actor.role == 'player', context.counterparty_trust >= 0.66, world.credit_receipt
+              >= 1, world.shed_ore >= 4, world.bay_cash >= 260, world.bay_ore < 8 or world.bay_cash >= 360, actor.inventory.credit_ore == 0, location.safe]
+          reserve: {credit_receipt: 1, shed_ore: 4, bay_cash: 260}
+          effects:
+          - {type: inventory_add, item: credit_ore, quantity: 4}
+          - {type: world_resource_delta, resource_id: credit_buyer_escrow, delta: 260}
+          - type: public_event
+            event: town.credit_opened
+            summary: 白砾凭过去的交割给四份矿担保，石湾预付在托管账。
+            data: {units: 4, location_id: north_shed}
+          parameters: {counterparty_id: string}
+      pause_hauler:
+        label: 暂停北棚接新单
+        action: manage_contract
+        at: north_shed
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 暂停北棚接新单
+          result: pause_hauler
+          requires: [actor.role == 'player', actor.state.location_id == 'north_shed', world.freight_open == 1, world.haul_managed == 1]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: haul_managed, value: 0}
+          - type: public_event
+            event: town.delegation
+            summary: 暂停北棚接新单。已装车的约定照常核销。
+            data: {target_id: freight_broker, active: false, location_id: north_shed}
+          minutes: 4
+      reopen_gate:
+        label: 验过门况，恢复石湾通行
+        action: record_decision
+        at: north_shed
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 验过门况，恢复石湾通行
+          result: reopen_gate
+          requires: [actor.state.location_id == 'north_shed', (actor.role == 'player' or actor.state.profession == 'steward'), world.charter_stage
+              == 2, world.gate_status >= 1, world.lane_closed == 1]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: lane_closed, value: 0}
+          - type: public_event
+            event: town.gate_policy
+            summary: 验过门况，恢复石湾通行。陆路继续开放，在途订单可走旧驮道。
+            data: {closed: false, location_id: north_shed}
+          minutes: 8
+      repair_gate:
+        label: 给货门补三格门况
+        action: build_facility
+        at: north_shed
+        goals: [building]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 拿一件修具维护门线
+          result: repair_gate
+          minutes: 45
+          requires: [actor.state.location_id == 'north_shed', world.gate_status > 0, world.gate_status <= 9, actor.inventory.repair_kit >= 1,
+            world.toll_cash >= 100]
+          reserve: {repair_kit: 1, toll_cash: 100}
+          effects:
+          - {type: inventory_add, item: coin, quantity: 100}
+          - {type: world_property_delta, property: gate_status, delta: 3}
+          - type: public_event
+            event: town.gate_maintained
+            summary: 北棚用一件修具补了三格门况，工钱由维修专项发放。
+            data: {location_id: north_shed}
+      restore_gate:
+        label: 修复北棚通往石湾的货门
+        action: build_facility
+        at: north_shed
+        goals: [building]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 修复北棚通往石湾的货门
+          result: restore_gate
+          minutes: 90
+          requires: [actor.state.location_id == 'north_shed', actor.role == 'player', world.gate_status == 0, actor.inventory.repair_kit >= 3,
+            actor.inventory.coin >= 200]
+          reserve: {repair_kit: 3, coin: 200}
+          effects:
+          - {type: world_property_set, property: gate_status, value: 1}
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 200}
+          - {type: world_property_set, property: gate_status, value: 9}
+          - {type: world_property_set, property: gate_crossings, value: 0}
+          - type: public_event
+            event: town.construction
+            summary: 修复北棚通往石湾的货门已经验收。
+            data: {project: restore_gate, location_id: north_shed}
+          interrupt_if: (world.gate_status != 0)
+      return_bay_tools:
+        label: 把芦岸无法接收的修具送回去
+        action: freight_return
+        at: stone_bay
+        kind: return_bay_tool_lot
+        goals: [trade]
+        inherit: false
+        details:
+          entry_conditions: [actor.alive, actor.state.profession == 'bay_broker', actor.inventory.bay_tool_parcel >= 2, world.bay_tool_escrow
+              == 270 and world.reed_tools > 6]
+        terms:
+          description: 芦岸已装不下，原货返回石湾并退款
+          result: return_bay_tool_lot
+          minutes: 4
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'stone_bay', actor.inventory.bay_tool_parcel >= 2, world.bay_tool_escrow
+              == 270, world.bay_tools <= 6]
+          reserve: {bay_tool_parcel: 2, bay_tool_escrow: 270}
+          effects:
+          - {type: resource_transfer, resource_id: reed_cash, source_resource: bay_tool_escrow, quantity: reserved}
+          - {type: world_resource_delta, resource_id: bay_tools, delta: 2}
+          - {type: world_resource_delta, resource_id: bay_tool_lot, delta: 1}
+          - type: public_event
+            event: town.bay_tools_returned
+            summary: 闻鹭将满仓未收的修具送回，芦岸的预付已退。
+            data: {location_id: stone_bay, units: 2, refunded: reserved.bay_tool_escrow}
+          interrupt_if: world.bay_tools > 6
+      return_credit:
+        label: 退回白砾担保的矿
+        action: refund_order
+        at: north_shed
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 按原担保退矿并退买家资金
+          result: return_credit
+          minutes: 6
+          requires: [actor.state.location_id == 'north_shed', actor.role == 'player', actor.inventory.credit_ore >= 4, world.credit_buyer_escrow
+              >= 260, world.shed_ore <= 36]
+          reserve: {credit_ore: 4, credit_buyer_escrow: 260}
+          effects:
+          - {type: world_resource_delta, resource_id: shed_ore, delta: 4}
+          - {type: world_resource_delta, resource_id: bay_cash, delta: 260}
+          - {type: world_resource_delta, resource_id: credit_receipt, delta: 1}
+          - type: public_event
+            event: town.credit_returned
+            summary: 未交割的矿回到北棚，买家的押款已退，担保位重新开放。
+            data: {location_id: north_shed}
+          interrupt_if: (world.shed_ore > 36)
+      return_gate:
+        label: 从石湾过货门回北棚 · 9 分钟、25 分
+        action: cross_route
+        at: stone_bay
+        kind: cross_freight_gate_inbound
+        version: 2
+        goals: [movement, trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 走已开放的货门 · 25 分
+          result: return_gate
+          minutes: 9
+          requires: [world.gate_status >= 1, world.lane_closed == 0, actor.inventory.coin >= 25, actor.state.location_id == 'stone_bay']
+          reserve: {coin: 25}
+          effects:
+          - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+          - {type: world_property_delta, property: gate_crossings, delta: 1}
+          - {type: location_set, location_id: north_shed}
+          - type: public_event
+            event: town.gate_crossed
+            summary: 货门实际通过一班，门费已入维修专项。
+            data: {location_id: north_shed}
+      sell_regular_ore:
+        label: 把这车矿卖到石湾
+        action: sell_goods
+        at: stone_bay
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+      ship_bay_tools:
+        label: 为芦岸打包两件已经预订的修具
+        action: freight_load
+        at: stone_bay
+        kind: load_bay_tools
+        goals: [trade]
+        terms:
+          description: 芦岸锁好 270 分，装两件修具
+          result: load_bay_tools
+          minutes: 4
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'stone_bay', actor.inventory.bay_tool_parcel == 0, world.bay_tool_lot
+              == 1, world.bay_tools >= 2, world.reed_cash >= 270, world.reed_tools <= 2]
+          reserve: {bay_tool_lot: 1, bay_tools: 2, reed_cash: 270}
+          effects:
+          - {type: resource_transfer, resource_id: bay_tool_escrow, source_resource: reed_cash, quantity: reserved}
+          - {type: inventory_add, item: bay_tool_parcel, quantity: 2}
+          - type: public_event
+            event: town.bay_tools_dispatched
+            summary: 芦岸留好货款，闻鹭已装两件修具。
+            data: {location_id: stone_bay, units: 2, held: 270}
+          interrupt_if: world.reed_tools > 2
+      suspend_gate:
+        label: 通知石湾，暂停本镇货门
+        action: record_decision
+        at: north_shed
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 通知石湾，暂停本镇货门
+          result: suspend_gate
+          requires: [actor.state.location_id == 'north_shed', (actor.role == 'player' or actor.state.profession == 'steward'), world.charter_stage
+              == 2, world.gate_status >= 1, world.lane_closed == 0]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: lane_closed, value: 1}
+          - type: public_event
+            event: town.gate_policy
+            summary: 通知石湾，暂停本镇货门。陆路继续开放，在途订单可走旧驮道。
+            data: {closed: true, location_id: north_shed}
+          minutes: 8
+      unload_first_ore:
+        label: 送到石湾，收首车货款
+        action: freight_receive
+        at: stone_bay
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+      use_gate:
+        label: 从北棚过货门去石湾 · 9 分钟、25 分
+        action: cross_route
+        at: north_shed
+        kind: cross_freight_gate_outbound
+        version: 2
+        goals: [movement, trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 走已开放的货门 · 25 分
+          result: use_gate
+          minutes: 9
+          requires: [world.gate_status >= 1, world.lane_closed == 0, actor.inventory.coin >= 25, actor.state.location_id == 'north_shed']
+          reserve: {coin: 25}
+          effects:
+          - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+          - {type: world_property_delta, property: gate_crossings, delta: 1}
+          - {type: location_set, location_id: stone_bay}
+          - type: public_event
+            event: town.gate_crossed
+            summary: 货门实际通过一班，门费已入维修专项。
+            data: {location_id: stone_bay}
+  - extends: local_intents
+    rows:
+      draw_freight:
+        label: 从产业账取出 100 分
+        action: withdraw_account
+        kind: freight
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          result: draw_freight
+          requires: [actor.role == 'player', world.freight_open == 1, location.safe, world.holding_freight_cash >= 100]
+          reserve: {holding_freight_cash: 100}
+          effects:
+          - {type: inventory_add, item: coin, quantity: reserved.holding_freight_cash}
+      drink_shed_tea:
+        label: 喝北棚班组的实收热茶
+        action: use_service
+        kind: take_shift_tea
+        params: {entry_id: drink_shed_tea, work_site: north_shed, tea_stock: shed_staff_tea}
+        version: 2
+        goals: [recovery]
+      fund_freight:
+        label: 向产业账存入 445 分
+        action: deposit_account
+        kind: freight
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          result: fund_freight
+          requires: [actor.role == 'player', world.freight_open == 1, location.safe, actor.inventory.coin >= 445]
+          reserve: {coin: 445}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 445}
+
+freight_routes:
+  parameters: {origin: id, destination: id, stock: id, receiving_stock: id, parcel: id, payer: id, units: positive_integer, payment: positive_integer, wage: positive_integer,
+    dispatch_limit: integer, receive_limit: integer, return_limit: integer, label: string, return_label: string, extra_load_checks: list, supplier: string,
+    unit_label: string, parcel_name: string, escrow_limit: positive_integer}
+  defaults:
+    extra_load_checks: []
+    supplier: ''
+    escrow_limit: 20000
+  computed:
+    supplier_payment: row.payment - row.wage
+  checks:
+  - row.supplier_payment >= 0
+  - row.supplier_payment == 0 or row.supplier != ''
+  rows:
+    grain:
+      origin: reed_fields
+      destination: river_kitchen
+      stock: grain_stock
+      receiving_stock: kitchen_grain
+      parcel: parcel_kitchen_grain
+      parcel_name: 在途炊坊用谷
+      payer: kitchen_cash
+      units: 2
+      payment: 90
+      wage: 20
+      dispatch_limit: 5
+      receive_limit: 16
+      return_limit: 34
+      label: 给炊坊运谷
+      return_label: 退回在途炊坊用谷
+      unit_label: 谷
+      supplier: coop_cash
+    kitchen_fuel:
+      origin: pine_grove
+      destination: river_kitchen
+      stock: fuel_stock
+      receiving_stock: kitchen_fuel
+      parcel: parcel_kitchen_fuel
+      parcel_name: 在途炊坊柴束
+      payer: kitchen_cash
+      units: 3
+      payment: 80
+      wage: 20
+      dispatch_limit: 3
+      receive_limit: 11
+      return_limit: 21
+      label: 给炊坊送柴
+      return_label: 退回在途炊坊柴束
+      unit_label: 柴
+      supplier: coop_cash
+    court_fuel:
+      origin: pine_grove
+      destination: water_court
+      stock: fuel_stock
+      receiving_stock: court_fuel
+      parcel: parcel_court_fuel
+      parcel_name: 在途水庭燃料
+      payer: coop_cash
+      units: 3
+      payment: 20
+      wage: 20
+      dispatch_limit: 3
+      receive_limit: 15
+      return_limit: 21
+      label: 给滤台送柴
+      return_label: 退回在途水庭燃料
+      unit_label: 柴
+    shop_fuel:
+      origin: pine_grove
+      destination: old_workshop
+      stock: fuel_stock
+      receiving_stock: workshop_fuel
+      parcel: parcel_workshop_fuel
+      parcel_name: 在途修具台柴束
+      payer: workshop_cash
+      units: 2
+      payment: 60
+      wage: 20
+      dispatch_limit: 2
+      receive_limit: 10
+      return_limit: 22
+      label: 给旧站送柴
+      return_label: 退回在途修具台柴束
+      unit_label: 柴
+      supplier: coop_cash
+    kitchen_water:
+      origin: water_court
+      destination: river_kitchen
+      stock: water_stock
+      receiving_stock: kitchen_water
+      parcel: parcel_kitchen_water
+      parcel_name: 在途炊坊净水
+      payer: kitchen_cash
+      units: 4
+      payment: 60
+      wage: 20
+      dispatch_limit: 5
+      receive_limit: 14
+      return_limit: 92
+      label: 把净水送到炊坊
+      return_label: 退回在途炊坊净水
+      unit_label: 净水
+      extra_load_checks: [world.water_stock >= 20]
+      supplier: coop_cash
+    clinic_water:
+      origin: water_court
+      destination: south_clinic
+      stock: water_stock
+      receiving_stock: clinic_water
+      parcel: parcel_clinic_water
+      parcel_name: 在途诊所净水
+      payer: clinic_cash
+      units: 2
+      payment: 30
+      wage: 10
+      dispatch_limit: 3
+      receive_limit: 10
+      return_limit: 94
+      label: 把净水送到诊所
+      return_label: 退回在途诊所净水
+      unit_label: 净水
+      extra_load_checks: [world.water_stock >= 18]
+      supplier: coop_cash
+    herbs:
+      origin: reed_fields
+      destination: south_clinic
+      stock: herb_stock
+      receiving_stock: clinic_herbs
+      parcel: parcel_clinic_herbs
+      parcel_name: 在途诊所草药
+      payer: clinic_cash
+      units: 2
+      payment: 65
+      wage: 15
+      dispatch_limit: 3
+      receive_limit: 14
+      return_limit: 18
+      label: 把草药送到诊所
+      return_label: 退回在途诊所草药
+      unit_label: 草药
+      supplier: coop_cash
+    ore:
+      origin: pine_grove
+      destination: north_shed
+      stock: grove_ore
+      receiving_stock: shed_ore
+      parcel: parcel_shed_ore
+      parcel_name: 在途北棚矿料
+      payer: freight_cash
+      units: 4
+      payment: 20
+      wage: 20
+      dispatch_limit: 22
+      receive_limit: 36
+      return_limit: 20
+      label: 把矿捎到北棚
+      return_label: 退回在途北棚矿料
+      unit_label: 矿
+    shop_ore:
+      origin: north_shed
+      destination: old_workshop
+      stock: shed_ore
+      receiving_stock: workshop_ore
+      parcel: parcel_workshop_ore
+      parcel_name: 在途修具台矿袋
+      payer: workshop_cash
+      units: 2
+      payment: 100
+      wage: 20
+      dispatch_limit: 4
+      receive_limit: 18
+      return_limit: 38
+      label: 给修具台送矿
+      return_label: 退回在途修具台矿袋
+      unit_label: 矿
+      supplier: freight_cash
+  action_variants:
+    freight_load:
+      result: carry_${key}_load
+      requires:
+      - actor.state.location_id == '${origin}'
+      - world.${stock} >= ${units}
+      - actor.inventory.${parcel} == 0
+      - world.${payer} >= ${payment}
+      - {splice: extra_load_checks}
+      - world.${receiving_stock} <= ${dispatch_limit}
+      reserve: {'${stock}': '${units}', '${payer}': '${payment}'}
+      effects:
+      - {type: inventory_add, item: '${parcel}', quantity: '${units}'}
+      - {type: world_resource_delta, resource_id: 'carry_${key}_escrow', delta: '${payment}'}
+    freight_receive:
+      result: carry_${key}_receive
+      requires: ['actor.state.location_id == ''${destination}''', 'actor.inventory.${parcel} >= ${units}', 'world.${receiving_stock} <= ${receive_limit}',
+        'world.carry_${key}_escrow >= ${payment}']
+      reserve: {'${parcel}': '${units}', 'carry_${key}_escrow': '${payment}'}
+      interrupt_if: (world.${receiving_stock} > ${receive_limit})
+      effects:
+      - {type: world_resource_delta, resource_id: '${receiving_stock}', delta: '${units}'}
+      - {type: inventory_add, item: coin, quantity: '${wage}'}
+      - when: supplier_payment
+        emit: {type: world_resource_delta, resource_id: '${supplier}', delta: '${supplier_payment}'}
+    freight_return:
+      result: carry_${key}_return
+      requires: ['actor.state.location_id == ''${origin}''', 'actor.inventory.${parcel} >= ${units}', 'world.carry_${key}_escrow >= ${payment}',
+        'world.${stock} <= ${return_limit}']
+      reserve: {'${parcel}': '${units}', 'carry_${key}_escrow': '${payment}'}
+      interrupt_if: (world.${stock} > ${return_limit})
+      effects:
+      - {type: world_resource_delta, resource_id: '${stock}', delta: '${units}'}
+      - {type: world_resource_delta, resource_id: '${payer}', delta: '${payment}'}
+  offers:
+  - id: carry_${key}
+    label: ${label}
+    decision_facts:
+      kind: freight
+      stage: load
+      route:
+        from: ${origin}
+        to: ${destination}
+      stock: ${stock}
+      receiving_stock: ${receiving_stock}
+      public_stocks: ['${stock}', '${receiving_stock}']
+      dispatch_limit: ${dispatch_limit}
+      receive_limit: ${receive_limit}
+      units: ${units}
+      unit_label: ${unit_label}
+      payment: ${payment}
+      payer: ${payer}
+      supplier: ${supplier}
+      wage: ${wage}
+      supplier_payment: ${supplier_payment}
+    purpose: 把货源库存装车并预留本单托管；到目的地验收后才结工钱和货款。
+    success_results: [货物已装车，托管款已预留]
+    failure_results: [货物未装车，托管款未预留]
+    goals: [trade]
+    version: 2
+    inherit_action_conditions: true
+    entry_conditions: ['world.${receiving_stock} <= ${receive_limit}']
+    cooldown_minutes: 15
+    bt: common.go_and_act
+    args:
+      destination: ${origin}
+      operation:
+        action: freight_load
+        params: {kind: '${key}'}
+  - id: carry_${key}_resume
+    continuation: true
+    label: ${label} · 卸货并结工资
+    decision_facts:
+      kind: freight
+      stage: receive
+      route:
+        from: ${origin}
+        to: ${destination}
+      stock: ${stock}
+      receiving_stock: ${receiving_stock}
+      public_stocks: ['${stock}', '${receiving_stock}']
+      dispatch_limit: ${dispatch_limit}
+      receive_limit: ${receive_limit}
+      units: ${units}
+      unit_label: ${unit_label}
+      payment: ${payment}
+      payer: ${payer}
+      supplier: ${supplier}
+      wage: ${wage}
+      supplier_payment: ${supplier_payment}
+    purpose: 把在途货物送到目的地，验收后结清承运工钱和供货余款。
+    success_results: [货物已入仓，承运人拿到工钱，供货方按配置结款]
+    failure_results: [货物未入仓，托管款未结算]
+    goals: [trade]
+    version: 2
+    inherit_action_conditions: true
+    cooldown_minutes: 0
+    bt: common.go_and_act
+    args:
+      destination: ${destination}
+      operation:
+        action: freight_receive
+        params: {kind: '${key}'}
+  - id: carry_${key}_return
+    label: ${return_label}
+    decision_facts:
+      kind: freight
+      stage: return
+      route:
+        from: ${destination}
+        to: ${origin}
+      stock: ${stock}
+      receiving_stock: ${receiving_stock}
+      public_stocks: ['${stock}', '${receiving_stock}']
+      dispatch_limit: ${dispatch_limit}
+      receive_limit: ${receive_limit}
+      units: ${units}
+      unit_label: ${unit_label}
+      payment: ${payment}
+      payer: ${payer}
+      supplier: ${supplier}
+      wage: ${wage}
+      supplier_payment: ${supplier_payment}
+    purpose: 线路无法完成、库存将满或需要取消时，把在途货物和托管款退回原处。
+    success_results: [货物已退回，托管款已退回]
+    failure_results: [货物未退回，托管款未结算]
+    goals: [trade]
+    version: 2
+    inherit_action_conditions: true
+    cooldown_minutes: 0
+    bt: common.go_and_act
+    args:
+      destination: ${origin}
+      operation:
+        action: freight_return
+        params: {kind: '${key}'}

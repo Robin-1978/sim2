@@ -654,6 +654,11 @@ class ActivityRuntimeMixin:
             if effect_type == "relationship_delta":
                 related = target or effect_target
                 explicit = resolved_effect.get("target_id") or resolved_effect.get("target")
+                if isinstance(explicit, str) and explicit.startswith("world."):
+                    explicit = self.store.repositories.metadata.world_properties().get(explicit.removeprefix("world."))
+                    if not isinstance(explicit, str) or not explicit:
+                        errors.append("relationship_delta has no recorded world target")
+                        continue
                 if explicit and explicit not in ("actor", "target"):
                     related_id = self.targets.canonical_id(explicit)
                     if not related_id or related_id == agent["id"] or (target and target.get("id") != related_id):

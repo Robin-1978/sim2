@@ -1,0 +1,511 @@
+story:
+  emergent_source_event_types:
+  - town.fair_sale
+  - town.supper_served
+  - town.counter_pledged
+  - town.counter_order_paid
+  - town.supplier_changed
+  - town.supply_review
+  - town.herb_bed_planted
+  - town.market_delivery
+  - town.market_supply_used
+  - research.completed
+  - town.inn_day_service
+  - town.inn_craft_learned
+  - town.urn_adopted
+  - town.kitchen_tea_sale
+  - route.used
+  - director.plan.completed
+  - town.plot_sale
+  - town.plot_shift_settled
+  - town.bay_tools_settled
+  - town.waystation_used
+  - town.ore_deposited
+  - town.ore_collected
+  - town.wild_goods_sold
+  - town.game_cooked
+  - town.inn_restocked
+  - town.inn_meal_sale
+  - town.inn_meal_order
+  - town.inn_meal_refund
+  - town.inn_policy
+  - town.food_delivered
+  - town.ore_delivered
+  - town.stay_settled
+  - town.delegation
+  - town.freight_delay
+  - town.freight_returned
+  - town.management_settled
+  - town.construction
+  - town.cross_town_trade
+  - town.charter_signed
+  - town.shortage
+  - town.relief_fulfilled
+  - town.apprenticed
+  - town.resident_promoted
+  - town.housing_reserved
+  - town.stay_expired
+  - town.season_closed
+  - place.discovered
+  - entity.created
+  - world.location.created
+  - definition.registered
+  - story.beat.completed
+  context_events:
+  - town.fair_sale
+  - town.supper_served
+  - town.counter_pledged
+  - town.counter_order_paid
+  - town.supplier_changed
+  - town.supply_review
+  - town.herb_bed_planted
+  - town.herb_bed_harvested
+  - research.completed
+  - town.inn_day_service
+  - town.inn_craft_learned
+  - town.urn_adopted
+  - town.kitchen_tea_sale
+  - route.used
+  - director.plan.completed
+  - town.plot_sale
+  - town.plot_shift_settled
+  - town.bay_tools_settled
+  - town.waystation_used
+  - town.ore_deposited
+  - town.ore_collected
+  - town.wild_goods_sold
+  - town.game_cooked
+  - town.inn_restocked
+  - town.inn_meal_sale
+  - town.inn_meal_order
+  - town.inn_meal_refund
+  - town.inn_policy
+  - town.food_delivered
+  - town.ore_delivered
+  - town.stay_settled
+  - town.delegation
+  - town.freight_delay
+  - town.freight_returned
+  - town.management_settled
+  - town.construction
+  - town.cross_town_trade
+  - town.charter_signed
+  - town.shortage
+  - town.relief_fulfilled
+  - town.apprenticed
+  - town.resident_promoted
+  - town.housing_reserved
+  - town.stay_expired
+  - town.season_closed
+  context_properties:
+    season_number: 当前季数
+    first_food: 首班饭是否已实付
+    first_freight: 首车矿是否已实付
+    first_stay: 旅客是否已实际入住并结清
+    public_cash: 公共可用现金（分）
+    public_food: 公仓饭食
+    water_stock: 公仓净水
+    inn_beds: 旅床可用量
+    town_charter: 议约（1 公粮，2 货运，3 住房）
+    gate_status: 门况
+    manager_shifts: 已结清的代管班次
+    inn_paid_stays: 平日已经付费入住的位次
+    kitchen_game: 炊坊目前已收的猎肉
+    wild_herbs: 芦田边的野生药草
+  narrative_claim_guard:
+    source_event_types: [entity.created, world.location.created]
+    terms: [已就位, 已完工, 已入住, 已开工, 已拨款, 已到仓, 已到账, 已经结清, 已可领用]
+  beats: []
+
+evolution:
+  roles: {director: true, god: true, story: true}
+  cadence: {reflection: 2d, innovation: 7d}
+  stagnation:
+    window: 2d
+    max_interval: 8d
+    max_characters: 8
+    growth: structural
+  director:
+    policy: llm
+    cadence: 8h
+    window: 2d
+    targets:
+    - place
+    - social
+    - verb
+    - rule
+    gaps:
+    - id: unavailable_provisions
+      label: 公仓或饮水出现短缺，需要补齐能执行的一段供应
+      events: [town.shortage]
+      within: 2d
+      when: world.public_food <= world.relief_alert_stock or world.water_stock < world.floor_water
+      targets: [place, verb, rule]
+    - id: unmet_lodging
+      label: 顾客已经实际住下，需在夜班短住、长租和旅商之间分配床位
+      events: [town.stay_settled, town.housing_reserved]
+      count: 2
+      distinct_by: actor_id
+      within: 2d
+      when: world.inn_open == 1 or world.migration_beds > 0
+      targets: [place, social, rule]
+    - id: freight_pressure
+      label: 交割、退货或渡口修具补货已经改变运力与两端的生意
+      events: [town.freight_delay, town.freight_returned, town.ore_delivered, town.bay_tools_settled]
+      count: 2
+      within: 2d
+      targets: [place, social, verb, rule]
+    - id: supper_supply_terms
+      label: 南巷出现真实空跑和改约，查看留饭与预订是否需要新服务
+      events: [town.counter_missed, town.counter_pledged, town.supplier_changed]
+      count: 2
+      within: 2d
+      targets: [social, place, rule]
+    - id: fair_exchange
+      label: 午集已有两类实物交割，观察谁仍缺货或没有摊位
+      events: [town.fair_sale]
+      distinct_by: stall
+      count: 2
+      within: 2d
+      targets: [place, social]
+    - id: local_market
+      label: 柜台有真实客人或药材实际交割，可补齐工班、分货或供给入口
+      events: [town.plot_sale, town.wild_goods_sold, town.game_cooked, town.inn_meal_sale, town.management_settled, town.inn_day_service, town.kitchen_tea_sale]
+      count: 2
+      distinct_by: actor_id
+      within: 2d
+      targets: [social, verb]
+    - id: town_connected_market
+      label: 已有不同买家实际收货，核对哪条供给仍不稳定。
+      events: [town.market_delivery]
+      count: 2
+      distinct_by: buyer_id
+      within: 2d
+      targets: [social, verb]
+    - id: public_commitment
+      label: 镇上刚形成有会计回执的公共议约，需要让当事人有落实的办法
+      events: [town.charter_signed]
+      within: 2d
+      targets: [place, social, verb, rule]
+    - id: adopted_place
+      label: 一处新地点已有实际用户，检查谁会持续维护、是否还需要其他用途
+      events: [director.plan.completed]
+      match: {target_cell: place}
+      within: 2d
+      targets: [social, verb, rule]
+    evidence:
+      place:
+      - registered: [{event: entity.created, key: [entity_id], label: name, when: "event.entity_type == 'location'"}]
+        used: [{event: town.waystation_used, key: [location_id]}, {event: town.ore_deposited, key: [location_id], when: "event.action_id == 'handoff_cargo'"}, {event: town.ore_collected, key: [location_id], when: "event.action_id == 'handoff_cargo'"}]
+        minimum_uses: 2
+        distinct_by: actor_id
+      social: social_activity
+      verb:
+      - registered: [{event: definition.registered, key: [definition_id], when: "event.definition_type == 'behavior'"}]
+        used: [{event: behavior.completed, key: [behavior_id]}]
+        minimum_uses: 2
+        distinct_by: execution_id
+      rule:
+      - registered: [{event: world.change.rule, key: [expected_state.rule_id], label: summary}]
+        used: [{event: world.rule.followed, key: [rule_id]}, {event: behavior.denied, key: [rule_id]}]
+        minimum_uses: 2
+        distinct_by: actor_id
+    followups:
+      place: {after: 4h, for: god, task: gate_town_place_use, max_reviews: 3, observe_after_first_use: 2d}
+      rule: {after: 4h, for: god, task: gate_town_rule_use}
+    instruction: 先问已经发生的事让谁缺少可以亲自采取的行动。当地出现长期落脚、装运或维修缺口时，考虑一个能从旧路实际走到的地点。货款和救济仍靠可执行交割。不要选择只宣布资金重新分配却无到账动作的规则。目标、地点和取舍要跟本档回执相符。
+    narrative_direction: true
+    replan_on:
+    - town.season_closed
+    context_events:
+    - town.fair_sale
+    - town.supper_served
+    - town.counter_pledged
+    - town.counter_order_paid
+    - town.supplier_changed
+    - town.supply_review
+    - town.herb_bed_planted
+    - town.herb_bed_harvested
+    - town.market_delivery
+    - town.market_supply_used
+    - research.completed
+    - town.inn_day_service
+    - town.inn_craft_learned
+    - town.urn_adopted
+    - town.kitchen_tea_sale
+    - town.food_delivered
+    - town.ore_delivered
+    - town.bay_tools_settled
+    - town.ferry_serviced
+    - town.plot_sale
+    - town.stay_settled
+    - town.inn_policy
+    - town.inn_restocked
+    - town.inn_meal_sale
+    - town.inn_meal_order
+    - town.inn_meal_refund
+    - route.used
+    - town.wild_goods_sold
+    - town.game_cooked
+    - town.delegation
+    - town.freight_delay
+    - town.freight_returned
+    - town.management_settled
+    - town.construction
+    - town.cross_town_trade
+    - town.charter_signed
+    - town.shortage
+    - town.relief_fulfilled
+    - town.apprenticed
+    - town.resident_promoted
+    - town.housing_reserved
+    - town.stay_expired
+    - town.season_closed
+    context_residents: 3
+    context_properties:
+    - season_number
+    - public_cash
+    - relief_cash
+    - water_stock
+    - gate_status
+    - kitchen_meals
+    - inn_beds
+    - town_charter
+    - public_contracts
+    - first_food
+    - first_stay
+    - first_freight
+    - manager_shifts
+    - migration_beds
+    - clinic_path
+    - inn_offer
+    - inn_paid_stays
+    - kitchen_game
+    - wild_herbs
+  limits: {manual_without_model: true, manual_provider_opt_in: true, continue_during_cooldown: true, max_ready_god_tasks: 1}
+  contracts:
+    god_structural:
+      tools:
+      - query_history
+      - query_world_index
+      - inspect_definition
+      - propose_entity
+      - propose_definition
+      - propose_institution
+      - propose_world_change
+      - wait
+      max_proposals: 1
+      max_read_tool_calls: 1
+      required_content: {growth_cell: true}
+      purpose: 补小镇实际发生的一处供给、关系、路权或工位缺口。
+      result: 只提出能被现有角色使用的地点、关系、规则或动作，资金和物品都来自真实供给。优先直接提交结构提案以留出校正机会。若要新增公共地点，调用 propose_entity，entity_type 为 location，state 含 public:true、safe:true、routes:[确切已知的相邻地点]、route_distances:{该地点:实际的正数分钟}。若要接北棚到石湾的两份矿小车，核对现有订单和道路，地点须接北棚和石湾且两段各比直送短。给出访客实际到达后能检查的用途，勿声明未付款的工资或建好的设施。规则必须通过
+        authorization、behavior_constraint 或 deny 等执行效果来改变权限。信号不能扣款、分账或配置资格。钱或实物的变化必须通过已验证的行动。
+    gate_town_place_use:
+      tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
+      max_proposals: 2
+      max_read_tool_calls: 2
+      require_resident_assignee: true
+      purpose: 让新地点接上现有供给并被真正使用。
+      result: 核对新地点的实际 id、原有道路、修具和布。有已生效议约、现金及库存时，给宋桥新增一个先用 travel_to、再用 build_funded_waystation 的行为，两步 location_id 都是新地 id。两位实际需要休息的居民可以在落成后用 travel_to 和 rest_at_waystation，location_id 同样绑定新地。已落成并连接北棚与石湾的货棚可供现有小车分程，按实际存矿和提矿回执核实。私人施工可用 prepare_waystation。根据实际库存与路线安排，缺条件就等待。
+    gate_town_rule_use:
+      tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
+      max_proposals: 1
+      require_resident_assignee: true
+      purpose: 查看新规则如何影响当班人的实际准入与交割。
+      result: 查明谁受规则影响、可以去哪里、会支付什么。给有动机的人绑定一道现有可执行行为，让规则在正常请求和履约中被验证。
+  wakes:
+  - id: town_stagnation
+    'on': world.stagnation
+    for: god
+    tools: [query_history, query_world_index, inspect_definition, propose_definition, propose_entity, wait]
+    purpose: 小镇持续周转但没有长出新选择时，先查缺少哪项可达的服务或工作。
+    result: 引用停滞证据，尽量复用现有行动与岗位，补一项居民能实际使用的机会。证据不足时等待。
+  - id: town_story
+    'on':
+    - town.fair_sale
+    - town.supper_served
+    - town.counter_pledged
+    - town.counter_order_paid
+    - town.supplier_changed
+    - town.supply_review
+    - town.herb_bed_planted
+    - town.market_delivery
+    - research.completed
+    - town.inn_day_service
+    - town.inn_craft_learned
+    - town.urn_adopted
+    - town.kitchen_tea_sale
+    - town.charter_signed
+    - town.delegation
+    - town.freight_delay
+    - town.freight_returned
+    - town.stay_settled
+    - town.wild_goods_sold
+    - town.construction
+    - town.inn_meal_sale
+    - town.inn_meal_order
+    - town.inn_meal_refund
+    - route.used
+    - town.bay_tools_settled
+    - town.plot_sale
+    - town.plot_shift_settled
+    - director.plan.completed
+    - town.resident_promoted
+    - town.housing_reserved
+    - town.season_closed
+    - world.location.created
+    - entity.created
+    for: story
+    every: 6h
+    external: true
+    tools:
+    - query_history
+    - propose_story_beat
+    - wait
+    purpose: 从已发生的事接续一项有真实现行入口的选择。
+  - id: town_emergency
+    'on': [town.shortage]
+    for: story
+    every: 6h
+    external: true
+    tools: [query_history, propose_story_beat, wait]
+    purpose: 水庭见底时核对仍有资金和库存的救济入口。
+  triggers:
+  - id: review_town_charges
+    when: world.charter_stage == 1
+    invoke:
+    - 江遥
+    - 白砾
+    - 梁照
+
+cast_errands:
+  tables:
+  - extends: travel_intents
+    rows:
+      bring_fair_herbs:
+        label: "{actor.name}替合作社赶药集"
+        cast: fair_herb_representative
+        action: settle_order
+        at: gate_square
+        kind: settle_fair_lot_coop_herbs
+        version: 2
+        goals: [trade]
+        terms:
+          description: 在广场按摊位委托交割一批货
+          result: bring_fair_herbs
+          minutes: 5
+          requires: [actor.state.location_id == 'gate_square', context.minute_of_day >= world.fair_start, context.minute_of_day < world.fair_end,
+            world.fair_counter == 1, actor.id == cast.fair_herb_representative, world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start,
+            world.clinic_herbs <= 6, world.clinic_cash >= 50, world.herb_bed_harvests > 0, world.herb_stock >= 2]
+          reserve: {fair_counter: 1, clinic_cash: 50, herb_stock: 2}
+          effects:
+          - {delta: 1, resource_id: fair_counter, type: world_resource_delta}
+          - {delta: 1, property: fair_today, type: world_property_delta}
+          - {delta: 1, property: fair_sales, type: world_property_delta}
+          - {delta: 2, resource_id: clinic_herbs, type: world_resource_delta}
+          - {delta: 50, resource_id: coop_cash, type: world_resource_delta}
+          - {property: fair_herbs_last, type: world_property_set, value: clock.minute}
+          - data: {account: clinic_cash, location_id: gate_square, principal_id: medic_qinyi, stall: herbs, units: 2}
+            event: town.fair_sale
+            summary: 许芥把药仓的两份草药交给诊所，五十分记入合作社。
+            type: public_event
+          interrupt_if: (actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start) or (world.clinic_herbs
+            > 6)
+      bring_fair_tools:
+        label: 唐真拿修具换北棚两袋矿
+        cast: fair_tool_representative
+        action: settle_order
+        at: gate_square
+        kind: settle_fair_lot_workshop_tools
+        version: 2
+        goals: [trade]
+        terms:
+          description: 在广场按摊位委托交割一批货
+          result: bring_fair_tools
+          minutes: 5
+          requires: [actor.state.location_id == 'gate_square', context.minute_of_day >= world.fair_start, context.minute_of_day < world.fair_end,
+            world.fair_counter == 1, actor.id == cast.fair_tool_representative, world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start,
+            world.workshop_tools >= 1, world.workshop_ore <= 6, world.shed_ore >= 2, world.shed_tools < 4]
+          reserve: {fair_counter: 1, shed_ore: 2, workshop_tools: 1}
+          effects:
+          - {delta: 1, resource_id: fair_counter, type: world_resource_delta}
+          - {delta: 1, property: fair_today, type: world_property_delta}
+          - {delta: 1, property: fair_sales, type: world_property_delta}
+          - {delta: 2, resource_id: workshop_ore, type: world_resource_delta}
+          - {delta: 1, resource_id: shed_tools, type: world_resource_delta}
+          - {property: fair_tools_last, type: world_property_set, value: clock.minute}
+          - data: {account: workshop_tools, location_id: gate_square, principal_id: workshop_master, stall: tools, units: 2}
+            event: town.fair_sale
+            summary: 唐真的修具送进北棚工具柜，两袋矿归旧站下一炉。
+            type: public_event
+          interrupt_if: (actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start) or (world.workshop_ore
+            > 6 or world.shed_tools >= 4)
+      endorse_commons:
+        label: "{actor.name}为公仓联署"
+        cast: commons_signatory
+        action: record_decision
+        at: gate_square
+        kind: endorse_charter_commons
+        goals: [decision]
+        details: {summary: 公仓余粮至多十六份，荀莲同意用一百二十分补口粮。}
+        terms:
+          description: 居民到议事桌按实际缺口为拨款联署
+          result: charter_endorsed
+          minutes: 3
+          requires: [actor.state.location_id == 'gate_square', world.charter_stage == 1, actor.id == cast.commons_signatory, world.charter_support_commons
+              == 0, world.public_food <= 16]
+          reserve: {}
+          effects:
+          - {property: charter_support_commons, type: world_property_set, value: 1}
+          - data: {location_id: gate_square, policy: commons}
+            event: town.charter_endorsed
+            summary: 公仓余粮至多十六份，荀莲同意用一百二十分补口粮。
+            type: public_event
+          interrupt_if: (actor.incapacitated or world.charter_stage != 1) or (not (world.public_food <= 16))
+          failure_result: agenda_closed
+      endorse_housing:
+        label: 冯禾为夜班床位联署
+        cast: housing_signatory
+        action: record_decision
+        at: gate_square
+        kind: endorse_charter_housing
+        goals: [decision]
+        details: {summary: 能分的长租床不足两张，冯禾同意用一百六十分添床。}
+        terms:
+          description: 居民到议事桌按实际缺口为拨款联署
+          result: charter_endorsed
+          minutes: 3
+          requires: [actor.state.location_id == 'gate_square', world.charter_stage == 1, actor.id == cast.housing_signatory, world.charter_support_housing
+              == 0, world.migration_beds < 2]
+          reserve: {}
+          effects:
+          - {property: charter_support_housing, type: world_property_set, value: 1}
+          - data: {location_id: gate_square, policy: housing}
+            event: town.charter_endorsed
+            summary: 能分的长租床不足两张，冯禾同意用一百六十分添床。
+            type: public_event
+          interrupt_if: (actor.incapacitated or world.charter_stage != 1) or (not (world.migration_beds < 2))
+          failure_result: agenda_closed
+      endorse_trade:
+        label: "{actor.name}为货门联署"
+        cast: trade_signatory
+        action: record_decision
+        at: gate_square
+        kind: endorse_charter_trade
+        goals: [decision]
+        details: {summary: 货门仍需维护或已有货单，白砾同意拨一百分给维修。}
+        terms:
+          description: 居民到议事桌按实际缺口为拨款联署
+          result: charter_endorsed
+          minutes: 3
+          requires: [actor.state.location_id == 'gate_square', world.charter_stage == 1, actor.id == cast.trade_signatory, world.charter_support_trade
+              == 0, world.gate_status < 2 or world.first_freight == 1]
+          reserve: {}
+          effects:
+          - {property: charter_support_trade, type: world_property_set, value: 1}
+          - data: {location_id: gate_square, policy: trade}
+            event: town.charter_endorsed
+            summary: 货门仍需维护或已有货单，白砾同意拨一百分给维修。
+            type: public_event
+          interrupt_if: (actor.incapacitated or world.charter_stage != 1) or (not (world.gate_status < 2 or world.first_freight == 1))
+          failure_result: agenda_closed

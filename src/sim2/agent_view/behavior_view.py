@@ -365,7 +365,13 @@ class BehaviorViewMixin:
     def _simulate_behavior(self, frame: DecisionFrame, bt_id: Any, behavior_context: dict[str, Any]) -> Simulation | None:
         """Replay every step against a copy of the agent so later steps see earlier effects."""
 
-        sim = Simulation(agent=copy.deepcopy(frame.agent), location=dict(frame.current_location))
+        behavior = frame.bt_defs.get(bt_id) or {}
+        sim = Simulation(
+            agent=copy.deepcopy(frame.agent),
+            location=dict(frame.current_location),
+            project_business=bool({"trade", "work"} & set(behavior.get("goal_tags") or []))
+            and not behavior.get("decision_facts"),
+        )
         simulated_state = sim.agent.setdefault("initial_state", {})
         simulated_state.pop("last_action_result", None)
         frame.estimator.capabilities = sim.agent.get("capabilities", {}) or {}
@@ -538,6 +544,20 @@ class BehaviorViewMixin:
             if base_minutes > action_minutes:
                 impacts.insert(0, f"Tool {tool[0]} saves {base_minutes - action_minutes} minutes")
         steps.append(view["name"])
+        if sim.project_business and not action.get("requires_destination"):
+            item_labels = frame.rules.get("item_labels") or {}
+            sim.business_steps.append(view["summary"])
+            sim.business_terms.extend(
+                f"预留 {item['amount']:g} {item_labels.get(item['key']) or self._entity_name(item['key'])}"
+                for item in reservations if item["scope"] == "agent"
+                or self._stock_visible(frame, item["key"], {})
+            )
+            sim.business_terms.extend(
+                f"交付 {effect['quantity']:g} {item_labels.get(effect['item']) or self._entity_name(effect['item'])}"
+                for effect in action.get("effects", [])
+                if effect.get("type") == "inventory_add" and isinstance(effect.get("quantity"), (int, float))
+                and isinstance(effect.get("item"), str) and not effect["item"].startswith("context.")
+            )
         costs.extend(view["cost"])
         impacts.extend(view["impact"][:3])
         action_successes.extend(view["success"])
@@ -962,6 +982,10 @@ class BehaviorViewMixin:
             for key, spec in (bt.get("agent_parameters") or {}).items()
             if isinstance(spec, dict) and spec.get("type") in {"number", "integer"}
         }
+        projection = self._project_behavior(frame, str(bt_id), bt, sim)
+        authored_summary = bt.get("description") or bt.get("summary")
+        if authored_summary in {bt.get("agent_label"), bt.get("label")}:
+            authored_summary = None
         return {
             **route,
             **({"numeric_parameters": numeric_parameters} if numeric_parameters else {}),
@@ -970,8 +994,10 @@ class BehaviorViewMixin:
             "catalog_source": bt.get("kind", "configured"),
             "name": bt.get("summary") or label(bt_id),
             "choice": bt.get("agent_label") or bt.get("summary") or label(bt_id),
-            "summary": bt.get("description") or bt.get("summary") or label(bt_id),
-            "purpose": bt.get("purpose") or bt.get("description") or bt.get("summary") or label(bt_id),
+            "summary": authored_summary or projection.get("summary") or bt.get("summary") or label(bt_id),
+            "purpose": bt.get("purpose") or projection.get("purpose") or bt.get("description") or bt.get("summary") or label(bt_id),
+            "why_now": projection.get("why_now") or [],
+            "history": projection.get("history") or [],
             "when": bt.get("when") or bt.get("entry_descriptions") or [predicate_text(item) for item in bt.get("entry_conditions", [])] or ["The current goal makes this useful."],
             "requires": bt.get("requirements") or bt.get("requirement_descriptions") or [predicate_text(item) for item in bt.get("entry_conditions", [])] or ["Platform confirms all step requirements."],
             "target": target_text,
@@ -985,8 +1011,8 @@ class BehaviorViewMixin:
             "steps": steps[:5],
             "time": f"{minutes} minutes",
             "parameter_options": parameter_options,
-            "cost": self._merge_cost_lines(costs)[:6] or ["Costs are defined by the selected steps."],
-            "impact": list(dict.fromkeys(impacts))[:3] or ["Platform applies configured effects and records events."],
+            "cost": projection.get("cost") or self._merge_cost_lines(costs)[:6] or ["Costs are defined by the selected steps."],
+            "impact": projection.get("impact") or list(dict.fromkeys(impacts))[:3] or ["Platform applies configured effects and records events."],
             "success": [str(item).replace("_", " ") for item in bt.get("success_results", [])] or list(dict.fromkeys(action_successes))[:4] or ["Platform reports the configured success result."],
             "failure": [str(item).replace("_", " ") for item in bt.get("failure_results", [])] or list(dict.fromkeys(action_failures))[:4] or ["Platform reports a failed or interrupted step."],
             "interrupt": bt.get("interrupt_policy", "cancel"),

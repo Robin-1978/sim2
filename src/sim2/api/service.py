@@ -1299,6 +1299,9 @@ class ControlService:
     def authoring_compile(self, body: dict[str, Any]) -> dict[str, Any]:
         return self.authoring.compile(body.get("template"), source=body.get("source"), source_path=body.get("source_path"), draft_revision=body.get("draft_revision", 0))
 
+    def authoring_plan(self, body: dict[str, Any]) -> dict[str, Any]:
+        return self.authoring.plan(body.get("template"), source=body.get("source"), source_path=body.get("source_path"))
+
     def authoring_smoke(self, body: dict[str, Any]) -> dict[str, Any]:
         return self.authoring.smoke(
             body.get("template"),

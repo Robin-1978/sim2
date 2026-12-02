@@ -21,6 +21,7 @@ from .action_text import label
 from .behavior_view import BehaviorViewMixin
 from .character_view import CharacterViewMixin
 from .choices import ChoiceMixin
+from .decision_projection import DecisionProjectionMixin
 from .policies import default_platform_rules, default_protocol
 from .progress_view import ProgressViewMixin
 from .story_view import StoryViewMixin
@@ -35,6 +36,7 @@ class AgentViewCompiler(
     CharacterViewMixin,
     ProgressViewMixin,
     ChoiceMixin,
+    DecisionProjectionMixin,
     VisibleTextMixin,
     StoryViewMixin,
     WorldViewMixin,
@@ -381,6 +383,27 @@ class AgentViewCompiler(
         }
         if include_diagnostics:
             result["unavailable_behavior_diagnostics"] = diagnostics
+            authorized = {
+                str(ref) for ref in frame.catalog_ids
+                if ref in frame.bt_defs and "trade" in frame.bt_defs[ref].get("goal_tags", [])
+            }
+            visible = {
+                row["ref"].removeprefix("behavior:"): row
+                for row in available if row["ref"].removeprefix("behavior:") in authorized
+            }
+            complete = [
+                name for name, row in visible.items()
+                if all(row.get(key) for key in ("summary", "purpose", "success", "failure", "why_now", "history"))
+                and row["summary"] != row["choice"]
+                and len(row["success"]) > 0
+            ]
+            result["trade_projection"] = {
+                "authorized": len(authorized),
+                "visible": len(visible),
+                "complete": len(complete),
+                "incomplete_visible": sorted(set(visible) - set(complete)),
+                "not_visible": sorted(authorized - set(visible)),
+            }
         return result
 
     def _refresh_rule_compiler(self) -> dict[str, Any]:

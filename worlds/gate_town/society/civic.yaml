@@ -1,0 +1,572 @@
+civic:
+  # 议约、公仓救济、水利和公共歇脚设施。
+  offers:
+  - id: ration_meal
+    label: 领一份应急饭
+    goals: [food, recovery]
+    version: 2
+    summary: 去水庭领公粮。口粮约生效、公仓空且专款买不起一份时，可到有余粮和周转金的河滩炊坊领取。
+    entry_conditions: [actor.alive, actor.need.satiety < 28 and actor.inventory.meal == 0 and actor.inventory.coin < world.meal_price, world.public_food
+        >= 1 or (world.town_charter == 1 and world.public_food == 0 and world.relief_cash < world.meal_price and world.kitchen_meals > 8 and world.kitchen_cash
+        >= 330)]
+    cooldown_minutes: 0
+    bt: common.choose_route
+    args:
+      branches:
+      - when: world.public_food >= 1
+        destination: water_court
+        operations:
+        - action: transfer_stock
+          params: {kind: ration_meal}
+      - when: world.town_charter == 1 and world.public_food == 0 and world.relief_cash < world.meal_price and world.kitchen_meals > 8 and world.kitchen_cash
+          >= 330
+        destination: river_kitchen
+        operations:
+        - action: transfer_stock
+          params: {kind: claim_kitchen_surplus}
+  tables:
+  - extends: travel_intents
+    rows:
+      build_canal:
+        label: 扩建通向药圃的引水渠
+        action: build_facility
+        at: water_court
+        goals: [building]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 扩建通向药圃的引水渠
+          result: build_canal
+          minutes: 45
+          requires: [actor.state.location_id == 'water_court', actor.role == 'player', world.canal_upgrade == 0, actor.inventory.repair_kit >=
+              1, actor.inventory.coin >= 100]
+          reserve: {repair_kit: 1, coin: 100}
+          effects:
+          - {type: world_property_set, property: canal_upgrade, value: 1}
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 100}
+          - type: public_event
+            event: town.construction
+            summary: 扩建通向药圃的引水渠已经验收。
+            data: {project: build_canal, location_id: water_court}
+          interrupt_if: (world.canal_upgrade != 0)
+      build_cistern:
+        label: 在水庭修一口备用水池
+        action: build_facility
+        at: water_court
+        goals: [work]
+        details: {summary: 修好后可储存 48 份原水，滤台缺原水时能顶上两个工班。}
+        terms:
+          description: 在水庭修一口备用水池
+          result: build_cistern
+          minutes: 45
+          requires: [(actor.role == "player"), world.cistern_built == 0, world.cistern_construction == 1, actor.inventory.repair_kit >= 1, actor.inventory.cloth
+              >= 2, actor.inventory.coin >= 60, actor.state.location_id == "water_court"]
+          reserve: {cistern_construction: 1, repair_kit: 1, cloth: 2, coin: 60}
+          effects:
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 60}
+          - {type: world_property_set, property: cistern_built, value: 1}
+          - type: public_event
+            event: town.construction
+            summary: 水庭备用水池验收并结清工费。
+            data: {location_id: water_court, project: cistern, paid: 60}
+          interrupt_if: world.cistern_built == 1
+      build_clinic_path:
+        label: 把芦田到诊所修成八分钟便道
+        action: build_facility
+        at: reed_fields
+        goals: [building]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 把芦田到诊所修成八分钟便道
+          result: build_clinic_path
+          minutes: 90
+          requires: [actor.state.location_id == 'reed_fields', actor.role == 'player', world.clinic_path == 0, actor.inventory.repair_kit >= 2,
+            actor.inventory.coin >= 200]
+          reserve: {repair_kit: 2, coin: 200}
+          effects:
+          - {type: world_property_set, property: clinic_path, value: 1}
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 200}
+          - {type: route_edit, from: reed_fields, to: south_clinic, distance: 8}
+          - type: public_event
+            event: town.construction
+            summary: 把芦田到诊所修成八分钟便道已经验收。
+            data: {project: build_clinic_path, location_id: reed_fields}
+          interrupt_if: (world.clinic_path != 0)
+      buy_relief:
+        label: 按现货和预算买应急饭
+        action: procure_stock
+        at: water_court
+        version: 2
+        goals: [trade]
+        details: {summary: 用救济专款向炊坊采购一至四份公粮，份数取可售、缺口和可付款的最小值。, cooldown_minutes: 45}
+        terms:
+          description: 用救济专款按库存和预算采购一至四份应急饭
+          result: buy_relief
+          minutes: 8
+          requires: [actor.state.location_id == 'water_court', actor.state.profession == 'steward', world.relief_slot == 1, world.relief_cash
+              >= world.meal_price, world.kitchen_meals >= 1, world.public_food <= world.relief_alert_stock]
+          reserve:
+            relief_slot: 1
+            relief_cash: {formula: 'min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food, floor(world.relief_cash
+                / world.meal_price)) * world.meal_price'}
+            kitchen_meals: {formula: 'min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food, floor(world.relief_cash
+                / world.meal_price))'}
+          effects:
+          - {type: resource_transfer, resource_id: kitchen_cash, source_resource: relief_cash, quantity: reserved}
+          - {type: resource_transfer, resource_id: public_food, source_resource: kitchen_meals, quantity: reserved}
+          - {type: resource_transfer, resource_id: relief_slot, source_resource: relief_slot, quantity: reserved}
+          - {type: world_property_delta, property: aid_batches, delta: 1}
+          - type: public_event
+            event: town.relief_fulfilled
+            summary: 水庭已按订单付款，炊坊饭转入公仓供领取。
+            data: {units: reserved.kitchen_meals, paid: reserved.relief_cash, location_id: water_court}
+          interrupt_if: world.public_food > world.relief_alert_stock
+      call_meeting:
+        label: 让水庭与商会一块议事
+        action: record_decision
+        at: gate_square
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 在门前广场召集居民议事
+          result: call_meeting
+          minutes: 8
+          requires: [actor.state.location_id == 'gate_square', (actor.role == 'player' or actor.state.profession == 'steward'), world.charter_stage
+              == 0, (actor.role == 'player' or world.hall_notice == 1 or context.world_minute >= 1440), (world.first_food == 1 or world.first_freight
+              == 1 or world.first_stay == 1 or world.hall_notice == 1)]
+          reserve: {}
+          effects:
+          - {type: world_property_set, property: charter_stage, value: 1}
+          - {type: world_property_set, property: charter_convener, value: actor.id}
+          - {type: world_property_set, property: charter_opened_at, value: clock.minute}
+          - {type: world_property_set, property: charter_support_commons, value: 0}
+          - {type: world_property_set, property: charter_support_trade, value: 0}
+          - {type: world_property_set, property: charter_support_housing, value: 0}
+          - type: public_event
+            event: town.agenda_opened
+            summary: 水庭、商会和南巷收到议事邀请，荀莲看公仓余粮，白砾查货门，冯禾核床位。江遥召集的议事可在联署后拨款。你召集的议事由你先选，满一天后江遥可接办。
+            data: {location_id: gate_square}
+          interrupt_if: world.charter_stage != 0
+      charter_commons:
+        label: 公仓保留口粮，镇账支持配给
+        action: record_decision
+        at: gate_square
+        version: 2
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 公仓保留口粮，镇账支持配给
+          result: charter_commons
+          minutes: 8
+          requires: [actor.state.location_id == 'gate_square', (actor.role == 'player' or actor.state.profession == 'steward'), world.charter_stage
+              == 1, (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at
+              + 1440), world.charter_support_commons == 1, world.public_food <= 16, world.public_cash >= 120]
+          reserve: {public_cash: 120}
+          effects:
+          - {type: world_resource_delta, resource_id: relief_cash, delta: 120}
+          - {type: world_property_set, property: town_charter, value: 1}
+          - {type: world_property_set, property: charter_stage, value: 2}
+          - {type: world_property_delta, property: public_contracts, delta: 1}
+          - type: public_event
+            event: town.charter_signed
+            summary: 镇账已拨 120 分买公粮。公仓空、专款买不起一份时，荀莲答应让买不起饭的人到河滩领现饭，炊坊留八份饭和一炉周转金。
+            data: {policy: 1, paid: 120, location_id: gate_square}
+          interrupt_if: world.charter_stage != 1 or not (world.public_food <= 16)
+          failure_result: charter_unpaid
+      charter_housing:
+        label: 给夜班和新住户补两张长租床
+        action: record_decision
+        at: gate_square
+        version: 2
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 给夜班和新住户补两张长租床
+          result: charter_housing
+          minutes: 8
+          requires: [actor.state.location_id == 'gate_square', (actor.role == 'player' or actor.state.profession == 'steward'), world.charter_stage
+              == 1, (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at
+              + 1440), world.charter_support_housing == 1, world.migration_beds < 2, world.public_cash >= 160]
+          reserve: {public_cash: 160}
+          effects:
+          - {type: world_resource_delta, resource_id: mutual_cash, delta: 160}
+          - {type: world_property_set, property: town_charter, value: 3}
+          - {type: world_property_set, property: charter_stage, value: 2}
+          - {type: world_property_delta, property: public_contracts, delta: 1}
+          - {type: world_resource_delta, resource_id: migration_beds, delta: 2}
+          - type: public_event
+            event: town.charter_signed
+            summary: 给夜班和新住户补两张长租床。生效款项已经从镇账拨到执行账户。
+            data: {policy: 3, paid: 160, location_id: gate_square}
+          interrupt_if: world.charter_stage != 1 or not (world.migration_beds < 2)
+          failure_result: charter_unpaid
+      charter_trade:
+        label: 开放货运，先给维修专项出资
+        action: record_decision
+        at: gate_square
+        version: 2
+        goals: [decision]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 开放货运，先给维修专项出资
+          result: charter_trade
+          minutes: 8
+          requires: [actor.state.location_id == 'gate_square', (actor.role == 'player' or actor.state.profession == 'steward'), world.charter_stage
+              == 1, (actor.role == 'player' or world.charter_convener == actor.id or world.charter_convener == '' or context.world_minute >= world.charter_opened_at
+              + 1440), world.charter_support_trade == 1, world.gate_status < 2 or world.first_freight == 1, world.public_cash >= 100]
+          reserve: {public_cash: 100}
+          effects:
+          - {type: world_resource_delta, resource_id: toll_cash, delta: 100}
+          - {type: world_property_set, property: town_charter, value: 2}
+          - {type: world_property_set, property: charter_stage, value: 2}
+          - {type: world_property_delta, property: public_contracts, delta: 1}
+          - type: public_event
+            event: town.charter_signed
+            summary: 开放货运，先给维修专项出资。生效款项已经从镇账拨到执行账户。
+            data: {policy: 2, paid: 100, location_id: gate_square}
+          interrupt_if: world.charter_stage != 1 or not (world.gate_status < 2 or world.first_freight == 1)
+          failure_result: charter_unpaid
+      delegate_farm_small:
+        label: 请荀莲接班 · 存入 235 分
+        action: fund_assignment
+        at: river_kitchen
+        goals: [trade]
+        details: {summary: 存一炉周转并授权。每单交割后实收 280 分，扣材料和工钱净回 45 分。缺公粮才接班。, cooldown_minutes: 0}
+        terms:
+          description: 请荀莲接班 · 存入 235 分
+          result: delegate_farm_small
+          minutes: 4
+          requires: [actor.role == 'player', world.farm_open == 1, world.farm_managed == 0, world.holding_farm_cash < 235, actor.inventory.coin
+              >= 235, actor.state.location_id == 'river_kitchen']
+          reserve: {coin: 235}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_farm_cash, delta: 235}
+          - {type: world_property_set, property: farm_managed, value: 1}
+          - type: public_event
+            event: town.delegation
+            summary: 东家留够一炉的材料和工钱，荀莲会按公仓的实际缺口接班。
+            data: {target_id: cook_xunlian, active: true, holding: farm, location_id: river_kitchen}
+      delegate_freight_small:
+        label: 留 115 分，请阮生接小车
+        action: fund_assignment
+        at: north_shed
+        goals: [trade, decision]
+        details: {summary: 买家肯预付且有仓位时，班组自动运两份矿。验收收 130 分，店账净回 15 分。若退货，仍结 35 分履约工资。, cooldown_minutes: 0}
+        terms:
+          description: 留 115 分，请阮生接小车
+          result: delegate_freight_small
+          minutes: 4
+          requires: [actor.role == 'player', actor.state.location_id == 'north_shed', world.freight_open == 1, world.haul_managed == 0, world.holding_freight_cash
+              < 115, actor.inventory.coin >= 115]
+          reserve: {coin: 115}
+          effects:
+          - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 115}
+          - {type: world_property_set, property: haul_managed, value: 1}
+          - type: public_event
+            event: town.delegation
+            summary: 北棚先留一趟小车的周转金，阮生和白砾按仓位接单。
+            data: {target_id: carrier_ruansheng, active: true, holding: freight, location_id: north_shed}
+      donate_coop_relief:
+        label: 从合作社结余补一笔救急口粮
+        action: fund_assignment
+        at: water_court
+        version: 2
+        goals: [decision]
+        terms:
+          description: 镇账拨不开时，合作社按尚缺的饭款补急
+          result: donate_coop_relief
+          requires: [actor.state.location_id == 'water_court', world.relief_slot == 1, 'world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals,
+              world.relief_target_stock - world.public_food) * world.meal_price', world.public_food <= world.relief_alert_stock, actor.state.profession
+              == 'farmer', 'world.public_cash <= world.relief_town_float or world.relief_cash + max(0, world.public_cash - world.relief_town_float)
+              < world.meal_price', 'world.coop_cash > world.relief_coop_float + max(0, world.floor_water - world.water_stock) * world.water_price',
+            'world.relief_cash + world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price
+              >= world.meal_price']
+          reserve:
+            relief_slot: 1
+            coop_cash: {formula: 'min(world.coop_cash - world.relief_coop_float - max(0, world.floor_water - world.water_stock) * world.water_price,
+                min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock - world.public_food) * world.meal_price - world.relief_cash)'}
+          effects:
+          - {type: resource_transfer, resource_id: relief_cash, source_resource: coop_cash, quantity: reserved}
+          - {type: resource_transfer, resource_id: relief_slot, source_resource: relief_slot, quantity: reserved}
+          - type: public_event
+            event: town.relief_replenished
+            summary: 合作社留足给水与工钱后补入救济专款。
+            data: {paid: reserved.coop_cash, payer: coop_cash, location_id: water_court}
+          interrupt_if: world.public_food > world.relief_alert_stock
+          minutes: 6
+      filter_water:
+        label: 为水庭滤出二十四份净水
+        action: work_shift
+        at: water_court
+        goals: [work]
+        details: {cooldown_minutes: 25}
+      issue_court_shift_meal:
+        label: 在水庭领一份班饭
+        action: transfer_stock
+        at: water_court
+        goals: [food]
+        details: {summary: 从水庭公仓领下一班的饭，保留八份应急口粮。, cooldown_minutes: 720}
+        terms:
+          description: 从公仓领下一班的饭
+          result: issue_court_shift_meal
+          requires: [actor.role != 'player', actor.state.location_id == 'water_court', context.day_phase != 'night', actor.need.satiety <= 98,
+            actor.inventory.meal == 0, world.public_food >= 9]
+          reserve: {public_food: 1}
+          effects:
+          - {type: inventory_add, item: meal, quantity: 1}
+          - type: public_event
+            event: town.court_shift_meal_taken
+            summary: 从水庭公仓领走一份班饭，公仓仍优先保留应急口粮。
+            data: {units: 1, location_id: water_court}
+          minutes: 3
+      ration_water:
+        label: 水庭领取紧急饮水
+        action: transfer_stock
+        at: water_court
+        goals: [water, recovery]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 领取紧急净水
+          result: ration_water
+          requires: [actor.state.location_id == 'water_court', actor.need.hydration < 32, actor.inventory.water == 0, actor.inventory.coin < world.water_price,
+            world.water_stock >= 1]
+          reserve: {water_stock: 1}
+          effects:
+          - {type: inventory_add, item: water, quantity: 1}
+          minutes: 3
+      refill_relief_fund:
+        label: 按实际缺口补救济专款
+        action: fund_assignment
+        at: water_court
+        version: 2
+        goals: [decision]
+        details: {summary: 柜台有饭时，镇账保留已承诺的款项和周转底金，再补当前采购差额。}
+        terms:
+          description: 按当前应急饭缺口，从镇账补足可采购的专款
+          result: refill_relief_fund
+          requires: [actor.state.location_id == 'water_court', world.relief_slot == 1, 'world.relief_cash < min(world.relief_batch_limit, world.kitchen_meals,
+              world.relief_target_stock - world.public_food) * world.meal_price', world.public_food <= world.relief_alert_stock, (actor.role ==
+              'player' or actor.state.profession == 'steward'), world.public_cash > world.relief_town_float, world.relief_cash + world.public_cash
+              - world.relief_town_float >= world.meal_price]
+          reserve:
+            relief_slot: 1
+            public_cash: {formula: 'min(world.public_cash - world.relief_town_float, min(world.relief_batch_limit, world.kitchen_meals, world.relief_target_stock
+                - world.public_food) * world.meal_price - world.relief_cash)'}
+          effects:
+          - {type: resource_transfer, resource_id: relief_cash, source_resource: public_cash, quantity: reserved}
+          - {type: resource_transfer, resource_id: relief_slot, source_resource: relief_slot, quantity: reserved}
+          - type: public_event
+            event: town.relief_replenished
+            summary: 镇账按缺口补入救济专款。
+            data: {paid: reserved.public_cash, payer: public_cash, location_id: water_court}
+          interrupt_if: world.public_food > world.relief_alert_stock
+          minutes: 6
+      release_cistern_water:
+        label: 从备用水池放 24 份原水
+        action: transfer_stock
+        at: water_court
+        goals: [work]
+        details: {summary: 滤台原水短缺时把曾经存下的水放回工作水槽。}
+        terms:
+          description: 从备用水池放 24 份原水
+          result: release_cistern_water
+          requires: ['(actor.role == "player" or actor.state.profession in ["steward", "waterer"])', world.cistern_built == 1, actor.state.location_id
+              == "water_court", world.raw_water < 24, world.cistern_raw >= 24]
+          reserve: {cistern_raw: 24}
+          effects:
+          - {type: resource_transfer, resource_id: raw_water, source_resource: cistern_raw, quantity: reserved}
+          - type: public_event
+            event: town.cistern_used
+            summary: 水庭从蓄水池补给滤台，下一班可以过滤。
+            data: {location_id: water_court, project: cistern, units: 24}
+          minutes: 8
+          interrupt_if: world.raw_water >= 24
+      rest_at_public_shelter:
+        label: 去附近已落成的歇脚棚
+        action: use_service
+        at: context.shelter_destination
+        kind: rest_at_waystation
+        params: {location_id: context.shelter_destination}
+        goals: [recovery]
+        inherit: false
+        details:
+          summary: 进一座实际开放的歇脚棚，歇息 12 分钟。各自按体力和实际路程决定。
+          parameter_bindings: {shelter_destination: 'nearest_active_location:rest_shelter:18'}
+          entry_conditions: [actor.alive, actor.state.stamina < 80, context.shelter_destination != null]
+      sell_own_meals:
+        label: 去水庭卖四份饭 · 140 分
+        action: sell_goods
+        at: water_court
+        goals: [trade]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 水庭现收四份饭 · 收 140 分
+          result: sell_own_meals
+          minutes: 5
+          requires: [actor.state.location_id == 'water_court', actor.role == 'player', world.farm_open == 1, actor.inventory.meal >= 4, world.public_cash
+              >= 140, world.public_food <= 12]
+          reserve: {meal: 4, public_cash: 140}
+          effects:
+          - {type: inventory_add, item: coin, quantity: 140}
+          - {type: world_resource_delta, resource_id: public_food, delta: 4}
+          - {type: world_property_delta, property: farm_gross, delta: 140}
+          - {type: world_property_delta, property: food_season, delta: 1}
+          - type: public_event
+            event: town.food_delivered
+            summary: 水庭为在库公粮结了四份饭的货款。
+            data: {units: 4, paid: 140, location_id: water_court}
+          interrupt_if: (world.public_food > 12)
+      share_food:
+        label: 给公仓留一份饭
+        action: transfer_stock
+        at: water_court
+        goals: [social]
+        details: {cooldown_minutes: 0}
+        terms:
+          description: 送一份随身饭进公仓
+          result: share_food
+          minutes: 3
+          requires: [actor.state.location_id == 'water_court', actor.role == 'player', actor.inventory.meal >= 1, world.public_food <= 22]
+          reserve: {meal: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: public_food, delta: 1}
+          - {type: need_delta, need: belonging, delta: 8}
+          - type: public_event
+            event: town.community_aid
+            summary: 有人把自己的饭交进公仓，居民可以按实际余量领取。
+            data: {location_id: water_court}
+      store_cistern_water:
+        label: 把 24 份原水存进备用池
+        action: transfer_stock
+        at: water_court
+        goals: [work]
+        details: {summary: 井和滤台已有余水时，趁下一轮补水之前先存起来。}
+        terms:
+          description: 把 24 份原水存进备用池
+          result: store_cistern_water
+          requires: ['(actor.role == "player" or actor.state.profession in ["steward", "waterer"])', world.cistern_built == 1, actor.state.location_id
+              == "water_court", world.raw_water >= 48, world.water_stock >= 48, world.cistern_raw <= 24]
+          reserve: {raw_water: 24}
+          effects:
+          - {type: resource_transfer, resource_id: cistern_raw, source_resource: raw_water, quantity: reserved}
+          - type: public_event
+            event: town.cistern_filled
+            summary: 水庭把一批余留原水存进备用池。
+            data: {location_id: water_court, project: cistern, units: 24}
+          interrupt_if: world.cistern_raw > 24
+          minutes: 10
+      trade_fair_herbs:
+        label: 给诊所寄收筐两份野药 · 收 50 分
+        action: settle_order
+        at: gate_square
+        kind: settle_fair_lot_carried_herbs
+        version: 2
+        goals: [trade]
+        terms:
+          description: 在广场按摊位委托交割一批货
+          result: trade_fair_herbs
+          minutes: 5
+          requires: [actor.state.location_id == 'gate_square', context.minute_of_day >= world.fair_start, context.minute_of_day < world.fair_end,
+            world.fair_counter == 1, actor.role == 'player', world.fair_herbs_last < context.world_minute - context.minute_of_day + world.fair_start,
+            world.clinic_herbs <= 6, world.clinic_cash >= 50, actor.inventory.herb >= 2]
+          reserve: {fair_counter: 1, clinic_cash: 50, herb: 2}
+          effects:
+          - {delta: 1, resource_id: fair_counter, type: world_resource_delta}
+          - {delta: 1, property: fair_today, type: world_property_delta}
+          - {delta: 1, property: fair_sales, type: world_property_delta}
+          - {delta: 2, resource_id: clinic_herbs, type: world_resource_delta}
+          - {item: coin, quantity: 50, type: inventory_add}
+          - {property: fair_herbs_last, type: world_property_set, value: clock.minute}
+          - data: {account: clinic_cash, location_id: gate_square, principal_id: medic_qinyi, stall: herbs, units: 2}
+            event: town.fair_sale
+            summary: 诊所寄收筐收下两份草药，从诊所账实付五十分。
+            type: public_event
+          interrupt_if: (actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start) or (world.clinic_herbs
+            > 6)
+      trade_fair_tools:
+        label: 给旧站寄售摊两袋矿 · 换一件修具
+        action: settle_order
+        at: gate_square
+        kind: settle_fair_lot_carried_ore
+        version: 2
+        goals: [trade]
+        terms:
+          description: 在广场按摊位委托交割一批货
+          result: trade_fair_tools
+          minutes: 5
+          requires: [actor.state.location_id == 'gate_square', context.minute_of_day >= world.fair_start, context.minute_of_day < world.fair_end,
+            world.fair_counter == 1, actor.role == 'player', world.fair_tools_last < context.world_minute - context.minute_of_day + world.fair_start,
+            world.workshop_tools >= 1, world.workshop_ore <= 6, actor.inventory.ore >= 2]
+          reserve: {fair_counter: 1, ore: 2, workshop_tools: 1}
+          effects:
+          - {delta: 1, resource_id: fair_counter, type: world_resource_delta}
+          - {delta: 1, property: fair_today, type: world_property_delta}
+          - {delta: 1, property: fair_sales, type: world_property_delta}
+          - {delta: 2, resource_id: workshop_ore, type: world_resource_delta}
+          - {item: repair_kit, quantity: 1, type: inventory_add}
+          - {property: fair_tools_last, type: world_property_set, value: clock.minute}
+          - data: {account: workshop_tools, location_id: gate_square, principal_id: workshop_master, stall: tools, units: 2}
+            event: town.fair_sale
+            summary: 旧站寄售摊收下两袋矿，按唐真的委托交出一件修具。
+            type: public_event
+          interrupt_if: (actor.incapacitated or context.minute_of_day >= world.fair_end or context.minute_of_day < world.fair_start) or (world.workshop_ore
+            > 6)
+  - extends: local_intents
+    rows:
+      prepare_waystation:
+        label: 用修具和两卷布搭歇脚棚
+        action: build_facility
+        params: {location_id: context.location_id}
+        goals: [building]
+        inherit: false
+        details:
+          summary: 给新地点备一处真正能休息的棚。建好后歇 12 分钟可恢复 35 点体力。
+          entry_conditions: [actor.alive, location.safe, context.current_location.definition_source == 'god_proposal', context.current_location.initial_state.rest_shelter
+              != true, actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2]
+        terms:
+          description: 在新地点搭一处可歇脚的棚
+          result: prepare_waystation
+          minutes: 30
+          requires: [location.safe, context.destination_id == actor.state.location_id, context.current_location.definition_source == 'god_proposal',
+            context.current_location.initial_state.rest_shelter != true, actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2]
+          reserve: {repair_kit: 1, cloth: 2}
+          effects:
+          - {type: entity_state_set, entity_id: context.location_id, state: rest_shelter, value: true}
+          - type: public_event
+            event: town.construction
+            summary: 新路边的歇脚棚已验收，可以用来恢复体力。
+            data: {project: prepare_waystation, location_id: context.location_id}
+          interrupt_if: context.current_location.initial_state.rest_shelter == true
+          parameters: {location_id: string}
+      rest_at_waystation:
+        label: 进歇脚棚休息
+        action: use_service
+        params: {location_id: context.location_id}
+        version: 2
+        goals: [recovery]
+        inherit: false
+        details:
+          summary: 花 12 分钟恢复 35 点体力。
+          entry_conditions: [actor.alive, context.current_location.initial_state.rest_shelter == true, actor.state.stamina < 80]
+      town_market_trade:
+        label: 办理当班交割
+        action: operate_catalog
+        params: {entry_id: context.entry_id}
+        goals: [trade]
+        inherit: false
+        details:
+          inputs:
+            entry_id: {type: string, required: true, description: 选择这一处仍可履行的报价。}
+          summary: 亲自到报价地点验货并结款。
+          entry_conditions: [actor.alive, actor.role == 'player']
+          catalog: town_market
+          catalog_entry_checks: true
+          catalog_hint: 请在经营页查看当班报价、实际存货和交割地点。
+        terms:
+          description: 验货和交割当班报价
+          result: town_market_trade
+          minutes: 5
+          requires: []
+          reserve: {}
+          effects:
+          - {type: catalog_action, catalog: town_market, entry: context.entry_id}
+          parameters: {entry_id: string}

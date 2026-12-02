@@ -55,7 +55,8 @@ class EffectPipeline:
             else:
                 before = state.get(key, self.schema.default(key, 0))
                 if key not in self.schema.by_id and key not in state:
-                    result["error"] = f"unknown configured state attribute: {key}"
+                    if effect_type != "attribute_set" or effect.get("only_if_present") is not True:
+                        result["error"] = f"unknown configured state attribute: {key}"
                     return result
                 if effect_type == "attribute_set":
                     value = effect.get("value")
