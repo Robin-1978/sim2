@@ -25,7 +25,10 @@ def main() -> int:
     parser.add_argument("--runtime-root", type=Path, default=Path.home() / ".sim2")
     args = parser.parse_args()
     db_path = args.runtime_root / "instances" / args.instance_id / "world.sqlite3"
-    result = upgrade_instance(args.world, db_path)
+    try:
+        result = upgrade_instance(args.world, db_path)
+    except (FileNotFoundError, ValueError) as exc:
+        parser.exit(1, f"Upgrade rejected: {exc}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

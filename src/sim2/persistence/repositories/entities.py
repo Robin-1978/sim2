@@ -88,6 +88,9 @@ class EntitiesRepository:
             (definition_id, json_dumps(data)),
         )
 
+    def delete_offer(self, offer_id: str) -> None:
+        self.store.connection.execute("DELETE FROM offer_def WHERE id=?", (offer_id,))
+
     def put_relationship(self, from_id: str, to_id: str, relation_type: str, data: dict[str, Any]) -> None:
         self.store.connection.execute(
             "INSERT OR REPLACE INTO relationship(from_id,to_id,relation_type,data_json) VALUES (?,?,?,?)",

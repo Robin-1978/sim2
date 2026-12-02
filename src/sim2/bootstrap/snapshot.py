@@ -35,6 +35,27 @@ def package_document(reader):
     return read
 
 
-@package_document
-def package_bytes(root: Path, name: str) -> bytes:
-    return (root / name).read_bytes()
+def package_bytes(root: Path, name: str, *, limit: int | None = None) -> bytes:
+    path = root / name
+    cache = _documents.get()
+    key = (package_bytes, path)
+    if cache is not None and key in cache:
+        return cache[key]
+    with path.open("rb") as file:
+        data = file.read() if limit is None else file.read(limit)
+    if cache is not None and (limit is None or len(data) < limit):
+        cache[key] = data
+    return data
+
+
+def record_generated(root: Path, reference: str, path: tuple, collection: str, item_id: str) -> None:
+    cache = _documents.get()
+    if cache is not None:
+        generated = cache.setdefault(("generated", root), {})
+        filename, marker, section = reference.partition("#")
+        generated.setdefault(f"{collection}/{item_id}", (filename, ((section,) if marker else ()) + path))
+
+
+def generated_origins(root: Path) -> dict:
+    cache = _documents.get()
+    return (cache or {}).get(("generated", root), {})

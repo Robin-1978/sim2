@@ -9,6 +9,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .snapshot import package_bytes
+
 
 _PATH = re.compile(r"assets/[a-zA-Z0-9_-]+\.webp")
 MAX_ARTWORK_BYTES = 8 * 1024 * 1024
@@ -59,8 +61,7 @@ def read_artwork_file(root: Path, name: str) -> bytes:
             raise ValueError(f"artwork {name} must be inside its package")
         if not path.is_file():
             raise ValueError(f"could not read package artwork {name}")
-        with path.open("rb") as source:
-            return validate_webp(name, source.read(MAX_ARTWORK_BYTES + 1))
+        return validate_webp(name, package_bytes(root, name, limit=MAX_ARTWORK_BYTES + 1))
     except (OSError, RuntimeError) as exc:
         raise ValueError(f"could not read package artwork {name}") from exc
 

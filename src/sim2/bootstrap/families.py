@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Annotated, Any, Literal
 
@@ -122,7 +123,7 @@ def bind_row(value: Any, arguments: dict) -> Any:
     return value
 
 
-def expand_family(fragment: dict, target: str) -> dict:
+def expand_family(fragment: dict, target: str, *, record: Callable[[str, str, str], None] | None = None) -> dict:
     if "extends" in fragment:
         name = fragment["extends"]
         shared = load_library("families.yaml")
@@ -139,10 +140,16 @@ def expand_family(fragment: dict, target: str) -> dict:
         try:
             arguments = family.arguments(key, row)
             if target in {"behavior_bindings", "offers", "catalog_entries"}:
-                bindings.extend(bind_row(templates, arguments))
+                generated = bind_row(templates, arguments)
+                bindings.extend(generated)
+                if record:
+                    for item in generated:
+                        record(key, target, item["id"])
             else:
                 for action, terms in templates.items():
                     variants.setdefault(action, {})[key] = bind_row(terms, arguments)
+                    if record:
+                        record(key, "action_variants", f"{action}.{key}")
         except ValueError as error:
             raise ValueError(f"row {key}: {error}") from error
     return {target: bindings} if target in {"behavior_bindings", "offers", "catalog_entries"} else variants

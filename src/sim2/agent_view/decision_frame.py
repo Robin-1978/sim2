@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, NamedTuple
 
+from ..world.decision_facts import FreightFacts, RetailFacts
+
 from ..behavior.estimator import BehaviorDurationEstimator
 from ..world.schema import AttributeSchema
 
@@ -56,6 +58,7 @@ class Simulation:
     costs: list[str] = field(default_factory=list)
     impacts: list[str] = field(default_factory=list)
     project_business: bool = False
+    decision_facts: FreightFacts | RetailFacts | None = None
     business_steps: list[str] = field(default_factory=list)
     business_terms: list[str] = field(default_factory=list)
     successes: list[str] = field(default_factory=list)

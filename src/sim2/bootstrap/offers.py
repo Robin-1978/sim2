@@ -10,6 +10,7 @@ from jsonschema.exceptions import SchemaError, ValidationError
 from ..behavior.bindings import departure_conditions
 from ..behavior.offers import COMMON_TEMPLATES, bind_offer, common_template, port_validator
 from ..world.action_variants import bind_action_kind
+from ..world.decision_facts import decision_facts_errors, projectable_decision_facts
 from .families import bind_row
 
 
@@ -27,11 +28,7 @@ def offer_semantic_report(behaviors: list[dict]) -> dict[str, Any]:
     for offer in offers:
         label = str(offer.get("agent_label") or offer.get("label") or offer.get("id") or "").strip()
         summary = str(offer.get("summary") or "").strip()
-        facts = offer.get("decision_facts") if isinstance(offer.get("decision_facts"), dict) else {}
-        projected = (
-            str(facts.get("kind") or "") == "freight"
-            and {"route", "units", "unit_label", "payment", "wage", "supplier_payment", "stage"} <= facts.keys()
-        )
+        projected = projectable_decision_facts(offer.get("decision_facts"))
         missing: list[str] = []
         if not projected and (not summary or summary == label):
             missing.append("summary")
@@ -121,6 +118,8 @@ def compile_offers(body: dict, templates: list, actions: list, locations: set[st
                     offer[internal] = offer.pop(field)
             if not offer.get("agent_label") or "nodes" in offer or "binding" in offer:
                 raise ValueError("expected a label and a BT reference")
+            if "decision_facts" in offer and (errors := decision_facts_errors(offer["decision_facts"])):
+                raise ValueError("; ".join(errors))
             offer.setdefault("summary", offer["agent_label"])
             bt = offer["bt"]
             template = plans[bt]

@@ -2,13 +2,13 @@
 
 The YAML files remain the authoring format.  This module gives every caller a
 small immutable description of the same compiled package, including source
-locations, content hashes and an ID-aware semantic diff.  Runtime code still
-receives the ordinary expanded definitions from :mod:`bootstrap.service`.
+locations, content hashes and an ID-aware semantic diff. Instance lifecycle
+operations consume the same compiled definitions.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -18,10 +18,9 @@ from typing import Any, Iterable
 
 import yaml
 
-from .families import expand_family
 from .manifest import asset_files, package_sources, source_hash as manifest_source_hash
-from .people import lower_references, package_people
-from .snapshot import package_bytes, package_snapshot
+from .people import People, package_people
+from .snapshot import generated_origins, package_bytes, package_snapshot
 
 
 @dataclass(frozen=True)
@@ -58,7 +57,7 @@ class PackageDiagnostic:
         }
 
 
-COMPILER_VERSION = 1
+COMPILER_VERSION = 2
 
 
 _UNORDERED_COLLECTIONS = {
@@ -89,88 +88,68 @@ def _digest(value: Any) -> str:
 
 def _source_index(config_dir: Path, files: Iterable[str]) -> dict[str, SourceRef]:
     index: dict[str, SourceRef] = {}
-    people = package_people(config_dir, "people.yaml")
+    marks: dict[tuple[str, tuple], SourceRef] = {}
 
-    def walk(node: yaml.Node, file: str, path: tuple[str, ...]) -> None:
+    def walk(node: yaml.Node, file: str, path: tuple) -> None:
         if isinstance(node, yaml.MappingNode):
-            pairs = [(key, value) for key, value in node.value]
-            mapping = {key.value: value for key, value in pairs if isinstance(key, yaml.ScalarNode)}
+            pairs = [(key, value) for key, value in node.value if isinstance(key, yaml.ScalarNode)]
+            mapping = {key.value: value for key, value in pairs}
             if path and path[-1] in {"positions", "cast", "contracts"}:
-                for key, item in pairs:
-                    if isinstance(key, yaml.ScalarNode):
-                        ref = SourceRef(file, key.start_mark.line + 1, key.start_mark.column + 1,
-                                        ".".join((*path, key.value)), key.value)
-                        index.setdefault(f"{path[-1]}/{key.value}", ref)
+                for key, _ in pairs:
+                    index.setdefault(f"{path[-1]}/{key.value}", source(file, key, (*path, key.value), key.value))
             item_id = mapping.get("id")
-            if isinstance(item_id, yaml.ScalarNode):
-                collection = path[-1] if path else "document"
-                key = f"{collection}/{item_id.value}"
-                index.setdefault(
-                    key,
-                    SourceRef(file, item_id.start_mark.line + 1, item_id.start_mark.column + 1,
-                              ".".join((*path, "id")), item_id.value),
-                )
-            if "rows" in mapping and isinstance(mapping["rows"], yaml.MappingNode):
-                rows = mapping["rows"]
-                family = yaml.safe_load(yaml.serialize(node)) if {"extends", "parameters"} & mapping.keys() else None
-                for key, value in rows.value:
-                    if not isinstance(key, yaml.ScalarNode):
-                        continue
-                    row_id = key.value
-                    prefix = ".".join((*path, "rows", row_id))
-                    ref = SourceRef(file, key.start_mark.line + 1, key.start_mark.column + 1, prefix, row_id)
-                    index[f"rows/{file}/{prefix}"] = ref
-                    for field_key, _ in value.value if isinstance(value, yaml.MappingNode) else []:
-                        if isinstance(field_key, yaml.ScalarNode):
-                            field = f"{prefix}.{field_key.value}"
-                            index[f"fields/{file}/{field}"] = SourceRef(
-                                file, field_key.start_mark.line + 1, field_key.start_mark.column + 1, field, row_id,
-                            )
-                    if isinstance(value, yaml.MappingNode):
-                        fields = {key.value: val for key, val in value.value if isinstance(key, yaml.ScalarNode)}
-                        if "parcel_name" in fields and isinstance(fields.get("parcel"), yaml.ScalarNode):
-                            parcel = fields["parcel"].value
-                            index.setdefault(f"objects/{parcel}", ref)
-                            index.setdefault(f"resources/carry_{row_id}_escrow", ref)
-                            for suffix in ("", "_resume", "_return"):
-                                index.setdefault(f"grants/carry_{row_id}{suffix}", ref)
-                    if family:
-                        source_row = lower_references({**family, "rows": {row_id: family["rows"][row_id]}}, people)
-                        for target in ("offers", "behavior_bindings", "action_variants", "catalog_entries"):
-                            if target not in family and "extends" not in family:
-                                continue
-                            try:
-                                expanded = expand_family(source_row, target)
-                            except ValueError:
-                                continue
-                            if target == "action_variants":
-                                for action in expanded:
-                                    index.setdefault(f"action_variants/{action}.{row_id}", ref)
-                            else:
-                                for row in expanded[target]:
-                                    index.setdefault(f"{target}/{row['id']}", ref)
+            if isinstance(item_id, yaml.ScalarNode) and "${" not in item_id.value:
+                collection = path[-2] if path and isinstance(path[-1], int) else (path[-1] if path else "document")
+                ref = source(file, item_id, (*path, "id"), item_id.value)
+                index.setdefault(f"{collection}/{item_id.value}", ref)
             for key, value in pairs:
-                if isinstance(key, yaml.ScalarNode):
-                    walk(value, file, (*path, str(key.value)))
+                child = (*path, key.value)
+                marks[file, child] = source(file, key, child, key.value)
+                if key.value == "id" and isinstance(value, yaml.ScalarNode):
+                    marks[file, child] = source(file, value, child, value.value)
+                if path and path[-1] == "rows":
+                    ref = marks[file, child]
+                    index[f"rows/{file}/{ref.path}"] = ref
+                    if isinstance(value, yaml.MappingNode):
+                        for field, _ in value.value:
+                            if isinstance(field, yaml.ScalarNode):
+                                location = (*child, field.value)
+                                ref = source(file, field, location, key.value)
+                                index[f"fields/{file}/{ref.path}"] = ref
+                walk(value, file, child)
         elif isinstance(node, yaml.SequenceNode):
-            for value in node.value:
-                walk(value, file, path)
+            for offset, value in enumerate(node.value):
+                child = (*path, offset)
+                marks[file, child] = source(file, value, child)
+                walk(value, file, child)
+
+    def source(file: str, node: yaml.Node, path: tuple, item_id: str | None = None) -> SourceRef:
+        return SourceRef(file, node.start_mark.line + 1, node.start_mark.column + 1, ".".join(map(str, path)), item_id)
 
     for name in ("manifest.yaml", *files):
         path = config_dir / name
         if not path.resolve().is_relative_to(config_dir) or not path.is_file():
             continue
         try:
-            document = yaml.compose(package_bytes(config_dir, name).decode("utf-8"))
+            document = yaml.compose(package_bytes(config_dir, name), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
         except (OSError, yaml.YAMLError):
             continue
         if document is not None:
             walk(document, name, ())
+    for key, origin in generated_origins(config_dir).items():
+        if ref := marks.get(origin):
+            index[key] = ref
     return index
 
 
-def _source_hash(config_dir: Path, manifest: dict[str, Any]) -> str:
-    return manifest_source_hash(config_dir, manifest)
+@dataclass(frozen=True)
+class RuntimePackage:
+    setting: dict[str, Any]
+    artwork: dict[str, bytes]
+    behaviors: list[dict[str, Any]]
+    people: People
+    player_template: dict[str, Any]
+    evolution: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -183,6 +162,8 @@ class CompiledWorldPackage:
     source_index: dict[str, SourceRef]
     source_hash: str
     semantic_hash: str | None
+    runtime: RuntimePackage | None = None
+    asset_hashes: dict[str, str] = field(default_factory=dict)
 
     @property
     def valid(self) -> bool:
@@ -283,7 +264,10 @@ def compile_package(config_dir: Path, *, include_artwork: bool = False) -> Compi
     service depend on this reporting layer during module initialization.
     """
 
-    from .service import load_yaml, validate_config, world_package_template
+    from ..evolution.config import normalize_evolution_config
+    from ..world.player_template import parse_player_template
+    from .artwork import read_package_artwork
+    from .service import _package_behavior_definitions, load_yaml, validate_config, world_package_template
 
     root = Path(config_dir).resolve()
     try:
@@ -295,11 +279,22 @@ def compile_package(config_dir: Path, *, include_artwork: bool = False) -> Compi
         validation = validate_config(root)
     files = package_sources(root, manifest if isinstance(manifest, dict) else {})
     template = None
+    runtime = None
     if validation.get("valid"):
         try:
             template = world_package_template(root, include_artwork=include_artwork)
+            setting = load_yaml(root, "setting.yaml", {})
+            runtime = RuntimePackage(
+                setting=setting,
+                artwork=read_package_artwork(root, setting.get("ui")),
+                behaviors=_package_behavior_definitions(root, template["actions"], raw=True),
+                people=package_people(root, "people.yaml"),
+                player_template=parse_player_template(template["player_template"]),
+                evolution=normalize_evolution_config(template["evolution"]),
+            )
         except (OSError, TypeError, ValueError) as exc:
             validation = {**validation, "valid": False, "errors": [*validation.get("errors", []), str(exc)]}
+            template = None
     snapshot = (
         {**template, "world": {key: value for key, value in template["world"].items() if key != "artwork"}}
         if template is not None else None
@@ -312,8 +307,12 @@ def compile_package(config_dir: Path, *, include_artwork: bool = False) -> Compi
         template=template,
         source_files=tuple(files),
         source_index=_source_index(root, files) if validation.get("valid") else {},
-        source_hash=_source_hash(root, manifest if isinstance(manifest, dict) else {}),
+        source_hash=manifest_source_hash(root, manifest if isinstance(manifest, dict) else {}),
         semantic_hash=semantic_hash,
+        runtime=runtime,
+        asset_hashes={
+            name: hashlib.sha256(package_bytes(root, name)).hexdigest() for name in asset_files(manifest)
+        } if validation.get("valid") else {},
     )
 
 
@@ -324,12 +323,7 @@ def compile_plan(before_dir: Path, after_dir: Path) -> dict[str, Any]:
     after = compile_package(after_dir)
     plan = semantic_plan(before.template, after.template)
     if before.valid and after.valid:
-        def assets(package):
-            return {
-                name: hashlib.sha256((package.config_dir / name).read_bytes()).hexdigest()
-                for name in asset_files(package.manifest)
-            }
-        changes = _changed_paths(assets(before), assets(after), ("artwork",))
+        changes = _changed_paths(before.asset_hashes, after.asset_hashes, ("artwork",))
         if changes:
             plan["status"] = "changed"
             plan["changes"].extend(changes)

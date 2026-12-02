@@ -28,6 +28,7 @@ from ..actions.catalogs import catalog_entries, entry_cost_available, entry_loca
 from ..world.bindings import iter_bound_action_nodes, iter_behavior_actions, resolve_behavior_effect
 from ..world.contested import resource_take_effect
 from ..world.context import action_condition_context, calendar_context, configured_context_values
+from ..world.decision_facts import projectable_decision_facts
 from ..world.definition_compiler import bind_legacy_inventory_effect
 from ..world.schema import AttributeSchema
 from ..world.time import day_phase_duration
@@ -366,11 +367,13 @@ class BehaviorViewMixin:
         """Replay every step against a copy of the agent so later steps see earlier effects."""
 
         behavior = frame.bt_defs.get(bt_id) or {}
+        facts = projectable_decision_facts(behavior.get("decision_facts"))
         sim = Simulation(
             agent=copy.deepcopy(frame.agent),
             location=dict(frame.current_location),
             project_business=bool({"trade", "work"} & set(behavior.get("goal_tags") or []))
-            and not behavior.get("decision_facts"),
+            and facts is None,
+            decision_facts=facts,
         )
         simulated_state = sim.agent.setdefault("initial_state", {})
         simulated_state.pop("last_action_result", None)
@@ -550,7 +553,7 @@ class BehaviorViewMixin:
             sim.business_terms.extend(
                 f"预留 {item['amount']:g} {item_labels.get(item['key']) or self._entity_name(item['key'])}"
                 for item in reservations if item["scope"] == "agent"
-                or self._stock_visible(frame, item["key"], {})
+                or self._stock_visible(frame, item["key"])
             )
             sim.business_terms.extend(
                 f"交付 {effect['quantity']:g} {item_labels.get(effect['item']) or self._entity_name(effect['item'])}"

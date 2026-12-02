@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import shutil
 import tempfile
+from collections.abc import Callable
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,7 @@ from ..actions.conditions import ConditionEngine
 from ..behavior.bindings import departure_conditions, expand_behavior_binding
 from ..behavior.controllers import routine_error
 from ..evolution.config import normalize_evolution_config
+from ..persistence.repositories.metadata import MetadataRepository
 from ..persistence.store import WorldStore
 from ..world.action_tools import validate_tool_duration
 from ..world.lifecycle import validate_incapacitation_rule
@@ -24,13 +27,14 @@ from ..world.ui_text import validate_ui_text
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .catalog_validation import validate_action_catalogs
 from .content import TARGETS, ContentError, _read_fragment, expand_content, read_package_yaml
-from .freight import append_freight_rows, freight_support, preserve_in_transit_terms
+from .freight import append_freight_rows, freight_support
+from .freight_upgrade import preserve_in_transit_terms
 from .layout import document_reference, validate_layout
-from .manifest import asset_files, expand_source, source_hash, yaml_sources
+from .manifest import asset_files, expand_source, yaml_sources
 from .snapshot import package_document, package_snapshot
 from .people import apply_position_routines, apply_positions, authored_people_diagnostics, lower_references, package_people
 from .offers import compile_offers, offer_authoring_diagnostics, offer_semantic_report
-from .package import COMPILER_VERSION, WorldPackageCompiler, _digest, _stable
+from .package import COMPILER_VERSION, CompiledWorldPackage, RuntimePackage, WorldPackageCompiler
 from ..behavior.offers import BehaviorCatalog
 from .template_validation import validate_world_template
 
@@ -51,7 +55,7 @@ CONFIG_COLLECTIONS = {
 PACKAGE_COMPILER = WorldPackageCompiler()
 
 
-def compile_world_package(config_dir: Path, *, include_artwork: bool = False):
+def compile_world_package(config_dir: Path, *, include_artwork: bool = False) -> CompiledWorldPackage:
     """Compile a package through the canonical package boundary."""
 
     return PACKAGE_COMPILER.compile(config_dir, include_artwork=include_artwork)
@@ -450,7 +454,11 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
     package.
     """
 
-    config_dir = Path(config_dir).resolve()
+    return _world_package_template(Path(config_dir).resolve(), "template", include_artwork)
+
+
+@package_document
+def _world_package_template(config_dir: Path, _name: str, include_artwork: bool) -> dict[str, Any]:
     manifest = load_yaml(config_dir, "manifest.yaml", {}) or {}
     setting = load_yaml(config_dir, "setting.yaml", {}) or {}
     world_state = load_yaml(config_dir, "world_state.yaml", {}).get("world_state", {}) or {}
@@ -728,9 +736,13 @@ def _package_behavior_definitions(
         errors.extend(issues)
     if raw or legacy_only:
         return definitions
-    plans = [row for row in definitions[legacy_count:] if row.get("template_only")]
-    offers = [row for row in definitions[legacy_count:] if "bt" in row]
-    return [*definitions[:legacy_count], *BehaviorCatalog(plans, offers).values()]
+    return [*definitions[:legacy_count], *_offer_catalog(definitions[legacy_count:]).values()]
+
+
+def _offer_catalog(definitions: list[dict[str, Any]]) -> BehaviorCatalog:
+    plans = [row for row in definitions if row.get("template_only")]
+    offers = [row for row in definitions if "bt" in row]
+    return BehaviorCatalog(plans, offers)
 
 
 @package_document
@@ -1026,9 +1038,12 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
             errors.append(f"{filename}.{key} must be a list")
             values = []
         data[key] = values
+    definitions, issues, legacy_count = _compile_package_behaviors(config_dir, "behaviors", data["actions"], False)
+    errors.extend(issues)
+    catalog = _offer_catalog(definitions[legacy_count:])
     data["behavior_trees"] = [
-        expand_behavior_binding(row) if isinstance(row, dict) else row
-        for row in _package_behavior_definitions(config_dir, data["actions"], errors)
+        *(expand_behavior_binding(row) if isinstance(row, dict) else row for row in definitions[:legacy_count]),
+        *catalog.values(),
     ]
     for attribute in data["attributes"]:
         if not isinstance(attribute, dict) or not attribute.get("id"):
@@ -1201,7 +1216,7 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
                 if name not in package_assets:
                     errors.append(f"package artwork must be declared in manifest.files: {name}")
             if not errors:
-                errors.extend(validate_world_template(world_package_template(config_dir))["errors"])
+                errors.extend(validate_world_template(world_package_template(config_dir), catalog=catalog)["errors"])
         except ValueError as exc:
             errors.append(str(exc))
 
@@ -1242,30 +1257,31 @@ def _package_prompts(config_dir: Path) -> dict[str, Any]:
     }
 
 
-def _record_package_version(store: WorldStore, root: Path, manifest: dict) -> None:
+def _record_package_version(store: WorldStore, compiled: CompiledWorldPackage) -> None:
+    manifest = compiled.manifest
     version = manifest.get("content_version", manifest.get("config_version", "unknown"))
-    fingerprint = source_hash(root, manifest)
     store.repositories.metadata.set("config_version", version)
-    store.repositories.metadata.set("config_hash", fingerprint)
+    store.repositories.metadata.set("config_hash", compiled.source_hash)
     store.repositories.metadata.set("package_build", {
         "world_id": manifest.get("world_id"),
         "format_version": manifest.get("format_version", 1),
         "content_version": version,
-        "source_hash": fingerprint,
-        "semantic_hash": _digest(_stable(world_package_template(root, include_artwork=False))),
+        "source_hash": compiled.source_hash,
+        "semantic_hash": compiled.semantic_hash,
         "compiler_version": COMPILER_VERSION,
     })
 
 
-@package_snapshot
+def _instance_package(config_dir: Path) -> tuple[CompiledWorldPackage, RuntimePackage, dict[str, Any]]:
+    compiled = compile_world_package(config_dir)
+    if compiled.runtime is None or compiled.template is None:
+        raise ValueError("Invalid world configuration: " + "; ".join(compiled.validation["errors"]))
+    return compiled, compiled.runtime, compiled.template
+
+
 def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | None = None) -> Path:
-    config_dir = Path(config_dir).resolve()
-    validation = validate_config(config_dir)
-    if not validation["valid"]:
-        raise ValueError("Invalid world configuration: " + "; ".join(validation["errors"]))
-    setting = load_yaml(config_dir, "setting.yaml", {})
-    artwork = read_package_artwork(config_dir, setting.get("ui"))
-    instance_setting, artwork_blobs = resolved_setting_artwork(setting, artwork)
+    compiled, package, data = _instance_package(config_dir)
+    instance_setting, artwork_blobs = resolved_setting_artwork(package.setting, package.artwork)
     runtime_root = Path(runtime_root or (Path.home() / ".sim2"))
     db_path = runtime_root / "instances" / instance_id / "world.sqlite3"
     if db_path.exists():
@@ -1273,11 +1289,11 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
     db_path.parent.mkdir(parents=True, exist_ok=True)
     store = WorldStore(db_path)
     try:
-        manifest = validation["manifest"]
+        manifest = compiled.manifest
         with store.transaction():
             store.repositories.metadata.set("world_id", manifest.get("world_id", instance_id))
             store.repositories.metadata.set("instance_id", instance_id)
-            _record_package_version(store, config_dir, manifest)
+            _record_package_version(store, compiled)
             store.repositories.metadata.set("world_minute", manifest.get("start_world_minute", 0))
             store.repositories.metadata.set("time_unit", manifest.get("time_unit", "minute"))
             store.repositories.metadata.set("runtime_status", "running")
@@ -1285,34 +1301,32 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
 
             store.repositories.metadata.set("setting", instance_setting)
             store.repositories.artwork.replace(artwork_blobs)
-            world_state = load_yaml(config_dir, "world_state.yaml", {}).get("world_state", {})
-            store.repositories.metadata.set("world_properties", world_state.get("properties", {}))
-            rules = load_yaml(config_dir, "rules.yaml", {})
+            store.repositories.metadata.set("world_properties", data["world"]["properties"])
+            rules = data["rules"]
             store.repositories.metadata.set("rules", rules)
             store.repositories.metadata.set("package_rule_ids", [key for rule in rules.get("world_rules", []) if (key := _rule_key(rule))])
-            store.repositories.metadata.set("attributes", load_yaml(config_dir, "attributes.yaml", {}).get("attributes", []))
+            store.repositories.metadata.set("attributes", data["attributes"])
             attribute_schema = AttributeSchema(store.repositories.metadata.get("attributes", []) or [], rules)
             default_needs = attribute_schema.need_defaults()
             for item in (rules.get("needs", []) or []):
                 if isinstance(item, dict) and item.get("id"):
                     default_needs.setdefault(str(item["id"]), float(item.get("target", 100)))
-            evolution = normalize_evolution_config(load_yaml(config_dir, "evolution.yaml", {"roles": {}}) or {"roles": {}})
+            evolution = package.evolution
             store.repositories.metadata.set("evolution", evolution)
-            story = load_yaml(config_dir, "story.yaml", {})
+            story = data["story"]
             store.repositories.metadata.set("story", story)
             store.repositories.metadata.set("story_state", {})
             store.repositories.metadata.set(
                 "player_template",
-                parse_player_template(load_yaml(config_dir, "player_template.yaml", {})),
+                package.player_template,
             )
 
-            for location in load_yaml(config_dir, "locations.yaml", {}).get("locations", []):
+            for location in data["locations"]:
                 store.repositories.entities.put_entity(location["id"], "location", location.get("name", location["id"]), location)
-            for obj in load_yaml(config_dir, "objects.yaml", {}).get("objects", []):
+            for obj in data["objects"]:
                 store.repositories.entities.put_entity(obj["id"], obj.get("type", "object"), obj.get("name", obj["id"]), obj)
-            locations = load_yaml(config_dir, "locations.yaml", {})
             resource_baseline: dict[str, float] = {}
-            for resource in locations.get("resources", []):
+            for resource in data["resources"]:
                 store.repositories.entities.put_entity(
                     resource["id"],
                     "resource",
@@ -1339,9 +1353,9 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                     question = str(next((item.get("fact") for item in discoveries if isinstance(item, dict) and item.get("fact")), source.get("name", "research source")))
                 gap_key = str(source_state.get("research_novelty_key") or f"source:{source['id']}")
                 store.repositories.memory.upsert_knowledge_gap(gap_key, "active", gap_key, question, source_id=str(source["id"]), data={"seeded": True})
-            for faction in load_yaml(config_dir, "factions.yaml", {}).get("factions", []):
+            for faction in data["factions"]:
                 store.repositories.entities.put_entity(faction["id"], "faction", faction.get("name", faction["id"]), faction)
-            for agent in load_yaml(config_dir, "agents.yaml", {}).get("agents", []):
+            for agent in data["agents"]:
                 state = dict(agent)
                 needs = dict(state.get("needs") or {})
                 for need_id, value in default_needs.items():
@@ -1373,7 +1387,7 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                         fact_data = {"fact": fact_key, "source_type": "config_seed", "confidence": 1.0, "claim_status": "observed"}
                     store.repositories.memory.put_knowledge_fact(agent["id"], fact_key, fact_data)
             schedule = evolution.get("evolution", evolution).get("schedule", {}) if isinstance(evolution, dict) else {}
-            for agent in load_yaml(config_dir, "agents.yaml", {}).get("agents", []):
+            for agent in data["agents"]:
                 store.repositories.evolution.sync_resident_cadence(agent, 0, schedule)
             for task_type, role, key in [
                 ("god_local", "god", "god_local_minutes"),
@@ -1382,31 +1396,29 @@ def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | Non
                 cadence = int(schedule.get(key, 0) or 0)
                 if cadence > 0:
                     store.repositories.evolution.put_evolution_task(task_type, role, None, task_type, cadence, cadence)
-            for relation in load_yaml(config_dir, "factions.yaml", {}).get("relationships", []):
+            for relation in data["relationships"]:
                 relation_data = dict(relation)
                 from_id = str(relation_data.pop("from"))
                 to_id = str(relation_data.pop("to"))
                 relation_type = str(relation_data.pop("type", "related"))
                 store.repositories.entities.put_relationship(from_id, to_id, relation_type, relation_data)
-            for table, filename, key in [
-                ("action_def", "actions.yaml", "actions"),
-                ("bt_def", "behavior_trees.yaml", "behavior_trees"),
-                ("recipe_def", "recipes.yaml", "recipes"),
-                ("capability_def", "capabilities.yaml", "capabilities"),
-            ]:
-                definitions = (_package_behavior_definitions(config_dir, load_yaml(config_dir, "actions.yaml", {}).get("actions", []), raw=True) if table == "bt_def"
-                               else load_yaml(config_dir, filename, {}).get(key, []))
+            for table, definitions in (
+                ("action_def", data["actions"]),
+                ("bt_def", package.behaviors),
+                ("recipe_def", data["recipes"]),
+                ("capability_def", data["capabilities"]),
+            ):
                 for definition in definitions:
                     store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in definition else table, definition["id"], definition)
-            for role, prompt in _package_prompts(config_dir).items():
+            for role, prompt in data["prompts"].items():
                 store.repositories.memory.put_prompt(role, prompt)
-            for event in load_yaml(config_dir, "opening_events.yaml", {}).get("opening_events", []):
+            for event in data["initial_events"]:
                 minute = int(event.get("world_minute", event.get("minute", 0)))
                 store.repositories.events.append_event(event["type"], None, minute, event.get("payload", {}))
-            people = package_people(config_dir, "people.yaml")
+            people = package.people
             if people.positions:
                 store.repositories.metadata.set("package_positions", people.model_dump()["positions"])
-            store.repositories.metadata.set("bootstrap_report", {"status": "complete", "config_dir": str(config_dir), "validation_errors": []})
+            store.repositories.metadata.set("bootstrap_report", {"status": "complete", "config_dir": str(compiled.config_dir), "validation_errors": []})
         return db_path
     except Exception:
         store.close()
@@ -1580,7 +1592,24 @@ def _rule_key(rule: Any) -> str:
     return str(rule.get("id") or rule.get("name") or "") if isinstance(rule, dict) else ""
 
 
-@package_snapshot
+def _check_upgrade_world(compiled: CompiledWorldPackage, read_field: Callable[[str], Any]) -> None:
+    world_id = read_field("world_id")
+    previous_build = read_field("package_build") or {}
+    next_world_id = compiled.manifest.get("world_id")
+    if next_world_id and next_world_id == world_id and previous_build.get("world_id") in {None, world_id}:
+        return
+    # Older packages without a world ID used the instance ID. Only the same
+    # recorded package directory can upgrade an instance under that convention.
+    origin = (read_field("bootstrap_report") or {}).get("config_dir")
+    if (
+        not next_world_id and not previous_build.get("world_id")
+        and world_id == read_field("instance_id") and origin
+        and Path(origin).resolve() == compiled.config_dir
+    ):
+        return
+    raise ValueError(f"Cannot upgrade world {world_id!r} with package for {next_world_id or compiled.config_dir.name!r}")
+
+
 def upgrade_instance(
     config_dir: Path, db_path: Path, *, preserve_controllers: bool = False,
 ) -> dict[str, Any]:
@@ -1592,61 +1621,57 @@ def upgrade_instance(
     Stop the HTTP/play server before calling this function.
     """
 
-    config_dir = Path(config_dir).resolve()
-    validation = validate_config(config_dir)
-    if not validation["valid"]:
-        raise ValueError("Invalid world configuration: " + "; ".join(validation["errors"]))
+    compiled, package, data = _instance_package(config_dir)
+    instance_setting, artwork_blobs = resolved_setting_artwork(package.setting, package.artwork)
     db_path = Path(db_path)
     if not db_path.exists():
         raise FileNotFoundError(f"world instance database does not exist: {db_path}")
+    saved = MetadataRepository.read_saved_fields(db_path, "world_id", "package_build", "bootstrap_report", "instance_id")
+    _check_upgrade_world(compiled, saved.get)
     store = WorldStore(db_path)
     try:
-        manifest = validation["manifest"]
-        existing_rules = dict(store.repositories.metadata.get("rules", {}) or {})
-        next_rules = dict(load_yaml(config_dir, "rules.yaml", {}))
-        authored_rules = list(next_rules.get("world_rules") or [])
-        package_ids = {key for rule in authored_rules if (key := _rule_key(rule))}
-        ownership = store.repositories.metadata.get("package_rule_ids")
-        previous_ids = set(ownership or [])
-        replaced_ids = previous_ids | package_ids
-        if ownership is not None:
-            local_ids = {_rule_key(rule) for rule in existing_rules.get("world_rules", [])} - previous_ids
-            conflicts = sorted(local_ids & package_ids)
-            if conflicts:
-                raise ValueError("package rule conflicts with a runtime rule: " + ", ".join(conflicts))
-        for key, value in existing_rules.items():
-            if key not in next_rules and key != "world_rules":
-                next_rules[key] = value
-        # Legacy saves have no ownership record. Preserve their unknown rules.
-        if authored_rules or "world_rules" in existing_rules:
-            local_rules = []
-            insert_at = None
-            for rule in existing_rules.get("world_rules") or []:
-                if _rule_key(rule) in replaced_ids or rule in authored_rules:
-                    if insert_at is None:
-                        insert_at = len(local_rules)
-                else:
-                    local_rules.append(rule)
-            # Keep local precedence when a runtime rule was ahead of the package.
-            if insert_at is None:
-                insert_at = len(local_rules)
-            local_rules[insert_at:insert_at] = authored_rules
-            next_rules["world_rules"] = local_rules
-        next_setting = dict(store.repositories.metadata.get("setting", {}) or {})
-        authored_setting = load_yaml(config_dir, "setting.yaml", {})
-        artwork = read_package_artwork(config_dir, authored_setting.get("ui"))
-        instance_setting, artwork_blobs = resolved_setting_artwork(authored_setting, artwork)
-        next_setting.update(instance_setting)
-        fingerprint = source_hash(config_dir, manifest)
-        next_evolution = normalize_evolution_config(load_yaml(config_dir, "evolution.yaml", {"roles": {}}) or {"roles": {}})
-        configured_attributes = load_yaml(config_dir, "attributes.yaml", {}).get("attributes", [])
-        attribute_labels = {
-            item["id"]: item["label"]
-            for item in configured_attributes
-            if item.get("label")
-        }
-        counts: dict[str, int] = {}
         with store.transaction():
+            _check_upgrade_world(compiled, store.repositories.metadata.get)
+            existing_rules = dict(store.repositories.metadata.get("rules", {}) or {})
+            next_rules = dict(data["rules"])
+            authored_rules = list(next_rules.get("world_rules") or [])
+            package_ids = {key for rule in authored_rules if (key := _rule_key(rule))}
+            ownership = store.repositories.metadata.get("package_rule_ids")
+            previous_ids = set(ownership or [])
+            replaced_ids = previous_ids | package_ids
+            if ownership is not None:
+                local_ids = {_rule_key(rule) for rule in existing_rules.get("world_rules", [])} - previous_ids
+                conflicts = sorted(local_ids & package_ids)
+                if conflicts:
+                    raise ValueError("package rule conflicts with a runtime rule: " + ", ".join(conflicts))
+            for key, value in existing_rules.items():
+                if key not in next_rules and key != "world_rules":
+                    next_rules[key] = value
+            # Legacy saves have no ownership record. Preserve their unknown rules.
+            if authored_rules or "world_rules" in existing_rules:
+                local_rules = []
+                insert_at = None
+                for rule in existing_rules.get("world_rules") or []:
+                    if _rule_key(rule) in replaced_ids or rule in authored_rules:
+                        if insert_at is None:
+                            insert_at = len(local_rules)
+                    else:
+                        local_rules.append(rule)
+                # Keep local precedence when a runtime rule was ahead of the package.
+                if insert_at is None:
+                    insert_at = len(local_rules)
+                local_rules[insert_at:insert_at] = authored_rules
+                next_rules["world_rules"] = local_rules
+            next_setting = dict(store.repositories.metadata.get("setting", {}) or {})
+            next_setting.update(instance_setting)
+            next_evolution = package.evolution
+            configured_attributes = data["attributes"]
+            attribute_labels = {
+                item["id"]: item["label"]
+                for item in configured_attributes
+                if item.get("label")
+            }
+            counts: dict[str, int] = {}
             store.repositories.activity.snapshot_active_definitions()
             store.repositories.metadata.set("setting", next_setting)
             if "ui" in instance_setting:
@@ -1659,22 +1684,20 @@ def upgrade_instance(
                 {**attr, "label": attribute_labels[attr["id"]]} if attr.get("id") in attribute_labels else attr
                 for attr in attributes
             ] + [attr for attr in configured_attributes if attr.get("id") not in existing_attribute_ids])
-            store.repositories.metadata.set("story", load_yaml(config_dir, "story.yaml", {}))
-            for role, prompt in _package_prompts(config_dir).items():
+            store.repositories.metadata.set("story", data["story"])
+            for role, prompt in data["prompts"].items():
                 store.repositories.memory.put_prompt(role, prompt)
             properties = dict(store.repositories.metadata.get("world_properties", {}) or {})
-            configured_state = load_yaml(config_dir, "world_state.yaml", {}).get("world_state", {}) or {}
-            for key, value in (configured_state.get("properties") or {}).items():
+            for key, value in data["world"]["properties"].items():
                 properties.setdefault(key, value)
             store.repositories.metadata.set("world_properties", properties)
-            map_package = load_yaml(config_dir, "locations.yaml", {})
-            counts["locations_added"] = _add_package_locations(store, map_package.get("locations", []))
-            for resource in map_package.get("resources", []):
+            counts["locations_added"] = _add_package_locations(store, data["locations"])
+            for resource in data["resources"]:
                 try:
                     store.repositories.entities.get_entity(resource["id"])
                 except KeyError:
                     store.repositories.entities.put_entity(resource["id"], "resource", resource.get("name", resource["id"]), resource)
-            for obj in load_yaml(config_dir, "objects.yaml", {}).get("objects", []):
+            for obj in data["objects"]:
                 try:
                     existing = store.repositories.entities.get_entity(obj["id"])
                 except KeyError:
@@ -1692,16 +1715,14 @@ def upgrade_instance(
                 schedule = next_evolution.get("evolution", next_evolution).get("schedule", {})
                 for task_type, key in (("god_local", "god_local_minutes"), ("god_structural", "god_structural_minutes")):
                     store.repositories.evolution.sync_recurring_task(task_type, "god", None, task_type, minute, int(schedule.get(key, 0)))
-            next_actions = load_yaml(config_dir, "actions.yaml", {}).get("actions", [])
-            preserve_in_transit_terms(store, next_actions)
+            next_actions = deepcopy(data["actions"])
+            preserve_in_transit_terms(store, next_actions, package.behaviors)
             authored_behavior_ids: set[str] = set()
-            for filename, key, table in (
-                ("recipes.yaml", "recipes", "recipe_def"),
-                ("actions.yaml", "actions", "action_def"),
-                ("behavior_trees.yaml", "behavior_trees", "bt_def"),
+            for table, items in (
+                ("recipe_def", data["recipes"]),
+                ("action_def", next_actions),
+                ("bt_def", package.behaviors),
             ):
-                items = (_package_behavior_definitions(config_dir, load_yaml(config_dir, "actions.yaml", {}).get("actions", []), raw=True) if table == "bt_def"
-                         else next_actions if table == "action_def" else load_yaml(config_dir, filename, {}).get(key, []))
                 for item in items:
                     if isinstance(item, dict) and item.get("id"):
                         store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in item else table, str(item["id"]), item)
@@ -1712,13 +1733,13 @@ def upgrade_instance(
             # package upgrade previously upserted the definition tables but
             # left old agents with their original initial_bt_ids, so fixes
             # such as "crew can take food and water" never reached a live save.
-            configured_agents = load_yaml(config_dir, "agents.yaml", {}).get("agents", [])
+            configured_agents = data["agents"]
             agents_updated = 0
             retired_routine_ids: set[str] = set()
             controller_keys = ("bt_priority", "routine_bt_id") if preserve_controllers else (
                 "controller", "controller_fallback", "bt_priority", "routine_bt_id",
             )
-            people = package_people(config_dir, "people.yaml")
+            people = package.people
             previous_roles = store.repositories.metadata.get("package_positions")
             current_roles = people.model_dump()["positions"]
             if not isinstance(previous_roles, dict):
@@ -1778,7 +1799,7 @@ def upgrade_instance(
             if previous_roles or current_roles:
                 store.repositories.metadata.set("package_positions", current_roles)
             counts["agents_updated"] = agents_updated
-            player_template = load_yaml(config_dir, "player_template.yaml", {})
+            player_template = data["player_template"]
             if player_template:
                 store.repositories.metadata.set("player_template", player_template)
             template_behaviors = [
@@ -1801,8 +1822,8 @@ def upgrade_instance(
                     )
                     players_updated += 1
             counts["players_updated"] = players_updated
-            _record_package_version(store, config_dir, manifest)
-        return {"status": "ok", "db_path": str(db_path), "config_hash": fingerprint, **counts}
+            _record_package_version(store, compiled)
+        return {"status": "ok", "db_path": str(db_path), "config_hash": compiled.source_hash, **counts}
     finally:
         store.close()
 

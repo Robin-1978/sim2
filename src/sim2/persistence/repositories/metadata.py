@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Literal
 
 from ..store import json_dumps
@@ -20,6 +23,17 @@ class MetadataRepository:
     def __init__(self, store: Any) -> None:
         self.store = store
         self._config_documents: dict[str, tuple[bytes, dict]] = {}
+
+    @staticmethod
+    def read_saved_fields(db_path: Path, *fields: str) -> dict[str, Any]:
+        """Read a saved identity without opening the writable runtime store."""
+
+        if not fields:
+            return {}
+        placeholders = ",".join("?" for _ in fields)
+        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+            rows = connection.execute(f"SELECT key, value FROM instance_meta WHERE key IN ({placeholders})", fields)
+            return {key: json.loads(value) for key, value in rows}
 
     def config_fields(self, key: Literal["rules", "setting"], *names: str) -> dict[str, Any]:
         """Read selected configuration fields from the current SQLite snapshot."""

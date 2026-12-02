@@ -159,8 +159,10 @@ merged default, so a load, delivery and return stage can share the same route
 summary while stating different outcomes. Use this for intent and exceptional
 wording that cannot be derived from parameters. `sim2 describe-world <package>`
 returns `offer_semantics` with the total, complete count and the offers still
-missing summary, purpose or result text; freight offers with complete
-`decision_facts` count as having a projected summary.
+missing summary, purpose or result text. Freight and retail offers with valid
+`decision_facts` count as having a projected summary. For retail, declare the
+`location`, `item`, `stock` and `price`, with an optional `pack` size. The
+compiler reports missing or invalid fields against the offer ID.
 
 For personal gathering, import `gather` and reference the same family file
 from Action `variant_includes` and offer `includes`. A file with
@@ -237,6 +239,14 @@ part of each resident's assignment. Move an instance to a new package version
 with `scripts/upgrade_instance.py` after stopping its runtime. Carriers with a
 pending order see the continuation quoted at load time.
 
+An upgrade must target the same world as the save. To retire a regular route,
+remove its row and update any explicit resident grants or routine references.
+Upgrading closes the route to new orders and retains delivery and return for
+pending orders. The next upgrade after settlement cleans up their old
+definitions. If the new package changes or drops the shared checkout definitions
+needed to settle old orders, the upgrade is rejected until those orders can
+settle under their original terms.
+
 `sim2 world plan BEFORE_DIR AFTER_DIR` reports changes to compiled definitions,
 including nested settings and assets. Use `sim2 world convert SOURCE DESTINATION`
 to copy a format 1 package into format 2 and check that its compiled content
@@ -259,9 +269,10 @@ choice for every item. A fixture can grant one unit of capacity on placement
 and require an idle condition for moving or removing it. Special purchases
 can use explicit catalog `entries` alongside the generated choices.
 
-Package validation, initialization and save upgrades use the expanded
-definitions. Export to a unified template also expands the tables. A package
-rebuilt from that export contains the full Actions, trees and rules.
+Package previews, initialization and upgrades use the same compiled package
+result, including the expanded definitions. Export to a unified template also
+expands the tables. A package rebuilt from that export contains the full
+Actions, trees and rules.
 
 The browser workbench opens existing packages in **YAML 源文件** mode. Its
 check, smoke, publish and export commands use the edited source files,

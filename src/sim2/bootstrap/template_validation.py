@@ -15,11 +15,13 @@ from typing import Any
 from ..actions.conditions import ConditionEngine
 from ..behavior.controllers import routine_error
 from ..world.action_variants import bind_action_kind, resolve_action_reference
+from ..behavior.offers import BehaviorCatalog
 from ..behavior.plan import compile_behavior_plan, wait_minutes
 from ..world.action_tools import validate_tool_duration
 from ..world.lifecycle import validate_incapacitation_rule
 from ..dsl.expressions import parse_expression, reference_paths
 from ..world.definition_compiler import EFFECT_TYPES, action_conditions, condition_syntax_error, effect_payload_error, settlement_reference_errors
+from ..world.decision_facts import decision_facts_errors
 from ..evolution.config import normalize_evolution_config
 from ..world.reservation_amounts import cost_section_errors, reservation_errors
 from ..world.time import validate_day_phase_duration
@@ -37,7 +39,9 @@ BEHAVIOR_NODE_TYPES = frozenset({"action", "subtree", "behavior", "sequence", "p
 STRUCTURAL_AGENT_STATE = frozenset({"location_id", "status", "injuries", "conditions", "active_bt_instance", "active_action", "remaining_minutes", "action_progress", "current_goal_id", "last_platform_result"})
 
 
-def validate_world_template(template: dict[str, Any]) -> dict[str, Any]:
+def validate_world_template(
+    template: dict[str, Any], *, catalog: BehaviorCatalog | None = None,
+) -> dict[str, Any]:
     """Validate the single-object authoring format used by WorldBuilder."""
 
     if not isinstance(template, dict):
@@ -46,15 +50,19 @@ def validate_world_template(template: dict[str, Any]) -> dict[str, Any]:
         return {"valid": False, "errors": ["entity_intents requires an intent catalog and registered BT templates"]}
     if "offers" in template:
         from .offers import bind_entity_profile, compile_offers
-        from ..behavior.offers import BehaviorCatalog
-
         try:
             locations = {item["id"] for item in template.get("locations", [])}
-            plans, choices = compile_offers(template, template.get("bt_templates", []), template.get("actions", []), locations)
+            if catalog is None:
+                plans, choices = compile_offers(
+                    template, template.get("bt_templates", []), template.get("actions", []), locations,
+                )
+                catalog = BehaviorCatalog(plans, choices)
+            else:
+                plans = list(catalog.templates.values())
+                choices = list(catalog.entries.values())
             profiles = (template.get("rules") or {}).get("entity_intents", {})
             if not isinstance(profiles, dict):
                 raise ValueError("entity_intents must map names to creation profiles")
-            catalog = BehaviorCatalog(plans, choices)
             grants = {**{row["id"]: row for row in template.get("behavior_trees", [])}, **catalog.entries}
             actions = {a["id"]: a for a in template.get("actions", [])}
             samples = []
@@ -832,6 +840,10 @@ class _TemplateChecks:
         definitions = {str(item.get("id")): item for item in self.collections["behavior_trees"]}
         actions = {item["id"]: item for item in self.collections["actions"] if item.get("id")}
         for behavior in self.collections["behavior_trees"]:
+            if "decision_facts" in behavior:
+                errors.extend(
+                    f"behavior {behavior['id']}.{error}" for error in decision_facts_errors(behavior["decision_facts"])
+                )
             self.check_effect_list(behavior.get("outcome_effects", []), f"behavior {behavior.get('id')}.outcome_effects")
             nodes = behavior.get("nodes", [])
             if not isinstance(nodes, list) or not nodes:

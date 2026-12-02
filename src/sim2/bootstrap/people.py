@@ -65,12 +65,13 @@ def package_people(root, _name) -> People:
     if not isinstance(manifest, dict):
         return People()
     reference = document_reference(root, manifest, "people.yaml")
-    if not reference or "#" in reference:
+    if not reference:
         return People()
-    path = root / reference
+    filename, marker, section = reference.partition("#")
+    path = root / filename
     if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
         return People()
-    body = read_package_yaml(path)
+    body = read_package_yaml(path, section if marker else None)
     if not isinstance(body, dict):
         raise ValueError("people.yaml must be a mapping")
     people = People.model_validate({key: body[key] for key in ("positions", "cast", "contracts") if key in body})

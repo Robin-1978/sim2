@@ -16,7 +16,7 @@ from ..world.common_actions import import_common_actions
 from .families import bind_row, expand_family
 from .layout import document_reference
 from .manifest import yaml_sources
-from .snapshot import package_bytes, package_document
+from .snapshot import generated_origins, package_bytes, package_document, record_generated
 from .people import lower_references, package_people
 
 
@@ -171,16 +171,21 @@ def _purchase_binding(product: Product, location: str, purchase_action: str | No
     return binding
 
 
-def retail_rows(retail: Retail, target: str) -> list:
+def retail_rows(retail: Retail, target: str, root: Path, reference: str) -> list:
     rows = []
     for location, shop in retail.shops.items():
-        for product in shop.products:
+        for index, product in enumerate(shop.products):
+            origin = ("shops", location, "products", index, "id")
             if target == "actions":
                 rows.append(_purchase_action(product, retail, shop, location))
+                record_generated(root, reference, origin, "actions", product.id)
             elif target == "behavior_bindings":
-                rows.append(_purchase_binding(product, location, retail.purchase_action))
+                choice = _purchase_binding(product, location, retail.purchase_action)
+                rows.append(choice)
+                record_generated(root, reference, origin, target, choice["id"])
             elif retail.player_access:
                 rows.append(product.id)
+                record_generated(root, reference, origin, "grants", product.id)
     return rows
 
 
@@ -316,11 +321,21 @@ def _read_fragment(root: Path, source: str, declared: list[str]) -> dict:
     return lower_references(fragment, package_people(root, "people.yaml"))
 
 
-def _book_rows(book: dict) -> tuple[list[dict], dict]:
+def _family_rows(root: Path, reference: str, family: dict, target: str, path: tuple = ()) -> dict:
+    def record(key: str, collection: str, item_id: str) -> None:
+        record_generated(root, reference, (*path, "rows", key), collection, item_id)
+
+    return expand_family(family, target, record=record)
+
+
+def _book_rows(book: dict, root: Path, reference: str) -> tuple[list[dict], dict]:
     """Extract executable offerings and register the terms authored beside their calls."""
     rows = list(book.get("offers", []))
-    for table in book.get("tables", []):
-        rows.extend(expand_family(table, "offers")["offers"])
+    for index, offer in enumerate(rows):
+        if isinstance(offer, dict) and isinstance(offer.get("id"), str):
+            record_generated(root, reference, ("offers", index, "id"), "offers", offer["id"])
+    for index, table in enumerate(book.get("tables", [])):
+        rows.extend(_family_rows(root, reference, table, "offers", ("tables", index))["offers"])
     choices = []
     variants = {}
     for raw in rows:
@@ -339,17 +354,19 @@ def _book_rows(book: dict) -> tuple[list[dict], dict]:
                 if key in kinds:
                     raise ValueError(f"duplicate settlement for {call['action']}.{key}")
                 kinds[key] = terms
+                if origin := generated_origins(root).get(f"offers/{choice['id']}"):
+                    record_generated(root, origin[0], origin[1], "action_variants", f"{call['action']}.{key}")
         choices.append(choice)
     return choices, variants
 
 
-def _offer_fragment(fragment: dict) -> tuple[list[dict], dict]:
+def _offer_fragment(fragment: dict, root: Path, reference: str) -> tuple[list[dict], dict]:
     if not fragment or fragment.keys() - {"offers", "tables"}:
         raise ValueError("expected offers or tables in intent source")
     for field, rows in fragment.items():
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise ValueError(f"{field} must be a list of mappings")
-    return _book_rows(fragment)
+    return _book_rows(fragment, root, reference)
 
 
 def _register_variants(body: dict, action_id: str, entries: dict) -> None:
@@ -362,8 +379,8 @@ def _register_variants(body: dict, action_id: str, entries: dict) -> None:
     variants.update(entries)
 
 
-def _register_intent_terms(body: dict, root: Path, book: dict, declared: list[str]) -> None:
-    _, variants = _book_rows(book)
+def _register_intent_terms(body: dict, root: Path, reference: str, book: dict, declared: list[str]) -> None:
+    _, variants = _book_rows(book, root, reference)
     for action, terms in variants.items():
         _register_variants(body, action, terms)
     paths = book.get("includes", [])
@@ -375,19 +392,19 @@ def _register_intent_terms(body: dict, root: Path, book: dict, declared: list[st
         if not isinstance(path, str):
             raise ValueError(f"invalid offers source {path!r}")
         try:
-            _, variants = _offer_fragment(_read_fragment(root, path, declared))
+            _, variants = _offer_fragment(_read_fragment(root, path, declared), root, path)
             for action, terms in variants.items():
                 _register_variants(body, action, terms)
         except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ValueError(f"{path}: {exc}") from exc
 
 
-def _merge_fragment(body: dict, target: str, kind: str, fragment: dict) -> None:
+def _merge_fragment(body: dict, target: str, kind: str, fragment: dict, root: Path, reference: str) -> None:
     if kind == "actions" and "action_kinds" in fragment:
         if fragment.keys() - {"actions", "action_kinds"}:
             raise ValueError("expected actions or action_kinds in Action source")
         if "actions" in fragment:
-            _merge_fragment(body, target, kind, {"actions": fragment["actions"]})
+            _merge_fragment(body, target, kind, {"actions": fragment["actions"]}, root, reference)
         for action, terms in fragment["action_kinds"].items():
             _register_variants(body, action, terms)
     elif kind == "placements":
@@ -399,20 +416,24 @@ def _merge_fragment(body: dict, target: str, kind: str, fragment: dict) -> None:
         for action_id, entries in fragment.items():
             _register_variants(body, action_id, entries)
     elif kind == "offers":
-        offers, _ = _offer_fragment(fragment)
+        offers, _ = _offer_fragment(fragment, root, reference)
         body.setdefault("offers", []).extend(offers)
     elif kind == "retail":
         retail = Retail.model_validate(fragment)
         if target == "actions" and retail.purchase_action:
             terms = {}
             for location, shop in retail.shops.items():
-                for product in shop.products:
+                for index, product in enumerate(shop.products):
                     if product.id in terms:
                         raise ValueError(f"duplicate product {product.id}")
                     terms[product.id] = _purchase_terms(product, retail, shop, location)
+                    record_generated(
+                        root, reference, ("shops", location, "products", index, "id"),
+                        "action_variants", f"{retail.purchase_action}.{product.id}",
+                    )
             _register_variants(body, retail.purchase_action, terms)
             return
-        rows = retail_rows(retail, target)
+        rows = retail_rows(retail, target, root, reference)
         if rows:
             existing = body.setdefault(target, [])
             if target == "initial_bt_ids":
@@ -449,10 +470,11 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
             for catalog, path in catalog_tables.items():
                 source = path
                 fragment = _read_fragment(root, path, declared)
-                entries = expand_family(fragment, "catalog_entries")["catalog_entries"]
+                entries = _family_rows(root, source, fragment, "catalog_entries")["catalog_entries"]
                 _merge_rules(body, {"action_catalogs": {catalog: entries}})
         elif target == "offers":
-            body["offers"], _ = _book_rows(body)
+            reference = document_reference(root, manifest, name) or name
+            body["offers"], _ = _book_rows(body, root, reference)
             body.pop("tables", None)
             families = body.pop("families", [])
             for family in families:
@@ -461,7 +483,7 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                 for source in sources.retail:
                     retail = Retail.model_validate(_read_fragment(root, source, declared))
                     for location, shop in retail.shops.items():
-                        for product in shop.products:
+                        for index, product in enumerate(shop.products):
                             binding = _purchase_binding(product, location, retail.purchase_action)
                             params = binding.get("parameters", {})
                             inputs = binding.get("agent_parameters", {})
@@ -473,6 +495,7 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                             if binding.get("parameter_defaults"):
                                 offer["parameter_defaults"] = binding["parameter_defaults"]
                             body.setdefault("offers", []).append(offer)
+                            record_generated(root, source, ("shops", location, "products", index, "id"), "offers", offer["id"])
         elif target in {"actions", "initial_bt_ids"} or (
             target == "behavior_bindings" and not any(document_reference(root, manifest, file) and (file in manifest.get("documents", {}) or (root / file).is_file()) for file in ("intents.yaml", "offers.yaml"))
         ):
@@ -485,7 +508,7 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                 source = name
                 if kind == "action_variants" and isinstance(entry, dict) and entry.keys() == {"intent_terms"}:
                     source = entry["intent_terms"]
-                    _register_intent_terms(body, root, _read_fragment(root, source, declared), declared)
+                    _register_intent_terms(body, root, source, _read_fragment(root, source, declared), declared)
                     continue
                 family = isinstance(entry, dict) and entry.keys() == {"family"} and kind in {"action_variants", "behavior_bindings", "offers"}
                 path = entry["family"] if family else entry
@@ -494,8 +517,8 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                 source = path
                 fragment = _read_fragment(root, source, declared)
                 if family:
-                    fragment = expand_family(fragment, kind)
-                _merge_fragment(body, target, kind, fragment)
+                    fragment = _family_rows(root, source, fragment, kind)
+                _merge_fragment(body, target, kind, fragment, root, source)
         if target == "actions":
             for action, entries in body.pop("action_kinds", {}).items():
                 _register_variants(body, action, entries)
