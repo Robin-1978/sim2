@@ -950,3 +950,90 @@ def test_legacy_inn_escrow_keeps_its_buyer_when_duty_changes(tmp_path):
         assert after["hefeng_last_supplier"] == "refunded"
         receipt, = service.platform.store.repositories.events.recent_events_by_types(["town.counter_refunded"])
         assert receipt["buyer_id"] == "host_hefeng"
+
+
+def test_fixed_retail_price_projects_the_amount_actually_debited(tmp_path):
+    package = copytree(world_path("gate_town"), tmp_path / "repriced")
+    goods = package / "economy/goods.yaml"
+    goods.write_text(goods.read_text().replace("price: 145", "price: 160"))
+    db = create_instance(package, "repriced-tool", tmp_path)
+    with closing(ControlService(db)) as service:
+        service.enter_player("hero", "entrepreneur", "旅人")
+        row = next(item for item in service.platform.decision_view("hero")["executable_behaviors"]
+                   if item["ref"] == "behavior:buy_tool")
+        assert all("160 分" in text for text in (row["choice"], row["summary"], row["why_now"][0], row["success"][0]))
+        before = service.player_view("hero")["inventory"]["coin"]
+        session = TextWorldSession(service.platform, player_id="hero")
+        assert session.execute("do behavior:buy_tool").startswith("status=accepted")
+        session.execute("wait 60")
+        assert before - service.player_view("hero")["inventory"]["coin"] == 160
+
+
+def test_freight_checkout_projects_in_transit_stock_and_acceptance_limit(tmp_path):
+    db = create_instance(world_path("gate_town"), "empty-origin", tmp_path)
+    with closing(ControlService(db)) as service:
+        service.enter_player("hero", "entrepreneur", "旅人")
+        platform = service.platform
+        with platform.store.transaction():
+            platform._services["tick"].set_world_property("grain_stock", 2)
+        session = TextWorldSession(platform, player_id="hero")
+        assert session.execute("do behavior:carry_grain").startswith("status=accepted")
+        session.execute("wait 60")
+        repo = platform.store.repositories
+        assert repo.metadata.world_properties()["grain_stock"] == 0
+        assert repo.metadata.world_properties()["carry_grain_escrow"] == 90
+        choices = {item["ref"]: item for item in platform.decision_view("hero")["executable_behaviors"]}
+        checkout = choices["behavior:carry_grain_resume"]
+        assert checkout["why_now"] == [
+            "本单已有 2 份谷在途，验收后结算托管 90 分。",
+            "炊坊用谷当前 4，卸货前库存上限 16。",
+        ]
+        returned = choices["behavior:carry_grain_return"]
+        assert "退货验收前库存上限 34" in returned["why_now"][1]
+        assert session.execute("do behavior:carry_grain_resume").startswith("status=accepted")
+        session.execute("wait 60")
+        assert repo.metadata.world_properties()["carry_grain_escrow"] == 0
+
+
+def test_duplicate_behavior_labels_are_unique_across_authority_statuses(tmp_path):
+    from sim2.agents.tool_executor import AgentToolExecutor
+
+    package = copytree(world_path("social_authority_probe"), tmp_path / "same-label")
+    behaviors = package / "behavior_trees.yaml"
+    behaviors.write_text(
+        behaviors.read_text().replace("agent_label: Withdraw Resource", "agent_label: Relay Duty")
+        .replace("agent_label: Take Resource", "agent_label: Relay Duty")
+    )
+    db = create_instance(package, "same-label", tmp_path)
+    with closing(ControlService(db)) as service:
+        platform = service.platform
+        view = platform.decision_view("tomas")
+        attemptable = [item for item in view["blocked_behaviors"] if item["attemptable"]]
+        tools = AgentToolExecutor(platform, role="agent_decision", actor_id="tomas",
+                                  visible_choices=[*view["executable_behaviors"], *attemptable])
+        ready, = [item for item in view["executable_behaviors"] if item["ref"] == "behavior:take_resource"]
+        blocked, = [item for item in attemptable if item["ref"] == "behavior:withdraw_resource"]
+        assert ready["choice"] != blocked["choice"]
+        catalog = tools.execute("query_behavior_catalog", {"query": "Relay Duty"})["behaviors"]
+        assert {item["choice"] for item in catalog if item["selectable"]} == {ready["choice"], blocked["choice"]}
+        assert tools.execute("request_behavior", {"choice": blocked["choice"]})["failed_check"] == "missing_delegation"
+        assert tools.execute("request_behavior", {"choice": ready["choice"]})["status"] == "accepted"
+        assert tools.behavior_submission["behavior_ref"] == "behavior:take_resource"
+
+
+def test_god_can_preview_a_world_behavior_without_a_resident(tmp_path):
+    from sim2.agents.tool_executor import AgentToolExecutor
+
+    db = create_instance(world_path("starter_village"), "world-preview", tmp_path)
+    with closing(ControlService(db)) as service:
+        platform = service.platform
+        definition = next(item for item in platform.store.repositories.entities.get_definitions("bt_def")
+                          if item.get("agent_label"))
+        view = platform.decision_view("god", role="god")
+        tool = next(item for item in view["tools"] if item["name"] == "preview_behavior")
+        assert set(tool["parameters"]["properties"]) == {"choice"}
+        executor = AgentToolExecutor(platform, role="god", actor_id="god")
+        preview = executor.execute("preview_behavior", {"choice": definition["agent_label"]})
+        assert preview["scope"] == "world_definition"
+        assert preview["status"] == "ok"
+        assert preview["definition"]["name"] == definition["agent_label"]

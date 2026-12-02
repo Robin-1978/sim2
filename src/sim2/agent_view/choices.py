@@ -24,14 +24,23 @@ class ChoiceMixin:
             base = str(behavior.get("choice") or behavior.get("name") or "Choose")
             key = choice_key(base) or "choice"
             counts[key] = counts.get(key, 0) + 1
-        seen: dict[str, int] = {}
+        next_suffix: dict[str, int] = {}
+        reserved = set(counts)
         result: list[dict[str, Any]] = []
         for behavior in behaviors:
             item = dict(behavior)
             base = str(item.get("choice") or item.get("name") or "Choose")
             key = choice_key(base) or "choice"
-            seen[key] = seen.get(key, 0) + 1
-            item["choice"] = base if counts[key] == 1 else f"{base} (option {seen[key]})"
+            choice = base
+            if counts[key] > 1:
+                suffix = next_suffix.get(key, 1)
+                choice = f"{base} (option {suffix})"
+                while choice_key(choice) in reserved:
+                    suffix += 1
+                    choice = f"{base} (option {suffix})"
+                next_suffix[key] = suffix + 1
+                reserved.add(choice_key(choice))
+            item["choice"] = choice
             result.append(item)
         return result
 

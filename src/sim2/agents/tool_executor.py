@@ -48,13 +48,17 @@ class AgentToolExecutor:
         self.observed_world_revision = observed_world_revision
         self.observed_agent_revision = observed_agent_revision
         self.evolution_contract = dict(evolution_contract or {})
-        self.choice_refs = {choice_key(item["choice"]): item["ref"] for item in visible_choices or []
-                            if item.get("choice") and item.get("ref")}
+        self.choices_by_ref = None if visible_choices is None else self._choices_by_ref(visible_choices)
+        self.choice_refs = {choice_key(choice): ref for ref, choice in (self.choices_by_ref or {}).items()}
         self.behavior_submission: dict[str, Any] | None = None
         self.allowed = set(ROLE_TOOLS.get(role, []))
         task_tools = self.evolution_contract.get("allowed_tools", self.evolution_contract.get("tools"))
         if isinstance(task_tools, list):
             self.allowed.intersection_update(task_tools)
+
+    @staticmethod
+    def _choices_by_ref(rows: list[dict[str, Any]]) -> dict[str, str]:
+        return {item["ref"]: item["choice"] for item in rows if item.get("choice") and item.get("ref")}
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         self.behavior_submission = None
@@ -269,13 +273,22 @@ class AgentToolExecutor:
         matches = []
         catalog = entities.behavior_catalog()
         offered = set(catalog.granted_ids(offered))
+        choices = self.choices_by_ref or {}
+        if self.choices_by_ref is None and agent:
+            view = self.platform.view.build_decision_view(self.actor_id)
+            choices = self._choices_by_ref([
+                *view["executable_behaviors"],
+                *(item for item in view["blocked_behaviors"] if item.get("attemptable")),
+            ])
         for definition in (catalog.entries.values() if compact else catalog.values()):
             if compact and definition.get("bt") and definition.get("id") not in offered:
                 continue
             if definition.get("controller_only"):
                 continue
-            label = str(definition.get("agent_label") or definition.get("name") or definition.get("id") or "")
-            haystack = " ".join(str(definition.get(key) or "") for key in ("agent_label", "name", "summary", "description")).casefold()
+            ref = f"behavior:{definition.get('id')}"
+            label = choices.get(ref) or str(definition.get("agent_label") or definition.get("name") or definition.get("id") or "")
+            authored = " ".join(str(definition.get(key) or "") for key in ("agent_label", "name", "summary", "description"))
+            haystack = f"{label} {authored}".casefold()
             if terms and not all(term in haystack for term in terms):
                 continue
             steps = []
@@ -296,6 +309,7 @@ class AgentToolExecutor:
                     "steps": steps[:6],
                 }),
                 "offered": str(definition.get("id")) in offered,
+                "selectable": ref in choices,
             })
         matches.sort(key=lambda item: (not item["offered"], item["choice"].casefold()))
         end = offset + limit
@@ -308,6 +322,12 @@ class AgentToolExecutor:
         }
 
     def _preview_behavior(self, choice: str, target: dict[str, Any] | None = None) -> dict[str, Any]:
+        if self.role == "god":
+            if target is not None:
+                return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True,
+                        "message": "Provide only the exact world behavior name or selector."}
+            result = inspect_definition(self.platform.store, name=choice, kind="behavior", exact_only=True)
+            return {**result, "scope": "world_definition"}
         behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, self.choice_refs.get(choice_key(choice), choice))
         if error:
             return error

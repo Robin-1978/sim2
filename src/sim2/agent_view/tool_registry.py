@@ -547,6 +547,11 @@ def _tool_for_role(role: str, name: str) -> dict[str, Any]:
     """Return a role-scoped tool view instead of exposing invalid choices."""
 
     definition = copy.deepcopy(TOOL_DEFINITIONS[name])
+    if name == "preview_behavior" and role == "god":
+        definition["purpose"] = "Read one registered world behavior definition by exact name or selector."
+        definition["parameters"]["properties"] = {
+            "choice": {"type": "string", "description": "Exact behavior name or selector from the world index or this tool."},
+        }
     if name == "propose_entity" and role == "god":
         definition["purpose"] = "Propose a person, place, faction, object, or empty resource node needed by the verified storyline. Do not create stocked resources as a reward."
         definition["parameters"]["properties"]["state"]["description"] = "Initial structural state. A location must include non-empty routes naming existing locations and may include positive route_distances; Platform creates reciprocal links atomically. For an agent, include role, ultimate_goal, initial_bt_ids, capabilities, needs, inventory, and initial_state with a visible location and status. A positive resource quantity must come from a validated behavior result."

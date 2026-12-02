@@ -69,7 +69,10 @@ def scene_lines(context: dict[str, Any]) -> list[str]:
 
     lines.extend(["  <nearby_entities>"])
     nearby = context.get("nearby_entities") or []
-    lines.extend([f"    - {item.get('name', item.get('id'))}: {item.get('summary', item.get('type', 'entity'))}" for item in nearby[:8]] or ["    - none visible"])
+    lines.extend([
+        f"    - {item.get('name', item.get('id'))}: {item.get('summary') or item.get('role') or item.get('type', 'entity')}"
+        for item in nearby[:8]
+    ] or ["    - none visible"])
     lines.append("  </nearby_entities>")
 
     lines.extend(["  <relationships>"])

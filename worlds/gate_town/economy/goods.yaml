@@ -76,26 +76,26 @@ retail:
       account: clinic_cash
       products:
       - id: buy_medicine
-        label: 到诊所买一份基础疗剂 · 65 分
+        label: 到诊所买一份基础疗剂 · {price} 分
         item: medicine
         stock: clinic_medicine
         price: 65
         tags: [recovery]
-        summary: 在南巷诊所花 65 分买 1 份基础疗剂；付款进入诊所账。
+        summary: 在南巷诊所花 {price} 分买 1 份基础疗剂；付款进入诊所账。
         purpose: 受伤或生病时补充基础疗剂。
-        success_results: [疗剂已交付，65 分已入诊所账]
+        success_results: ['疗剂已交付，{price} 分已入诊所账']
         failure_results: [疗剂未交付，钱未入账]
     old_workshop:
       account: workshop_cash
       products:
       - id: buy_tool
-        label: 向唐真的修具台买一件修具 · 145 分
+        label: 向唐真的修具台买一件修具 · {price} 分
         item: repair_kit
         stock: workshop_tools
         price: 145
-        summary: 在旧站修具台花 145 分买 1 件修具；付款进入修具台账。
+        summary: 在旧站修具台花 {price} 分买 1 件修具；付款进入修具台账。
         purpose: 需要修具时补充随身工具。
-        success_results: [修具已交付，145 分已入修具台账]
+        success_results: ['修具已交付，{price} 分已入修具台账']
         failure_results: [修具未交付，钱未入账]
     stone_bay:
       account: bay_cash
@@ -120,22 +120,22 @@ retail:
       account: reed_cash
       products:
       - id: buy_reed_grain
-        label: 从芦岸购两袋谷 · 70 分
+        label: 从芦岸购两袋谷 · {price} 分
         item: grain
         stock: reed_grain
         price: 70
         pack: 2
-        summary: 从芦岸买 2 袋谷，付 70 分；付款进入芦岸账。
+        summary: 从芦岸买 2 袋谷，付 {price} 分；付款进入芦岸账。
         purpose: 需要谷料做饭、留种或转卖时采购。
-        success_results: [两袋谷已交付，70 分已入芦岸账]
+        success_results: ['两袋谷已交付，{price} 分已入芦岸账']
         failure_results: [谷未交付，钱未入账]
       - id: buy_reed_fuel
-        label: 从芦岸购两束柴 · 40 分
+        label: 从芦岸购两束柴 · {price} 分
         item: fuel
         stock: reed_fuel
         price: 40
         pack: 2
-        summary: 从芦岸买 2 束柴，付 40 分；付款进入芦岸账。
+        summary: 从芦岸买 2 束柴，付 {price} 分；付款进入芦岸账。
         purpose: 需要柴火开炉或修建时采购。
-        success_results: [两束柴已交付，40 分已入芦岸账]
+        success_results: ['两束柴已交付，{price} 分已入芦岸账']
         failure_results: [柴未交付，钱未入账]

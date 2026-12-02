@@ -82,7 +82,17 @@ class Product(Source):
             raise ValueError("pack and max_quantity describe different sale units")
         if self.quantity_label and self.max_quantity is None:
             raise ValueError("quantity_label requires max_quantity")
+        if isinstance(self.price, str) and any(
+            "{price}" in text for text in [
+                self.label, self.summary or "", self.purpose or "",
+                self.receipt.summary if self.receipt else "", *self.success_results, *self.failure_results,
+            ]
+        ):
+            raise ValueError("{price} requires a fixed retail price; use current-price wording for world prices")
         return self
+
+    def wording(self, text: str) -> str:
+        return text.replace("{price}", str(self.price))
 
 
 class Shop(Source):
@@ -106,7 +116,7 @@ class Retail(Source):
 
 def _purchase_action(product: Product, retail: Retail, shop: Shop, location: str) -> dict:
     action = {
-        "id": product.id, "version": product.version, "verb": "trade", "description": product.label,
+        "id": product.id, "version": product.version, "verb": "trade", "description": product.wording(product.label),
         "kind": "atomic", "executor": "effect_pipeline", "interrupt_policy": "cancel", "interaction_policy": "allow",
         "duration": {"minutes": retail.minutes}, "parameters": {},
         "success": {"condition": "actor.alive", "result": product.id},
@@ -143,22 +153,25 @@ def _purchase_terms(product: Product, retail: Retail, shop: Shop, location: str)
         {"type": "resource_transfer", "source_item": currency, "resource_id": shop.account, "quantity": "reserved"},
     ]
     if product.receipt:
-        effects.append({"type": "public_event", **product.receipt.model_dump()})
+        effects.append({
+            "type": "public_event", **product.receipt.model_dump(),
+            "summary": product.wording(product.receipt.summary),
+        })
     return {"result": product.id, "requires": checks, "reserve": reserve, "effects": effects}
 
 
 def _purchase_binding(product: Product, location: str, purchase_action: str | None) -> dict:
     binding = {
-        "id": product.id, "version": product.version, "agent_label": product.label,
-        "summary": product.summary or product.label,
+        "id": product.id, "version": product.version, "agent_label": product.wording(product.label),
+        "summary": product.wording(product.summary or product.label),
         "at": location, "goal_tags": product.tags, "cooldown_minutes": 0, "inherit_action_conditions": True,
     }
     if product.purpose:
-        binding["purpose"] = product.purpose
+        binding["purpose"] = product.wording(product.purpose)
     if product.success_results:
-        binding["success_results"] = list(product.success_results)
+        binding["success_results"] = [product.wording(text) for text in product.success_results]
     if product.failure_results:
-        binding["failure_results"] = list(product.failure_results)
+        binding["failure_results"] = [product.wording(text) for text in product.failure_results]
     if product.max_quantity is not None:
         spec = {"type": "integer"}
         if product.quantity_label:
@@ -491,6 +504,10 @@ def expand_content(root: Path, name: str, body: dict, manifest: dict) -> dict:
                                 inputs["quantity"].update(minimum=1, maximum=product.max_quantity)
                             row = {**product.model_dump(), "location": location, "quantity_input": inputs,
                                    "quantity_binding": params.get("quantity", 1)}
+                            row["label"] = binding["agent_label"]
+                            for field in ("summary", "purpose", "success_results", "failure_results"):
+                                if row[field]:
+                                    row[field] = binding[field]
                             offer = bind_row(family["offer"], row)
                             if binding.get("parameter_defaults"):
                                 offer["parameter_defaults"] = binding["parameter_defaults"]

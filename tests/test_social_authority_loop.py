@@ -8,6 +8,7 @@ probe world; they do not call a model.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -588,8 +589,9 @@ def test_sa_15_preview_submit_equivalence(platform: Platform) -> None:
     assert accepted["status"] == "accepted"
     assert latest(platform, "resource.withdrawal.started")["intent_id"] == "equivalent-withdraw"
 
-    self_preview = behavior_entry(platform, "mira", "request_access")
-    assert self_preview["eligibility"]["available"] is True
+    assert "behavior:request_access" not in {
+        item["ref"] for item in platform.decision_view("mira")["executable_behaviors"]
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +668,11 @@ def test_sa_16_event_schema_and_order(platform: Platform) -> None:
 # SA-17: denial memory and causal reference
 # ---------------------------------------------------------------------------
 def test_sa_17_denial_memory_and_causal_reference(platform: Platform) -> None:
+    blocked = behavior_entry(platform, "tomas", "request_access")
+    assert blocked["blocked_code"] == "access_denial_required"
+    assert blocked["attemptable"] is False
     denied = deny_tomas(platform)
+    assert behavior_entry(platform, "tomas", "request_access")["eligibility"]["available"] is True
     view = platform.decision_view("tomas")
     memory = view["denial_memories"][0]
     assert memory["event_id"] == denied["event_id"]
@@ -754,3 +760,113 @@ def _inject_denial(platform: Platform, actor: str, minute: int, behavior: str, t
                 "minute": minute,
             },
         )
+
+
+@pytest.mark.parametrize("choice", ["Approve Withdrawal", "Reject Withdrawal"])
+def test_steward_must_select_one_of_multiple_pending_requests(platform: Platform, choice: str) -> None:
+    open_request(platform, requester="ilya", request_id="first")
+    open_request(platform, requester="tomas", request_id="second")
+    tools = AgentToolExecutor(platform, role="agent_decision", actor_id="mira")
+    preview = tools.execute("preview_behavior", {"choice": choice})
+    assert any(text.startswith("request_id (required string)") for text in preview["behavior"]["parameters"])
+    before = state_snapshot(platform)
+    result = tools.execute("request_behavior", {"choice": choice})
+    assert result["failed_check"] == "ambiguous_access_request"
+    assert result["available_requests"] == ["first", "second"]
+    after = state_snapshot(platform)
+    assert after["requests"] == before["requests"]
+    assert after["delegations"] == before["delegations"]
+    repo = platform.store.repositories.authorization
+    assert [repo.get_request(key)["status"] for key in ("first", "second")] == ["pending", "pending"]
+    assert tools.execute("request_behavior", {"choice": choice, "parameters": {"request_id": "second"}})["status"] == "accepted"
+    assert repo.get_request("first")["status"] == "pending"
+    assert repo.get_request("second")["status"] in {"approved", "rejected"}
+
+
+def test_steward_must_select_one_of_multiple_active_delegations(platform: Platform) -> None:
+    grant_delegation(platform, delegation_id="first", source="ilya")
+    grant_delegation(platform, delegation_id="second", source="tomas")
+    tools = AgentToolExecutor(platform, role="agent_decision", actor_id="mira")
+    result = tools.execute("request_behavior", {"choice": "Revoke Delegation"})
+    assert result["failed_check"] == "ambiguous_delegation"
+    assert result["available_delegations"] == ["first", "second"]
+    repo = platform.store.repositories.authorization
+    assert [repo.get_delegation(key)["status"] for key in ("first", "second")] == ["active", "active"]
+    result = tools.execute("request_behavior", {"choice": "Revoke Delegation", "parameters": {"delegation_id": "second"}})
+    assert result["status"] == "accepted"
+    assert repo.get_delegation("first")["status"] == "active"
+    assert repo.get_delegation("second")["status"] == "revoked"
+
+
+def test_approval_does_not_switch_requests_between_admission_and_commit(platform: Platform, monkeypatch) -> None:
+    from sim2.platform.behavior_intent import BehaviorIntentService
+
+    first = open_request(platform, requester="ilya", request_id="first")
+    repo = platform.store.repositories.authorization
+    start = BehaviorIntentService._start_authorization_behavior
+
+    def advance_queue(service, submission):
+        with platform.store.transaction():
+            repo.update_request({**first, "status": "rejected"})
+            open_request(platform, requester="tomas", request_id="second")
+        return start(service, submission)
+
+    monkeypatch.setattr(BehaviorIntentService, "_start_authorization_behavior", advance_queue)
+    result = submit(platform, "mira", "approve_withdrawal", "stale-approval")
+    assert result["failed_check"] == "stale_authorization_choice"
+    assert repo.get_request("second")["status"] == "pending"
+    assert repo.list_delegations() == []
+
+
+def test_authority_view_and_admission_filter_before_limits(platform: Platform) -> None:
+    open_request(platform, request_id="relevant", minute=1)
+    grant_delegation(platform, delegation_id="relevant", scope="maintenance")
+    repo = platform.store.repositories.authorization
+    with platform.store.transaction():
+        for index in range(205):
+            repo.put_request({
+                "request_id": f"unrelated-{index}", "requester": "ilya", "target": "other_reserve",
+                "scope": "energy_withdrawal", "behavior_id": "withdraw_resource", "created_minute": 0,
+            })
+            repo.put_delegation({
+                "delegation_id": f"earlier-{index}", "source": "ilya", "target": "other_reserve",
+                "scope": f"unrelated_scope_{index}", "granted_by": "mira",
+            })
+    for actor in ("mira", "tomas"):
+        view = platform.decision_view(actor)
+        assert [item["request_id"] for item in view["pending_access_requests"]] == ["relevant"]
+        assert [item["delegation_id"] for item in view["active_delegations"]] == ["relevant"]
+    assert submit(platform, "mira", "approve_withdrawal", "approve-relevant")["status"] == "accepted"
+
+
+def test_withdrawal_probe_requires_accepted_intent_and_matching_completion(platform: Platform) -> None:
+    from scripts.verify_social_authority import withdrawal_evidence
+
+    open_request(platform, request_id="probe-request")
+    approved = submit(platform, "mira", "approve_withdrawal", "probe-approve", {"request_id": "probe-request"})
+    delegation = platform.store.repositories.authorization.get_delegation(approved["delegation_id"])
+    choice = "Withdraw Resource"
+
+    def turn(result):
+        return SimpleNamespace(transcript=[{
+            "step": "tool", "name": "request_behavior", "arguments": {"choice": choice}, "result": result,
+        }])
+
+    rejected = withdrawal_evidence(platform, turn({"status": "rejected"}), delegation, choice)
+    assert rejected == {"withdrawal_chosen": True, "withdrawal_accepted": False, "withdrawal_completed": False}
+    accepted = submit(platform, "tomas", "withdraw_resource", "probe-withdrawal")
+    evidence = withdrawal_evidence(platform, turn(accepted), delegation, choice)
+    assert evidence["withdrawal_completed"] is True
+    assert evidence["stock_before"] == 10 and evidence["stock_after"] == 9
+    assert evidence["withdrawal_event_id"] == latest(platform, "resource.withdrawal.completed")["event_id"]
+
+
+def test_decision_scene_and_tool_share_perception_policy(platform: Platform) -> None:
+    view = platform.decision_view("mira")
+    nearby = next(item for item in view["nearby_entities"] if item["id"] == "tomas")
+    entities = AgentToolExecutor(platform, role="agent_decision", actor_id="mira").execute("observe_nearby")["entities"]
+    assert {key: value for key, value in nearby.items() if key != "id"} == next(
+        item for item in entities if item["name"] == "Tomas"
+    )
+    assert nearby["known_state"] == {"status": "idle"}
+    assert "initial_state" not in nearby

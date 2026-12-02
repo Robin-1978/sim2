@@ -620,13 +620,14 @@ def test_scene_badges_and_cards_share_the_world_thresholds(tmp_path, browser):
                 for label, level in [("风暴压力", storm_level), ("船体", hull_level)]:
                     pw.expect(tags.locator(f".badge.{level}", has_text=label)).to_have_count(1)
                     pw.expect(page.locator(f".crisis-metric.{level}", has_text=label)).to_have_count(1)
-            page.evaluate("""async () => {
+            summary_labels = page.evaluate("""async () => {
                 const {state} = await import('/js/core.js');
                 const {renderCharacter} = await import('/js/render_character.js');
                 state.view.ui.player_summary_attributes = ["hydration", "integrity"];
                 renderCharacter();
+                return Array.from(document.querySelectorAll('#summary-stats dt'), node => node.textContent);
             }""")
-            assert page.locator("#summary-stats dt").all_text_contents() == ["水分", "健康"]
+            assert summary_labels == ["水分", "健康"]
         finally:
             page.close()
 

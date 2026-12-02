@@ -232,6 +232,21 @@ class EventsRepository:
         ).fetchall()
         return [{"event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
 
+    def recent_access_denials(self, actor_id: str, minute: int, *, limit: int = 3) -> list[dict[str, Any]]:
+        rows = self.store.connection.execute(
+            """
+            SELECT event_id, world_minute, data_json FROM event_log
+            WHERE actor_id=? AND event_type='behavior.denied' AND world_minute<=?
+              AND json_extract(data_json,'$.behavior')!=''
+              AND json_extract(data_json,'$.behavior_id')!=''
+              AND json_extract(data_json,'$.target')!=''
+              AND json_extract(data_json,'$.scope')!=''
+            ORDER BY event_id DESC LIMIT ?
+            """,
+            (actor_id, minute, limit),
+        ).fetchall()
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "minute": row["world_minute"]} for row in rows]
+
     def recent_events_by_types(
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),

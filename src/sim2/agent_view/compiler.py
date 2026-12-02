@@ -8,6 +8,7 @@ from ..actions.conditions import ConditionEngine
 from ..actions.resources import ResourceLedger
 from ..actions.targets import TargetResolver
 from ..memory.service import MemoryService
+from ..perception.service import PerceptionService
 from ..persistence.store import WorldStore
 from ..world.authorization import stewardship_targets
 from ..world.drives import DriveCalculator
@@ -60,6 +61,7 @@ class AgentViewCompiler(
         self.resources = ResourceLedger(store)
         self.targets = TargetResolver(store)
         self.memory = MemoryService(store)
+        self.perception = PerceptionService(store)
 
     def _new_rule_compiler(self) -> RuleCompiler:
         rules = self.store.repositories.metadata.get("rules", {}) or {}
@@ -206,15 +208,27 @@ class AgentViewCompiler(
                 return self._build_world_view(agent_id, role)
             raise
         frame = self._decision_frame(agent_id, agent, rules)
+        minute = int(self.store.repositories.metadata.get("world_minute", 0))
+        denial_memories = [
+            {
+                "event_id": event["event_id"], "behavior": event["behavior"], "behavior_id": event["behavior_id"],
+                "target": event["target"], "scope": event["scope"], "reason": event.get("reason"),
+                "rule": event.get("rule_id", ""), "authority": event.get("authority"), "minute": event["minute"],
+            }
+            for event in self.events_repo.recent_access_denials(agent_id, minute)
+        ]
         for bt_id in frame.catalog_ids:
-            entry = self._compile_behavior(frame, bt_id)
+            entry = self._compile_behavior(frame, bt_id, has_access_denial=bool(denial_memories))
             if entry is None:
                 continue
             if entry.get("eligibility", {}).get("available", True):
                 frame.available.append(entry)
             else:
                 frame.blocked.append(entry)
-        available, diagnostics = frame.available, frame.diagnostics
+        choices = self._assign_choices([*frame.available, *frame.blocked])
+        available = choices[:len(frame.available)]
+        blocked = choices[len(frame.available):]
+        diagnostics = frame.diagnostics
         contested_actions = [
             {
                 "choice": item.get("choice"),
@@ -227,21 +241,7 @@ class AgentViewCompiler(
         violation_view = self._violation_view(agent_id)
         state, location_id, current_location = frame.state, frame.location_id, frame.current_location
         bt_defs, action_defs = frame.bt_defs, frame.action_defs
-        # Long-term goal tags are context only.  They must not promote a
-        # behavior whose current drive, need, or resource conditions are weak.
-        nearby = [item for item in (self.entities_repo.entities_at_location(location_id) if location_id else []) if item.get("id") != agent_id]
-        # People are the scene's stakes.  Keep them inside the compact nearby
-        # window even when a camp also exposes facilities, resources and
-        # objects; the UI projects this list as "附近的人".
-        def _nearby_rank(item: dict[str, Any]) -> tuple[int, str]:
-            entity_type = str(item.get("entity_type") or "")
-            if entity_type == "agent":
-                return (0, str(item.get("id") or ""))
-            if entity_type in {"resource", "material"}:
-                return (1, str(item.get("id") or ""))
-            return (2, str(item.get("id") or ""))
-
-        nearby.sort(key=_nearby_rank)
+        nearby = self.perception.nearby_entities(agent_id, location_id, limit=8)
         known_routes = []
         for route_id in (current_location.get("routes", []) if isinstance(current_location, dict) else []):
             try:
@@ -267,10 +267,8 @@ class AgentViewCompiler(
         memory_query, memories, short_term_memories, long_term_memories, known_facts = self._memory_context(frame, available, drives)
         research_tracks = self._research_tracks(frame)
         relationships = self._relationship_view(agent_id)
-        denial_memories = [
-            item for item in self.memory_repo.list_memories(agent_id, limit=60)
-            if str(item.get("type") or "") == "denial"
-        ][:3]
+        authorization = self.store.repositories.authorization
+        stewarded_targets = self._authorization_stewardships(agent_id)
         pending_access_requests = [
             {
                 "request_id": item.get("request_id"),
@@ -281,10 +279,10 @@ class AgentViewCompiler(
                 "reason": item.get("reason"),
                 "created_minute": item.get("created_minute"),
             }
-            for item in self.store.repositories.authorization.list_requests(status="pending", limit=8)
-            if str(item.get("target") or "") in set(self._authorization_stewardships(agent_id))
-            or str(item.get("requester") or "") == agent_id
-        ][:6]
+            for item in authorization.list_requests(
+                status="pending", visible_to=agent_id, target_ids=stewarded_targets, limit=6,
+            )
+        ]
         active_delegations = [
             {
                 "delegation_id": item.get("delegation_id"),
@@ -294,10 +292,10 @@ class AgentViewCompiler(
                 "granted_by": self._entity_name(item.get("granted_by")),
                 "granted_at": item.get("granted_at"),
             }
-            for item in self.store.repositories.authorization.list_delegations(status="active", limit=50)
-            if str(item.get("target") or "") in set(self._authorization_stewardships(agent_id))
-            or str(item.get("source") or "") == agent_id
-        ][:6]
+            for item in authorization.list_delegations(
+                status="active", visible_to=agent_id, target_ids=stewarded_targets, limit=6,
+            )
+        ]
         recent_actions, recent_outcomes = self._recent_activity(agent_id, bt_defs)
         observation_facts = []
         if current_location:
@@ -368,8 +366,8 @@ class AgentViewCompiler(
             "behavior_assignments": behavior_assignments,
             "active_story_beats": active_story_beats,
             "active_story_threads": active_story_threads,
-            "executable_behaviors": self._assign_choices(available) if role == "agent_decision" else [],
-            "blocked_behaviors": self._assign_choices(frame.blocked) if role == "agent_decision" else [],
+            "executable_behaviors": available if role == "agent_decision" else [],
+            "blocked_behaviors": blocked if role == "agent_decision" else [],
             "contested_actions": contested_actions if role == "agent_decision" else [],
             "my_violations": violation_view["my"],
             "witnessed_violations": violation_view["witnessed"],

@@ -10,6 +10,7 @@ from uuid import uuid4
 from ..actions.conditions import ConditionEngine
 from ..actions.effects import EffectPipeline
 from ..evolution.memory import remember_role
+from ..world.authorization import ACCESS_DENIAL_REQUIRED
 from ..world.schema import AttributeSchema
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 from .definition_validation import DEFINITION_TABLES
@@ -677,9 +678,16 @@ class DefinitionRuntimeMixin:
         if definition.get("deferred") is True:
             return
         unavailable = []
+        ref = f"behavior:{definition['id']}"
         for agent_id, visible_name in agents:
             candidate = self.view.build_decision_view(agent_id, role="agent_decision", include_diagnostics=True)
-            if not any(str(item.get("ref")) == f"behavior:{definition['id']}" for item in candidate.get("executable_behaviors", [])):
+            # A valid access request can be registered before the first denial.
+            # Its entry conditions, plan and assignment already passed projection.
+            awaits_denial = definition.get("authorization_operation") == "open_access_request" and any(
+                item.get("ref") == ref and item.get("blocked_code") == ACCESS_DENIAL_REQUIRED
+                for item in candidate.get("blocked_behaviors", [])
+            )
+            if not awaits_denial and not any(item.get("ref") == ref for item in candidate.get("executable_behaviors", [])):
                 reason = next(
                     (
                         item.get("failed")

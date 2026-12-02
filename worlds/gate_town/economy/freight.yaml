@@ -1011,6 +1011,7 @@ freight_routes:
       public_stocks: ['${stock}', '${receiving_stock}']
       dispatch_limit: ${dispatch_limit}
       receive_limit: ${receive_limit}
+      return_limit: ${return_limit}
       units: ${units}
       unit_label: ${unit_label}
       payment: ${payment}

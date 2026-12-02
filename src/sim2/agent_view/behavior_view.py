@@ -23,7 +23,7 @@ from ..world.navigation import (
     reachable_locations,
     resource_is_at_location,
 )
-from ..world.authorization import authorization_for_behavior
+from ..world.authorization import ACCESS_DENIAL_REQUIRED, authorization_for_behavior
 from ..actions.catalogs import catalog_entries, entry_cost_available, entry_location, entry_requirements, entry_resource_available
 from ..world.bindings import iter_bound_action_nodes, iter_behavior_actions, resolve_behavior_effect
 from ..world.contested import resource_take_effect
@@ -110,7 +110,7 @@ class BehaviorViewMixin:
             recent_event_types=self._recent_event_types(), interaction_context=self._interaction_context(agent, participants),
         )
 
-    def _compile_behavior(self, frame: DecisionFrame, bt_id: Any) -> dict[str, Any] | None:
+    def _compile_behavior(self, frame: DecisionFrame, bt_id: Any, *, has_access_denial: bool) -> dict[str, Any] | None:
         """Return the executable view of one catalog behavior, or record why it is not."""
 
         bt = frame.bt_defs.get(bt_id)
@@ -139,6 +139,7 @@ class BehaviorViewMixin:
             {},
             rule_compiler=self.rule_compiler,
             decision=str(bt.get("authorization_decision") or "") or None,
+            preview=True,
         )
         resource_key, resource_options = "", []
         if decision.get("gated"):
@@ -161,6 +162,12 @@ class BehaviorViewMixin:
                     rule_compiler=self.rule_compiler,
                     decision=str(bt.get("authorization_decision") or "") or None,
                 )
+        if decision.get("available") and bt.get("authorization_operation") == "open_access_request" and not has_access_denial:
+            decision = {
+                **decision, "available": False, "gated": True,
+                "reasons": [{"type": ACCESS_DENIAL_REQUIRED, "attemptable": False,
+                             "message": "An access request must cite a recorded denial."}],
+            }
         entry["eligibility"] = {
             "available": bool(decision.get("available")),
             "gated": bool(decision.get("gated")),
@@ -169,6 +176,15 @@ class BehaviorViewMixin:
             "mode": decision.get("mode"),
             "authorization": decision.get("authorization"),
         }
+        required_selection = decision.get("required_selection")
+        if bt.get("authorization_operation") == "open_access_request":
+            required_selection = "based_on_event" if "based_on_event" in (bt.get("agent_parameters") or {}) else "denial_event"
+        if required_selection:
+            entry["parameters"] = [
+                text.replace("(optional string)", "(required string)", 1)
+                if text.startswith(f"{required_selection} (") else text
+                for text in entry["parameters"]
+            ]
         risk = self._contested_risk(frame, bt)
         if risk:
             entry["risk"] = risk

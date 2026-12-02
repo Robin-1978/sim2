@@ -155,23 +155,26 @@ class EntitiesRepository:
         return data
 
     def entities_at_location(self, location_id: str) -> list[dict[str, Any]]:
-        rows = self.store.connection.execute("SELECT id,entity_type,name,data_json FROM entity").fetchall()
-        result = []
-        for row in rows:
-            data = json.loads(row["data_json"])
-            state = data.get("initial_state", {})
-            if state.get("location_id") == location_id:
-                result.append({
-                    "id": row["id"],
-                    "type": row["entity_type"],
-                    "entity_type": row["entity_type"],
-                    "name": row["name"],
-                    "summary": data.get("role", data.get("type", row["entity_type"])),
-                    "role": data.get("role"),
-                    "initial_state": state,
-                    "amount": data.get("amount"),
-                })
-        return result
+        return [
+            {
+                "id": item["id"], "type": item["entity_type"], "entity_type": item["entity_type"],
+                "name": item["name"], "summary": item.get("role", item.get("type", item["entity_type"])),
+                "role": item.get("role"), "initial_state": item["initial_state"], "amount": item.get("amount"),
+            }
+            for item in self.entity_records_at_location(location_id)
+        ]
+
+    def entity_records_at_location(self, location_id: str) -> list[dict[str, Any]]:
+        if not location_id:
+            return []
+        rows = self.store.connection.execute(
+            "SELECT id,entity_type,name,data_json FROM entity WHERE json_extract(data_json,'$.initial_state.location_id')=?",
+            (location_id,),
+        ).fetchall()
+        return [
+            {**json.loads(row["data_json"]), "id": row["id"], "entity_type": row["entity_type"], "name": row["name"]}
+            for row in rows
+        ]
 
     def list_facilities(self) -> list[dict[str, Any]]:
         """Return entities that declare public facility metadata.

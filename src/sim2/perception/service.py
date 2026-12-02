@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from functools import cache
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -49,9 +50,11 @@ class PerceptionService:
         *,
         include_state: bool,
         global_scope: bool = False,
+        policy: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         entity_type = str(entity.get("entity_type") or entity.get("type") or "entity")
-        policy = self._policy(entity_type, global_scope=global_scope)
+        if policy is None:
+            policy = self._policy(entity_type, global_scope=global_scope)
         projected: dict[str, Any] = {
             "name": str(entity.get("name") or "unknown entity"),
             "type": entity_type,
@@ -87,12 +90,27 @@ class PerceptionService:
             "expires_at": None,
         }
 
+    def nearby_entities(self, agent_id: str, location_id: str, *, limit: int | None = None) -> list[dict[str, Any]]:
+        records = [
+            item for item in self.store.repositories.entities.entity_records_at_location(location_id)
+            if item["id"] != agent_id
+        ]
+        ranks = {"agent": 0, "player": 0, "resource": 1, "material": 1}
+        records.sort(key=lambda item: (ranks.get(item["entity_type"], 2), item["id"]))
+        policy_for_type = cache(self._policy)
+        return [
+            {**self._project_entity(item, include_state=True, policy=policy_for_type(item["entity_type"])), "id": item["id"]}
+            for item in records[:limit]
+        ]
+
     def observe_nearby(self, agent_id: str, question: str = "") -> dict[str, Any]:
         try:
             agent = self.store.repositories.entities.get_agent(agent_id)
             location_id = agent.get("initial_state", {}).get("location_id")
-            raw_entities = [item for item in self.store.repositories.entities.entities_at_location(location_id) if item["id"] != agent_id]
-            entities = [self._project_entity(item, include_state=True) for item in raw_entities[:8]]
+            entities = [
+                {key: value for key, value in item.items() if key != "id"}
+                for item in self.nearby_entities(agent_id, location_id, limit=8)
+            ]
         except KeyError:
             location_id = "world"
             entities = []
@@ -109,7 +127,7 @@ class PerceptionService:
             "status": "ok",
             "location": location,
             "question": question,
-            "facts": [f"{item['name']} is here ({item.get('summary', item.get('type', 'entity'))})." for item in entities[:8]],
+            "facts": [f"{item['name']} is here ({item.get('summary') or item.get('role') or item['type']})." for item in entities[:8]],
             "entities": entities[:8],
             **self._observation_meta(visibility="nearby"),
         }

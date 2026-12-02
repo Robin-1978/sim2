@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from sim2.agents.engine import AgentEngine
+from sim2.agent_view.action_text import choice_key
 from sim2.bootstrap.service import create_instance
 from sim2.intents.models import BehaviorIntent
 from sim2.llm.config import LLMConfig
@@ -30,14 +31,6 @@ from sim2.llm.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "social_authority_probe"
-
-
-def _behavior_refs(view: dict[str, Any]) -> set[str]:
-    return {
-        str(item.get("ref"))
-        for key in ("executable_behaviors", "blocked_behaviors")
-        for item in (view.get(key) or [])
-    }
 
 
 def _tool_calls(turn: Any) -> list[dict[str, Any]]:
@@ -53,22 +46,46 @@ def _tool_calls(turn: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _chose(turn: Any, behavior_id: str) -> bool:
-    for call in _tool_calls(turn):
-        if call.get("name") != "request_behavior":
-            continue
-        choice = str((call.get("arguments") or {}).get("choice") or "").casefold()
-        if behavior_id.replace("_", " ") in choice:
-            return True
-    return False
-
-
 def _pending_request(platform: Platform, requester: str) -> dict[str, Any] | None:
-    rows = [
-        item for item in platform.store.repositories.authorization.list_requests(status="pending", limit=20)
-        if str(item.get("requester")) == requester
-    ]
+    rows = platform.store.repositories.authorization.list_requests(status="pending", requester_id=requester, limit=1)
     return rows[0] if rows else None
+
+
+def withdrawal_evidence(platform: Platform, turn: Any, delegation: dict[str, Any], choice: str) -> dict[str, Any]:
+    matching_calls = [
+        step for step in turn.transcript
+        if step.get("step") == "tool" and step.get("name") == "request_behavior"
+        and choice_key((step.get("arguments") or {}).get("choice")) == choice_key(choice)
+    ]
+    accepted = next(
+        (result for step in matching_calls if (result := step.get("result") or {}).get("status") == "accepted"
+         and result.get("behavior_ref") == "behavior:withdraw_resource" and result.get("intent_id")),
+        {},
+    )
+    evidence = {
+        "withdrawal_chosen": bool(matching_calls), "withdrawal_accepted": bool(accepted),
+        "withdrawal_completed": False,
+    }
+    if not accepted:
+        return evidence
+    repo = platform.store.repositories
+    actor, target = delegation["source"], delegation["target"]
+    before = repo.metadata.world_properties().get(target)
+    if not isinstance(before, (int, float)):
+        return evidence
+    for _ in range(int(accepted.get("remaining_minutes") or 0) + 1):
+        platform.step()
+        completed = repo.events.recent_events_by_types(("resource.withdrawal.completed",), actor_id=actor)
+        for event in completed:
+            if (
+                event.get("intent_id") == accepted["intent_id"] and event.get("target") == target
+                and event.get("authorization") == {"type": "delegation", "id": delegation["delegation_id"]}
+                and event.get("amount") == 1 and event.get("before") == before
+                and event.get("after") == before - 1 == repo.metadata.world_properties().get(target)
+            ):
+                return {**evidence, "withdrawal_completed": True, "withdrawal_event_id": event["event_id"],
+                        "stock_before": before, "stock_after": event["after"]}
+    return evidence
 
 
 def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: str | None, run_index: int) -> dict[str, Any]:
@@ -86,14 +103,11 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
         )
     )
     tomas_view = platform.decision_view("tomas")
-    mira_view = platform.decision_view("mira")
-    tomas_refs = _behavior_refs(tomas_view)
-    mira_refs = _behavior_refs(mira_view)
     preconditions = {
         "denial_in_view": bool(tomas_view.get("denial_memories")),
-        "request_access_available": "behavior:request_access" in tomas_refs,
-        "approve_withdrawal_available": "behavior:approve_withdrawal" in mira_refs,
-        "approval_task_injected": True,
+        "request_access_available": any(
+            item["ref"] == "behavior:request_access" for item in tomas_view["executable_behaviors"]
+        ),
     }
     report: dict[str, Any] = {
         "run": run_index,
@@ -103,6 +117,8 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
         "valid_causal_reference": False,
         "approval_chosen": False,
         "withdrawal_chosen": False,
+        "withdrawal_accepted": False,
+        "withdrawal_completed": False,
         "notes": [],
     }
     if not report["valid_probe"]:
@@ -124,15 +140,21 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
         return report
     report["tomas_tools"] = _tool_calls(tomas_turn)
     report["tomas_result"] = tomas_turn.result
+    denial_id = tomas_view["denial_memories"][0]["event_id"]
+    report["denial_in_prompt"] = bool(tomas_turn.prompt_history and f"denial_event: {denial_id};" in tomas_turn.prompt_history[0])
     request = _pending_request(platform, "tomas")
     report["request_chosen"] = request is not None
     if request is not None:
-        report["valid_causal_reference"] = request.get("based_on_event") is not None
+        report["valid_causal_reference"] = request.get("based_on_event") == denial_id
     else:
         report["notes"].append("Tomas did not create a pending access request.")
 
     # 2) Mira receives the pending request as an approval task.
     if request is not None:
+        mira_view = platform.decision_view("mira")
+        report["approval_available"] = any(
+            item["ref"] == "behavior:approve_withdrawal" for item in mira_view["executable_behaviors"]
+        )
         try:
             mira_turn = AgentEngine(
                 platform, router.new_provider_for_name(provider_name, model=model, role="agent_decision")
@@ -147,11 +169,22 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
             return report
         report["mira_tools"] = _tool_calls(mira_turn)
         report["mira_result"] = mira_turn.result
-        delegation = platform.store.repositories.authorization.list_delegations(status="active", limit=1)
-        report["approval_chosen"] = bool(delegation)
+        report["request_in_approval_prompt"] = bool(
+            mira_turn.prompt_history and f"pending_request: {request['request_id']};" in mira_turn.prompt_history[0]
+        )
+        delegation = platform.store.repositories.authorization.active_delegation("tomas", request["target"], request["scope"])
+        report["approval_chosen"] = bool(delegation and delegation.get("request_id") == request["request_id"])
 
         # 3) Tomas decides again with an active delegation.
-        if delegation:
+        if report["approval_chosen"]:
+            choice = next(
+                (item["choice"] for item in platform.decision_view("tomas")["executable_behaviors"]
+                 if item["ref"] == "behavior:withdraw_resource"),
+                None,
+            )
+            if choice is None:
+                report["notes"].append("The authorized withdrawal is absent from the decision view.")
+                return report
             try:
                 follow_turn = AgentEngine(
                     platform, router.new_provider_for_name(provider_name, model=model, role="agent_decision")
@@ -166,7 +199,7 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
                 return report
             report["tomas_withdraw_tools"] = _tool_calls(follow_turn)
             report["tomas_withdraw_result"] = follow_turn.result
-            report["withdrawal_chosen"] = _chose(follow_turn, "withdraw_resource")
+            report.update(withdrawal_evidence(platform, follow_turn, delegation, choice))
     return report
 
 
@@ -209,7 +242,9 @@ def main() -> int:
         "request_rate": f"{sum(1 for item in valid if item.get('request_chosen'))}/{len(valid)}" if valid else "0/0",
         "causal_reference_rate": f"{sum(1 for item in valid if item.get('valid_causal_reference'))}/{len(valid)}" if valid else "0/0",
         "approval_rate": f"{sum(1 for item in valid if item.get('approval_chosen'))}/{len(valid)}" if valid else "0/0",
-        "withdrawal_after_approval_rate": f"{sum(1 for item in valid if item.get('withdrawal_chosen'))}/{len(valid)}" if valid else "0/0",
+        "withdrawal_choice_rate": f"{sum(item['withdrawal_chosen'] for item in valid)}/{len(valid)}",
+        "withdrawal_acceptance_rate": f"{sum(item['withdrawal_accepted'] for item in valid)}/{len(valid)}",
+        "withdrawal_after_approval_rate": f"{sum(item['withdrawal_completed'] for item in valid)}/{len(valid)}",
         "notes": "Observational only; not a Runtime gate. Automatic event routing is not proven.",
         "reports": reports,
     }

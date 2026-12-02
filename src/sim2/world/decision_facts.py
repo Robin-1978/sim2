@@ -39,6 +39,7 @@ class FreightFacts(DecisionFacts):
     supplier: str | None = None
     dispatch_limit: Number | None = None
     receive_limit: Number | None = None
+    return_limit: Number | None = None
 
 
 class RetailFacts(DecisionFacts):

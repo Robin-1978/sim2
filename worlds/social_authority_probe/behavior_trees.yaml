@@ -25,7 +25,7 @@ behavior_trees:
   agent_parameters:
     based_on_event:
       type: string
-      required: false
+      required: true
       max_length: 40
       description: The denial event id from your denial memory; Platform rejects a missing or mismatched reference.
     reason: {type: string, required: false, max_length: 300, description: Why you need access now.}

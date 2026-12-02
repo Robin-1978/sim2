@@ -356,6 +356,7 @@ def _compact(value: Any, *, depth: int = 0) -> Any:
 
 def inspect_definition(
     store: Any, *, name: str, kind: str = "any", variant: str = "", variant_offset: int = 0,
+    exact_only: bool = False,
 ) -> dict[str, Any]:
     """Read one Action, behavior tree or world rule by its visible name."""
 
@@ -390,13 +391,13 @@ def inspect_definition(
             str(item.get("agent_label") or "").casefold(),
         }
     ]
-    matches = exact or [
+    matches = exact if exact_only or exact else [
         (candidate_kind, item) for candidate_kind, item in candidates
         if key in json.dumps(item, ensure_ascii=False).casefold()
     ]
     if not matches:
         return {"status": "ok", "found": False, "name": needle, "candidates": []}
-    if len(matches) > 1 and requested == "any":
+    if len(matches) > 1 and (requested == "any" or exact_only):
         # Ambiguous shorthand: list the exact labels instead of returning the
         # wrong definition or an unbounded dump.
         return {
@@ -404,7 +405,8 @@ def inspect_definition(
             "found": True,
             "ambiguous": True,
             "candidates": [
-                {"kind": candidate_kind, "name": display_name(item)}
+                {"kind": candidate_kind, "name": display_name(item),
+                 **({"selector": item["id"]} if exact_only else {})}
                 for candidate_kind, item in matches[:8]
             ],
         }

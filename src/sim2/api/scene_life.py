@@ -173,23 +173,23 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
     social = platform._services["social"]
     actions = {item["id"]: item for item in repo.entities.get_definitions("action_def")}
     labels = ui.get("resident_actions") or {}
-    residents = [
-        item for item in entities
-        if item.get("type") in _LIVING_TYPES and item["id"] != player["id"]
-        and not is_inactive(item.get("initial_state"))
-    ]
+    residents = []
+    for item in entities:
+        if item.get("type") in _LIVING_TYPES and item["id"] != player["id"]:
+            actor = repo.entities.get_agent(item["id"])
+            if not is_inactive(actor.get("initial_state")):
+                residents.append((item, actor))
     conversations = rules.get("resident_conversations") or {}
     profiles = conversations.get("residents") or {}
-    residents.sort(key=lambda item: (
-        item["id"] not in profiles,
-        (item.get("initial_state") or {}).get("active_action") in {None, "wait"},
-        str(item.get("name") or item["id"]),
+    residents.sort(key=lambda pair: (
+        pair[0]["id"] not in profiles,
+        (pair[1].get("initial_state") or {}).get("active_action") in {None, "wait"},
+        str(pair[0].get("name") or pair[0]["id"]),
     ))
     player_available = social._available_for_instant_interaction(player, actions)
     people = []
-    for item in residents[:12]:
+    for item, actor in residents[:12]:
         actor_id = item["id"]
-        actor = repo.entities.get_agent(actor_id)
         state = actor.get("initial_state") or {}
         status = str(state.get("status") or "")
         action = state.get("active_action_definition") or actions.get(state.get("active_action"), {})

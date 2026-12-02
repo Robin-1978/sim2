@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS event_log (
   data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS event_log_type_idx ON event_log(event_type);
+CREATE INDEX IF NOT EXISTS event_log_access_denials_idx ON event_log(actor_id, event_id)
+  WHERE event_type='behavior.denied';
 CREATE INDEX IF NOT EXISTS event_log_behavior_outcomes_idx ON event_log(actor_id, world_minute, event_id)
   WHERE event_type IN ('behavior.completed','behavior.failed','behavior.interrupted');
 CREATE INDEX IF NOT EXISTS event_log_completed_action_idx

@@ -96,7 +96,7 @@ class BehaviorIntentService(PlatformService):
 
         decision = submission.authorization
         reasons = list(decision.get("reasons") or [])
-        if not reasons:
+        if not reasons or result.get("failed_check") in {"ambiguous_access_request", "ambiguous_delegation"}:
             return
         reason = reasons[0]
         behavior_id = str(submission.behavior_id)
@@ -291,11 +291,11 @@ class BehaviorIntentService(PlatformService):
         if rejection is not None:
             return rejection
         self._apply_parameter_defaults(submission)
+        submission.authorization_operation = self._context.services["authorization"].operation_of(submission.behavior)
         for check in (self._check_available, self._check_parameters, self._check_actor_free):
             rejection = check(submission)
             if rejection is not None:
                 return rejection
-        submission.authorization_operation = self._context.services["authorization"].operation_of(submission.behavior)
         rejection = self._check_authorization(submission)
         if rejection is not None:
             return rejection
@@ -439,6 +439,13 @@ class BehaviorIntentService(PlatformService):
         return None
 
     def _check_parameters(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
+        if submission.authorization_operation == "open_access_request" and not (
+            submission.parameters.get("based_on_event") or submission.parameters.get("denial_event")
+        ):
+            return {
+                "status": "rejected", "message": "An access request must cite the denial event it is based on.",
+                "failed_check": "invalid_causal_reference", "retryable": True,
+            }
         parameter_errors = self._validate_behavior_parameters(submission.behavior_id, submission.parameters)
         if "bt" in submission.behavior:
             aliases = {"id": "target_id", "entity_id": "target_id", "destination": "location_id",
@@ -518,6 +525,7 @@ class BehaviorIntentService(PlatformService):
                 "failed_check": str(reason.get("type") or "missing_delegation"),
                 "rule_id": str(reason.get("rule_id") or ""),
                 "authority": dict(reason.get("authority") or {}),
+                **{key: authorization[key] for key in ("available_requests", "available_delegations") if key in authorization},
                 "retryable": True,
             }
         return None
@@ -898,6 +906,19 @@ class BehaviorIntentService(PlatformService):
         operation = str(submission.authorization_operation)
         try:
             with self.store.transaction():
+                record_key = {"decide_access_request": "request", "revoke_access": "delegation"}.get(operation)
+                if record_key:
+                    id_key = f"{record_key}_id"
+                    selected = (submission.authorization.get(record_key) or {}).get(id_key)
+                    rejection = self._check_authorization(submission)
+                    if rejection:
+                        details = {key: value for key, value in rejection.items()
+                                   if key not in {"status", "failed_check", "message", "retryable"}}
+                        raise AuthorizationRejected(rejection["failed_check"], rejection["message"], **details)
+                    if selected != (submission.authorization.get(record_key) or {}).get(id_key):
+                        raise AuthorizationRejected(
+                            "stale_authorization_choice", f"The selected record changed. Choose an explicit {id_key}.",
+                        )
                 self.store.repositories.evolution.create_intent(
                     intent.intent_id, intent.actor_id, intent.intent_type, submission.intent_data, minute,
                 )

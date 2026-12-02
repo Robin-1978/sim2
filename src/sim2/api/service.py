@@ -591,7 +591,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     street_view = street_scene(platform, agent, current_id, decision.get("world_time") or {}, world_properties, street_config, nodes)
     guide_config = ui_settings.pop("action_guide", {})
     if ui_settings.get("city_watch") and current_id:
-        nearby = platform.store.repositories.entities.entities_at_location(current_id)
+        nearby = platform.perception.nearby_entities(player_id, current_id)
     resident_count, participants = scene_people(platform, agent, nearby, nodes, rules, ui_settings)
     stock_ids = street_view.get("stock_ids")
     nearby = [

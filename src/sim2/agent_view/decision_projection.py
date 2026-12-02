@@ -131,31 +131,31 @@ class DecisionProjectionMixin:
         world = frame.world or {}
         if stage == "return":
             why_now.append(f"{units} 份{unit}在途，托管 {payment} 分；退货可原路退回。")
+            stock = facts.stock or ""
+            stock_value = world.get(stock) if self._stock_visible(frame, stock, facts.public_stocks) else None
+            if isinstance(stock_value, (int, float)) and facts.return_limit is not None:
+                why_now.append(f"{source}当前 {_number(stock_value)}，退货验收前库存上限 {_number(facts.return_limit)}。")
         else:
             receiving = facts.receiving_stock or ""
             stock = facts.stock or ""
             receiving_value = world.get(receiving) if self._stock_visible(frame, receiving, facts.public_stocks) else None
             receiving_name = self._entity_name(receiving)
-            low = facts.dispatch_limit if stage == "load" else facts.receive_limit
-            if isinstance(receiving_value, (int, float)):
-                if low is not None and receiving_value < low and stage == "load":
+            if stage == "receive":
+                why_now.append(f"本单已有 {cargo}在途，验收后结算托管 {payment} 分。")
+                if isinstance(receiving_value, (int, float)) and facts.receive_limit is not None:
                     why_now.append(
-                        f"{receiving_name}当前 {_number(receiving_value)}，低于补货线 {_number(low)}；"
-                        f"本单可补 {units} 份{unit}。"
+                        f"{receiving_name}当前 {_number(receiving_value)}，卸货前库存上限 {_number(facts.receive_limit)}。"
                     )
-                elif low is not None:
+            else:
+                if isinstance(receiving_value, (int, float)) and facts.dispatch_limit is not None:
+                    threshold = "低于补货线" if receiving_value < facts.dispatch_limit else "补货线"
                     why_now.append(
-                        f"{receiving_name}当前 {_number(receiving_value)}，补货线 {_number(low)}；"
-                        f"本单可补 {units} 份{unit}。"
+                        f"{receiving_name}当前 {_number(receiving_value)}，{threshold} {_number(facts.dispatch_limit)}；"
+                        f"本单可补 {cargo}。"
                     )
-            stock_value = world.get(stock) if self._stock_visible(frame, stock, facts.public_stocks) else None
-            stock_name = self._entity_name(stock)
-            if isinstance(stock_value, (int, float)):
-                needed = facts.units
-                if stock_value >= needed:
-                    why_now.append(f"{stock_name}有 {_number(stock_value)} 份{unit}，本单需要 {units} 份。")
-                else:
-                    why_now.append(f"{stock_name}只有 {_number(stock_value)} 份，本单需要 {units} 份，暂时不够。")
+                stock_value = world.get(stock) if self._stock_visible(frame, stock, facts.public_stocks) else None
+                if isinstance(stock_value, (int, float)):
+                    why_now.append(f"{source}当前 {_number(stock_value)} 份{unit}，装货需要 {cargo}。")
         return {
             "summary": summary,
             "why_now": why_now[:2],

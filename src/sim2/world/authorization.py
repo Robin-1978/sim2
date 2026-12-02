@@ -14,6 +14,7 @@ RESOURCE_ACCESS = "resource_access"
 REQUEST_DECISION = "request_decision"
 DELEGATION_REVOCATION = "delegation_revocation"
 VIOLATION_REVIEW = "violation_review"
+ACCESS_DENIAL_REQUIRED = "access_denial_required"
 
 APPROVAL_CHECK_ORDER = (
     "self_approval_forbidden",
@@ -164,6 +165,13 @@ def authorization_decision(agent: dict[str, Any], action: dict[str, Any], action
         return _deny(spec, "missing_delegation", message="This character has no stewardship or active delegation for the resource.")
 
     if mode == REQUEST_DECISION:
+        candidates = action_context.get("request_choices") or []
+        if len(candidates) > 1:
+            return _deny(
+                spec, "ambiguous_access_request", attemptable=False,
+                message="Several requests are pending. Supply the request_id of the one you intend to decide.",
+                available_requests=[str(item["request_id"]) for item in candidates],
+            )
         request = action_context.get("request")
         if not request:
             return _deny(spec, "request_not_found", attemptable=False, message="No pending access request is available to decide.")
@@ -197,6 +205,13 @@ def authorization_decision(agent: dict[str, Any], action: dict[str, Any], action
         return _allow(spec, request=request, proposed=dict(action_context.get("proposed") or {}))
 
     if mode == DELEGATION_REVOCATION:
+        candidates = action_context.get("delegation_choices") or []
+        if len(candidates) > 1:
+            return _deny(
+                spec, "ambiguous_delegation", attemptable=False,
+                message="Several delegations are active. Supply the delegation_id of the one you intend to revoke.",
+                available_delegations=[str(item["delegation_id"]) for item in candidates],
+            )
         delegation = action_context.get("delegation")
         if not delegation:
             return _deny(spec, "delegation_not_found", attemptable=False, message="No active delegation is available to revoke.")
@@ -238,28 +253,6 @@ def _stewardship_map(store: Any) -> dict[str, set[str]]:
     return result
 
 
-def _pending_request_for(store: Any, actor_id: str, stewarded: set[str], request_id: str | None) -> dict[str, Any] | None:
-    repo = store.repositories.authorization
-    if request_id:
-        return repo.get_request(str(request_id))
-    candidates = [
-        item for item in repo.list_requests(status="pending", limit=200)
-        if str(item.get("requester") or "") == actor_id or str(item.get("target") or "") in stewarded
-    ]
-    return candidates[0] if candidates else None
-
-
-def _delegation_for(store: Any, actor_id: str, stewarded: set[str], delegation_id: str | None) -> dict[str, Any] | None:
-    repo = store.repositories.authorization
-    if delegation_id:
-        return repo.get_delegation(str(delegation_id))
-    active = [item for item in repo.list_delegations(status="active", limit=200) if str(item.get("target") or "") in stewarded]
-    if active:
-        return active[0]
-    owned = repo.list_delegations(status="active", source_id=actor_id, limit=1)
-    return owned[0] if owned else None
-
-
 def authorization_for_behavior(
     store: Any,
     agent: dict[str, Any],
@@ -270,6 +263,7 @@ def authorization_for_behavior(
     request_id: str | None = None,
     delegation_id: str | None = None,
     decision: str | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     """Project the current world into the pure evaluator for one behavior."""
 
@@ -290,11 +284,30 @@ def authorization_for_behavior(
     stewarded = stewardships.get(actor_id, set())
     mode = str(spec.get("mode") or RESOURCE_ACCESS)
     action_context: dict[str, Any] = {"target": spec.get("target"), "scope": spec.get("scope"), "decision": decision}
+    repo = store.repositories.authorization
+    required_selection = None
 
     if mode == REQUEST_DECISION:
-        if request_id is None:
-            request_id = values.get("request_id")
-        request = _pending_request_for(store, actor_id, stewarded, request_id)
+        request_id = request_id or values.get("request_id")
+        if request_id:
+            request = repo.get_request(str(request_id))
+        else:
+            candidates = repo.list_requests(
+                status="pending", target_ids=stewarded, exclude_requester=actor_id, limit=6,
+            )
+            own_requests = repo.list_requests(
+                status="pending", requester_id=actor_id, target_ids=stewarded, limit=1,
+            ) if not candidates else []
+            request = next(iter(candidates or own_requests), None)
+            if preview and (decision or "approve") == "approve":
+                request = next(
+                    (item for item in candidates if not repo.active_delegation(item["requester"], item["target"], item["scope"])),
+                    request,
+                )
+            if not preview:
+                action_context["request_choices"] = candidates
+            elif len(candidates) > 1:
+                required_selection = "request_id"
         action_context["request"] = request
         # A model may name the requester or target with its visible name.
         # Compare canonical identifiers so a valid approval is not rejected
@@ -316,9 +329,18 @@ def authorization_for_behavior(
             decision = "approve"
             action_context["decision"] = decision
     elif mode == DELEGATION_REVOCATION:
-        if delegation_id is None:
-            delegation_id = values.get("delegation_id")
-        action_context["delegation"] = _delegation_for(store, actor_id, stewarded, delegation_id)
+        delegation_id = delegation_id or values.get("delegation_id")
+        if delegation_id:
+            delegation = repo.get_delegation(str(delegation_id))
+        else:
+            candidates = repo.list_delegations(status="active", target_ids=stewarded, limit=6)
+            owned = repo.list_delegations(status="active", source_id=actor_id, limit=1) if not candidates else []
+            delegation = next(iter(candidates or owned), None)
+            if not preview:
+                action_context["delegation_choices"] = candidates
+            elif len(candidates) > 1:
+                required_selection = "delegation_id"
+        action_context["delegation"] = delegation
     elif mode == VIOLATION_REVIEW:
         violation_id = str(values.get("violation_id") or "").strip()
         if violation_id:
@@ -340,12 +362,31 @@ def authorization_for_behavior(
         action_context["violation"] = violation
         action_context["decision"] = str(values.get("decision") or "sanction")
 
+    if mode == RESOURCE_ACCESS:
+        delegation_source = actor_id
+        delegation_target = action_context["target"]
+        delegation_scope = action_context["scope"]
+    else:
+        request = action_context.get("request") or {}
+        delegation_source = request.get("requester")
+        delegation_target = request.get("target")
+        delegation_scope = request.get("scope")
+    delegations = []
+    if delegation_source and delegation_target:
+        filters = {"source_id": delegation_source, "target_id": delegation_target, "scope": delegation_scope or None}
+        delegations = repo.list_delegations(status="active", **filters)
+        if mode == RESOURCE_ACCESS and not delegations:
+            delegations = repo.list_delegations(status="revoked", limit=1, **filters)
     world = {
         "stewardships": stewardships,
-        "delegations": store.repositories.authorization.list_delegations(limit=500),
-        "restrictions": store.repositories.contested.list_restrictions(status="active", limit=500),
+        "delegations": delegations,
+        "restrictions": store.repositories.contested.list_restrictions(
+            status="active", actor_id=actor_id, target_id=delegation_target, limit=500,
+        ) if mode == RESOURCE_ACCESS and delegation_target else [],
         "minute": int(store.repositories.metadata.get("world_minute", 0) or 0),
     }
     result = authorization_decision(agent, {"behavior_id": str(behavior.get("id") or ""), "spec": spec}, action_context, world)
     result["gated"] = True
+    if required_selection:
+        result["required_selection"] = required_selection
     return result

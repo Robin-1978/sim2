@@ -3,9 +3,26 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from typing import Any
 
 from ..store import json_dumps
+
+
+def _actor_or_targets(
+    clauses: list[str], parameters: list[Any], actor_column: str,
+    actor_id: str | None, target_ids: Collection[str] | None,
+) -> None:
+    if actor_id is None and target_ids is None:
+        return
+    scope = []
+    if actor_id is not None:
+        scope.append(f"{actor_column}=?")
+        parameters.append(actor_id)
+    if target_ids:
+        scope.append(f"target_id IN ({','.join('?' for _ in target_ids)})")
+        parameters.extend(sorted(target_ids))
+    clauses.append(f"({' OR '.join(scope)})" if scope else "0")
 
 
 class AuthorizationRepository:
@@ -48,7 +65,11 @@ class AuthorizationRepository:
         ).fetchone()
         return json.loads(row["data_json"]) if row is not None else None
 
-    def list_requests(self, *, status: str | None = None, requester_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    def list_requests(
+        self, *, status: str | None = None, requester_id: str | None = None,
+        visible_to: str | None = None, target_ids: Collection[str] | None = None,
+        exclude_requester: str | None = None, limit: int = 50,
+    ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         parameters: list[Any] = []
         if status:
@@ -57,6 +78,10 @@ class AuthorizationRepository:
         if requester_id:
             clauses.append("requester_id=?")
             parameters.append(str(requester_id))
+        if exclude_requester is not None:
+            clauses.append("requester_id!=?")
+            parameters.append(exclude_requester)
+        _actor_or_targets(clauses, parameters, "requester_id", visible_to, target_ids)
         where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
         rows = self.store.connection.execute(
             f"SELECT data_json FROM access_request {where}ORDER BY created_minute, request_id LIMIT ?",
@@ -114,6 +139,8 @@ class AuthorizationRepository:
         source_id: str | None = None,
         target_id: str | None = None,
         scope: str | None = None,
+        visible_to: str | None = None,
+        target_ids: Collection[str] | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
@@ -122,6 +149,7 @@ class AuthorizationRepository:
             if value is not None:
                 clauses.append(f"{column}=?")
                 parameters.append(str(value))
+        _actor_or_targets(clauses, parameters, "source_id", visible_to, target_ids)
         where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
         rows = self.store.connection.execute(
             f"SELECT data_json FROM delegation {where}ORDER BY granted_minute, delegation_id LIMIT ?",
