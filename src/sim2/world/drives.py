@@ -9,6 +9,15 @@ def sigmoid(value: float) -> float:
     return 1.0 / (1.0 + math.exp(-value))
 
 
+def current_need_value(definition: dict[str, Any], needs: dict, state: dict, inventory: dict) -> float:
+    value = needs.get(definition["id"], definition.get("target", 100))
+    if attribute := definition.get("state_attribute"):
+        value = state.get(attribute, value)
+    elif item := definition.get("inventory_item"):
+        value = float(inventory.get(item, 0) or 0) * float(definition.get("inventory_scale", 1))
+    return float(value)
+
+
 class DriveCalculator:
     """Calculate explainable internal and external motivation components.
 
@@ -36,12 +45,7 @@ class DriveCalculator:
         inventory = agent.get("inventory") or {}
         for need_id, definition in self.need_defs.items():
             target = float(definition.get("target", 100))
-            current = needs.get(need_id, target)
-            if attribute := definition.get("state_attribute"):
-                current = state.get(attribute, current)
-            elif item := definition.get("inventory_item"):
-                current = float(inventory.get(item, 0) or 0) * float(definition.get("inventory_scale", 1))
-            current = float(current)
+            current = current_need_value(definition, needs, state, inventory)
             minimum = float(definition.get("minimum", 0))
             denominator = max(1.0, target - minimum)
             deficit = max(0.0, min(1.0, (target - current) / denominator))

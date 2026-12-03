@@ -21,7 +21,7 @@ from ..world.action_tools import validate_tool_duration
 from ..world.lifecycle import validate_incapacitation_rule
 from ..world.player_template import PlayerTemplateError, parse_player_template
 from ..world.definition_compiler import EFFECT_TYPES
-from ..world.schema import AttributeSchema
+from ..world.schema import AttributeSchema, attribute_field_errors
 from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
@@ -110,11 +110,15 @@ def world_template_schema() -> dict[str, Any]:
             "unit": {"type": "string"},
             "min": {"type": "number"},
             "max": {"type": "number"},
-            "default": {"type": "number"},
+            "default": {"type": ["number", "string"]},
             "cost_mode": {"type": "string", "enum": ["increase", "decrease"]},
             "prompt": {"type": "string"},
         },
-        "required": ["id", "kind", "label", "min", "max", "default", "prompt"],
+        "required": ["id", "kind", "label", "default", "prompt"],
+        "oneOf": [
+            {"properties": {"default": {"type": "number"}}, "required": ["min", "max"]},
+            {"properties": {"kind": {"const": "state"}, "default": {"type": "string"}}},
+        ],
         "additionalProperties": True,
     }
     action = {
@@ -1048,11 +1052,7 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     for attribute in data["attributes"]:
         if not isinstance(attribute, dict) or not attribute.get("id"):
             continue
-        for field in ("kind", "min", "max", "default", "label", "prompt"):
-            if field not in attribute:
-                errors.append(f"attribute {attribute.get('id')} is missing {field}")
-        if attribute.get("kind") == "state" and attribute.get("cost_mode") not in {"increase", "decrease"}:
-            errors.append(f"state attribute {attribute.get('id')} must declare cost_mode")
+        errors.extend(attribute_field_errors(attribute))
     ids_by_key = {key: _ids(values, key, errors) for key, values in data.items()}
 
     rules = load_yaml(config_dir, "rules.yaml", {}) or {}

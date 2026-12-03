@@ -46,6 +46,10 @@ ROLE_POLICIES = {
 
 
 PROTOCOLS = {
+    "director": [
+        "Choose the world's next development direction from verified events. Use coverage as a tie-breaker, or choose the least-covered eligible cell when no history is available.",
+        "Use residents' goals, previous plans and actual uses to identify a playable choice. Residents and players decide how to act; story suggestions alone do not establish an outcome.",
+    ],
     "agent_decision": [
         "Choose one exact visible behavior or interaction, or wait.",
         "A story goal is an opportunity. A commitment comes from a validated assignment, accepted agreement or completed behavior.",
@@ -114,6 +118,16 @@ def default_role_policy(role: str) -> str:
 
 def default_protocol(role: str) -> list[str]:
     return list(PROTOCOLS.get(str(role), []))
+
+
+def role_protocol(prompt: dict, role: str) -> list[str]:
+    settings = prompt.get("agent_prompt", prompt)
+    lines = (settings.get("protocol") or {}).get(role) if isinstance(settings, dict) else None
+    if lines is None:
+        return default_protocol(role)
+    if not isinstance(lines, list) or any(not isinstance(line, str) or not line.strip() for line in lines):
+        raise ValueError(f"agent_prompt.protocol.{role} must be a list of nonempty instructions")
+    return lines or default_protocol(role)
 
 
 def default_platform_rules(role: str) -> list[str]:

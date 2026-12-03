@@ -273,6 +273,8 @@ development:
           - {type: world_resource_delta, resource_id: thermal_order_slot, delta: 1}
           - {type: world_property_set, property: thermal_order, value: 0}
           - {type: world_property_set, property: thermal_maker, value: ''}
+          - {type: need_delta, need: standing, delta: 6}
+          - {type: world_property_set, property: kitchen_urn_maker, value: actor.id}
           - {type: world_property_set, property: kitchen_urn_installed, value: 1}
           - type: public_event
             event: town.urn_adopted
@@ -297,6 +299,33 @@ development:
             event: town.cart_repair_funded
             summary: 北棚收到七十分修车托款，唐真会先排车轴，再接新的试烧和制桶。
             data: {location_id: north_shed, paid: 70, target_id: workshop_master}
+      cosign_cart_repair:
+        label: 凭石湾交割请白砾分担修车费
+        action: manage_contract
+        at: north_shed
+        params: {counterparty_id: freight_broker}
+        goals: [trade, social]
+        inherit: false
+        details:
+          entry_conditions: [actor.alive, actor.role == 'player', world.thermal_cart_escrow == 0, world.shed_cart_repaired == 0,
+            actor.inventory.coin >= 35, world.freight_cash >= 150, world.workshop_boards >= 1, world.workshop_ore >= 1]
+          cooldown_minutes: 0
+        terms:
+          description: 白砾认交货人的信用，北棚和你各付三十五分给旧站
+          result: cosign_cart_repair
+          minutes: 5
+          requires: [actor.role == 'player', actor.state.location_id == 'north_shed', context.counterparty_id == 'freight_broker', context.counterparty_trust >= 0.33,
+            world.thermal_cart_escrow == 0, world.shed_cart_repaired == 0, actor.inventory.coin >= 35,
+            world.freight_cash >= 150, world.workshop_boards >= 1, world.workshop_ore >= 1]
+          reserve: {coin: 35, freight_cash: 35, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: thermal_cart_escrow, delta: 70}
+          - type: public_event
+            event: town.cart_repair_funded
+            summary: 白砾认下这位交货人的信用，北棚和担保人各出三十五分，旧站拿到足额托款。
+            data: {location_id: north_shed, paid: 70, broker_paid: 35, sponsor_paid: 35, counterparty_id: freight_broker, target_id: workshop_master}
+          parameters: {counterparty_id: string}
       repair_shed_cart:
         label: 唐真修好北棚小车的车轴
         action: craft_goods
@@ -313,6 +342,8 @@ development:
           - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
           - {type: world_resource_delta, resource_id: workshop_cash, delta: 70}
           - {type: world_property_set, property: shed_cart_repaired, value: 1}
+          - {type: relationship_delta, target_id: freight_broker, relation: rivalry, delta: -0.3333333333333333, description: 新车轴已验收，唐真结清了这班工钱。}
+          - {type: relationship_delta, target_id: freight_broker, relation: trust, delta: 0.25, description: 新一班修车费全额到账。}
           - type: public_event
             event: town.cart_repaired
             summary: 唐真换好了小车车轴，北棚可用更省力的车装两份矿。
@@ -396,6 +427,8 @@ development:
           - {type: inventory_add, item: coin, quantity: 40}
           - {type: world_property_set, property: thermal_training, value: 3}
           - {type: world_property_set, property: thermal_apprentice, value: actor.id}
+          - {type: need_delta, need: ambition, delta: 8}
+          - {type: need_delta, need: belonging, delta: 4}
           - {type: relationship_delta, target_id: workshop_master, relation: apprentice, delta: 0.5}
           - type: public_event
             event: town.thermal_apprentice_qualified

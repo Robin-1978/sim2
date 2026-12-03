@@ -48,7 +48,7 @@ attributes:
     min: 0
     max: 100
     default: 90
-    prompt: 伤情处理
+    prompt: 随当前健康变化
     unit: '%'
   - id: rest
     label: 休整
@@ -56,15 +56,7 @@ attributes:
     min: 0
     max: 100
     default: 90
-    prompt: 休整
-    unit: '%'
-  - id: safety
-    label: 安全
-    kind: need
-    min: 0
-    max: 100
-    default: 80
-    prompt: 安全
+    prompt: 随当前精力变化
     unit: '%'
   - id: livelihood
     label: 生计
@@ -72,7 +64,7 @@ attributes:
     min: 0
     max: 100
     default: 65
-    prompt: 生计
+    prompt: 随身现金能支持的生计余量
     unit: '%'
   - id: belonging
     label: 归属
@@ -83,12 +75,12 @@ attributes:
     prompt: 归属
     unit: '%'
   - id: standing
-    label: 声望
+    label: 受认可感
     kind: need
     min: 0
     max: 100
     default: 60
-    prompt: 声望
+    prompt: 履约或交工后得到的认可
     unit: '%'
   - id: ambition
     label: 志向
@@ -109,19 +101,13 @@ attributes:
   - id: home_location
     label: 住所
     kind: state
-    min: 0
-    max: 100
     default: south_inn
     prompt: 住所
-    cost_mode: increase
   - id: profession
     kind: state
     label: 职业
-    min: 0
-    max: 100
     default: visitor
     prompt: 日常职业
-    cost_mode: increase
 
 world_state:
   world_state:
@@ -231,6 +217,7 @@ world_state:
       thermal_maker: ''
       thermal_order: 0
       thermal_training: 0
+      kitchen_urn_maker: ''
       shed_cart_repaired: 0
       inn_thermal_tech: 0
       kitchen_urn_installed: 0
@@ -268,6 +255,7 @@ player_template:
   - sponsor_thermal_trial
   - supply_thermal_fuel
   - fund_cart_repair
+  - cosign_cart_repair
   - fund_urn_apprentice
   - build_cistern
   - store_cistern_water

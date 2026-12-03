@@ -79,10 +79,12 @@ def scene_lines(context: dict[str, Any]) -> list[str]:
     relationships = context.get("direct_relationships") or []
     relationship_lines = []
     for item in relationships[:5]:
-        trust = item.get("trust", item.get("relation_strength", item.get("value", "unknown")))
+        strength = item.get("relation_strength", item.get("value", item.get("trust", "unknown")))
+        measure = "trust" if item.get("relation") == "trust" else "strength"
         relationship_lines.append(
             f"    - {item.get('person', 'unknown')}: {item.get('relation', 'related')}; "
-            f"direction={item.get('direction', 'unknown')}; trust={plain(trust)}"
+            f"direction={item.get('direction', 'unknown')}; {measure}={plain(strength)}"
+            + (f"; {line(item['description'])[:120]}" if item.get("description") else "")
         )
     lines.extend(relationship_lines or ["    - none relevant"])
     lines.append("  </relationships>")

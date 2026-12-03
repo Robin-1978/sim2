@@ -21,6 +21,7 @@ from worlds import world_path
 
 
 ROUTES = {
+    "observe": (),
     "food": ("start_food", "call_meeting", "charter_commons"),
     "freight": ("start_freight", "fund_freight", "hire_hauler", "call_meeting", "charter_trade"),
     "housing": ("start_food", "call_meeting", "charter_housing"),
@@ -208,6 +209,12 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
            WHERE call_id > ? GROUP BY role,status ORDER BY role,status""",
         (first_call_cursor,),
     ).fetchall()
+    task_usage = platform.store.connection.execute(
+        """SELECT role,task_type,status,COUNT(*) AS calls,COUNT(prompt_tokens) AS measured_calls,
+                  SUM(prompt_tokens) AS input_tokens,SUM(completion_tokens) AS output_tokens
+           FROM llm_call WHERE call_id > ? GROUP BY role,task_type,status ORDER BY role,task_type,status""",
+        (first_call_cursor,),
+    ).fetchall()
     health_events = platform.store.connection.execute(
         """SELECT event_id, world_minute, event_type, actor_id FROM event_log
            WHERE event_id > ? AND event_type IN ('agent.incapacitated','agent.recovered')
@@ -226,6 +233,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         **samples.report(), "health_events": [dict(row) for row in health_events],
         "events_total": events, "events_delta": deltas,
         **growth, "model_calls": [dict(row) for row in llm_calls],
+        "model_usage_by_task": [dict(row) for row in task_usage],
         "model_requests_today": repo.metadata.get("model_request_usage", {}),
     }
 

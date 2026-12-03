@@ -24,6 +24,14 @@ resident_dialogue:
       freight_broker:
         intro: 白砾常把货袋上的麻绳和账页一起看。他替讲信用的人签字，最怕到仓时找不到货。
         topics:
+          cart_account:
+            question: 旧站那根车轴谁出钱？
+            lines:
+            - when: world.shed_cart_repaired == 1
+              text: 这回车轴验过，工钱一分没少。下次见唐真，我有这张结清单可拿出来。
+            - when: world.thermal_cart_escrow > 0
+              text: 七十分已经托管。唐真先修车，梁照的试烧得往后排一班。
+            - text: 上次那笔车轴钱，我和唐真还各执一词。你若在石湾交过矿，我肯从北棚出三十五分，你担另一半。没跑过货，也可以先全额垫付。
           stone_delivery:
             question: 我的石湾矿单怎么样？
             lines:
@@ -349,6 +357,16 @@ resident_dialogue:
       carpenter_songqiao:
         intro: 修棚木匠。自己不被欠工钱，也能有人代班。
         topics:
+          urn_order:
+            question: 炊坊那只茶桶是你做的吗？
+            lines:
+            - when: world.kitchen_urn_maker == 'carpenter_songqiao'
+              text: 炊坊那只是我一个人做完送去的。荀莲验了货，我手里拿到三十五分。下回有人问接缝，让他直接找我。
+            - when: world.kitchen_urn_installed == 1
+              text: 炊坊已经签收。去看交工单就知道是谁做的，工钱跟着单子走。
+            - when: world.thermal_apprentice == 'carpenter_songqiao'
+              text: 接缝是我亲手验的。等炊坊下单，我可以自己做一只，交了货才算数。
+            - text: 唐真会做的我还得练。先有一班工钱，我才腾得出手学。
           work:
             question: 今天打算做什么？
             lines:

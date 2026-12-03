@@ -8,6 +8,7 @@ import unicodedata
 from typing import Any, Callable
 
 from ..agents.engine import AgentEngine, AgentTurn
+from ..agents.reflection_policy import daily_reflection_evidence
 from ..behavior.controllers import controller_mode
 from ..evolution.config import role_enabled
 from ..intents.models import BehaviorIntent
@@ -750,6 +751,11 @@ class SimulationRunner:
             if role in {"agent_decision", "agent_reflection"} and actor_id and not self._uses_model_controller(str(actor_id)):
                 self.platform.complete_evolution_task(task["task_id"])
                 continue
+            if role == "agent_reflection" and task_type == "daily_reflection" and actor_id:
+                _, _, fresh = daily_reflection_evidence(self.platform.store, str(actor_id))
+                if not fresh:
+                    self.platform.complete_evolution_task(task["task_id"])
+                    continue
             if role == "agent_decision" and actor_id:
                 resident = self.platform.store.repositories.entities.get_agent(str(actor_id))
                 if task_type.startswith("behavior_assigned:"):

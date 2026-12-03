@@ -300,9 +300,9 @@ class EventsRepository:
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
         since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
-        payload_fields: dict[str, str | int | float] | None = None,
+        payload_fields: dict[str, str | int | float] | None = None, oldest_first: bool = False,
     ) -> list[dict[str, Any]]:
-        """Return the newest events of the given types, newest first."""
+        """Read matching receipts in commit order or reverse commit order."""
 
         wanted = [str(item) for item in (event_types or []) if str(item)]
         if not wanted:
@@ -342,7 +342,7 @@ class EventsRepository:
         where = " AND ".join(clauses)
         rows = self.store.connection.execute(
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
-            f"WHERE {where} ORDER BY event_id DESC LIMIT ?",
+            f"WHERE {where} ORDER BY event_id {'ASC' if oldest_first else 'DESC'} LIMIT ?",
             (*parameters, max(1, min(int(limit), 200))),
         ).fetchall()
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]

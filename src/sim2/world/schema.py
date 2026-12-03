@@ -9,6 +9,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from .drives import current_need_value
+
+
+def attribute_field_errors(attribute: dict) -> list[str]:
+    text = attribute.get("kind") == "state" and isinstance(attribute.get("default"), str)
+    fields = ("kind", "label", "default", "prompt") if text else ("kind", "label", "min", "max", "default", "prompt")
+    errors = [f"attribute {attribute.get('id')} is missing {field}" for field in fields if field not in attribute]
+    if not text and attribute.get("kind") == "state" and attribute.get("cost_mode") not in {"increase", "decrease"}:
+        errors.append(f"state attribute {attribute.get('id')} must declare cost_mode")
+    return errors
+
 
 class AttributeSchema:
     def __init__(self, definitions: list[dict[str, Any]] | None = None, rules: dict[str, Any] | None = None):
@@ -88,18 +99,28 @@ class AttributeSchema:
             return str(configured)
         return next((str(item["id"]) for item in self.definitions if item.get("capacity") is True), None)
 
-    def values(self, state: dict[str, Any], needs: dict[str, Any]) -> list[dict[str, Any]]:
+    def values(self, state: dict[str, Any], needs: dict[str, Any], inventory: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
+        drives = {row["id"]: row for row in self.rules.get("needs", []) if isinstance(row, dict) and "id" in row}
         for item in self.definitions:
             name = str(item["id"])
-            source = state if str(item.get("kind")) == "state" else needs
-            if name not in source:
-                continue
+            kind = item.get("kind")
+            drive = drives.get(name, {})
+            if kind == "inventory_group":
+                value = sum(float((inventory or {}).get(key, 0) or 0) for key in item.get("items", []))
+            elif kind == "need" and (drive.get("state_attribute") or drive.get("inventory_item")):
+                value = self.clamp(name, current_need_value(drive, needs, state, inventory or {}))
+            else:
+                source = state if kind == "state" else needs
+                if name not in source:
+                    continue
+                value = source[name]
             result.append({
                 "id": name,
                 "label": str(item.get("label") or name),
                 "unit": str(item.get("unit") or ""),
-                "value": source[name],
+                "value": value,
+                "cost_mode": item.get("cost_mode"),
                 "meaning": str(item.get("prompt") or ""),
                 "kind": str(item.get("kind") or "state"),
             })

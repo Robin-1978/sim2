@@ -20,6 +20,7 @@ from .intent_gateway import AgentIntentGateway
 from .audit import AgentAudit
 from .protocol import ProviderProtocol, readable_model_response
 from .structural_contract import StructuralContract
+from .reflection_policy import daily_reflection_evidence
 from .session import AgentTurn, ReactSession, TaskContext, latest_exchange_size, model_tool_result, trim_conversation_messages
 from .tool_guards import read_signature, screen_tool_call
 from .tools import AgentToolExecutor, TOOL_DEFINITIONS
@@ -82,6 +83,12 @@ class AgentEngine:
         skipped = self._skip_unavailable_character(role, actor_id, task_type)
         if skipped is not None:
             return skipped
+        review_key = None
+        if role == "agent_reflection" and task_type == "daily_reflection":
+            repo = self.platform.store.repositories
+            review_key, receipt, fresh = daily_reflection_evidence(self.platform.store, actor_id)
+            if not fresh:
+                return _closed_turn(role, task_type, "guard", {"status": "wait", "reason": "No new personal outcome since reflection."})
         compiled = self._compile_task_context(
             role, actor_id, task_type, interaction, source_event_id, source_events, evolution_trigger_id,
         )
@@ -101,6 +108,9 @@ class AgentEngine:
         for iteration in range(1, iteration_limit + 1):
             turn = self._react_step(session, iteration)
             if turn is not None:
+                if review_key and turn.result.get("status") in {"accepted", "wait"}:
+                    with self.platform.store.transaction():
+                        repo.metadata.set(review_key, max(receipt, repo.metadata.get(review_key, 0)))
                 return turn
         return self._exhausted_turn(session, iteration_limit)
 

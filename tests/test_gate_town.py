@@ -466,6 +466,8 @@ def test_audit_attributes_model_calls_made_at_a_shared_minute_once(town, monkeyp
     for _ in range(2):
         day = audit_gate_town.audit_period(runner, 1)
         assert day["model_calls"] == [{"role": "story", "status": "response", "calls": 1}]
+        assert day["model_usage_by_task"] == [{"role": "story", "task_type": "chapter", "status": "response",
+                                              "calls": 1, "measured_calls": 0, "input_tokens": None, "output_tokens": None}]
 
 
 def test_audit_weights_meals_drinks_and_empty_purses_by_resident():
@@ -953,7 +955,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
     assert len(actors) == 26
     assert {row["routine_bt_id"] for row in actors.values()} == {"resident_routine"}
     catalog = store.repositories.entities.behavior_catalog()
-    assert len(catalog.templates) == 9 and len(catalog.entries) == 265
+    assert len(catalog.templates) == 9 and len(catalog.entries) == 266
     assert all("nodes" not in entry for entry in catalog.entries.values())
     assert catalog.entries["buy_water"]["bt"] == "common.go_and_act"
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
@@ -1788,7 +1790,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
 
         def complete_json(self, *, system, context):
             self.calls += 1
-            assert system == "Director structural planning"
+            assert "你是门下小镇的导演" in system
             if self.calls == 2:
                 assert "adopted_place" in context
                 receipt = events.recent_events_by_types(["director.plan.completed"])[0]

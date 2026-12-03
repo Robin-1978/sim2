@@ -23,7 +23,7 @@ from .behavior_view import BehaviorViewMixin
 from .character_view import CharacterViewMixin
 from .choices import ChoiceMixin
 from .decision_projection import DecisionProjectionMixin
-from .policies import default_platform_rules, default_protocol
+from .policies import default_platform_rules, role_protocol
 from .progress_view import ProgressViewMixin
 from .story_view import StoryViewMixin
 from .tool_registry import tools_for_role
@@ -101,10 +101,7 @@ class AgentViewCompiler(
     def _prompt_sections(self, role: str) -> tuple[list[str], list[str]]:
         prompt = self.memory_repo.get_prompt("agent", {}) or {}
         prompt = prompt.get("agent_prompt", prompt) if isinstance(prompt, dict) else {}
-        protocol = prompt.get("protocol", {}) if isinstance(prompt, dict) else {}
-        protocol_lines = list(protocol.get(role, []) or []) if isinstance(protocol, dict) else []
-        if not protocol_lines:
-            protocol_lines = default_protocol(role)
+        protocol_lines = role_protocol(prompt, role)
         role_rules = prompt.get("role_platform_rules", {}) if isinstance(prompt, dict) else {}
         rules = list((role_rules.get(role) if isinstance(role_rules, dict) else None) or prompt.get("platform_rules", []) or []) if isinstance(prompt, dict) else []
         if not rules:
@@ -148,25 +145,11 @@ class AgentViewCompiler(
         return labels
 
     def _attribute_values(self, agent: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
-        values: list[dict[str, Any]] = []
-        inventory = agent.get("inventory", {}) or {}
-        for definition in self.store.repositories.metadata.get("attributes", []) or []:
-            if not isinstance(definition, dict) or not definition.get("id"):
-                continue
-            kind = definition.get("kind")
-            if kind == "state":
-                value = state.get(definition["id"])
-            elif kind == "need":
-                value = (agent.get("needs", {}) or {}).get(definition["id"])
-            elif kind == "inventory_group":
-                value = sum(float(inventory.get(item, 0) or 0) for item in definition.get("items", []) or [])
-            else:
-                continue
-            values.append({"id": definition["id"], "label": definition.get("label", definition["id"]), "value": value, "unit": definition.get("unit", ""), "kind": kind, "cost_mode": definition.get("cost_mode"), "meaning": definition.get("prompt", "")})
-        return values
+        return self._attribute_schema().values(state, agent.get("needs", {}), agent.get("inventory", {}))
 
     def _attribute_schema(self) -> AttributeSchema:
-        return AttributeSchema(self.store.repositories.metadata.get("attributes", []) or [], self.store.repositories.metadata.get("rules", {}) or {})
+        repo = self.store.repositories.metadata
+        return AttributeSchema(repo.get("attributes", []) or [], repo.config_fields("rules", "needs", "vital_attribute", "capacity_attribute"))
 
     def _decision_briefs(self, agent_id: str, rules: dict[str, Any], agent: dict[str, Any]) -> list[dict[str, Any]]:
         events = (rules.get("decision_policy") or {}).get("wake_events") or []

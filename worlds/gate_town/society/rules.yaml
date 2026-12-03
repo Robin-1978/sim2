@@ -322,13 +322,14 @@ progression:
       count: 1
   - id: workshop_development
     label: 看旧站现在在做什么
-    summary: 找唐真试烧，替北棚垫修车费，或出钱让宋桥学会接单。每笔钱和交工都可在街面核对。
+    summary: 旧站只腾得出一个工位。你可以支持试烧、修车或授艺。向石湾交过矿，白砾就愿意跟你各付一半修车费。
     priority: 1.00
     visible_when: world.inn_public_tea_sales >= 2 or world.thermal_trial_escrow > 0 or world.thermal_master != ''
     target_behaviors:
     - sponsor_thermal_trial
     - supply_thermal_fuel
     - fund_cart_repair
+    - cosign_cart_repair
     - fund_urn_apprentice
   - id: town_assembly
     label: 让水庭和商会定近期用钱办法
@@ -477,6 +478,8 @@ progression:
     world.inn_food <= 6: 何风的柜台还有饭，暂时不用预订。
     world.inn_food <= 12: 南巷柜台暂时放不下四份预订饭。
     world.farm_inn_order_slot == 1: 南巷已有一份预支订单，请先交货或退还预支。
+    context.counterparty_trust >= 0.33: 白砾认石湾的交货人。先交一趟矿，他才肯从商会出一半修车费。
+    world.freight_cash >= 150: 商会付出三十五分后，还要留下至少一百一十五分周转。
     context.counterparty_trust >= 0.2: 何风想先看一次实物交割再预支。可送两份当天现货给他。
     world.holding_freight_cash >= 115: 店账至少留一趟小车的 115 分，班组才有工钱和货钱。
     world.holding_farm_cash >= 235: 炊坊的经营现金还不够准备一炉，请存入周转金。

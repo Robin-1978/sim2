@@ -103,7 +103,14 @@ def test_two_buyers_use_a_real_urn_after_independent_production(town, path):
     maker = APPRENTICE if path == "apprentice" else MASTER
     assert do(town, "craft_thermal_order", maker)["thermal_maker"] == maker
     assert do(town, "deliver_thermal_kitchen", maker)["kitchen_urn_installed"] == 1
+    from sim2.platform.resident_conversations import authored_reply
+    reply = authored_reply(town.platform.store, town.platform.conditions, repo.entities.get_agent(APPRENTICE),
+                           "urn_order", speaker_id=PLAYER)
+    assert ("三十五分" in reply) == (path == "apprentice")
     kitchen_receipt, inn_receipt = repo.events.recent_events_by_types(["town.urn_adopted"])
+    assert repo.entities.get_agent(maker)["needs"]["standing"] >= 64
+    if path == "apprentice":
+        assert repo.entities.get_agent(maker)["needs"]["ambition"] >= 73
     assert (kitchen_receipt["actor_id"], kitchen_receipt["paid"], kitchen_receipt["wage"]) == (maker, 230, 35)
     assert (inn_receipt["actor_id"], inn_receipt["paid"]) == (MASTER, 200)
     uses = repo.events.recent_events_by_types(["town.tea_brewed"], payload_fields={"service": "public_urn"})
@@ -124,6 +131,7 @@ def test_director_observes_adoption_without_commissioning_god(town):
     class Director:
         def complete_json(self, *, system, context):
             assert "thermal_adoption" in context and "closes only on its listed receipts" in context
+            assert "player_choice (one short STRING" in context
             return {"target_cell": "verb", "gap_id": "thermal_adoption", "source_event_id": source_id,
                     "objective": "观察南巷新茶桶的实际出茶", "reason": "保温工艺已有试烧回执",
                     "player_choice": {"option_a": "买一碗茶", "option_b": "照常办事", "tradeoff": "现金换茶水"}}
@@ -135,14 +143,20 @@ def test_director_observes_adoption_without_commissioning_god(town):
     ).fetchone()[0] == 0
     with town.platform.store.transaction():
         repo.events.append_event("town.tea_brewed", COOK, 1441, {"location_id": "river_kitchen", "units": 2})
+        repo.events.append_event("town.public_tea_sale", PLAYER, 1442, {"location_id": "south_inn", "paid": 40})
         first = repo.events.append_event("town.tea_brewed", KEEPER, 1450, {"service": "public_urn", "units": 2})
     assert town.platform.plan_structure_with_provider(Director(), 1920)["first_use_event_id"] == first
     with town.platform.store.transaction():
         second = repo.events.append_event("town.tea_brewed", KEEPER, 1921, {"service": "public_urn", "units": 2})
     town.platform.plan_structure_with_provider(Director(), 2400)
+    assert repo.metadata.get("season_plan")["status"] == "active"
+    with town.platform.store.transaction():
+        repo.events.append_event("town.public_tea_sale", PLAYER, 2401, {"location_id": "river_kitchen", "paid": 40})
+        sale = repo.events.append_event("town.public_tea_sale", PLAYER, 2402, {"location_id": "south_inn", "paid": 40})
+    town.platform.plan_structure(2880)
     finished = repo.metadata.get("last_completed_season_plan")
-    assert finished["outcome_event_id"] == second
-    assert finished["use_event_ids"] == [first, second]
+    assert finished["outcome_event_id"] == sale
+    assert finished["use_event_ids"] == [first, second, sale]
 
 
 def test_old_workshop_can_fund_teaching_without_player_money(town):
@@ -172,10 +186,200 @@ def test_world_prompts_keep_the_distinct_roles_and_tool_authority(town):
         ("agent_reflection", MASTER, "引用本人的合格回执", "record_experience", "request_behavior"),
         ("story", "story", "托款仍是托款", "propose_story_beat", "propose_entity"),
         ("god", "god", "哪项知识、工位、可执行动作或授艺规则确实缺失", "propose_entity", "propose_story_beat"),
-        ("world_builder", "world_builder", "Validate the complete template", "submit_world_template", "propose_entity"),
+        ("world_builder", "world_builder", "提交同一份已校验模板", "submit_world_template", "propose_entity"),
     )
     for role, actor, guideline, allowed, excluded in checks:
         context = compiler.build_decision_view(actor, role=role)
         assert guideline in render_context(context, "Review the current task"), role
         tools = {row["name"] for row in context["tools"]}
         assert allowed in tools and excluded not in tools, (role, tools)
+
+
+def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
+    from sim2.platform.runtime import Platform
+
+    p = town.platform
+    repo = p.store.repositories
+    with p.store.transaction():
+        repo.events.append_event("town.thermal_trial_funded", KEEPER, 400, {"target_id": MASTER})
+        repo.events.append_event("town.thermal_knowledge", MASTER, 450, {})
+        repo.events.append_event("town.cart_repair_funded", KEEPER, 460, {"target_id": MASTER})
+    prompts = []
+
+    class Director:
+        def complete_json(self, *, system, context):
+            assert "你是门下小镇的导演" in system
+            prompts.append(context)
+            return {"target_cell": "wait", "reason": "等待已托管的车轴完工"}
+
+    director = Director()
+    assert p.plan_structure_with_provider(director, 480)["status"] == "wait"
+    assert '"gap_id": "thermal_trial"' not in prompts[0]
+    assert all(name in prompts[0] for name in ("唐真", "梁照", "白砾"))
+    reopened = Platform(p.store.db_path)
+    try:
+        assert reopened.plan_structure_with_provider(director, 480)["minute"] == 480
+        assert len(prompts) == 1
+        assert reopened.plan_structure_with_provider(director, 960)["review_at"] == 1440
+        assert len(prompts) == 2
+        with reopened.store.transaction():
+            reopened.store.repositories.events.append_event("town.cart_repaired", MASTER, 961, {})
+        reopened.plan_structure_with_provider(director, 961)
+        assert '"gap_id": "cart_service"' not in prompts[-1]
+        assert len(prompts) == 3
+    finally:
+        reopened.close()
+
+
+def test_interleaved_commissions_require_the_selected_order_receipt(town):
+    p = town.platform
+    repo = p.store.repositories
+    with p.store.transaction():
+        config = repo.metadata.get("evolution")
+        settings = config.get("evolution", config)["director"]
+        spec = settings["gaps"][0]
+        spec["observe"]["match_source"] = {"order_id": "order_id"}
+        repo.metadata.set("evolution", config)
+        a, b = [repo.events.append_event("town.thermal_trial_funded", KEEPER, 450, {"order_id": key}) for key in ("a", "b")]
+
+    class Director:
+        selected = a
+
+        def complete_json(self, *, system, context):
+            return {"target_cell": "verb", "gap_id": "thermal_trial", "source_event_id": self.selected,
+                    "objective": "试烧", "reason": "已托管", "player_choice": "优先试烧或修车"}
+
+    director = Director()
+    p.plan_structure_with_provider(director, 480)
+    with p.store.transaction():
+        repo.events.append_event("town.thermal_knowledge", MASTER, 490, {"order_id": "b"})
+    assert p.plan_structure_with_provider(director, 960)["status"] == "active"
+    with p.store.transaction():
+        done = repo.events.append_event("town.thermal_knowledge", MASTER, 970, {"order_id": "a"})
+    p.plan_structure(1440)
+    assert repo.metadata.get("last_completed_season_plan")["use_event_ids"] == [done]
+    assert repo.events.events_by_ids([b])[0]["order_id"] == "b"
+
+
+@pytest.mark.parametrize("first_consumed", [True, False])
+def test_story_keeps_turning_point_inside_the_existing_budget(town, first_consumed):
+    p = town.platform
+    service = p._services["events"]
+    def publish(kind, minute):
+        with p.store.transaction():
+            return service.publish(kind, APPRENTICE, minute, {}, wake="configured")
+
+    publish("town.kitchen_tea_sale", 100)
+    first, = [t for t in p.ready_evolution_tasks() if t["role"] == "story"]
+    if first_consumed:
+        p.complete_evolution_task(first["task_id"])
+    publish("town.thermal_apprentice_qualified", 110)
+    publish("town.kitchen_tea_sale", 150)
+    if first_consumed:
+        assert not [t for t in p.ready_evolution_tasks() if t["role"] == "story"]
+        with p.store.transaction():
+            p._services["evolution"].emit_due_evolution_tasks(460)
+    task, = [t for t in p.ready_evolution_tasks() if t["role"] == "story"]
+    receipt, = p.store.repositories.events.events_by_ids([task["source_event_id"]])
+    assert receipt["event_type"] == "town.thermal_apprentice_qualified"
+
+
+def test_broker_cosigns_only_after_trust_and_settles_the_dispute(town):
+    repo = time_of_second_dawn(town)
+    stage_inn_actor(town, PLAYER, "north_shed")
+    cash = cash_total(town)
+    intent = BehaviorIntent.from_json({"behavior_ref": "cosign_cart_repair"}, actor_id=PLAYER)
+    assert town.platform.submit_behavior(intent)["status"] == "rejected"
+    stage_inn_actor(town, PLAYER, "gate_square", rested=True)
+    do(town, "start_freight")
+    assert repo.entities.relationship_strength("freight_broker", PLAYER, "trust") >= 0.33
+    stage_inn_actor(town, PLAYER, "north_shed", rested=True)
+    before = repo.metadata.world_properties()["freight_cash"]
+    wallet = repo.entities.get_agent(PLAYER)["inventory"]["coin"]
+    funded = do(town, "cosign_cart_repair")
+    assert funded["freight_cash"] == before - 35 and funded["thermal_cart_escrow"] == 70
+    assert repo.entities.get_agent(PLAYER)["inventory"]["coin"] == wallet - 35
+    assert repo.entities.relationship_strength(MASTER, "freight_broker", "rivalry") > 0
+    do(town, "repair_shed_cart", MASTER)
+    assert repo.entities.relationship_strength(MASTER, "freight_broker", "rivalry") == pytest.approx(0)
+    assert repo.entities.relationship_strength(MASTER, "freight_broker", "trust") > 0
+    assert town.platform.submit_behavior(intent)["status"] == "rejected"
+    assert cash_total(town) == cash
+
+
+def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call(town):
+    from sim2.agents.engine import AgentEngine
+    from test_agent_runtime_boundaries import Provider
+
+    p = town.platform
+    repo = p.store.repositories
+    with p.store.transaction():
+        source = repo.events.append_event("behavior.failed", MASTER, 0, {"result": "The clamp slipped on the bench."})
+    lesson = "夹具松开后要先复查，不再贸然开工。"
+    model = Provider({"intent_type": "record_experience", "event_ref": f"event:{source}", "claim_status": "observed",
+                      "summary": lesson, "confidence": 0.9})
+    engine = AgentEngine(p, model)
+    turn = engine.run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection")
+    assert turn.result["status"] == "accepted", turn.result
+    assert engine.run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 0
+    assert len(model.calls) == 1
+    with p.store.transaction():
+        repo.events.append_event("behavior.completed", MASTER, 1, {"behavior_id": "inspect", "result": "Checked the clamp."})
+    retry = Provider({"intent_type": "wait", "reason": "The existing lesson still holds."})
+    assert AgentEngine(p, retry).run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 1
+    with p.store.transaction():
+        repo.events.append_event("behavior.completed", MASTER, 2, {"behavior_id": "inspect", "result": "Checked the clamp."})
+    assert AgentEngine(p, retry).run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 0
+    assert len(retry.calls) == 1
+
+    class Resident:
+        def complete_json(self, *, system, context, **kwargs):
+            assert lesson in context
+            return {"intent_type": "wait", "reason": lesson}
+
+    decision = AgentEngine(p, Resident()).run(role="agent_decision", actor_id=MASTER)
+    assert decision.result["status"] == "wait"
+
+
+def test_resident_attributes_match_material_state_and_directed_relationships(town):
+    p = town.platform
+    repo = p.store.repositories
+    people = [person for person in repo.entities.list_agents() if person["id"] != PLAYER]
+    assert all(repo.entities.get_related_relationships(person["id"]) for person in people)
+    assert len({tuple(sorted(person["traits"].items())) for person in people}) > 5
+    with p.store.transaction():
+        master = repo.entities.get_agent(MASTER)
+        master["initial_state"].update(stamina=31, integrity=73)
+        master["inventory"]["coin"] = 35
+        repo.entities.update_agent(MASTER, master)
+    view = p.decision_view(MASTER)
+    observer = next(row for row in p.observer_view()["agents"] if row["id"] == MASTER)
+    for rows in (observer["attributes"], view["self"]["attributes"]):
+        attrs = {row["id"]: row["value"] for row in rows}
+        assert attrs["rest"] == attrs["stamina"] == 31
+        assert attrs["health"] == attrs["integrity"] == 73
+        assert attrs["livelihood"] == 7 and "safety" not in attrs
+        assert isinstance(attrs["profession"], str) and isinstance(attrs["home_location"], str)
+    prompt = render_context(view, "选择工作")
+    rivalry = next(line for line in prompt.splitlines() if "rivalry" in line)
+    assert "strength=" in rivalry and "车轴修理费" in rivalry and "trust=" not in rivalry
+
+
+def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town):
+    from test_agent_runtime_boundaries import Provider
+
+    p = town.platform
+    repo = p.store.repositories
+    model = Provider({"target_cell": "unknown"}, RuntimeError("offline"), {"target_cell": "wait"})
+    p.plan_structure_with_provider(model, 480)
+    assert repo.metadata.get("director_review")["status"] == "no_candidates"
+    assert not model.calls
+    with p.store.transaction():
+        repo.events.append_event("town.cart_repair_funded", PLAYER, 481, {"target_id": MASTER})
+    p.plan_structure_with_provider(model, 960)
+    assert repo.metadata.get("director_review")["status"] == "invalid_response"
+    with pytest.raises(RuntimeError, match="offline"):
+        p.plan_structure_with_provider(model, 960)
+    assert repo.metadata.get("director_review")["status"] == "provider_error"
+    assert p.plan_structure_with_provider(model, 960)["status"] == "wait"
+    assert len(model.calls) == 3

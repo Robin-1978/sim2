@@ -102,3 +102,19 @@ def test_growth_evidence_and_its_review_are_validated_before_boot(change: str) -
                                              "for": "story", "task": "review"}}
     with pytest.raises(ValueError):
         normalize_evolution_config({"director": director})
+
+def test_director_world_instructions_belong_to_the_role_protocol():
+    with pytest.raises(ValueError, match=r"agent_prompt.protocol.director"):
+        normalize_evolution_config({"director": {"instruction": "Select a direction."}})
+
+
+def test_world_template_rejects_misspelled_role_and_scalar_protocol():
+    from sim2.bootstrap.service import validate_world_template, world_package_template
+
+    template = world_package_template(Path(__file__).parents[1] / "worlds" / "gate_town", include_artwork=False)
+    protocols = template["prompts"]["agent"]["agent_prompt"]["protocol"]
+    protocols["dicector"] = protocols["director"]
+    protocols["director"] = "choose"
+    errors = validate_world_template(template)["errors"]
+    assert "unknown agent_prompt.protocol role: dicector" in errors
+    assert "agent_prompt.protocol.director must be a list of nonempty instructions" in errors

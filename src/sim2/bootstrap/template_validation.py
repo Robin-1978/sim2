@@ -12,6 +12,7 @@ import math
 import re
 from typing import Any
 
+from ..agent_view.policies import PROTOCOLS, role_protocol
 from ..actions.conditions import ConditionEngine
 from ..behavior.controllers import routine_error
 from ..world.action_variants import bind_action_kind, resolve_action_reference
@@ -24,6 +25,7 @@ from ..world.definition_compiler import EFFECT_TYPES, action_conditions, conditi
 from ..world.decision_facts import decision_facts_errors
 from ..evolution.config import normalize_evolution_config
 from ..world.reservation_amounts import cost_section_errors, reservation_errors
+from ..world.schema import attribute_field_errors
 from ..world.time import validate_day_phase_duration
 from ..world.ui_text import validate_ui_text
 from .artwork import decode_template_artwork
@@ -111,6 +113,7 @@ class _TemplateChecks:
         self.check_model_request_budget()
         self.check_progression()
         self.check_attributes()
+        self.check_role_protocols()
         self.check_locations()
         self.check_resources_and_objects()
         self.check_location_connectivity()
@@ -178,6 +181,8 @@ class _TemplateChecks:
         self.capability_ids = ids_of("capabilities")
         self.resources = ids_of("resources") | {str(item.get("name")) for item in self.collections["resources"] if item.get("name")}
         self.state_ids = attribute_ids_of("state")
+        self.text_state_ids = {row["id"] for row in self.collections["attributes"]
+                               if isinstance(row.get("id"), str) and row.get("kind") == "state" and isinstance(row.get("default"), str)}
         self.need_ids = attribute_ids_of("need")
 
     def check_required_collections(self) -> None:
@@ -277,14 +282,27 @@ class _TemplateChecks:
 
     # ------------------------------------------------------- attributes, places
 
+    def check_role_protocols(self) -> None:
+        prompts = self.template.get("prompts", {})
+        agent = prompts.get("agent", {}) if isinstance(prompts, dict) else {}
+        settings = agent.get("agent_prompt", agent) if isinstance(agent, dict) else {}
+        protocols = settings.get("protocol", {}) if isinstance(settings, dict) else None
+        if not isinstance(protocols, dict):
+            self.errors.append("agent_prompt.protocol must map roles to instructions")
+            return
+        for role in protocols:
+            if role not in PROTOCOLS:
+                self.errors.append(f"unknown agent_prompt.protocol role: {role}")
+                continue
+            try:
+                role_protocol(agent, role)
+            except ValueError as exc:
+                self.errors.append(str(exc))
+
     def check_attributes(self) -> None:
         errors = self.errors
         for attribute in self.collections["attributes"]:
-            for field in ("kind", "label", "min", "max", "default", "prompt"):
-                if field not in attribute:
-                    errors.append(f"attribute {attribute.get('id')} is missing {field}")
-            if attribute.get("kind") == "state" and attribute.get("cost_mode") not in {"increase", "decrease"}:
-                errors.append(f"state attribute {attribute.get('id')} must declare cost_mode")
+            errors.extend(attribute_field_errors(attribute))
             minimum, maximum, default = attribute.get("min"), attribute.get("max"), attribute.get("default")
             if all(isinstance(value, (int, float)) for value in (minimum, maximum, default)):
                 if float(minimum) >= float(maximum):
@@ -674,6 +692,8 @@ class _TemplateChecks:
         effect_type = str(effect.get("type") or effect.get("op") or "")
         if effect_type in {"state_delta", "attribute_delta", "attribute_set"}:
             key = str(effect.get("attribute") or effect.get("state") or "")
+            if key in self.text_state_ids and effect_type != "attribute_set":
+                errors.append(f"{subject} cannot apply numeric change to text attribute {key}")
             if key not in self.state_ids:
                 errors.append(f"{subject} references undeclared state attribute {key}")
         if effect_type == "need_delta" and str(effect.get("need") or "") not in (self.need_ids | self.state_ids):
@@ -823,6 +843,8 @@ class _TemplateChecks:
         errors.extend(f"action {action.get('id')}.{error}" for error in problems)
         if not problems:
             for attribute_id in costs.get("per_minute", {}):
+                if attribute_id in self.text_state_ids:
+                    errors.append(f"action {action.get('id')} cannot charge text attribute {attribute_id}")
                 if attribute_id != "time" and str(attribute_id) not in self.attribute_ids:
                     errors.append(f"action {action.get('id')} cost references undeclared attribute {attribute_id}")
                 value = costs.get("per_minute", {}).get(attribute_id)

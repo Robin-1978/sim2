@@ -35,7 +35,7 @@ agents:
     - filter_water
     - store_cistern_water
     - release_cistern_water
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.7}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: steward, stamina: 88, integrity: 100,
       skill: 3}
@@ -66,7 +66,7 @@ agents:
     - carry_shop_ore_return
     - carry_shop_fuel_resume
     - carry_shop_fuel_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.85, cooperative: 0.6}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: workshop, stamina: 88, integrity: 100,
       skill: 3}
@@ -103,7 +103,7 @@ agents:
     - carry_kitchen_fuel_return
     - carry_grain_resume
     - carry_grain_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.85, cooperative: 0.45}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: broker, stamina: 88, integrity: 100,
       skill: 3}
@@ -130,7 +130,7 @@ agents:
     - carry_clinic_water_return
     - carry_herbs_resume
     - carry_herbs_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.65, cooperative: 0.85}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: innkeeper, stamina: 88, integrity: 100,
       skill: 3}
@@ -151,7 +151,7 @@ agents:
     - harvest_herbs
     - carry_grain_resume
     - carry_grain_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.55}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: farmer, stamina: 88, integrity: 100,
       skill: 1}
@@ -172,7 +172,7 @@ agents:
     - harvest_grain
     - carry_herbs_resume
     - carry_herbs_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.55, cooperative: 0.85}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: reed_fields, home_location: south_inn, status: idle, profession: grower, stamina: 88, integrity: 100,
       skill: 1}
@@ -194,7 +194,7 @@ agents:
     - carry_court_fuel_return
     - carry_kitchen_water_resume
     - carry_kitchen_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.7}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: waterer, stamina: 88, integrity: 100,
       skill: 1}
@@ -214,7 +214,7 @@ agents:
     - carry_court_fuel_return
     - carry_clinic_water_resume
     - carry_clinic_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.7, cooperative: 0.6}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: water_court, home_location: south_inn, status: idle, profession: pump, stamina: 88, integrity: 100,
       skill: 1}
@@ -238,7 +238,7 @@ agents:
     - carry_kitchen_fuel_return
     - carry_shop_fuel_resume
     - carry_shop_fuel_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.8, cooperative: 0.55}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: wood, stamina: 88, integrity: 100,
       skill: 1}
@@ -271,7 +271,7 @@ agents:
     - carry_grain_return
     - carry_kitchen_fuel_resume
     - carry_kitchen_fuel_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.7}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: carrier, stamina: 88, integrity: 100,
       skill: 1}
@@ -291,7 +291,7 @@ agents:
     - carry_ore_return
     - carry_shop_ore_resume
     - carry_shop_ore_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.65, cooperative: 0.85}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: miner, stamina: 88, integrity: 100,
       skill: 1}
@@ -313,7 +313,7 @@ agents:
     - carry_ore_return
     - carry_shop_ore_resume
     - carry_shop_ore_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.7, cooperative: 0.55}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: pine_grove, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
       skill: 1}
@@ -336,7 +336,7 @@ agents:
     - carry_shop_ore_return
     - carry_kitchen_fuel_resume
     - carry_kitchen_fuel_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.85, cooperative: 0.4}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
       skill: 1}
@@ -357,7 +357,7 @@ agents:
     - carry_shop_ore_return
     - carry_ore_resume
     - carry_ore_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.5}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: loader, stamina: 88, integrity: 100,
       skill: 1}
@@ -390,7 +390,7 @@ agents:
     - carry_grain
     - carry_grain_resume
     - carry_grain_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.8, cooperative: 0.7}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: cook, stamina: 88, integrity: 100,
       skill: 1}
@@ -413,7 +413,7 @@ agents:
     - carry_grain_return
     - carry_kitchen_water_resume
     - carry_kitchen_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.65, cooperative: 0.6}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: river_kitchen, home_location: south_inn, status: idle, profession: server, stamina: 88, integrity: 100,
       skill: 1}
@@ -435,7 +435,7 @@ agents:
     - carry_kitchen_water_return
     - carry_court_fuel_resume
     - carry_court_fuel_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.8}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
       skill: 1}
@@ -458,7 +458,7 @@ agents:
     - carry_clinic_water_return
     - carry_kitchen_water_resume
     - carry_kitchen_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.6, cooperative: 0.85}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: south_inn, home_location: south_inn, status: idle, profession: host, stamina: 88, integrity: 100,
       skill: 1}
@@ -481,7 +481,7 @@ agents:
     - carry_herbs_return
     - carry_clinic_water_resume
     - carry_clinic_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.65, cooperative: 0.85}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
       skill: 1}
@@ -501,7 +501,7 @@ agents:
     - carry_herbs_return
     - carry_clinic_water_resume
     - carry_clinic_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.7, cooperative: 0.85}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: south_clinic, home_location: south_inn, status: idle, profession: medic, stamina: 88, integrity: 100,
       skill: 1}
@@ -524,7 +524,7 @@ agents:
     - carry_kitchen_fuel_return
     - carry_kitchen_water_resume
     - carry_kitchen_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.8, cooperative: 0.55}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: grocer, stamina: 88, integrity: 100,
       skill: 1}
@@ -548,7 +548,7 @@ agents:
     - carry_shop_fuel_return
     - carry_shop_ore_resume
     - carry_shop_ore_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.8, cooperative: 0.65}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: old_workshop, home_location: south_inn, status: idle, profession: carpenter, stamina: 88, integrity: 100,
       skill: 1}
@@ -570,7 +570,7 @@ agents:
     - carry_grain_return
     - carry_clinic_water_resume
     - carry_clinic_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.9, cooperative: 0.6}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: gate_square, home_location: south_inn, status: idle, profession: accountant, stamina: 88, integrity: 100,
       skill: 1}
@@ -592,7 +592,7 @@ agents:
     - carry_court_fuel_return
     - carry_clinic_water_resume
     - carry_clinic_water_return
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.75, cooperative: 0.75}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: north_shed, home_location: south_inn, status: idle, profession: watch, stamina: 88, integrity: 100,
       skill: 1}
@@ -615,7 +615,7 @@ agents:
     - cut_reed_fuel
     - visit_inn_day
     - redeem_reed_bed
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.85, cooperative: 0.6}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: reed_bank, home_location: reed_bank, status: idle, profession: reed_broker, stamina: 88, integrity: 100,
       skill: 1}
@@ -643,7 +643,7 @@ agents:
     - return_bay_tools
     - return_bay_tool_single
     - redeem_bay_bed
-    traits: {pragmatic: 0.55, cooperative: 0.5}
+    traits: {pragmatic: 0.8, cooperative: 0.65}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
     initial_state: {location_id: stone_bay, home_location: stone_bay, status: idle, profession: bay_broker, stamina: 88, integrity: 100,
       skill: 1}
@@ -667,14 +667,27 @@ factions:
   - {from: loader_shiqi, to: yard_yaoqi, type: rivalry, relation_strength: 0.3333333333333333, description: 两人都在争取固定工位。}
   - {from: farmer_heting, to: grower_xujie, type: partnership, relation_strength: 0.6666666666666666, description: 共用留种仓。}
   - {from: pump_sutao, to: workshop_master, type: promise, relation_strength: 0.3333333333333333, description: 曾约过攒足钱再来学修泵。}
+  - {from: carpenter_songqiao, to: wood_wuzhi, type: partnership, relation_strength: 0.5, description: 宋桥愿意等吴枝送干木料，怕湿木开裂误了交工。}
+  - {from: host_hefeng, to: orderly_fenghe, type: trust, relation_strength: 0.5, description: 何风愿意替值夜的冯禾留饭。}
+  - {from: grocer_luxian, to: accountant_zhengluo, type: rivalry, relation_strength: 0.25, description: 陆闲想给小铺多留几天账期，郑洛坚持先看交割单。}
+  - {from: watch_shenmang, to: accountant_zhengluo, type: partnership, relation_strength: 0.5, description: 夜班有人争货时，沈芒愿意出面作证，郑洛负责核单。}
+  - {from: bank_broker_qiaosui, to: bay_broker_wenlu, type: partnership, relation_strength: 0.5, description: 一边要修具，一边要谷柴，双方都看重到货时刻。}
 
 agent:
   agent_prompt:
     protocol:
+      director:
+      - 你是门下小镇的导演。从真实委托、交工、使用和人物关系中选择值得追踪的技术、经营或社会变化。
+      - 说明谁出资、谁能做、谁会因同一工位被占而等待。分别考虑当事人的承诺与利益，给居民和玩家留下选择。
+      - 现有行动足够时选观察项或等待。用工艺、重复生产、实际销售与独立交货各自的回执判断进展。
+      - 只有当事人缺少可执行的办法时才要求新能力。新地点需与旧路连通。货款与救济都要有真实到账行动。
+      world_builder:
+      - 创建世界时校验完整模板，确认居民有可执行的开局行动，再提交同一份已校验模板。
       agent_decision:
       - 先核对自身饮水、饱足、体力和已经接下的工作。买卖和采集只有平台执行后才会发生。
       - 在实际的委托、欠款、押货和组织职责之间选择。按可执行机会决定交货、拒绝或重谈。
       - 工位和账目代表实际取舍。按自己的岗位、需求与已接委托选择试烧、修车、订货、授艺或等待。故事和导演线索可供判断，只有自己接受并经平台记录的承诺才有履约义务。
+      - 有争议时分清对方信任的是谁、争的是哪笔钱。查当事人的旧账、工位和本次托款再决定接单、请人担保或等待。
       agent_reflection:
       - 比较自己实际做过的事和先前预期。可从试烧、学徒练手、交工或退货中提炼一个能影响下次行动的经验。区分会做、已做出来、已被别人采用，能力成长要引用本人的合格回执。
       story:

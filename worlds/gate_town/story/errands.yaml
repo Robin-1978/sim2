@@ -153,12 +153,16 @@ evolution:
       label: 驿舍已付试烧费，旧站可以在修车和试烧之间安排工班
       events: [town.thermal_trial_funded]
       targets: [verb]
-      observe: {event: town.thermal_knowledge}
+      observe: {event: town.thermal_knowledge, match_source: {actor_id: target_id}}
     - id: thermal_adoption
       label: 唐真已有实测记录，接着看驿舍是否连续用桶生产并卖得出去
       events: [town.thermal_knowledge]
       targets: [verb]
-      observe: {event: town.tea_brewed, match: {service: public_urn}, count: 2}
+      observe:
+        event: town.tea_brewed
+        match: {service: public_urn}
+        count: 2
+        then: [{event: town.public_tea_sale, match: {location_id: south_inn, paid: 40}}]
     - id: thermal_training
       label: 旧站已有两份教工和练手的预算，观察宋桥能否独立交出炊坊的茶桶
       events: [town.thermal_training_funded]
@@ -168,7 +172,7 @@ evolution:
       label: 北棚收到修车托款，核对唐真是否真正完成修车
       events: [town.cart_repair_funded]
       targets: [verb]
-      observe: {event: town.cart_repaired}
+      observe: {event: town.cart_repaired, match_source: {actor_id: target_id}}
     - id: unavailable_provisions
       label: 公仓或饮水出现短缺，需要补齐能执行的一段供应
       events: [town.shortage]
@@ -247,7 +251,6 @@ evolution:
     followups:
       place: {after: 4h, for: god, task: gate_town_place_use, max_reviews: 3, observe_after_first_use: 2d}
       rule: {after: 4h, for: god, task: gate_town_rule_use}
-    instruction: 你负责在技术、经营、公共设施和社会安排中选择值得追踪的发展。考虑谁出资、谁能做、谁受益、要看到哪张回执。现有行动足够时选择观察项。给新能力的提案说明缺失的条件。你可以等待。先问已经发生的事让谁缺少可以亲自采取的行动。当地出现长期落脚、装运或维修缺口时，考虑一个能从旧路实际走到的地点。货款和救济仍靠可执行交割。不要选择只宣布资金重新分配却无到账动作的规则。目标、地点和取舍要跟本档回执相符。
     narrative_direction: true
     replan_on:
     - town.season_closed
@@ -302,7 +305,8 @@ evolution:
     - town.housing_reserved
     - town.stay_expired
     - town.season_closed
-    context_residents: 3
+    context_residents: 4
+    context_relations: [rivalry, promise]
     context_properties:
     - thermal_master
     - thermal_training
@@ -408,6 +412,7 @@ evolution:
     - town.season_closed
     - world.location.created
     - entity.created
+    priority_events: [town.thermal_apprentice_qualified, town.urn_adopted, town.cart_repaired, town.freight_returned, town.resident_promoted, town.charter_signed]
     for: story
     every: 6h
     external: true

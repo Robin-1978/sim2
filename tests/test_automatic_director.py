@@ -336,7 +336,7 @@ def test_director_reads_configured_history_from_its_own_save(tmp_path):
             platform.plan_structure_with_provider(provider, 1)
             prompt = provider.contexts[0]
             assert name in prompt and "captain" in prompt and "port.opened" in prompt
-            residents = json.loads(prompt.split("existing options. ", 1)[1].split(" Last completed:", 1)[0])
+            residents = json.JSONDecoder().raw_decode(prompt.split(" Resident perspectives: ", 1)[1])[0]
             assert len(residents) == 2
             assert all(resident["name"] and resident["location"] for resident in residents)
             assert "irrelevant" not in prompt

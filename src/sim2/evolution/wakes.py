@@ -103,6 +103,25 @@ class EventWakeScheduler:
             values.append("" if value is None else str(value))
         return json.dumps(values, ensure_ascii=False, separators=(",", ":"))
 
+    def _retain_priority_event(self, task_id: str, source: dict, consumer: str, actor: str, group: dict, due: int) -> str:
+        """Upgrade pending evidence, or reserve the next slot if the earlier turn already ran."""
+        row = self.store.connection.execute(
+            "SELECT status,data_json FROM evolution_task WHERE task_id=?", (task_id,),
+        ).fetchone()
+        if row and row["status"] in {"ready", "scheduled"}:
+            data = json.loads(row["data_json"])
+            evidence = [item for item in data.get("source_events", []) if item["event_id"] != source["event_id"]]
+            data.update(source_events=[*evidence[-63:], source], source_event_id=source["event_id"])
+            self.store.connection.execute("UPDATE evolution_task SET data_json=? WHERE task_id=?", (json.dumps(data), task_id))
+            return task_id
+        task_id = f"{consumer}:event_group:{group['id']}:{actor}:{source['event_id']}"
+        self.store.repositories.evolution.put_evolution_task(
+            task_id, consumer, actor, group.get("task_type") or f"event_group:{group['id']}", due, 0, status="scheduled",
+            data={"event_group": group["id"], "source_events": [source], "source_event_id": source["event_id"],
+                  "minimum_events": 1, "agent_contract": group.get("agent_contract", {})},
+        )
+        return task_id
+
     def queue(
         self,
         consumer: str,
@@ -149,6 +168,15 @@ class EventWakeScheduler:
                 cooldown_minutes = max(0, int(group.get("cooldown_minutes", 0) or 0))
                 last_wake_minute = group_state.get("last_wake_minute")
                 if cooldown_minutes and last_wake_minute is not None and int(minute) - int(last_wake_minute) < cooldown_minutes:
+                    if event_type in group.get("priority_events", []) and event_id > last_event_id:
+                        pending = f"{consumer}:event_group:{group_id}:{last_event_id}"
+                        previous = group_state.get("task_id", pending)
+                        due = last_wake_minute + cooldown_minutes
+                        task = self._retain_priority_event(previous, source, consumer, task_actor, group, due)
+                        states[group_id] = {**group_state, "task_id": task, "last_event_id": event_id,
+                                            "last_wake_minute": due if task != previous else last_wake_minute}
+                        self.store.repositories.metadata.set(state_key, states)
+                        task_ids.append(task)
                     continue
                 event_types = [str(value) for value in (group.get("event_types") or [])]
                 if not event_types:

@@ -13,6 +13,7 @@ from typing import Any
 
 from ..dsl.expressions import parse_expression, reference_paths
 from ..world.growth_evidence import validate_evidence
+from .observation import validate_observation_stage
 
 
 _DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([mhdw])\s*$", re.IGNORECASE)
@@ -147,15 +148,14 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
             if not isinstance(condition, str) or any(not path.startswith("world.") for path in reference_paths(parse_expression(condition))):
                 raise ValueError("director gap conditions read world properties only")
         if "observe" in spec:
-            outcome = spec["observe"]
-            if (not isinstance(outcome, dict) or set(outcome) - {"event", "match", "count"}
-                    or not isinstance(outcome.get("event"), str) or not outcome["event"].strip()
-                    or type(outcome.get("count", 1)) is not int or not 1 <= outcome.get("count", 1) <= 12
-                    or not isinstance(outcome.get("match", {}), dict)
-                    or ("actor_id" in outcome.get("match", {}) and not isinstance(outcome["match"]["actor_id"], str))
-                    or any(not isinstance(field, str) or not field.isidentifier() or type(expected) not in (str, int, float)
-                           for field, expected in outcome.get("match", {}).items())):
-                raise ValueError("director gap observe requires an outcome event, optional scalar fields and 1–12 receipts")
+            observation = spec["observe"]
+            if not isinstance(observation, dict):
+                raise ValueError("director gap observe must be an object")
+            stages = observation.get("then", [])
+            if not isinstance(stages, list) or len(stages) > 4:
+                raise ValueError("director gap observe.then must contain up to four receipt stages")
+            for stage in [{k: v for k, v in observation.items() if k != "then"}, *stages]:
+                validate_observation_stage(stage)
         seen.add(key)
         result.append({**spec, "count": count, "within_minutes": within})
     return result
@@ -164,7 +164,9 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
 def _director(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("director must be an object")
-    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "instruction", "gaps"})
+    if "instruction" in value:
+        raise ValueError("put Director instructions in agent_prompt.protocol.director")
+    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "context_relations", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "gaps"})
     if unknown:
         raise ValueError("unknown director field(s): " + ", ".join(unknown))
     cadence = duration_minutes(value.get("cadence", "1d"))
@@ -177,9 +179,6 @@ def _director(value: Any) -> dict[str, Any]:
     narrative_direction = value.get("narrative_direction", False)
     if type(narrative_direction) is not bool or (narrative_direction and policy != "llm"):
         raise ValueError("director.narrative_direction must be a boolean and requires policy: llm when enabled")
-    instruction = value.get("instruction", "")
-    if not isinstance(instruction, str) or len(instruction) > 1200:
-        raise ValueError("director.instruction must be a string of at most 1200 characters")
     max_cell_units = value.get("max_cell_units", 0)
     if isinstance(max_cell_units, bool) or not isinstance(max_cell_units, int) or max_cell_units < 0:
         raise ValueError("director.max_cell_units must be a non-negative integer")
@@ -206,6 +205,9 @@ def _director(value: Any) -> dict[str, Any]:
     context_residents = value.get("context_residents", 0)
     if type(context_residents) is not int or not 0 <= context_residents <= 8:
         raise ValueError("director.context_residents must be an integer from 0 to 8")
+    context_relations = value.get("context_relations", [])
+    if not isinstance(context_relations, list) or any(not isinstance(item, str) or not item.strip() for item in context_relations):
+        raise ValueError("director.context_relations must name relationship types")
     raw_targets = value.get("targets", ["place", "verb", "social", "rule"])
     if isinstance(raw_targets, str):
         raw_targets = [raw_targets]
@@ -256,13 +258,13 @@ def _director(value: Any) -> dict[str, Any]:
         "window_minutes": window,
         "targets": list(dict.fromkeys(targets)),
         "policy": policy,
-        **({"instruction": instruction.strip()} if instruction.strip() else {}),
         **({"narrative_direction": True} if narrative_direction else {}),
         **({"replan_on": list(dict.fromkeys(item.strip() for item in replan_on))} if replan_on else {}),
         "max_cell_units": int(max_cell_units),
         "saturation": saturation,
         "kickoff": bool(kickoff),
         "context_properties": list(dict.fromkeys(context_properties)),
+        **({"context_relations": context_relations} if context_relations else {}),
         **({"context_residents": context_residents} if context_residents else {}),
         **({"context_events": list(dict.fromkeys(item.strip() for item in context_events))} if context_events else {}),
         **({"evidence": evidence} if evidence else {}),
@@ -493,7 +495,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
         for index, raw_spec in enumerate(wakes):
             if not isinstance(raw_spec, dict):
                 continue
-            known_wake = {"id", "on", "for", "count", "every", "tools", "purpose", "result", "evidence_sources", "external", "definition_type", "assign_to", "manual_only", "distinct_by", "require_story_outcome", "task"}
+            known_wake = {"priority_events", "id", "on", "for", "count", "every", "tools", "purpose", "result", "evidence_sources", "external", "definition_type", "assign_to", "manual_only", "distinct_by", "require_story_outcome", "task"}
             unknown_wake = sorted(str(key) for key in raw_spec if key not in known_wake)
             if unknown_wake:
                 raise ValueError(
@@ -519,6 +521,10 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             manual_events = list(consumer.get("manual_event_types") or [])
             count = max(1, int(raw_spec.get("count", 1) or 1))
             cooldown = duration_minutes(raw_spec["every"]) if raw_spec.get("every") is not None else 0
+            priority = raw_spec.get("priority_events", [])
+            if (not isinstance(priority, list) or any(event not in event_types for event in priority)
+                    or priority and (cooldown <= 0 or count != 1 or "distinct_by" in raw_spec)):
+                raise ValueError("priority_events requires subscribed events, a cooldown and a single receipt")
             contract_fields = {"tools", "purpose", "result", "evidence_sources", "definition_type", "assign_to", "require_story_outcome"}
             prefixes = [item[:-1] for item in event_types if item.endswith("*")]
             exact_events = [item for item in event_types if not item.endswith("*")]
@@ -544,6 +550,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                     "event_types": exact_events,
                     "minimum_events": count,
                     "cooldown_minutes": cooldown,
+                    **({"priority_events": priority} if priority else {}),
                     "agent_contract": contract,
                 }
                 if task_type:

@@ -218,6 +218,8 @@ def test_gate_town_a_resident_asks_in_person_and_remembers_the_answer(tmp_path, 
             player["inventory"]["meal"] = 1
             store.repositories.entities.update_agent("hero", player)
             service.platform._services["tick"].set_world_property("first_food", 1)
+            store.repositories.entities.put_relationship("hero", "orderly_fenghe", "respect",
+                                                        {"relation_strength": 0.4, "description": "我敬重她守夜。"})
     with server_url(tmp_path, database) as url:
         page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
         try:
@@ -232,6 +234,8 @@ def test_gate_town_a_resident_asks_in_person_and_remembers_the_answer(tmp_path, 
             request.get_by_role("button", name="匀你一份").click()
             pw.expect(request).to_contain_text("我记得这份人情", timeout=25000)
             pw.expect(page.locator("#relationship-note")).to_contain_text("替她留过一份值夜的饭")
+            pw.expect(page.locator("#relationship-label")).to_contain_text("冯禾 → 你 · 信任")
+            pw.expect(page.locator("#relationship-others")).to_contain_text("你 → 冯禾 · 尊重")
             page.reload()
             pw.expect(page.locator("#summary-name")).to_have_text("叶枫")
             page.locator("#street-people").get_by_role("button", name="冯禾", exact=False).click()

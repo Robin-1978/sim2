@@ -23,6 +23,7 @@ setting:
     start_minute: 380
     season: 渡口季
   ui:
+    relationship_labels: {trust: 信任, rivalry: 竞争, partnership: 合作, apprentice: 师徒, kinship: 亲属, promise: 约定, sponsorship: 担保}
     portrait_style: Paint the resident like a figure in the town's spring gouache illustrations. Use luminous warm skin, tapered brown lines for
       expressive anime eyes, a single cool cel shadow along the jaw, and matte brushstrokes on indigo cotton or unbleached linen. Distinguish age,
       face shape and posture. Give each worker one characteristic garment detail. Frame head and shoulders against plain warm ivory, with the full

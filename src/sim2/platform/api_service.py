@@ -442,7 +442,7 @@ class RuntimeApiService(PlatformService):
                 "location_id": location_id,
                 "location": location_name,
                 "status": state.get("status", "idle"),
-                "attributes": self.attribute_schema.values(state, agent.get("needs", {}) or {}),
+                "attributes": self.attribute_schema.values(state, agent.get("needs", {}) or {}, agent.get("inventory", {}) or {}),
                 "active_behavior_id": behavior_id or None,
                 "active_behavior": (
                     behavior.get("agent_label")

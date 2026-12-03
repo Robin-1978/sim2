@@ -134,19 +134,25 @@ export function updateCharacterSheet(person) {
     controller.textContent = state.view?.street_scene?.phase ? label[person?.controller] || "" : "";
     controller.classList.toggle("hidden", !controller.textContent);
     const relationshipCard = $("character-relationship");
-    const relationship = (state.view?.relationships || []).find((item) => item.person === person?.id);
+    const links = (state.view?.relationships || []).filter((item) => item.person === person?.id)
+      .sort((a, b) => b.last_changed_minute - a.last_changed_minute);
+    const [relationship, ...others] = links;
     relationshipCard?.classList.toggle("hidden", !relationship);
     if (relationshipCard && relationship) {
-      const strength = Number(relationship?.strength || 0);
-      const labels = uiConfig().relationship_labels || {};
-      const defaults = { trust: "信任", affinity: "好感", respect: "尊重", friendship: "友谊" };
-      const relation = String(relationship?.relation || "初次见面");
-      $("relationship-label").textContent = relationship
-        ? (labels[relation] || defaults[relation] || relation.replace(/_/g, " "))
-        : "初次见面";
-      $("relationship-fill").style.width = `${Math.max(0, Math.min(100, (strength + 1) * 50))}%`;
-      $("relationship-note").textContent = relationship?.description
-        || (relationship ? "这次互动会被记住。" : "还没有互动记录。");
+      const labels = { trust: "信任", affinity: "好感", respect: "尊重", friendship: "友谊", ...uiConfig().relationship_labels };
+      const describe = (link) => {
+        const direction = link.direction === "incoming" ? `${person.name} → 你` : `你 → ${person.name}`;
+        return `${direction} · ${labels[link.relation] || link.relation.replace(/_/g, " ")}`;
+      };
+      $("relationship-label").textContent = describe(relationship);
+      $("relationship-fill").style.width = `${Math.max(0, Math.min(100, (Number(relationship.strength || 0) + 1) * 50))}%`;
+      $("relationship-note").textContent = relationship.description || "";
+      $("relationship-others").replaceChildren(...others.map((link) => {
+        const row = document.createElement("p");
+        row.className = "hint";
+        row.textContent = [describe(link), link.description].filter(Boolean).join(" · ");
+        return row;
+      }));
     }
     const intent = $("character-intent");
     if (intent) {
