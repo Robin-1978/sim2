@@ -33,12 +33,14 @@ def _git_changed(since: str) -> list[str]:
         ["git", "diff", "--name-only", since],
         cwd=ROOT,
         capture_output=True,
+        check=True,
         text=True,
     )
     untracked = subprocess.run(
         ["git", "ls-files", "--others", "--exclude-standard"],
         cwd=ROOT,
         capture_output=True,
+        check=True,
         text=True,
     )
     return sorted({line.strip() for line in (diff.stdout + "\n" + untracked.stdout).splitlines() if line.strip()})
@@ -146,7 +148,10 @@ def main() -> int:
     parser.add_argument("patterns", nargs="*", help="Optional test files, directories or globs.")
     args = parser.parse_args()
 
-    files = _select_changed(_git_changed(args.since)) if args.changed else _discover(args.patterns)
+    try:
+        files = _select_changed(_git_changed(args.since)) if args.changed else _discover(args.patterns)
+    except subprocess.CalledProcessError as exc:
+        parser.error(exc.stderr.strip() or "could not determine changed files")
     if args.dry_run:
         print("\n".join(str(path.relative_to(ROOT)) for path in files))
         return 0

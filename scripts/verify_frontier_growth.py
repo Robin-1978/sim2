@@ -17,7 +17,10 @@ from sim2.bootstrap.service import create_instance_from_template
 from sim2.llm.config import LLMConfig
 from sim2.llm.gateway import LLMRouter
 from sim2.persistence.store import WorldStore
-from verify_automatic_growth import _probe_template as relay_template
+if __package__:
+    from .verify_automatic_growth import _probe_template as relay_template
+else:
+    from verify_automatic_growth import _probe_template as relay_template
 
 
 ROLES = ("director", "god", "story", "agent_decision", "agent_reflection")

@@ -107,6 +107,8 @@ def evaluate_tree(
 def compare(left: Any, operator: str, right: Any) -> bool:
     """Compare numeric configuration values without binary-edge errors."""
 
+    if type(left) is int and type(right) is int:
+        return _COMPARISONS[operator](left, right)
     if isinstance(left, (int, float)) and not isinstance(left, bool) and isinstance(right, (int, float)) and not isinstance(right, bool):
         epsilon = 1e-9 * max(1.0, abs(float(left)), abs(float(right)))
         if operator == "==":

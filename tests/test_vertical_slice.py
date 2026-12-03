@@ -4421,8 +4421,17 @@ def test_same_config_and_intent_replay_same_event_sequence(tmp_path: Path):
         step_n(first, 3)
         step_n(second, 3)
         select = "SELECT event_type,actor_id,world_minute,data_json FROM event_log ORDER BY event_id"
-        first_events = [tuple(row) for row in first.store.connection.execute(select).fetchall()]
-        second_events = [tuple(row) for row in second.store.connection.execute(select).fetchall()]
+        def canonical_events(platform: Platform) -> list[tuple]:
+            rows = platform.store.connection.execute(select).fetchall()
+            result = []
+            for row in rows:
+                data = json.loads(row["data_json"])
+                data.pop("world_instance_id", None)
+                result.append((row["event_type"], row["actor_id"], row["world_minute"], json.dumps(data, ensure_ascii=False, separators=(",", ":"))))
+            return result
+
+        first_events = canonical_events(first)
+        second_events = canonical_events(second)
         assert first_events == second_events
     finally:
         first.close()

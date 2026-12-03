@@ -153,3 +153,27 @@ def test_dynamic_research_source_requires_an_executable_assignee(tmp_path: Path)
         assert any("research_assignee" in error for error in result["errors"])
     finally:
         platform.close()
+
+
+def test_long_save_queries_filter_before_limiting_results(tmp_path):
+    from contextlib import closing
+
+    with closing(_town(tmp_path, "older-evidence")) as platform:
+        repo = platform.store.repositories
+        stage = repo.memory.research_discoveries("boundary_stone")[0]["id"]
+        with platform.store.transaction() as db:
+            repo.memory.put_knowledge_fact("luo_shan", stage, {"fact": "Original MARKINGS"})
+            repo.memory.put_knowledge_fact("someone_else", stage, {"fact": "Private MARKINGS"})
+            for index in range(1001):
+                repo.memory.put_knowledge_fact("luo_shan", str(index), {"fact": "unrelated"})
+            repo.memory.upsert_knowledge_gap("old", "resolved", "rare", "The first question", world_minute=1)
+            for index in range(201):
+                repo.memory.upsert_knowledge_gap(str(index), "resolved", "other", "Different question", world_minute=2)
+            repo.events.append_event("test.finding", "luo_shan", 1, {"summary": "Rare sample"})
+            db.executemany("INSERT INTO event_log(event_type,world_minute,data_json) VALUES ('test.finding',2,'{}')", [()] * 5001)
+        tools = platform.perception
+        assert tools.query_known_fact("luo_shan", "markings", limit=1)["facts"] == [{"fact": "Original MARKINGS"}]
+        assert repo.memory.research_stage_status("luo_shan", "boundary_stone")[0]["completed"]
+        assert tools.query_knowledge_gaps("god", status="resolved", contains="first", global_scope=True)["matched"] == 1
+        found = tools.query_history("god", event_type="test.finding", contains="Rare", actor="luo_shan", global_scope=True)
+        assert [row["world_minute"] for row in found["history"]] == [1]

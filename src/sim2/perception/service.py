@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from functools import cache
+from itertools import islice
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -160,20 +161,14 @@ class PerceptionService:
             location_id = None
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         policy = (rules.get("perception", {}) or {}) if isinstance(rules, dict) else {}
-        audible_types = {str(item) for item in (policy.get("audible_event_types", []) or [])}
+        audible_types = tuple(str(item) for item in (policy.get("audible_event_types", []) or []))
         audible_prefixes = tuple(str(item) for item in (policy.get("audible_event_prefixes", []) or []))
-        events = []
-        for event in self.store.repositories.events.recent_events(limit=max(1, min(int(limit) * 4, 40))):
-            event_type = str(event.get("event_type", ""))
-            if (audible_types or audible_prefixes) and event_type not in audible_types and not event_type.startswith(audible_prefixes):
-                continue
-            event_location = event.get("location_id") or event.get("payload", {}).get("location_id") if isinstance(event.get("payload"), dict) else event.get("location_id")
-            if event_location is None or location_id is None or event_location == location_id:
-                if event_type.startswith("runtime.") or event_type == "llm.call":
-                    continue
-                events.append({"event_type": event_type, "world_minute": event.get("world_minute"), "summary": event.get("summary") or event.get("result") or event.get("topic") or event_type})
-            if len(events) >= limit:
-                break
+        rows = self.store.repositories.events.audible_events(location_id, audible_types, audible_prefixes, max(1, min(int(limit), 40)))
+        events = [
+            {"event_type": row["event_type"], "world_minute": row["world_minute"],
+             "summary": row.get("summary") or row.get("result") or row.get("topic") or row["event_type"]}
+            for row in rows
+        ]
         return {
             "status": "ok",
             "question": question,
@@ -194,15 +189,14 @@ class PerceptionService:
         }
 
     def query_known_fact(self, agent_id: str, query: str = "", limit: int = 8) -> dict[str, Any]:
-        facts = self.store.repositories.memory.list_knowledge_facts(agent_id, limit=50)
-        if query.strip():
-            query_lower = query.lower()
-            facts = [fact for fact in facts if query_lower in str(fact).lower()]
-        visible_fields = {"fact", "summary", "source_type", "source", "confidence", "claim_status", "observed_at", "expires_at"}
-        visible_facts = [
+        facts = self.store.repositories.memory.iter_knowledge_facts(agent_id)
+        needle = query.strip().casefold()
+        visible_fields = {"fact", "summary", "source_type", "source", "confidence", "claim_status", "status", "observed_at", "expires_at"}
+        matches = (
             {key: value for key, value in fact.items() if key in visible_fields and value not in (None, "", [], {})}
-            for fact in facts[: max(1, min(int(limit), 8))]
-        ]
+            for fact in facts if not needle or needle in str(fact).casefold()
+        )
+        visible_facts = list(islice(matches, max(1, min(int(limit), 8))))
         return {
             "status": "ok",
             "query": query,
@@ -259,9 +253,9 @@ class PerceptionService:
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         rows = self.store.connection.execute(
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log"
-            + where + " ORDER BY event_id DESC LIMIT 5000",
+            + where + " ORDER BY event_id DESC",
             tuple(params),
-        ).fetchall()
+        )
         actor_names: dict[str, str] = {}
         for entity_type in ("agent", "location", "object", "faction", "resource", "material"):
             for entity in self.store.repositories.entities.entities_of_type(entity_type):
@@ -348,15 +342,13 @@ class PerceptionService:
                 "retryable": True,
                 "message": "status must be active, resolved or all.",
             }
-        rows = self.store.repositories.memory.list_knowledge_gaps(limit=200)
+        rows = self.store.repositories.memory.iter_knowledge_gaps(status=None if requested == "all" else requested)
         needle = str(contains or "").strip().casefold()
         source_names: dict[str, str] = {}
         for source in self.store.repositories.memory.research_source_catalog():
             source_names[str(source["id"])] = str(source.get("name") or source["id"])
         gaps: list[dict[str, Any]] = []
         for row in rows:
-            if requested != "all" and str(row.get("status") or "").casefold() != requested:
-                continue
             source_id = str(row.get("current_source_id") or "")
             source_name = source_names.get(source_id, "")
             searchable = " ".join([str(row.get("question") or ""), str(row.get("topic_key") or ""), source_name]).casefold()

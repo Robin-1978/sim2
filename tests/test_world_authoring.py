@@ -414,3 +414,50 @@ def test_portrait_settings_require_a_known_resident_slot_and_nonempty_style():
     for slots in ({actor: 36}, {actor: True}, {"unknown": 0}):
         ui["portrait_slots"] = slots
         assert any("portrait_slots" in msg for msg in validate_world_template(template)["errors"])
+
+
+def test_build_with_instance_uses_the_new_package_when_world_ids_match(tmp_path):
+    from contextlib import closing
+    from sim2.api.authoring import AuthoringService
+
+    service = AuthoringService(tmp_path, tmp_path / "runtime")
+    template = orbital_template()
+    assert service.build_world_package(template, output=".", overwrite=True)["status"] == "rejected"
+    first = service.build_world_package(template, output="first")
+    assert first["package_id"] == "orbital_lab"
+    template["world"]["properties"]["reactor_stability"] = 0.73
+    second = service.build_world_package(template, output="second", instance_id="edited")
+    assert second["status"] == "passed", second
+    assert second["package"]["path"] == str(tmp_path / "second")
+    with closing(Platform(Path(second["db_path"]))) as platform:
+        assert platform.store.repositories.metadata.world_properties()["reactor_stability"] == 0.73
+
+
+def test_template_artwork_is_included_in_reimportable_export(tmp_path):
+    import base64
+    from sim2.api.authoring import AuthoringService
+
+    name = "assets/cover.webp"
+    data = (Path(__file__).parents[1] / "src/sim2/assets/portraits/portrait-00.webp").read_bytes()
+    template = orbital_template()
+    template["world"].update({"ui": {"cover_art": name}, "artwork": {name: base64.b64encode(data).decode("ascii")}})
+    service = AuthoringService(tmp_path)
+    exported = service.export(template)
+    assert exported["status"] == "passed", exported
+    draft = {"package_files": exported["files"], "artwork": exported["artwork"]}
+    assert service.build_world_package(draft, output="roundtrip")["status"] == "passed"
+    assert (tmp_path / "roundtrip" / name).read_bytes() == data
+
+
+def test_current_instance_validation_and_description_use_its_source_directory(tmp_path):
+    from contextlib import closing
+    from sim2.api.service import ControlService
+
+    package = write_world_package_from_template(orbital_template(), tmp_path / "original")
+    db = create_instance(package, "current-world", tmp_path / "runtime")
+    with closing(ControlService(db, authoring_root=tmp_path / "other")) as service:
+        validated = service.authoring_validate()
+        assert validated["status"] == "passed" and validated["manifest"]["world_id"] == "orbital_lab"
+        described = service.authoring_describe()
+        assert described["status"] == "passed" and described["source_path"] == str(package)
+        assert service.authoring_validate({"path": str(package)})["status"] == "rejected"

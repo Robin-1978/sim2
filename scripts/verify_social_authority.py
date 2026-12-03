@@ -57,13 +57,17 @@ def withdrawal_evidence(platform: Platform, turn: Any, delegation: dict[str, Any
         if step.get("step") == "tool" and step.get("name") == "request_behavior"
         and choice_key((step.get("arguments") or {}).get("choice")) == choice_key(choice)
     ]
-    accepted = next(
-        (result for step in matching_calls if (result := step.get("result") or {}).get("status") == "accepted"
-         and result.get("behavior_ref") == "behavior:withdraw_resource" and result.get("intent_id")),
-        {},
-    )
+    response = getattr(turn, "response", {}) or {}
+    receipt = getattr(turn, "result", {}) or {}
+    ref = "behavior:withdraw_resource"
+    direct_choice = response.get("behavior_ref") == ref or choice_key(response.get("choice") or "") == choice_key(choice)
+    results = [step.get("result") or {} for step in matching_calls]
+    if direct_choice or receipt.get("behavior_ref") == ref:
+        results.append(receipt)
+    accepted = next((item for item in results if item.get("status") == "accepted"
+                     and item.get("behavior_ref") == ref and item.get("intent_id")), {})
     evidence = {
-        "withdrawal_chosen": bool(matching_calls), "withdrawal_accepted": bool(accepted),
+        "withdrawal_chosen": bool(results), "withdrawal_accepted": bool(accepted),
         "withdrawal_completed": False,
     }
     if not accepted:

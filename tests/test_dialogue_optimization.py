@@ -1125,3 +1125,18 @@ def test_instant_interactions_never_reply_as_the_player(tmp_path: Path):
         assert [item["speaker_id"] for item in transcript] == ["yu_ge"]
     finally:
         platform.close()
+
+
+def test_listen_finds_the_latest_local_sound_after_unrelated_activity(tmp_path):
+    from contextlib import closing
+
+    with closing(Platform(create_instance(_config(), "audible-events", tmp_path))) as platform:
+        repo = platform.store.repositories
+        place = repo.entities.get_agent("lin_bo")["initial_state"]["location_id"]
+        with platform.store.transaction():
+            repo.events.append_event("alarm.raised", None, 1, {"payload": {"location_id": place}, "summary": "local alarm"})
+            for _ in range(45):
+                repo.events.append_event("alarm.raised", None, 2, {"location_id": "faraway"})
+                repo.events.append_event("world_minute.advanced", None, 2, {})
+        heard = platform.perception.listen("lin_bo", limit=1)["events"]
+        assert heard == [{"event_type": "alarm.raised", "world_minute": 1, "summary": "local alarm"}]

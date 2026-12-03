@@ -1332,29 +1332,18 @@ class ControlService:
         except (TypeError, ValueError, OSError) as exc:
             return {"status": "rejected", "errors": [str(exc)], "diagnostics": self.authoring.diagnostics([str(exc)])}
 
+    def _authoring_package_target(self, body: dict[str, Any] | None) -> dict[str, Any]:
+        body = body or {}
+        if body.get("path") or body.get("package_id"):
+            return {"package_id": body.get("package_id"), "path": body.get("path")}
+        report = self.platform.store.repositories.metadata.get("bootstrap_report", {}) or {}
+        return {"path": report.get("config_dir"), "trusted": True}
+
     def authoring_validate(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        body = dict(body or {})
-        if not body.get("package_id") and not body.get("path"):
-            report = self.platform.store.repositories.metadata.get("bootstrap_report", {}) or {}
-            source = report.get("config_dir") if isinstance(report, dict) else None
-            if source:
-                try:
-                    return self.authoring.describe_package(None, str(Path(str(source)).parent))
-                except (TypeError, ValueError, OSError):
-                    pass
-        return self.authoring.validate_package(body.get("package_id"), body.get("path"))
+        return self.authoring.validate_package(**self._authoring_package_target(body))
 
     def authoring_describe(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        body = dict(body or {})
-        if not body.get("package_id") and not body.get("path"):
-            report = self.platform.store.repositories.metadata.get("bootstrap_report", {}) or {}
-            source = report.get("config_dir") if isinstance(report, dict) else None
-            if source:
-                try:
-                    return self.authoring.describe_package(None, str(Path(str(source)).parent))
-                except (TypeError, ValueError, OSError):
-                    pass
-        return self.authoring.describe_package(body.get("package_id"), body.get("path"))
+        return self.authoring.describe_package(**self._authoring_package_target(body))
 
     def authoring_build_world(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
         body = dict(body or {})

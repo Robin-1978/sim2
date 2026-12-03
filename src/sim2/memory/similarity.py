@@ -243,10 +243,12 @@ class ExperienceSimilarity:
                     self._embedding_store.put_semantic_embeddings(model_key, to_persist)
                 except Exception:
                     pass
-            if len(self._embedding_cache) > self._embedding_cache_limit:
-                for key in list(self._embedding_cache)[: len(self._embedding_cache) - self._embedding_cache_limit]:
-                    self._embedding_cache.pop(key, None)
-        return [self._embedding_cache[text] for text in texts]
+        vectors = [self._embedding_cache[text] for text in texts]
+        overflow = len(self._embedding_cache) - self._embedding_cache_limit
+        if overflow > 0:
+            for key in list(self._embedding_cache)[:overflow]:
+                del self._embedding_cache[key]
+        return vectors
 
     def score(self, left: str, right: str) -> float:
         if not left.strip() or not right.strip():

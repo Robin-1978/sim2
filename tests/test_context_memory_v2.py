@@ -73,3 +73,44 @@ def test_compaction_keeps_structured_facts_lessons_and_open_loops(tmp_path: Path
         assert set(sections) == {"facts", "lessons", "open_loops", "other"}
     finally:
         platform.close()
+
+
+def test_irrelevant_short_memory_leaves_room_for_long_term_match(tmp_path):
+    from contextlib import closing
+
+    with closing(_platform(tmp_path, "tier-budget")) as platform:
+        with platform.store.transaction():
+            repo = platform.store.repositories.memory
+            repo.put_memory("tester", "observation", {"summary": "paint"}, tier="short_term")
+            repo.put_memory("tester", "experience", {"summary": "quartz"}, tier="long_term")
+        from sim2.memory.similarity import ExperienceSimilarity
+        platform.memory.similarity = ExperienceSimilarity({"enabled": False})
+        rows = platform.memory.retrieve("tester", query="quartz", limit=1)
+        assert [row["summary"] for row in rows] == ["quartz"]
+
+
+def test_semantic_candidates_survive_cache_eviction_and_reopen(tmp_path):
+    from contextlib import closing
+    import pytest
+    np = pytest.importorskip("numpy")
+
+    class Encoder:
+        def __init__(self):
+            self.inputs = []
+
+        def encode(self, texts, **kwargs):
+            self.inputs.extend(texts)
+            return np.tile([1, 0], (len(texts), 1))
+
+    db = create_instance(WORLD, "semantic-cache", tmp_path)
+    candidates = [f"candidate {index}" for index in range(5)]
+    for expected in (["query", *candidates], ["query"]):
+        with closing(Platform(db)) as platform:
+            sim = platform.memory.similarity
+            sim._model = Encoder()
+            sim._method = "embedding_cosine"
+            sim._embedding_cache_limit = 3
+            assert sim._semantic_scores("query", candidates) == [1] * len(candidates)
+            assert sim._model.inputs == expected
+            assert sim.status()["persistent_embedding_count"] == len(candidates)
+            assert sim.status()["embedding_cache_size"] <= 3

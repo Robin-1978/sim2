@@ -41,16 +41,26 @@ def main() -> int:
             decision = AgentEngine(platform, decision_provider).run(role="agent_decision", actor_id="liang_he", task_type="core_decision")
             decision_quality = evaluate_turn(decision, decision_view)
 
-            platform.submit_behavior(BehaviorIntent("lin_bo", "behavior:rest_and_recover", {}, {}, "Recover before duty.", 0.8, "core-outcome"))
-            for _ in range(49):
-                platform.step()
+            recovery = platform.submit_behavior(BehaviorIntent("lin_bo", "behavior:rest_and_recover", {}, {}, "Recover before duty.", 0.8, "core-outcome"))
+            if recovery.get("status") != "accepted":
+                print(json.dumps({"status": "invalid_probe", "recovery": recovery}))
+                return 1
+            for _ in range(int(recovery["remaining_minutes"]) + 1):
+                if "lin_bo" in platform.step()["completed_agents"]:
+                    break
+            outcomes = platform.store.repositories.events.recent_outcomes_for_actor("lin_bo")
+            completed = next((row for row in outcomes if row.get("event_type") == "behavior.completed"
+                              and row.get("execution_id") == recovery["execution_id"]), None)
+            if completed is None:
+                print(json.dumps({"status": "invalid_probe", "reason": "Missing completion for the recovery intent"}))
+                return 1
             reflection_view = platform.decision_view("lin_bo", role="agent_reflection")
             reflection_provider = router.new_provider_for_name(
                 args.provider, model=args.model, role="agent_reflection"
             )
             reflection = AgentEngine(platform, reflection_provider).run(role="agent_reflection", actor_id="lin_bo", task_type="core_reflection")
             reflection_quality = evaluate_turn(reflection, reflection_view)
-            memory_count = len(platform.store.list_memories("lin_bo", limit=20))
+            memory_count = len(platform.store.repositories.memory.list_memories("lin_bo", limit=20))
 
             next_view = platform.decision_view("lin_bo", role="agent_decision")
             next_decision_provider = router.new_provider_for_name(
@@ -69,18 +79,19 @@ def main() -> int:
 
             # Resolve the configured semantic backend even when Reflection
             # correctly chose wait and produced no memory candidate.
-            platform.view.memory.similarity._load_model()
+            memory_backend = platform.view.memory.similarity.preload()["backend"]
             report = {
                 "provider": args.provider,
                 "decision": {"response": decision.response, "result": decision.result, "quality": decision_quality},
-                "reflection": {"outcomes": reflection_view.get("recent_outcomes"), "response": reflection.response, "result": reflection.result, "memory_count": memory_count, "quality": reflection_quality},
-                "next_decision": {"memory_count": len(next_view.get("memories", [])), "memory_backend": platform.view.memory.similarity._method, "response": next_decision.response, "result": next_decision.result, "quality": next_quality},
+                "reflection": {"outcome_event_id": completed["event_id"], "outcomes": reflection_view.get("recent_outcomes"), "response": reflection.response, "result": reflection.result, "memory_count": memory_count, "quality": reflection_quality},
+                "next_decision": {"memory_count": len(next_view.get("memories", [])), "memory_backend": memory_backend, "response": next_decision.response, "result": next_decision.result, "quality": next_quality},
                 "god": {"world_changes": god_view.get("recent_world_changes"), "response": god.response, "result": god.result, "quality": god_quality},
             }
             print(json.dumps(report, ensure_ascii=False, indent=2))
             reflection_declined = reflection.result.get("status") == "wait"
             memory_reused = bool(next_view.get("memories")) if memory_count else True
             passed = all(item["quality"].get("passed") for item in (report["decision"], report["reflection"], report["next_decision"], report["god"])) and (memory_count > 0 or reflection_declined) and memory_reused
+            passed = passed and next_decision.result.get("status") in {"accepted", "wait"} and next_decision.iterations > 0
             return 0 if passed else 1
         finally:
             platform.close()

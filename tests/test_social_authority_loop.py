@@ -839,7 +839,8 @@ def test_authority_view_and_admission_filter_before_limits(platform: Platform) -
     assert submit(platform, "mira", "approve_withdrawal", "approve-relevant")["status"] == "accepted"
 
 
-def test_withdrawal_probe_requires_accepted_intent_and_matching_completion(platform: Platform) -> None:
+@pytest.mark.parametrize("direct", [False, True])
+def test_withdrawal_probe_requires_accepted_intent_and_matching_completion(platform: Platform, direct: bool) -> None:
     from scripts.verify_social_authority import withdrawal_evidence
 
     open_request(platform, request_id="probe-request")
@@ -848,6 +849,8 @@ def test_withdrawal_probe_requires_accepted_intent_and_matching_completion(platf
     choice = "Withdraw Resource"
 
     def turn(result):
+        if direct:
+            return SimpleNamespace(transcript=[], response={"behavior_ref": "behavior:withdraw_resource"}, result=result)
         return SimpleNamespace(transcript=[{
             "step": "tool", "name": "request_behavior", "arguments": {"choice": choice}, "result": result,
         }])

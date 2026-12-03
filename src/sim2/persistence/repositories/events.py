@@ -38,7 +38,30 @@ class EventsRepository:
             f"SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log {event_filter}ORDER BY event_id DESC LIMIT ?",
             (*exclude_types, max(1, min(int(limit), 10000))),
         ).fetchall()
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
+
+    def audible_events(self, location: str | None, types: tuple[str, ...], prefixes: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
+        clauses = ["event_type NOT GLOB 'runtime.*'", "event_type != 'llm.call'"]
+        params: list[Any] = []
+        allowed = []
+        if types:
+            allowed.append(f"event_type IN ({','.join('?' for _ in types)})")
+            params.extend(types)
+        for prefix in prefixes:
+            allowed.append("substr(event_type, 1, ?) = ?")
+            params.extend((len(prefix), prefix))
+        if allowed:
+            clauses.append("(" + " OR ".join(allowed) + ")")
+        if location is not None:
+            clauses.append("COALESCE(NULLIF(json_extract(data_json,'$.location_id'),''), "
+                           "json_extract(data_json,'$.payload.location_id'), ?) = ?")
+            params.extend((location, location))
+        rows = self.store.connection.execute(
+            "SELECT event_type,world_minute,data_json FROM event_log WHERE "
+            + " AND ".join(clauses) + " ORDER BY event_id DESC LIMIT ?", (*params, limit),
+        )
+        return [{**json.loads(row["data_json"]), "event_type": row["event_type"], "world_minute": row["world_minute"]}
+                for row in rows]
 
     def pending_interactions(self, *, limit: int = 100, after: int = 0) -> list[dict[str, Any]]:
         cursor = int(self.store.repositories.metadata.get("interaction_event_cursor", 0) or 0)
@@ -113,7 +136,7 @@ class EventsRepository:
             tuple(values),
         ).fetchall()
         return [
-            {"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])}
+            {**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]}
             for row in rows
         ]
 
@@ -143,7 +166,7 @@ class EventsRepository:
         ).fetchall()
         if latest:
             rows = list(reversed(rows))
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
     def event_type_counts(self) -> dict[str, int]:
         rows = self.store.connection.execute("SELECT event_type,COUNT(*) AS count FROM event_log GROUP BY event_type").fetchall()
@@ -256,7 +279,7 @@ class EventsRepository:
             "SELECT event_id,event_type,world_minute,data_json FROM event_log WHERE actor_id=? ORDER BY event_id DESC LIMIT ?",
             (actor_id, max(1, min(int(limit), 10))),
         ).fetchall()
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"]} for row in rows]
 
     def recent_access_denials(self, actor_id: str, minute: int, *, limit: int = 3) -> list[dict[str, Any]]:
         rows = self.store.connection.execute(
@@ -318,7 +341,7 @@ class EventsRepository:
             f"WHERE {where} ORDER BY event_id DESC LIMIT ?",
             (*parameters, max(1, min(int(limit), 200))),
         ).fetchall()
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
     def has_emergent_story_activation(self, source_event_id: int) -> bool:
         row = self.store.connection.execute(
@@ -350,7 +373,7 @@ class EventsRepository:
             "ORDER BY event_id DESC LIMIT ?",
             (actor_id, max(1, min(int(limit), 20))),
         ).fetchall()
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"]} for row in rows]
 
     def recent_world_change_events(self, *, limit: int = 8) -> list[dict[str, Any]]:
         """Return durable world proposal results for the God view."""
@@ -361,7 +384,7 @@ class EventsRepository:
             "ORDER BY event_id DESC LIMIT ?",
             (max(1, min(int(limit), 30)),),
         ).fetchall()
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
     def recent_behavior_outcomes(self, *, limit: int = 8) -> list[dict[str, Any]]:
         rows = self.store.connection.execute(
@@ -370,7 +393,7 @@ class EventsRepository:
             "ORDER BY event_id DESC LIMIT ?",
             (max(1, min(int(limit), 30)),),
         ).fetchall()
-        return [{"event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"], **json.loads(row["data_json"])} for row in rows]
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
     def behavior_history(self, actor_id: str, minute: int, *, window: int = 1440) -> dict[str, dict]:
         """Summarize an actor's own outcomes before limiting any display samples."""

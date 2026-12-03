@@ -36,7 +36,7 @@ def _compact(value: Any) -> str:
 def _names(platform: Platform) -> dict[str, str]:
     result: dict[str, str] = {}
     for entity_type in ("agent", "location", "resource", "material", "object", "faction"):
-        for item in platform.store.entities_of_type(entity_type):
+        for item in platform.store.repositories.entities.entities_of_type(entity_type):
             result[str(item["id"])] = str(item.get("name", item["id"]))
     return result
 
@@ -108,7 +108,7 @@ def export_timeline(db_path: Path, output: Path, *, include_ticks: bool = True) 
             "# Full World Timeline",
             "",
             f"World instance: `{platform.store.repositories.metadata.get('instance_id', 'unknown')}`  ",
-            f"World time: minute 0–{platform.store.repositories.metadata.get('world_minute', 0)}  ",
+            f"World time at export: minute {platform.store.repositories.metadata.get('world_minute', 0)}  ",
             "Agent call details, prompts, internal IDs, and private reasoning are omitted. Every recorded world event is included.",
             "",
             "## Timeline",

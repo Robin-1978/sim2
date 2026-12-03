@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterator
+from itertools import islice
 from typing import Any
 
 from ..store import json_dumps
@@ -152,11 +154,11 @@ class MemoryRepository:
             configured_required = max(1.0, float(configured_required))
         except (TypeError, ValueError):
             configured_required = 1.0
-        known = {
-            str(item.get("fact_key"))
-            for item in self.list_knowledge_facts(str(agent_id), limit=1000)
-            if item.get("fact_key")
-        }
+        stage_ids = [item["id"] for item in discoveries] or [f"researched:{source_id}:stage_1"]
+        known = {row["fact_key"] for row in self.store.connection.execute(
+            "SELECT fact_key FROM knowledge_fact WHERE agent_id=? AND fact_key IN (SELECT value FROM json_each(?))",
+            (agent_id, json_dumps(stage_ids)),
+        )}
         owner = str(self.store.repositories.metadata.get("world_id", "world"))
         rows = self.store.connection.execute(
             "SELECT progress_key,current_value,required_value FROM progress_state WHERE owner_id=? AND (progress_key=? OR progress_key LIKE ?)",
@@ -249,11 +251,14 @@ class MemoryRepository:
         return result
 
     def list_knowledge_facts(self, agent_id: str, *, limit: int = 8) -> list[dict[str, Any]]:
+        return list(islice(self.iter_knowledge_facts(agent_id), max(1, min(int(limit), 1000))))
+
+    def iter_knowledge_facts(self, agent_id: str) -> Iterator[dict[str, Any]]:
         rows = self.store.connection.execute(
-            "SELECT id,fact_key,data_json FROM knowledge_fact WHERE agent_id=? ORDER BY id DESC LIMIT ?",
-            (agent_id, max(1, min(int(limit), 1000))),
-        ).fetchall()
-        return [{"id": row["id"], "fact_key": row["fact_key"], **json.loads(row["data_json"])} for row in rows]
+            "SELECT id,fact_key,data_json FROM knowledge_fact WHERE agent_id=? ORDER BY id DESC", (agent_id,),
+        )
+        for row in rows:
+            yield {**json.loads(row["data_json"]), "id": row["id"], "fact_key": row["fact_key"]}
 
     def get_semantic_embeddings(self, model_key: str, texts: list[str]) -> dict[str, tuple[int, bytes]]:
         """Load persisted vectors for exact content in the current instance."""
@@ -329,17 +334,19 @@ class MemoryRepository:
         return {"gap_id": str(gap_id), "status": str(status), "topic_key": str(topic_key), "question": str(question), "current_source_id": source_id, "created_minute": created, "updated_minute": minute, **payload}
 
     def list_knowledge_gaps(self, *, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        return list(islice(self.iter_knowledge_gaps(status=status), max(1, min(int(limit), 200))))
+
+    def iter_knowledge_gaps(self, *, status: str | None = None) -> Iterator[dict[str, Any]]:
         query = "SELECT gap_id,status,topic_key,question,current_source_id,created_minute,updated_minute,data_json FROM knowledge_gap"
         args: list[Any] = []
         if status:
             query += " WHERE status=?"
             args.append(str(status))
-        query += " ORDER BY updated_minute DESC,gap_id LIMIT ?"
-        args.append(max(1, min(int(limit), 200)))
-        return [
-            {"gap_id": row["gap_id"], "status": row["status"], "topic_key": row["topic_key"], "question": row["question"], "current_source_id": row["current_source_id"], "created_minute": row["created_minute"], "updated_minute": row["updated_minute"], **json.loads(row["data_json"] or "{}")}
-            for row in self.store.connection.execute(query, tuple(args)).fetchall()
-        ]
+        query += " ORDER BY updated_minute DESC,gap_id"
+        for row in self.store.connection.execute(query, args):
+            yield {**json.loads(row["data_json"] or "{}"), "gap_id": row["gap_id"], "status": row["status"],
+                   "topic_key": row["topic_key"], "question": row["question"], "current_source_id": row["current_source_id"],
+                   "created_minute": row["created_minute"], "updated_minute": row["updated_minute"]}
 
     def update_research_gap(
         self,

@@ -84,6 +84,9 @@ class AuthoringService:
             return {"status": "rejected", "errors": [f"unknown world package: {wanted}"], "packages": catalog.get("packages", [])}
         if package.get("status") == "rejected":
             return {"status": "rejected", "errors": list(package.get("errors") or ["selected package is invalid"]), "package": package}
+        return self._create_package_instance(package, instance_id, runtime_root)
+
+    def _create_package_instance(self, package: dict[str, Any], instance_id: str, runtime_root: Path | None = None) -> dict[str, Any]:
         normalized_instance = str(instance_id or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", normalized_instance):
             return {"status": "rejected", "errors": ["instance_id must contain 1-64 letters, numbers, underscores or hyphens"]}
@@ -190,10 +193,10 @@ class AuthoringService:
             return None, f"config directory does not exist: {resolved}"
         return resolved, None
 
-    def validate_package(self, package_id: str | None = None, path: str | None = None) -> dict[str, Any]:
+    def validate_package(self, package_id: str | None = None, path: str | None = None, *, trusted: bool = False) -> dict[str, Any]:
         """CLI `validate-world` equivalent for one catalog package or sandboxed path."""
 
-        target, error = self._resolve_package_path(package_id, path)
+        target, error = self._resolve_package_path(package_id, path, trusted=trusted)
         if target is None:
             return {"status": "rejected", "errors": [str(error)], "diagnostics": self.diagnostics([str(error)])}
         validation = validate_config(target)
@@ -207,10 +210,10 @@ class AuthoringService:
             "manifest": validation.get("manifest") or {},
         }
 
-    def describe_package(self, package_id: str | None = None, path: str | None = None) -> dict[str, Any]:
+    def describe_package(self, package_id: str | None = None, path: str | None = None, *, trusted: bool = False) -> dict[str, Any]:
         """CLI `describe-world` equivalent for one catalog package or sandboxed path."""
 
-        target, error = self._resolve_package_path(package_id, path)
+        target, error = self._resolve_package_path(package_id, path, trusted=trusted)
         if target is None:
             return {"status": "rejected", "errors": [str(error)], "diagnostics": self.diagnostics([str(error)])}
         try:
@@ -252,7 +255,7 @@ class AuthoringService:
         if self.authoring_root is None:
             return {"status": "rejected", "errors": ["an authoring_root is required to write a world package"]}
         name = str(output or "").strip()
-        if not name or any(part in name for part in ("/", "\\", "..")):
+        if not name or name == "." or any(part in name for part in ("/", "\\", "..")):
             return {"status": "rejected", "errors": ["output must be a plain directory name inside the authoring root"]}
         compiled = self.compile(template, source_path=source_path)
         if compiled.get("status") != "passed":
@@ -260,6 +263,8 @@ class AuthoringService:
         raw, _ = self._template(template)
         assert raw is not None
         destination = (self.authoring_root / name).resolve()
+        if destination == self.authoring_root:
+            return {"status": "rejected", "errors": ["output must be a subdirectory of the authoring root"]}
         try:
             destination.relative_to(self.authoring_root)
         except ValueError:
@@ -272,13 +277,16 @@ class AuthoringService:
         result: dict[str, Any] = {
             "status": "passed" if description.get("valid") else "rejected",
             "package": str(package),
-            "package_id": str((description.get("manifest") or {}).get("world_id") or name),
+            "package_id": str(description.get("world_id") or name),
             "description": description,
             "files": sorted(path.relative_to(package).as_posix() for path in package.rglob("*.yaml")),
         }
         wanted = str(instance_id or "").strip()
-        if wanted:
-            result.update(self.create_instance(result["package_id"], wanted))
+        if wanted and result["status"] == "passed":
+            manifest = load_yaml(package, "manifest.yaml", {})
+            result.update(self._create_package_instance({
+                "id": result["package_id"], "name": manifest.get("name") or result["package_id"], "path": str(package),
+            }, wanted))
         return result
 
     def build_from_brief(self, brief: str, *, provider_name: str | None = None, provider: Any = None) -> dict[str, Any]:
@@ -480,6 +488,10 @@ class AuthoringService:
                 }
         except (TypeError, ValueError, OSError) as exc:
             return {**compiled, "status": "rejected", "errors": [str(exc)], "diagnostics": self.diagnostics([str(exc)])}
-        return {**compiled, "package_format": "yaml-files", "files": files,
-                **({"artwork": template.get("artwork", {})} if "package_files" in template else {})}
+        exported = {**compiled, "package_format": "yaml-files", "files": files}
+        if "package_files" in template:
+            exported["artwork"] = template.get("artwork", {})
+        elif artwork := (template.get("world") or {}).get("artwork"):
+            exported["artwork"] = artwork
+        return exported
 

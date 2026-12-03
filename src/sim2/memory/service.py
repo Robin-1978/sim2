@@ -17,7 +17,7 @@ class MemoryService:
         self.store = store
         rules = store.repositories.metadata.get("rules", {}) or {}
         config = rules.get("memory_quality", {}).get("semantic_similarity", {}) if isinstance(rules, dict) else {}
-        self.similarity = similarity or ExperienceSimilarity(config, embedding_store=store)
+        self.similarity = similarity or ExperienceSimilarity(config, embedding_store=store.repositories.memory)
         ranking = config.get("ranking") if isinstance(config.get("ranking"), dict) else {}
         self.ranking = {
             "relevance": float(ranking.get("relevance", 0.62)),
@@ -178,12 +178,11 @@ class MemoryService:
             # still performed independently inside each tier.
             short = self.store.repositories.memory.list_memories(agent_id, limit=1000, tier="short_term", touch=False)
             long = self.store.repositories.memory.list_memories(agent_id, limit=1000, tier="long_term", touch=False)
-            short_limit = min(len(short), max(1, (limit + 1) // 2)) if short else 0
-            long_limit = min(len(long), max(0, limit - short_limit)) if long else 0
-            ranked = relevant(short, short_limit) if short_limit else []
-            ranked.extend(relevant(long, long_limit) if long_limit else [])
-            if len(ranked) < limit and long and short_limit < len(short):
-                ranked.extend(relevant(short, limit)[short_limit:limit - len(ranked) + short_limit])
+            short_matches = relevant(short, limit)
+            short_limit = min(len(short_matches), (limit + 1) // 2)
+            long_matches = relevant(long, limit - short_limit) if short_limit < limit else []
+            ranked = short_matches[:short_limit] + long_matches
+            ranked.extend(short_matches[short_limit:short_limit + limit - len(ranked)])
         if touch and ranked:
             # Touch only what is exposed; retrieval strengthens accessibility
             # without changing durable memory by elapsed time.

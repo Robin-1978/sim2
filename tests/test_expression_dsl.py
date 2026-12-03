@@ -165,3 +165,11 @@ def test_settlement_receipts_require_a_declared_hold():
         "success": {"result": "filled"}, "failure": {"result": "cancelled"},
     })
     assert errors == ["effects[0].data: reserved.wod does not name a reserved input"]
+
+
+def test_integer_thresholds_distinguish_adjacent_large_quantities():
+    engine = ConditionEngine()
+    world = {"balance": 1_000_000_000}
+    assert engine.evaluate("world.balance < 1000000001", agent={}, world=world)
+    assert not engine.evaluate("world.balance >= 1000000001", agent={}, world=world)
+    assert not engine.evaluate("world.balance == 1000000001", agent={}, world=world)
