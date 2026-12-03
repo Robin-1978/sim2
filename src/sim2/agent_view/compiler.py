@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..agents.reflection_policy import recent_reflection_events
+from ..memory.reflection import recent_reflection_events
 from ..actions.conditions import ConditionEngine
 from ..actions.resources import ResourceLedger
 from ..actions.targets import TargetResolver
@@ -24,7 +24,7 @@ from .behavior_view import BehaviorViewMixin
 from .character_view import CharacterViewMixin
 from .choices import ChoiceMixin
 from .decision_projection import DecisionProjectionMixin
-from .policies import default_platform_rules, role_protocol
+from ..world.agent_policies import default_platform_rules, role_protocol
 from .progress_view import ProgressViewMixin
 from .story_view import StoryViewMixin
 from .tool_registry import tools_for_role

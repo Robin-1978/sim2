@@ -15,12 +15,12 @@ from ..world.lifecycle import BUSY_STATUSES, is_inactive
 from .runtime_policy import (
     ROLE_NAMES, configured_evolution_group, configured_evolution_trigger, interaction_tools, role_policy,
 )
-from ..agent_view.policies import task_text
+from ..world.agent_policies import task_text
 from .intent_gateway import AgentIntentGateway
 from .audit import AgentAudit
 from .protocol import ProviderProtocol, readable_model_response
 from .structural_contract import StructuralContract
-from .reflection_policy import daily_reflection_evidence
+from ..memory.reflection import daily_reflection_evidence
 from .session import AgentTurn, ReactSession, TaskContext, latest_exchange_size, model_tool_result, trim_conversation_messages
 from .tool_guards import read_signature, screen_tool_call
 from .tools import AgentToolExecutor, TOOL_DEFINITIONS

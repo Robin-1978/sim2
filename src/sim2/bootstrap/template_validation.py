@@ -12,7 +12,7 @@ import math
 import re
 from typing import Any
 
-from ..agent_view.policies import PROTOCOLS, role_protocol
+from ..world.agent_policies import PROTOCOLS, role_protocol
 from ..actions.conditions import ConditionEngine
 from ..behavior.controllers import routine_error
 from ..world.action_variants import bind_action_kind, resolve_action_reference
@@ -122,7 +122,7 @@ class _TemplateChecks:
         self.check_holding_markets()
         self.check_behaviors()
         self.check_agents()
-        self.check_personal_requests()
+        self.check_resident_conversations()
         self.check_recipes()
         self.check_context_rules()
         self.check_memory_rules()
@@ -478,7 +478,7 @@ class _TemplateChecks:
                 if not isinstance(actions, list) or not actions or any(not isinstance(a, str) or a not in self.behavior_ids for a in actions):
                     self.errors.append(f"{owner} stage needs known behaviors")
 
-    def check_personal_requests(self) -> None:
+    def check_resident_conversations(self) -> None:
         conversations = self.rules.get("resident_conversations") or {}
         if not isinstance(conversations, dict):
             return
@@ -486,7 +486,10 @@ class _TemplateChecks:
         if not isinstance(profiles, dict):
             return
         for resident, profile in profiles.items():
-            if not isinstance(profile, dict) or "personal_request" not in profile:
+            if not isinstance(profile, dict):
+                continue
+            self.check_conversation_topics(resident, profile.get("topics", {}))
+            if "personal_request" not in profile:
                 continue
             spec = profile["personal_request"]
             label = f"resident_conversations.{resident}.personal_request"
@@ -511,6 +514,30 @@ class _TemplateChecks:
                 or not isinstance(row.get("reply"), str) or not row["reply"].strip() for row in outcomes
             )):
                 self.errors.append(f"{label} needs positive integer outcomes with replies")
+
+    def check_conversation_topics(self, resident: str, topics: Any) -> None:
+        if not isinstance(topics, dict):
+            self.errors.append(f"resident_conversations.{resident}.topics must be an object")
+            return
+        for key, entry in topics.items():
+            label = f"resident_conversations.{resident}.topics.{key}"
+            if not isinstance(entry, dict):
+                self.errors.append(f"{label} must be an object")
+                continue
+            phrases = entry.get("phrases", [])
+            if not isinstance(phrases, list) or any(not isinstance(p, str) or not p.strip() for p in phrases):
+                self.errors.append(f"{label}.phrases must list nonempty strings")
+            for line in entry.get("lines", []):
+                if not isinstance(line, dict) or "offer" not in line:
+                    continue
+                offer = line["offer"]
+                if not isinstance(offer, dict) or set(offer) != {"give", "want"} or any(
+                    not isinstance(bundle, dict) or not bundle or any(
+                        not isinstance(item, str) or not item.strip() or type(quantity) is not int or quantity <= 0
+                        for item, quantity in bundle.items()
+                    ) for bundle in offer.values()
+                ):
+                    self.errors.append(f"{label}.offer needs positive give and want quantities")
 
     def check_street_scene(self, value: Any) -> None:
         if not isinstance(value, dict) or not isinstance(value.get("places"), dict):

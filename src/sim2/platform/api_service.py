@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import secrets
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
@@ -176,6 +178,30 @@ class RuntimeApiService(PlatformService):
         with self.store.transaction():
             event_id = self._context.services["events"].append(event_type, actor_id, minute, payload)
         return {"status": "accepted", "event_id": event_id, "world_minute": minute}
+
+    def enter_owned_player(self, player_id: str, origin_id: str, name: str | None, *,
+                           resume_token: str, authorized: bool) -> dict[str, Any]:
+        """Claim a new browser character or prove ownership before resuming a save."""
+        metadata = self.store.repositories.metadata
+        with self.store.transaction():
+            try:
+                existing = self.store.repositories.entities.get_agent(player_id) if player_id else None
+            except KeyError:
+                existing = None
+            verified = False
+            if existing and existing.get("role") == "player":
+                digest = hashlib.sha256(resume_token.encode()).hexdigest()
+                verified = secrets.compare_digest(metadata.get(f"player_resume_hash:{player_id}", ""), digest)
+                if not verified and not authorized:
+                    raise PermissionError("请从创建角色的浏览器继续，或由存档管理者恢复角色。")
+            result = self.enter_player(player_id, origin_id, name=name)
+            if result.get("status") != "accepted":
+                return result
+            if not verified:
+                resume_token = secrets.token_urlsafe(32)
+                digest = hashlib.sha256(resume_token.encode()).hexdigest()
+                metadata.set(f"player_resume_hash:{result['player_id']}", digest)
+            return {**result, "resume_token": resume_token}
 
     def enter_player(self, player_id: str, origin_id: str, *, name: str | None = None) -> dict[str, Any]:
         """Instantiate a player or resume an existing one from the template.

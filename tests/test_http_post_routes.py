@@ -155,7 +155,7 @@ class FakeServer:
         return {"status": "ok", "world_id": "world", "instance_id": self.instance_id,
                 "config_version": "test", "session_generation": "test-server"}
 
-    def enter_player(self, body):
+    def enter_player(self, body, *, token=""):
         return {"status": "accepted", "player_id": body["player_id"], "session_token": "player-token", "resumed": False}
 
     def delete_instance(self, body):

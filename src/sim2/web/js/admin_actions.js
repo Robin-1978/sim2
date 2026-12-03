@@ -107,9 +107,12 @@ export async function enterPlayer() {
       const payload = playerId
         ? { player_id: playerId, origin_id: originId || undefined, name: name || undefined }
         : { origin_id: originId || undefined, name };
+      const ownerKey = (id) => "sim2.owner." + JSON.stringify([state.playerEntry?.instance_id, id]);
+      if (playerId) payload.resume_token = JSON.parse(localStorage.getItem(ownerKey(playerId)) || '""');
       const result = await write("/api/v1/player/enter", payload);
       if (result.status !== "accepted") throw new Error(result.message || "玩家进入失败");
       const resolvedId = result.player_id || playerId;
+      if (result.resume_token) localStorage.setItem(ownerKey(resolvedId), JSON.stringify(result.resume_token));
       state.playerId = resolvedId;
       state.playerToken = result.session_token || state.playerToken;
       state.sessionToken = state.playerToken || state.observerToken;

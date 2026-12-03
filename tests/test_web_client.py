@@ -971,7 +971,14 @@ def test_web_can_resume_an_existing_player(tmp_path: Path):
         assert created["resumed"] is False
         assert created["session_token"]
 
-        resumed = _json_request(base + "/api/v1/player/enter", {"player_id": "web_player"})
+        with pytest.raises(HTTPError) as denied:
+            _json_request(base + "/api/v1/player/enter", {"player_id": "web_player"})
+        assert denied.value.code == 403
+        recovery = {"player_id": "web_player", "resume_token": created["resume_token"]}
+        with pytest.raises(HTTPError) as foreign_origin:
+            _json_request(base + "/api/v1/player/enter", recovery, headers={"Origin": "https://other.invalid"})
+        assert foreign_origin.value.code == 403
+        resumed = _json_request(base + "/api/v1/player/enter", recovery, headers={"Origin": base})
         assert resumed["status"] == "accepted"
         assert resumed["resumed"] is True
         assert resumed["session_token"]
@@ -1288,7 +1295,7 @@ def test_task_polling_stops_on_expired_player_session_and_recovers():
     )[0]
     assert "status >= 400 && status < 500" in poll
     assert "recoverPlayerSession" in source
-    assert 'write("/api/v1/player/enter", { player_id: saved.id })' in source
+    assert 'resume_token: storageGet(ownerKey(instanceId, saved.id)' in source
     assert "handleWaitFailure" in source
 
 

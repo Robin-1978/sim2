@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..platform.runtime import Platform
-from ..agent_view.policies import default_role_policy
+from ..world.agent_policies import default_role_policy
 
 
 ROLE_NAMES = {"agent_decision", "agent_reflection", "god", "story", "world_builder"}

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from sim2.agents.intent_gateway import AgentIntentGateway
-from sim2.agents.reflection_policy import MEANINGFUL_REFLECTION_EVENTS
+from sim2.memory.reflection import MEANINGFUL_REFLECTION_EVENTS
 from sim2.agents.tool_executor import AgentToolExecutor
 from sim2.bootstrap.service import create_instance
 from sim2.platform.runtime import Platform

@@ -252,6 +252,7 @@ class SessionRequest(SessionRequestV1):
 
 
 class EnterPlayerRequestV1(WireModel):
+    resume_token: str = ""
     player_id: str = ""
     origin_id: str = ""
     name: str | None = None

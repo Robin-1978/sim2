@@ -47,8 +47,7 @@ ROLE_POLICIES = {
 
 PROTOCOLS = {
     "director": [
-        "Choose the world's next development direction from verified events. Use coverage as a tie-breaker, or choose the least-covered eligible cell when no history is available.",
-        "Use residents' goals, previous plans and actual uses to identify a playable choice. Residents and players decide how to act; story suggestions alone do not establish an outcome.",
+        "Choose a playable direction from verified events and resident goals. Break ties by least coverage.",
     ],
     "agent_decision": [
         "Choose one exact visible behavior or interaction, or wait.",

@@ -91,6 +91,10 @@ export function enterGame() {
   }
 
 
+function ownerKey(instanceId, playerId) {
+    return "sim2.owner." + JSON.stringify([instanceId, playerId]);
+}
+
 function usePlayerSession(result, fallbackId, fallbackName) {
     state.playerId = String(result.player_id || fallbackId);
     state.playerName = String(result.name || fallbackName || state.playerId);
@@ -98,6 +102,7 @@ function usePlayerSession(result, fallbackId, fallbackName) {
     if (result.session_generation) {
       state.entry = { ...state.entry, instance_id: result.instance_id, session_generation: result.session_generation };
     }
+    if (result.resume_token) storageSet(ownerKey(result.instance_id, state.playerId), result.resume_token);
     storageSet(PLAYER_KEY, {
       id: state.playerId, token: state.playerToken, name: state.playerName,
       instanceId: result.instance_id || state.entry?.instance_id,
@@ -119,7 +124,7 @@ export async function submitEntry(button, forcedPlayerId = null) {
     await withPending(button, async () => {
       try {
         const payload = resumingId
-          ? { player_id: resumingId }
+          ? { player_id: resumingId, resume_token: storageGet(ownerKey(state.entry?.instance_id, resumingId), "") }
           : { origin_id: originId, name };
         const result = await write("/api/v1/player/enter", payload);
         if (result.status !== "accepted") throw new Error(result.message || "无法进入世界");
@@ -274,7 +279,7 @@ export function recoverPlayerSession() {
         if (instanceId && entry.instance_id !== instanceId) return false;
         if (!entry.players?.some((person) => person.id === saved.id)) return false;
         if (state.playerId !== saved.id || state.playerToken !== token) return false;
-        const result = await write("/api/v1/player/enter", { player_id: saved.id });
+        const result = await write("/api/v1/player/enter", { player_id: saved.id, resume_token: storageGet(ownerKey(instanceId, saved.id), "") });
         if (result.status !== "accepted" || !result.session_token || state.playerId !== saved.id || state.playerToken !== token
             || (instanceId && result.instance_id !== instanceId)) return false;
         usePlayerSession(result, saved.id, saved.name);
@@ -842,6 +847,7 @@ export async function sendDialogue({
           toast("对方听见了。", "ok");
         }
         await Promise.allSettled([loadView(), loadFeed()]);
+        if (reply.offer_id) await loadTrades();
         const selected = nearbyParticipants().find((item) => item.id === target);
         if (selected && state.selectedCharacter?.id === target) updateCharacterSheet(selected);
         await loadDialogue(target);

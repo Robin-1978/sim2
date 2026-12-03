@@ -178,6 +178,11 @@ class _Handler(BaseHTTPRequestHandler):
         self._request_started = time.monotonic()
         parsed = urlparse(self.path)
         request_id = new_request_id()
+        origin = self.headers.get("Origin")
+        expected_origin = self.server.public_origin or f"http://{self.headers.get('Host', '')}"
+        if origin and origin.casefold() != expected_origin.casefold():
+            return self._write_json(403, {"status": "error", "code": "forbidden", "failed_check": "origin",
+                                          "message": "Cross-origin writes are disabled."}, request_id)
         try:
             body = self._read_json()
         except (json.JSONDecodeError, ValueError) as exc:
@@ -279,6 +284,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
             if self.control is not None
             else None
         )
+        self.public_origin = os.environ.get("SIM2_PUBLIC_ORIGIN", "").rstrip("/")
         self.operator_token = str(operator_token or os.environ.get("SIM2_OPERATOR_TOKEN") or secrets.token_urlsafe(32))
         self._sessions: dict[str, dict[str, str]] = {}
         self.session_generation = secrets.token_hex(12)
@@ -453,7 +459,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
             return {**entry, "instance_id": self.instance_id, "config_version": version,
                     "session_generation": self.session_generation}
 
-    def enter_player(self, body: dict[str, Any]) -> dict[str, Any]:
+    def enter_player(self, body: dict[str, Any], *, token: str = "") -> dict[str, Any]:
         with self._control_lock:
             if self.control is None:
                 raise NoActiveWorldError("no world instance is open")
@@ -466,19 +472,17 @@ class ControlHTTPServer(ThreadingHTTPServer):
                     "failed_check": "name",
                     "retryable": True,
                 }
-            result = self.control.enter_player(
-                requested_id,
-                str(body.get("origin_id") or ""),
-                name or None,
-            )
+            authorized, _ = self.authorize_session(token, "player", player_id=requested_id)
+            try:
+                result = self.control.platform.enter_owned_player(
+                    requested_id, str(body.get("origin_id") or ""), name or None,
+                    resume_token=str(body.get("resume_token") or ""), authorized=authorized,
+                )
+            except PermissionError as exc:
+                raise ApiError(403, "forbidden", str(exc), failed_check="player_owner") from exc
             if result.get("status") == "accepted":
-                player_id = str(result.get("player_id") or requested_id)
-                result = {
-                    **result,
-                    "session_token": self.issue_session("player", player_id=player_id),
-                    "instance_id": self.instance_id,
-                    "session_generation": self.session_generation,
-                }
+                result = {**result, "session_token": self.issue_session("player", player_id=result["player_id"]),
+                          "instance_id": self.instance_id, "session_generation": self.session_generation}
             return result
 
     def activate_instance(self, body: dict[str, Any]) -> dict[str, Any]:

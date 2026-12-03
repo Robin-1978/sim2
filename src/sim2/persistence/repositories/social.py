@@ -97,6 +97,16 @@ class SocialRepository:
             (status, int(world_minute), json_dumps(result), offer_id),
         )
 
+    def open_offer_for_terms(self, sender: str, recipient: str, give: dict, want: dict) -> str | None:
+        rows = self.store.connection.execute(
+            "SELECT offer_id, give_json, want_json FROM trade_offer WHERE offerer_id=? AND recipient_id=? AND status='open'",
+            (sender, recipient),
+        )
+        for row in rows:
+            if json.loads(row["give_json"]) == give and json.loads(row["want_json"]) == want:
+                return row["offer_id"]
+        return None
+
     def list_trade_offers(self, agent_id: str, *, include_closed: bool = False, limit: int = 20) -> list[dict[str, Any]]:
         query = "SELECT offer_id FROM trade_offer WHERE (offerer_id=? OR recipient_id=?)"
         params: list[Any] = [agent_id, agent_id]

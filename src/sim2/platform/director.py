@@ -15,7 +15,7 @@ import hashlib
 import json
 from typing import Any
 
-from ..agent_view.policies import role_protocol
+from ..world.agent_policies import role_protocol
 from ..actions.pacing import generated_action_pacing
 from ..evolution.config import role_enabled
 from ..evolution.observation import observation_receipts

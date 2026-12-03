@@ -260,6 +260,8 @@ agents:
     controller: bt
     ultimate_goal: 把承诺的货交清，还能留点力气回家。
     initial_bt_ids:
+    - harvest_grain
+    - chop_fuel
     - drink_shed_tea
     - visit_inn_day
     - haul_wholesale_resume
@@ -570,6 +572,8 @@ agents:
     controller: bt
     ultimate_goal: 让应交货、实际验收和应付账单对得上。
     initial_bt_ids:
+    - harvest_grain
+    - chop_fuel
     - carry_kitchen_water
     - carry_grain
     - carry_clinic_water
@@ -592,6 +596,8 @@ agents:
     controller: bt
     ultimate_goal: 保护货架与晚归的人，愿作争议的证人。
     initial_bt_ids:
+    - harvest_grain
+    - chop_fuel
     - carry_ore
     - carry_court_fuel
     - carry_clinic_water
@@ -614,6 +620,8 @@ agents:
     controller: bt
     ultimate_goal: 用谷和柴换回芦岸需要的修具与药。
     initial_bt_ids:
+    - harvest_grain
+    - chop_fuel
     - carry_reed_grain
     - carry_reed_grain_resume
     - carry_reed_grain_return
@@ -636,6 +644,8 @@ agents:
     controller: bt
     ultimate_goal: 愿为准时交货的货主续签。
     initial_bt_ids:
+    - harvest_grain
+    - chop_fuel
     - carry_bay_cloth
     - carry_bay_cloth_resume
     - carry_bay_cloth_return

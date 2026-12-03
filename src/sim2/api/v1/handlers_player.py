@@ -16,7 +16,7 @@ def player_entry(ctx: RequestContext) -> dict[str, Any]:
 
 
 def enter_player(ctx: RequestContext) -> dict[str, Any]:
-    return ctx.server.enter_player(dict(ctx.body))
+    return ctx.server.enter_player(dict(ctx.body), token=ctx.token)
 
 
 def player_view(ctx: RequestContext) -> dict[str, Any]:

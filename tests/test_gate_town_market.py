@@ -571,3 +571,18 @@ def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
             receipt, = repo.events.recent_events_by_types(["town.cloth_purchased"])
             assert (receipt["units"], receipt["paid"]) == (3, 39)
         assert cash_total(town) == 20000
+
+
+def test_bay_broker_works_the_paid_cloth_order_from_her_schedule(town):
+    from scripts.audit_gate_town import audit_period
+    from sim2.simulation.runner import SimulationRunner
+
+    store = town.platform.store
+    with store.transaction():
+        town.platform._services["tick"].set_world_property("bay_cloth", 4)
+        store.repositories.metadata.set("world_minute", 480)
+    report = audit_period(SimulationRunner(town.platform, {}), 100)
+    assert report["resident_wallets"]["bay_broker_wenlu"]["receipts_by_result"]["weave_bay_cloth"] == 40
+    work = store.repositories.events.recent_events_by_types(["behavior.completed"], actor_id="bay_broker_wenlu")
+    receipt, = [event for event in work if event.get("result") == "weave_bay_cloth"]
+    assert receipt["outcome"]["delta"]["inventory"]["coin"] == {"before": 0, "after": 40}

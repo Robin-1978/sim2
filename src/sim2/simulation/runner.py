@@ -8,7 +8,7 @@ import unicodedata
 from typing import Any, Callable
 
 from ..agents.engine import AgentEngine, AgentTurn
-from ..agents.reflection_policy import daily_reflection_evidence
+from ..memory.reflection import daily_reflection_evidence
 from ..behavior.controllers import controller_mode
 from ..evolution.config import role_enabled
 from ..intents.models import BehaviorIntent

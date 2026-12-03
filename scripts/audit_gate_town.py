@@ -170,6 +170,26 @@ def growth_report(store: WorldStore, after_event_id: int, previous_plans: dict) 
     return {"director_plans": plans, "growth_receipts": [receipts[key] for key in sorted(receipts)]}
 
 
+def resident_cash_report(store: WorldStore, residents: list[dict], coin: str, after_event_id: int) -> dict:
+    """Attribute observed changes in personal wallets to their completed actions."""
+    report = {person["id"]: {"closing_cash": person.get("inventory", {}).get(coin, 0),
+                              "receipts_by_result": {}, "payments_by_result": {}} for person in residents}
+    rows = store.connection.execute(
+        """SELECT actor_id, json_extract(data_json, '$.result') AS result,
+                  json_extract(change.value, '$.after') - json_extract(change.value, '$.before') AS delta
+           FROM event_log, json_each(data_json, '$.outcome.delta.inventory') AS change
+           WHERE event_id > ? AND event_type='behavior.completed' AND change.key=?""",
+        (after_event_id, coin),
+    )
+    for row in rows:
+        if row["actor_id"] not in report or not row["delta"]:
+            continue
+        amounts = report[row["actor_id"]]["receipts_by_result" if row["delta"] > 0 else "payments_by_result"]
+        result = row["result"]
+        amounts[result] = amounts.get(result, 0) + abs(row["delta"])
+    return report
+
+
 def audit_period(runner: SimulationRunner, minutes: int) -> dict:
     platform = runner.platform
     repo = platform.store.repositories
@@ -230,6 +250,7 @@ def audit_period(runner: SimulationRunner, minutes: int) -> dict:
         "cash": cash, "low_needs": len(low_needs), "low_need_residents": low_needs, "residents": len(residents),
         "balances": {key: world.get(key) for key in BALANCES},
         "minimum_sampled_stock": minimum_stocks,
+        "resident_wallets": resident_cash_report(platform.store, residents, currency["item"], first_event_cursor),
         **samples.report(), "health_events": [dict(row) for row in health_events],
         "events_total": events, "events_delta": deltas,
         **growth, "model_calls": [dict(row) for row in llm_calls],

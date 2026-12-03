@@ -9,7 +9,7 @@ from ..agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS, validate_to
 from ..intents.models import BehaviorIntent
 from ..platform.runtime import Platform
 from .protocol import normalize_provider_intent
-from .reflection_policy import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
+from ..memory.reflection import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
 from .runtime_policy import configured_role_tools, interaction_tools, is_triggered_task
 
 if TYPE_CHECKING:

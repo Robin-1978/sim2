@@ -237,7 +237,7 @@ def test_interleaved_commissions_require_the_selected_order_receipt(town):
     with p.store.transaction():
         config = repo.metadata.get("evolution")
         settings = config.get("evolution", config)["director"]
-        spec = settings["gaps"][0]
+        spec = next(gap for gap in settings["gaps"] if gap["id"] == "thermal_trial")
         spec["observe"]["match_source"] = {"order_id": "order_id"}
         repo.metadata.set("evolution", config)
         a, b = [repo.events.append_event("town.thermal_trial_funded", KEEPER, 450, {"order_id": key}) for key in ("a", "b")]

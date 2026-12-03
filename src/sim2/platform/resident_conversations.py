@@ -16,12 +16,18 @@ def resident_conversation(rules: dict[str, Any], resident_id: str) -> dict[str, 
     return {**default, **profile, "topics": {**(default.get("topics") or {}), **(profile.get("topics") or {})}}
 
 
-def authored_reply(store: Any, conditions: Any, resident: dict[str, Any], topic: str, *, speaker_id: str | None = None) -> str:
+def conversation_line(store: Any, conditions: Any, resident: dict[str, Any], topic: str, *, speaker_id: str | None = None, message: str = "") -> dict:
     rules = store.repositories.metadata.get("rules", {}) or {}
     profile = resident_conversation(rules, str(resident["id"]))
-    entry = profile.get("topics", {}).get(topic)
+    topics = profile.get("topics", {})
+    entry = topics.get(topic)
+    if topic == "general":
+        for candidate in topics.values():
+            if any(phrase in message for phrase in candidate.get("phrases", [])):
+                entry = candidate
+                break
     if not isinstance(entry, dict):
-        return ""
+        return {}
     world = store.repositories.metadata.get("world_properties", {}) or {}
     for line in entry.get("lines") or []:
         condition = line.get("when")
@@ -43,5 +49,9 @@ def authored_reply(store: Any, conditions: Any, resident: dict[str, Any], topic:
                 payload_fields=payload_fields, limit=1,
             ):
                 continue
-        return str(line.get("text") or "")
-    return ""
+        return line
+    return {}
+
+def authored_reply(store: Any, conditions: Any, resident: dict[str, Any], topic: str, *, speaker_id: str | None = None) -> str:
+    line = conversation_line(store, conditions, resident, topic, speaker_id=speaker_id)
+    return str(line.get("text") or "")

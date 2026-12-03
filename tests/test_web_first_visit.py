@@ -34,7 +34,8 @@ def server_url(tmp_path: Path, database: Path | None = None):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}"
+            owner = f"/#owner={server.operator_token}" if database and server.player_entry().get("players") else ""
+            yield f"http://127.0.0.1:{server.server_port}{owner}"
         finally:
             server.shutdown()
             thread.join()
@@ -48,7 +49,7 @@ def test_open_player_page_refreshes_after_snapshot_restore(tmp_path, browser):
     page = browser.new_page()
     try:
         assert server.control.enter_player("hero", "courier", "回档主角")["status"] == "accepted"
-        page.goto(f"http://127.0.0.1:{server.server_port}")
+        page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
         page.get_by_role("button", name="继续 回档主角").first.click()
         page.wait_for_function("async () => (await import('/js/core.js')).state.streamConnected")
         saved = server.snapshot_create({"label": "opening"})["snapshot_id"]
@@ -1190,7 +1191,7 @@ def test_return_recap_only_shows_unread_events_in_the_selected_world(tmp_path, b
                 store.repositories.events.append_event("town.market_delivery", "hero", minute, {"summary": summary})
 
         try:
-            page.goto(url)
+            page.goto(url + "/#owner=" + server.operator_token)
             page.get_by_role("button", name="继续 青禾").first.click()
             pw.expect(page.locator("#scene-title")).to_have_text("门前广场")
             pw.expect(card).to_be_hidden()
@@ -1205,7 +1206,7 @@ def test_return_recap_only_shows_unread_events_in_the_selected_world(tmp_path, b
             pw.expect(card).to_be_hidden()
             page.goto("about:blank")
             assert server.activate_instance({"instance_id": "recap-second"})["status"] == "accepted"
-            page.goto(url)
+            page.goto(url + "/#owner=" + server.operator_token)
             page.get_by_role("button", name="继续 青禾").first.click()
             pw.expect(page.locator("#scene-title")).to_have_text("门前广场")
             pw.expect(card).to_be_hidden()

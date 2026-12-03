@@ -9,7 +9,7 @@ from ..actions.institutions import describe_institution_terms, entity_quantity
 from ..evolution.memory import remember_role
 from ..behavior.controllers import controller_mode
 from ..world.lifecycle import is_inactive
-from .resident_conversations import authored_reply
+from .resident_conversations import conversation_line
 
 _ALLOCATION_FIELDS = frozenset({"minimum_per_subject", "contribution_share", "category"})
 _LEDGER_FIELDS = frozenset({"period", "selectors"})
@@ -736,10 +736,19 @@ class SocialRuntimeMixin:
             self.store.repositories.memory.put_memory(speaker, "dialogue", {"topic": topic, "message": message, "target_id": listener, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.35, "claim_status": "observed", "source_type": "own_statement"})
             self.store.repositories.memory.put_memory(listener, "testimony", {"topic": topic, "message": message, "speaker_id": speaker, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.45, "claim_status": "reported", "source_type": "testimony", **testimony})
             reply_id = None
+            offer_id = None
             conversations = (self.store.repositories.metadata.rules().get("resident_conversations") or {}) if offline else {}
             authored = controller_mode(listener_agent) == "bt" or (offline and conversations.get("llm_offline_topics"))
             if origin == "player" and authored:
-                reply = authored_reply(self.store, self.conditions, listener_agent, topic, speaker_id=speaker)
+                line = conversation_line(self.store, self.conditions, listener_agent, topic, speaker_id=speaker, message=message)
+                reply = line.get("text")
+                if terms := line.get("offer"):
+                    offer_id = self.store.repositories.social.open_offer_for_terms(listener, speaker, terms["give"], terms["want"])
+                    if not offer_id:
+                        offer = self.create_trade_offer(listener, speaker, terms["give"], terms["want"])
+                        offer_id = offer.get("offer_id")
+                    if not offer_id:
+                        reply = None
                 if reply:
                     reply_id = self.store.repositories.social.put_dialogue_exchange(
                         listener, speaker, topic, minute,
@@ -759,6 +768,8 @@ class SocialRuntimeMixin:
             result = {"status": "accepted", "intent_id": intent_id, "dialogue_id": exchange_id, "event_id": event_id, "topic": topic}
             if reply_id is not None:
                 result["reply"] = {"status": "completed", "dialogue_id": reply_id}
+            if offer_id:
+                result["reply"]["offer_id"] = offer_id
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
 

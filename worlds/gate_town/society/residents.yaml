@@ -132,6 +132,18 @@ resident_dialogue:
       pump_sutao:
         intro: 净水泵工。把泵维护好，再攒钱向旧站学手艺。
         topics:
+          spare_water:
+            question: 能匀我一份随身的水吗？
+            phrases: [匀我一份随身的水, 匀我一份水, 借我一份水, 能卖我一份水]
+            lines:
+            - when: actor.inventory.water >= 2
+              speaker_receipt: {type: town.pump_lesson_endorsed}
+              text: 那回是你替我留住工台。我得给自己留一份，另一份收你五分。
+              offer: {give: {water: 1}, want: {coin: 5}}
+            - when: actor.inventory.water >= 2
+              text: 除了自己路上喝的，我还有一份。十分给你，成不成交你定。
+              offer: {give: {water: 1}, want: {coin: 10}}
+            - text: 我得先留够自己这班喝的，现在没有多余的水可以匀给你。
           work:
             question: 今天打算做什么？
             lines:
@@ -624,8 +636,8 @@ resident_routines:
         - book_pump_lesson
         - inspect_pump_batch
         - prepare_pump_batch
-        - pump_first_filter
         - issue_court_shift_meal
+        - pump_first_filter
         - carry_court_fuel_resume
         - carry_clinic_water_resume
         - carry_court_fuel_return
@@ -677,6 +689,8 @@ resident_routines:
         - carry_ore
         - carry_grain
         - carry_kitchen_fuel
+        - {behavior: harvest_grain, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
+        - {behavior: chop_fuel, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
         idle_minutes: 50
       miner_guyan:
         activities:
@@ -895,6 +909,8 @@ resident_routines:
         - carry_kitchen_water
         - carry_grain
         - carry_clinic_water
+        - {behavior: harvest_grain, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
+        - {behavior: chop_fuel, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
         idle_minutes: 50
       watch_shenmang:
         activities:
@@ -909,6 +925,8 @@ resident_routines:
         - carry_ore
         - carry_court_fuel
         - carry_clinic_water
+        - {behavior: harvest_grain, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
+        - {behavior: chop_fuel, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
         idle_minutes: 50
       bank_broker_qiaosui:
         activities:
@@ -925,10 +943,8 @@ resident_routines:
         - carry_reed_fuel
         - harvest_reed_grain
         - cut_reed_fuel
-        - carry_bay_cloth_resume
-        - carry_bay_cloth_return
-        - carry_bay_cloth
-        - weave_bay_cloth
+        - {behavior: harvest_grain, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
+        - {behavior: chop_fuel, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
         idle_minutes: 35
       bay_broker_wenlu:
         activities:
@@ -947,6 +963,12 @@ resident_routines:
         - ship_bay_tools
         - ship_bay_tool_single
         - forge_bay_tools
+        - carry_bay_cloth_resume
+        - carry_bay_cloth_return
+        - carry_bay_cloth
+        - weave_bay_cloth
+        - {behavior: harvest_grain, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
+        - {behavior: chop_fuel, when: actor.inventory.coin < world.meal_price + 2 * world.water_price}
         idle_minutes: 35
       default:
         activities:

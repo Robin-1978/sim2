@@ -126,7 +126,7 @@ fields, watch the readiness checks, then publish and open a new instance. See
 [Context Management](docs/design/context-management.md) and
 [World Authoring Web](docs/design/world-authoring-web.md). The development
 server binds to localhost and must not be exposed publicly without additional
-deployment authentication and CORS controls.
+deployment authentication and CORS controls. Gate Town release builds, HTTPS deployment boundaries, save upgrades and player recovery are described in the [release guide](docs/operations/gate-town-release.md).
 
 ## Worlds and extension
 

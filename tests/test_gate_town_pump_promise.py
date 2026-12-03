@@ -115,6 +115,19 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         }
         if path in {"endorse", "leave"}:
             stage_inn_actor(reopened, PUMP, "water_court", {"water": 2})
+            question = "能匀我一份随身的水吗？"
+            reply = reopened.dialogue(PLAYER, PUMP, "general", question)["reply"]
+            assert reply["status"] == "completed"
+            repeated = reopened.dialogue(PLAYER, PUMP, "general", question)["reply"]
+            assert repeated["offer_id"] == reply["offer_id"]
+            offer, = reopened.trade_offers(PLAYER)
+            assert offer["offer_id"] == reply["offer_id"]
+            assert offer["want"] == {"coin": 5 if path == "endorse" else 10}
+            assert platform.accept_trade_offer(PLAYER, offer["offer_id"])["status"] == "accepted"
+            assert repo.entities.get_agent(PUMP)["inventory"]["water"] == 1
+            assert "offer_id" not in reopened.dialogue(PLAYER, PUMP, "general", question)["reply"]
+            assert cash_total(reopened) == 20000
+            stage_inn_actor(reopened, PUMP, "water_court", {"water": 2})
             request = platform.submit_dialogue(PLAYER, PUMP, "旧站工台", "能匀我一份随身的水吗？")
             assert request["status"] == "accepted"
 
