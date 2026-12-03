@@ -118,3 +118,15 @@ def test_world_template_rejects_misspelled_role_and_scalar_protocol():
     errors = validate_world_template(template)["errors"]
     assert "unknown agent_prompt.protocol role: dicector" in errors
     assert "agent_prompt.protocol.director must be a list of nonempty instructions" in errors
+
+
+def test_authored_conversation_validates_matching_and_trade_terms():
+    from sim2.bootstrap.service import validate_world_template, world_package_template
+
+    template = world_package_template(Path(__file__).parents[1] / "worlds" / "gate_town", include_artwork=False)
+    topics = template["rules"]["resident_conversations"]["residents"]["pump_sutao"]["topics"]
+    topics["spare_water"]["phrases"] = [""]
+    topics["spare_water"]["lines"][0]["offer"]["want"]["coin"] = -5
+    errors = validate_world_template(template)["errors"]
+    assert any("spare_water.phrases" in error for error in errors)
+    assert any("spare_water.offer" in error for error in errors)

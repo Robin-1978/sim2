@@ -159,6 +159,7 @@ evolution:
     gaps:
     - id: pump_cart_priority
       label: 北棚的修车托款占了苏陶原想用的班次，观察车轴交工后她能否赴约
+      observation_choice: 可以留在旧站等唐真交车后看苏陶上课，也可以先去办自己的事，之后到水庭问她验水的结果。
       events: [town.pump_lesson_deferred]
       when: world.pump_lesson_stage != 5
       targets: [social]

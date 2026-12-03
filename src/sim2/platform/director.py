@@ -297,7 +297,7 @@ class DirectorRuntimeMixin:
                 "gap_id": spec["id"], "label": spec["label"], "targets": cells,
                 "count": len(witnesses), "events": list(witnesses.values()),
                 "evidence_cursor": newest,
-                **({"observe": spec["observe"]} if "observe" in spec else {}),
+                **{key: spec[key] for key in ("observe", "observation_choice") if key in spec},
             })
         return gaps
 
@@ -449,10 +449,11 @@ class DirectorRuntimeMixin:
             for gap in gaps:
                 events = [{key: event[key] for key in ("event_id", "event_type", "actor_id", "resident", "location_id", "units", "paid")
                            if key in event} for event in gap["events"]]
-                options.append({key: gap[key] for key in ("gap_id", "label", "targets", "count", "observe") if key in gap} | {"events": events})
+                options.append({key: gap[key] for key in ("gap_id", "label", "targets", "count", "observe", "observation_choice") if key in gap} | {"events": events})
             instruction += (
                 ' Select one of these open gaps. Include its "gap_id", one of its "targets", and a "source_event_id"'
                 ' from that gap. A gap with "observe" follows existing actions and closes only on its listed receipts.'
+                ' An observation_choice is the existing player choice for that gap; do not invent another action.'
                 ' Other gaps can commission a new structural capability.'
                 ' Open gaps: '
                 + json.dumps(options, ensure_ascii=False)
@@ -555,18 +556,21 @@ class DirectorRuntimeMixin:
                          "player_choice": choice.strip()[:320]}
         observe = None
         if gaps:
-            if not brief:
-                record("invalid_response")
-                return None
+            source_id = response.get("source_event_id")
             requested = response.get("gap_id")
             matches = [
                 gap for gap in gaps if (not requested or gap["gap_id"] == requested)
-                and target in gap["targets"] and any(item["event_id"] == brief["source_event_id"] for item in gap["events"])
+                and target in gap["targets"] and type(source_id) is int and any(item["event_id"] == source_id for item in gap["events"])
             ]
             if len(matches) != 1:
                 record("invalid_response")
                 return None
             gap, = matches
+            if "observation_choice" in gap:
+                brief = {"source_event_id": source_id, "objective": gap["label"], "player_choice": gap["observation_choice"]}
+            if not brief:
+                record("invalid_response")
+                return None
             brief.update(gap_id=gap["gap_id"], evidence_cursor=gap["evidence_cursor"])
             observe = gap.get("observe")
         record("response")

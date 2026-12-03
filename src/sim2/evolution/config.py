@@ -119,7 +119,7 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
     result = []
     seen = set()
     for spec in value:
-        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe"}:
+        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe", "observation_choice"}:
             raise ValueError("invalid director.gaps entry")
         key, label = spec.get("id"), spec.get("label")
         if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in seen:
@@ -147,6 +147,10 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
         if condition is not None:
             if not isinstance(condition, str) or any(not path.startswith("world.") for path in reference_paths(parse_expression(condition))):
                 raise ValueError("director gap conditions read world properties only")
+        if "observation_choice" in spec:
+            choice = spec["observation_choice"]
+            if "observe" not in spec or not isinstance(choice, str) or not 1 <= len(choice.strip()) <= 320:
+                raise ValueError("director observation_choice requires an observation and 1–320 characters")
         if "observe" in spec:
             observation = spec["observe"]
             if not isinstance(observation, dict):

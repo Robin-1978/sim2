@@ -862,42 +862,56 @@ export async function sendDialogue({
   }
 
 
+function tradeCard(offer) {
+    const incoming = offer.recipient_id === state.playerId;
+    const peerId = incoming ? offer.offerer_id : offer.recipient_id;
+    const peer = (state.view?.nearby_participants || []).find((item) => item.id === peerId);
+    const card = el("article", "trade-card");
+    card.append(el("strong", "", incoming ? `来自 ${peer?.name || peerId}` : `发给 ${peer?.name || peerId}（等待回应）`));
+    card.append(el("small", "", incoming
+      ? `你得到 ${bundleText(offer.give)} · 你付出 ${bundleText(offer.want)} · 第 ${offer.round || 1} 轮`
+      : `你付出 ${bundleText(offer.give)} · 你想要 ${bundleText(offer.want)} · 第 ${offer.round || 1} 轮`));
+    if (incoming) {
+      const actions = el("div", "trade-card-actions");
+      const accept = el("button", "button ghost", "接受");
+      accept.type = "button";
+      accept.addEventListener("click", () => answerOffer("accept", offer, accept));
+      const reject = el("button", "button ghost", "拒绝");
+      reject.type = "button";
+      reject.addEventListener("click", () => answerOffer("reject", offer, reject));
+      actions.append(accept, reject);
+      card.append(actions);
+    }
+    return card;
+}
+
+let tradeLoadSequence = 0;
+
 export async function loadTrades() {
     const root = $("trade-list");
     if (!root || !state.playerId) return;
+    const sequence = ++tradeLoadSequence;
     try {
       const response = await readPlayer("trades?include_closed=0");
-      if (!response) return;
+      if (!response || sequence !== tradeLoadSequence) return;
       const offers = (response.offers || []).filter((item) => item.status === "open").slice(0, 12);
       root.replaceChildren();
+      $("character-offers").replaceChildren();
       if (!offers.length) {
         root.append(el("p", "trade-empty", "暂无待处理的交易报价。"));
         return;
       }
       for (const offer of offers) {
-        const incoming = offer.recipient_id === state.playerId;
-        const peerId = incoming ? offer.offerer_id : offer.recipient_id;
-        const peer = (state.view?.nearby_participants || []).find((item) => item.id === peerId);
-        const card = el("article", "trade-card");
-        card.append(el("strong", "", incoming ? `来自 ${peer?.name || peerId}` : `发给 ${peer?.name || peerId}（等待回应）`));
-        card.append(el("small", "", incoming
-          ? `你得到 ${bundleText(offer.give)} · 你付出 ${bundleText(offer.want)} · 第 ${offer.round || 1} 轮`
-          : `你付出 ${bundleText(offer.give)} · 你想要 ${bundleText(offer.want)} · 第 ${offer.round || 1} 轮`));
-        if (incoming) {
-          const actions = el("div", "trade-card-actions");
-          const accept = el("button", "button ghost", "接受");
-          accept.type = "button";
-          accept.addEventListener("click", () => answerOffer("accept", offer, accept));
-          const reject = el("button", "button ghost", "拒绝");
-          reject.type = "button";
-          reject.addEventListener("click", () => answerOffer("reject", offer, reject));
-          actions.append(accept, reject);
-          card.append(actions);
+        root.append(tradeCard(offer));
+        if (offer.offerer_id === state.selectedCharacter?.id && offer.recipient_id === state.playerId) {
+          $("character-offers").append(tradeCard(offer));
         }
-        root.append(card);
       }
     } catch (error) {
-      if (state.playerId) root.replaceChildren(el("p", "trade-empty", "交易列表暂不可用。"));
+      if (state.playerId && sequence === tradeLoadSequence) {
+        root.replaceChildren(el("p", "trade-empty", "交易列表暂不可用。"));
+        $("character-offers").replaceChildren();
+      }
     }
   }
 

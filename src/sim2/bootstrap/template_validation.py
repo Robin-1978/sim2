@@ -482,6 +482,9 @@ class _TemplateChecks:
         conversations = self.rules.get("resident_conversations") or {}
         if not isinstance(conversations, dict):
             return
+        default = conversations.get("default") or {}
+        if isinstance(default, dict):
+            self.check_conversation_topics("default", default.get("topics", {}))
         profiles = conversations.get("residents") or {}
         if not isinstance(profiles, dict):
             return
@@ -527,8 +530,12 @@ class _TemplateChecks:
             phrases = entry.get("phrases", [])
             if not isinstance(phrases, list) or any(not isinstance(p, str) or not p.strip() for p in phrases):
                 self.errors.append(f"{label}.phrases must list nonempty strings")
-            for line in entry.get("lines", []):
-                if not isinstance(line, dict) or "offer" not in line:
+            lines = entry.get("lines", [])
+            if not isinstance(lines, list) or any(not isinstance(line, dict) for line in lines):
+                self.errors.append(f"{label}.lines must list reply objects")
+                continue
+            for line in lines:
+                if "offer" not in line:
                     continue
                 offer = line["offer"]
                 if not isinstance(offer, dict) or set(offer) != {"give", "want"} or any(

@@ -1,0 +1,32 @@
+# Render one server per player hostname. Each upstream serves one pre-created instance.
+server {
+    listen ${TOWN_LISTEN} ssl;
+    server_name ${TOWN_HOST};
+    ssl_certificate ${TOWN_CERT};
+    ssl_certificate_key ${TOWN_KEY};
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    auth_basic "Gate Town";
+    auth_basic_user_file ${TOWN_USERS};
+    # EventSource carries its session in the query string.
+    access_log off;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header Authorization "";
+    proxy_buffering off;
+    proxy_read_timeout 5m;
+
+    location = /admin.html { return 404; }
+    location ~ ^/api/v1/(operator|authoring|runtime|instances)/ { return 404; }
+
+    location = /api/v1/instances {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:${TOWN_PORT};
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:${TOWN_PORT};
+    }
+}

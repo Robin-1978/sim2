@@ -231,6 +231,8 @@ export function openCharacter(person) {
     updateCharacterSheet(person);
     $("character-drawer").classList.remove("hidden");
     loadDialogue(person.id);
+    $("character-offers").replaceChildren();
+    loadTrades();
     if (person.can_talk && !person.topics?.length) window.setTimeout(() => $("talk-message")?.focus(), 80);
   }
 

@@ -452,6 +452,15 @@ game client's map reuses that action instead of composing its own text.
 observer feeds. Validation rejects unknown keys, empty phrases and placeholders
 a key does not offer.
 
+For authored resident dialogue, `rules.resident_conversations.residents.<resident>.topics`
+accepts a list of `phrases` on each topic. A free-text message on the general
+channel selects the first topic with a matching phrase. The first applicable
+line can include an `offer` with positive item quantities in both `give` and
+`want`. Its `when` condition can check spare stock, and `speaker_receipt`
+can bind the terms to a prior event involving this player. The platform checks
+the offer through the normal trade service. Asking again reuses an open offer
+with matching terms. Stock changes when the recipient accepts.
+
 The web client reads optional presentation settings from `setting.ui`.
 Use `cover_art` for the entry illustration, `scene_art` to map location
 IDs to illustrations, and `entry_action` to name the button for a new
@@ -711,6 +720,11 @@ director:
   targets: [place, verb, social, rule]
   policy: llm   # optional; default is deterministic
 ```
+
+For an observation gap, `observation_choice` can describe the choice still
+available after its source event. When the Director selects the gap and its
+source, the platform uses the gap label as its objective and the configured
+choice as its player-facing text. Keep the choice within 320 characters.
 
 At each cadence the Director selects the least-covered target cell (or rotates
 when all cells are equal), records an active `season_plan` with the target,

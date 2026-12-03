@@ -30,3 +30,18 @@ sim2 serve --host 127.0.0.1 --port 8080 --runtime-root /srv/sim2/player1 --insta
 新档中追踪居民的钱包、实际领薪工序、买不起食水的时段，以及货物是否被使用。闻鹭在诊所需要布时能送货领薪，石湾缺布后能织布再收工钱。缺少一餐两水预算的五名居民可在本职无可做工作时接有预算、耗原料的采收或采薪工作。水庭工人缺工作餐时先领饭，再开工。
 
 苏陶在玩家面对面问及余水时，根据随身余量和玩家本人留下的旧约回执答复。她保留自用的一份。报价出现在交易列表，玩家接受后才交换货物和钱。面向真人的首次十分钟与隔日回访沿用《苏陶的旧约》的观察口径。
+
+### Nginx 单玩家入口
+
+仓库的 `deploy/gate-town.nginx.conf.template` 为每个玩家域名生成一个独立的 HTTPS 虚拟主机。先在内网创建实例，备好该域名的证书、私钥和专属密码文件；使用 `htpasswd -cB /etc/nginx/town-player1.users player1` 交互设置首个账号。将下列命令的变量换成实际部署值，在 Nginx 的配置目录渲染并检验配置，再按现网流程加载。
+
+```bash
+export TOWN_HOST=town.example.org TOWN_LISTEN=443 TOWN_PORT=8080
+export TOWN_CERT=/etc/nginx/tls/town.crt TOWN_KEY=/etc/nginx/tls/town.key
+export TOWN_USERS=/etc/nginx/town-player1.users
+envsubst '${TOWN_HOST} ${TOWN_LISTEN} ${TOWN_PORT} ${TOWN_CERT} ${TOWN_KEY} ${TOWN_USERS}' \
+  < deploy/gate-town.nginx.conf.template > /etc/nginx/conf.d/town-player1.conf
+nginx -t
+```
+
+给后端进程设置 `SIM2_PUBLIC_ORIGIN=https://town.example.org`。玩家使用 TLS 和自己的网关账号登录，游戏会话通过单独的请求头传递。网关在转发前去掉入口密码，事件流关闭代理缓冲。创建实例、切换实例、编辑世界、运行时控制及管理页面通过内网管理通道访问。每位玩家须分配独立的密码文件及后端端口。[Nginx 代理模块](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) · [Nginx HTTP 身份验证](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html)

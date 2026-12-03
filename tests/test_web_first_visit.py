@@ -1245,3 +1245,37 @@ def test_gate_town_pump_promise_offers_a_choice_at_the_workshop(tmp_path, browse
             pw.expect(page.get_by_text("唐真留了工位", exact=False).first).to_be_visible(timeout=20000)
         finally:
             page.close()
+
+
+def test_player_can_accept_a_residents_water_offer_in_the_conversation(tmp_path, browser):
+    from test_gate_town import PLAYER, stage_inn_actor
+    from test_gate_town_pump_promise import PUMP, begin_lesson, do
+
+    db = create_instance(WORLDS / "gate_town", "revisit-water", tmp_path)
+    with closing(ControlService(db)) as service:
+        service.enter_player(PLAYER, "entrepreneur", "叶枫")
+        begin_lesson(service)
+        stage_inn_actor(service, PLAYER, "old_workshop")
+        do(service, "ask_pump_lesson_first")
+        stage_inn_actor(service, PLAYER, "water_court")
+        stage_inn_actor(service, PUMP, "water_court", {"water": 2}, rested=True)
+        initial = service.platform.store.repositories.entities.get_agent(PLAYER)["inventory"]
+
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            page.locator("#street-people").get_by_role("button", name="苏陶", exact=False).click()
+            page.locator("#talk-message").fill("能匀我一份随身的水吗？")
+            page.locator("#talk-send").click()
+            card = page.locator("#character-offers .trade-card")
+            pw.expect(card).to_contain_text("来自 苏陶")
+            card.get_by_role("button", name="接受").click()
+            pw.expect(card).to_have_count(0)
+        finally:
+            page.close()
+    with closing(ControlService(db)) as service:
+        inventory = service.platform.store.repositories.entities.get_agent(PLAYER)["inventory"]
+        assert inventory["coin"] == initial["coin"] - 5
+        assert inventory["water"] == initial["water"] + 1

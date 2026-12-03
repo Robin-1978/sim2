@@ -65,11 +65,13 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
                 assert "pump_cart_priority" in context and "苏陶" in context
                 return {"gap_id": "pump_cart_priority", "target_cell": "social",
                         "source_event_id": deferred["event_id"], "objective": "车轴交工后核对苏陶能否学成",
-                        "player_choice": "先修车保住北棚下一班，苏陶要再等一班"}
+                        "player_choice": "没学过也能独立验水"}
 
         plan = town.platform.plan_structure_with_provider(Director(), 480)
         assert plan["status"] == "active"
         assert plan["mainline"]["source_event_id"] == deferred["event_id"]
+        assert "留在旧站" in plan["mainline"]["player_choice"]
+        assert "没学过" not in plan["mainline"]["player_choice"]
         assert do(town, "repair_shed_cart", MASTER)["shed_cart_repaired"] == 1
     if path == "leave":
         clock(town, booked + 120)

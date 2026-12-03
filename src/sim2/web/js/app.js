@@ -169,6 +169,8 @@ export function wireUi() {
       state.selectedCharacter = person;
       updateCharacterSheet(person);
       loadDialogue(person.id);
+      $("character-offers").replaceChildren();
+      loadTrades();
     });
     $("character-close").addEventListener("click", closeCharacter);
     for (const scrim of document.querySelectorAll("[data-close-character]")) scrim.addEventListener("click", closeCharacter);
