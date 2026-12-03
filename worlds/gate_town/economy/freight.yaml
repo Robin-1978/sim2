@@ -279,7 +279,7 @@ freight:
           result: haul_small_load
           minutes: 5
           requires: [actor.state.location_id == "north_shed", 'actor.state.profession in ["broker", "carrier"]', world.haul_managed == 1, world.freight_slots
-              == 1, actor.inventory.small_ore_parcel == 0, world.holding_freight_cash >= 115, world.bay_cash >= 230, world.bay_ore <= 22, world.shed_ore >= 2, (world.holding_freight_cash < 445 or world.bay_cash < 620 or world.bay_ore > 16 or world.shed_ore < 8), actor.state.stamina >= 34]
+              == 1, actor.inventory.small_ore_parcel == 0, world.holding_freight_cash >= 115, world.bay_cash >= 230, world.bay_ore <= 22, world.shed_ore >= 2, (world.holding_freight_cash < 445 or world.bay_cash < 620 or world.bay_ore > 16 or world.shed_ore < 8), (actor.state.stamina >= 34 or (world.shed_cart_repaired == 1 and actor.state.stamina >= 30))]
           reserve: {freight_slots: 1, holding_freight_cash: 115, shed_ore: 2, bay_cash: 130}
           effects:
           - {type: world_resource_delta, resource_id: haul_small_buyer, delta: 130}
@@ -289,7 +289,7 @@ freight:
           - type: public_event
             event: town.small_freight_dispatched
             summary: 石湾锁两份矿的货款，北棚小车已装货。
-            data: {units: 2, order_id: world.haul_small_order, held: 130, location_id: north_shed}
+            data: {units: 2, order_id: world.haul_small_order, held: 130, location_id: north_shed, cart_repaired: world.shed_cart_repaired}
           interrupt_if: world.bay_ore > 22
       haul_small_resume:
         label: 送完已经装好的小车

@@ -1,0 +1,403 @@
+development:
+  tables:
+  - extends: travel_intents
+    rows:
+      brew_inn_public_tea:
+        label: 梁照在门边备街坊茶
+        action: work_shift
+        at: south_inn
+        goals: [work]
+        terms:
+          description: 用一束柴烧一份茶
+          result: brew_inn_public_tea
+          minutes: 12
+          requires: [actor.id == 'innkeeper', actor.state.location_id == 'south_inn', context.world_minute >= 1440,
+            "context.day_phase in ['dawn', 'workday']", world.inn_public_urn == 0, world.inn_public_tea == 0,
+            world.inn_water >= 1, world.inn_tea_fuel >= 1]
+          reserve: {inn_water: 1, inn_tea_fuel: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: inn_public_tea, delta: 1}
+          - type: public_event
+            event: town.tea_brewed
+            summary: 梁照用一束柴在驿舍门边备了一份茶。
+            data: {location_id: south_inn, units: 1, water: 1, fuel: 1, service: public_tea}
+      brew_inn_public_urn:
+        label: 梁照用新茶桶备两份街坊茶
+        action: work_shift
+        at: south_inn
+        goals: [work]
+        terms:
+          description: 用保温桶和一束柴烧两份茶
+          result: brew_inn_public_urn
+          minutes: 12
+          requires: [actor.id == 'innkeeper', actor.state.location_id == 'south_inn', "context.day_phase in ['dawn', 'workday']",
+            world.inn_public_urn == 1, world.inn_public_tea == 0, world.inn_water >= 2, world.inn_tea_fuel >= 1]
+          reserve: {inn_water: 2, inn_tea_fuel: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: inn_public_tea, delta: 2}
+          - {type: world_property_delta, property: inn_public_urn_batches, delta: 1}
+          - type: public_event
+            event: town.tea_brewed
+            summary: 梁照用新茶桶和一束柴备了两份茶。
+            data: {location_id: south_inn, units: 2, water: 2, fuel: 1, service: public_urn}
+      buy_inn_public_tea:
+        label: 到驿舍门边喝街坊茶 · 40 分
+        action: use_service
+        at: south_inn
+        goals: [recovery]
+        terms:
+          description: 在门边喝一份热茶
+          result: buy_inn_public_tea
+          minutes: 7
+          requires: [actor.id != 'innkeeper', actor.state.location_id == 'south_inn', "context.day_phase in ['dawn', 'workday']",
+            world.inn_public_tea >= 1, actor.inventory.coin >= 40,
+            "actor.role == 'player' or actor.need.hydration < 86 or actor.state.stamina < 85"]
+          reserve: {coin: 40, inn_public_tea: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: inn_cash, delta: 40}
+          - {type: world_property_delta, property: inn_public_tea_sales, delta: 1}
+          - {type: need_delta, need: hydration, delta: 35}
+          - {type: attribute_delta, attribute: stamina, delta: 20}
+          - type: public_event
+            event: town.public_tea_sale
+            summary: 顾客喝了一份街坊茶，梁照实收四十分。
+            data: {location_id: south_inn, paid: 40, units: 1}
+      stock_inn_tea_water:
+        label: 梁照向水庭采购街坊茶用水
+        action: procure_stock
+        at: south_inn
+        goals: [work]
+        terms:
+          description: 向水庭买四份净水入驿舍柜
+          result: stock_inn_tea_water
+          minutes: 12
+          requires: [actor.id == 'innkeeper', actor.state.location_id == 'south_inn', context.world_minute >= 1440,
+            "context.day_phase in ['dawn', 'workday']", world.inn_water < 2, world.inn_cash >= 220, world.water_stock >= 17]
+          reserve: {inn_cash: 20, water_stock: 4}
+          effects:
+          - {type: world_resource_delta, resource_id: coop_cash, delta: 20}
+          - {type: world_resource_delta, resource_id: inn_water, delta: 4}
+      stock_inn_tea_fuel:
+        label: 梁照向水庭采购街坊茶用柴
+        action: procure_stock
+        at: south_inn
+        goals: [work]
+        terms:
+          description: 向水庭买两束柴入驿舍茶炉
+          result: stock_inn_tea_fuel
+          minutes: 12
+          requires: [actor.id == 'innkeeper', actor.state.location_id == 'south_inn', context.world_minute >= 1440,
+            "context.day_phase in ['dawn', 'workday']", world.inn_tea_fuel == 0, world.inn_cash >= 240, world.court_fuel >= 6]
+          reserve: {inn_cash: 40, court_fuel: 2}
+          effects:
+          - {type: world_resource_delta, resource_id: coop_cash, delta: 40}
+          - {type: world_resource_delta, resource_id: inn_tea_fuel, delta: 2}
+      fund_thermal_trial:
+        label: 梁照付三十五分请旧站试烧
+        action: manage_contract
+        at: south_inn
+        goals: [trade, learning]
+        terms:
+          description: 将试烧费存入旧站委托
+          result: fund_thermal_trial
+          minutes: 3
+          requires: [actor.id == 'innkeeper', actor.state.location_id == 'south_inn', world.inn_public_tea_sales >= 2,
+            world.thermal_trial_escrow == 0, world.thermal_master == '', world.inn_cash >= 335]
+          reserve: {inn_cash: 35, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: thermal_trial_escrow, delta: 35}
+          - type: public_event
+            event: town.thermal_trial_funded
+            summary: 梁照看过两笔茶钱，拿三十五分委托旧站试烧，等工匠排班。
+            data: {location_id: south_inn, paid: 35, target_id: workshop_master}
+      sponsor_thermal_trial:
+        label: 出三十五分请唐真试烧保温桶
+        action: manage_contract
+        at: old_workshop
+        goals: [learning]
+        terms:
+          description: 把试烧费托管在旧站
+          result: sponsor_thermal_trial
+          minutes: 3
+          requires: [actor.role == 'player', actor.state.location_id == 'old_workshop', world.thermal_trial_escrow == 0,
+            world.thermal_master == '', actor.inventory.coin >= 35]
+          reserve: {coin: 35, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: thermal_trial_escrow, delta: 35}
+          - type: public_event
+            event: town.thermal_trial_funded
+            summary: 有人自掏三十五分支持试烧，唐真可按工位安排实验。
+            data: {location_id: old_workshop, paid: 35, target_id: workshop_master}
+      supply_thermal_fuel:
+        label: 给旧站的试烧添一束柴
+        action: transfer_stock
+        at: old_workshop
+        goals: [learning]
+        terms:
+          description: 把随身的一束柴交给旧站
+          result: supply_thermal_fuel
+          minutes: 3
+          requires: [actor.role == 'player', actor.state.location_id == 'old_workshop', world.thermal_trial_escrow == 35,
+            world.workshop_fuel < 2, actor.inventory.fuel >= 1]
+          reserve: {fuel: 1}
+          effects:
+          - {type: resource_transfer, resource_id: workshop_fuel, source_item: fuel, quantity: reserved}
+      run_thermal_trial:
+        label: 唐真接下驿舍试烧
+        action: research
+        kind: run_thermal_trial
+        params: {source_id: thermal_urn_trials}
+        at: old_workshop
+        goals: [learning]
+        inherit: false
+        details:
+          entry_conditions: [actor.alive, actor.id == 'workshop_master', world.thermal_master == '',
+            world.thermal_trial_escrow == 35, world.workshop_fuel >= 1, world.thermal_cart_escrow == 0]
+        terms:
+          description: 在旧站用一束柴实测夹层保温
+          result: research_completed
+          minutes: 18
+          requires: [actor.id == 'workshop_master', actor.state.location_id == 'old_workshop', world.thermal_master == '',
+            world.thermal_trial_escrow == 35, world.workshop_fuel >= 1, world.thermal_cart_escrow == 0, research.new_fact_available]
+          reserve: {thermal_trial_escrow: 35, workshop_fuel: 1, thermal_bench: 1}
+          parameters: {source_id: string}
+          success_condition: research.new_fact_found
+          progress: {key: 'research:{source_id}', scope: world, amount: 1, wake: [story]}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 35}
+          - {type: world_property_set, property: thermal_master, value: actor.id}
+          - type: public_event
+            event: town.thermal_knowledge
+            summary: 唐真实测了茶桶夹层，旧站结清试烧费。掌握工艺的人已经可以接单。
+            data: {location_id: old_workshop, paid: 35, fuel: 1}
+      order_urn_inn:
+        label: 梁照订一只保温茶桶
+        action: manage_contract
+        at: south_inn
+        goals: [trade]
+        terms:
+          description: 驿舍实锁两百分，订旧站一只保温茶桶
+          result: order_urn_inn
+          minutes: 4
+          requires: [actor.id == 'innkeeper', actor.state.location_id == 'south_inn', world.thermal_master != '',
+            world.inn_public_urn == 0, world.inn_public_tea_sales >= 2, world.thermal_order == 0, world.inn_cash >= 500]
+          reserve: {inn_cash: 200, thermal_order_slot: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_order_escrow, delta: 200}
+          - {type: world_property_set, property: thermal_order, value: 1}
+          - type: public_event
+            event: town.thermal_ordered
+            summary: 驿舍托管两百分，等旧站交出实际茶桶。
+            data: {location_id: south_inn, paid: 200, buyer_id: innkeeper, target_id: workshop_master}
+      order_urn_kitchen:
+        label: 荀莲按驿舍用桶的回执下单
+        action: manage_contract
+        at: river_kitchen
+        goals: [trade]
+        terms:
+          description: 炊坊实锁二百三十分，订旧站一只保温茶桶
+          result: order_urn_kitchen
+          minutes: 4
+          requires: [actor.can_kitchen_cook, actor.state.location_id == 'river_kitchen', world.thermal_master != '',
+            world.inn_public_urn_batches >= 2, world.kitchen_urn_installed == 0, world.thermal_order == 0, world.kitchen_cash >= 465,
+            world.thermal_training == 0 or world.thermal_training == 3]
+          reserve: {kitchen_cash: 230, thermal_order_slot: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_order_escrow, delta: 230}
+          - {type: world_property_set, property: thermal_order, value: 2}
+          - type: public_event
+            event: town.thermal_ordered
+            summary: 荀莲看过驿舍用桶卖茶的收据，给炊坊也订了一只。
+            data: {location_id: river_kitchen, paid: 230, buyer_id: actor.id, target_id: workshop_master}
+      craft_thermal_order:
+        label: 给已付款的买家制一只茶桶
+        action: craft_goods
+        at: old_workshop
+        goals: [work]
+        terms:
+          description: 按托管单耗一块板、一卷布和一件修具
+          result: craft_thermal_order
+          minutes: 24
+          requires: [actor.state.location_id == 'old_workshop', world.thermal_order > 0, world.thermal_maker == '',
+            world.thermal_order_escrow > 0, world.workshop_boards >= 1, world.workshop_urn_cloth >= 1, world.workshop_tools >= 1,
+            "(actor.id == world.thermal_master and world.thermal_cart_escrow == 0 and (world.thermal_order == 1 or world.thermal_training == 0)) or (actor.id == world.thermal_apprentice and world.thermal_order == 2)"]
+          reserve: {workshop_boards: 1, workshop_urn_cloth: 1, workshop_tools: 1, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: inventory_add, item: thermal_urn, quantity: 1}
+          - {type: world_property_set, property: thermal_maker, value: actor.id}
+          - type: public_event
+            event: town.thermal_order_crafted
+            summary: 工匠已做出托管单上的茶桶，运到买家后才能结账。
+            data: {location_id: old_workshop, units: 1, order: world.thermal_order}
+      deliver_thermal_inn:
+        label: 把订好的茶桶交给驿舍
+        action: settle_order
+        at: south_inn
+        goals: [trade]
+        terms:
+          description: 驿舍安桶，托管款转入旧站
+          result: deliver_thermal_inn
+          minutes: 5
+          requires: [actor.state.location_id == 'south_inn', world.thermal_order == 1, actor.id == world.thermal_maker,
+            actor.inventory.thermal_urn >= 1, world.thermal_order_escrow == 200, world.inn_public_urn == 0]
+          reserve: {thermal_urn: 1, thermal_order_escrow: 200}
+          effects:
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 200}
+          - {type: world_resource_delta, resource_id: thermal_order_slot, delta: 1}
+          - {type: world_property_set, property: thermal_order, value: 0}
+          - {type: world_property_set, property: thermal_maker, value: ''}
+          - {type: world_property_set, property: inn_public_urn, value: 1}
+          - type: public_event
+            event: town.urn_adopted
+            summary: 梁照在门边安好旧站送来的茶桶，实结两百分。
+            data: {location_id: south_inn, paid: 200, buyer_id: innkeeper, units: 1}
+      deliver_thermal_kitchen:
+        label: 把订好的茶桶交给炊坊
+        action: settle_order
+        at: river_kitchen
+        goals: [trade]
+        terms:
+          description: 炊坊安桶，工匠从本单结工钱
+          result: deliver_thermal_kitchen
+          minutes: 5
+          requires: [actor.state.location_id == 'river_kitchen', world.thermal_order == 2, actor.id == world.thermal_maker,
+            actor.inventory.thermal_urn >= 1, world.thermal_order_escrow == 230, world.kitchen_urn_installed == 0]
+          reserve: {thermal_urn: 1, thermal_order_escrow: 230}
+          effects:
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 195}
+          - {type: inventory_add, item: coin, quantity: 35}
+          - {type: world_resource_delta, resource_id: thermal_order_slot, delta: 1}
+          - {type: world_property_set, property: thermal_order, value: 0}
+          - {type: world_property_set, property: thermal_maker, value: ''}
+          - {type: world_property_set, property: kitchen_urn_installed, value: 1}
+          - type: public_event
+            event: town.urn_adopted
+            summary: 炊坊安好这只茶桶，结清二百三十分，其中三十五分是交工者的工钱。
+            data: {location_id: river_kitchen, paid: 230, buyer_id: cook_xunlian, units: 1, wage: 35}
+      fund_cart_repair:
+        label: 给北棚小车垫七十分修理费
+        action: manage_contract
+        at: north_shed
+        goals: [trade]
+        terms:
+          description: 为北棚小车托管七十分修理费
+          result: fund_cart_repair
+          minutes: 3
+          requires: [actor.role == 'player', actor.state.location_id == 'north_shed', world.thermal_cart_escrow == 0,
+            world.shed_cart_repaired == 0, actor.inventory.coin >= 70, world.workshop_boards >= 1, world.workshop_ore >= 1]
+          reserve: {coin: 70, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: thermal_cart_escrow, delta: 70}
+          - type: public_event
+            event: town.cart_repair_funded
+            summary: 北棚收到七十分修车托款，唐真会先排车轴，再接新的试烧和制桶。
+            data: {location_id: north_shed, paid: 70, target_id: workshop_master}
+      repair_shed_cart:
+        label: 唐真修好北棚小车的车轴
+        action: craft_goods
+        at: old_workshop
+        goals: [work]
+        terms:
+          description: 修换已锁工钱的小车车轴
+          result: repair_shed_cart
+          minutes: 70
+          requires: [actor.id == 'workshop_master', actor.state.location_id == 'old_workshop', world.thermal_cart_escrow == 70,
+            world.shed_cart_repaired == 0, world.workshop_boards >= 1, world.workshop_ore >= 1]
+          reserve: {thermal_cart_escrow: 70, workshop_boards: 1, workshop_ore: 1, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 70}
+          - {type: world_property_set, property: shed_cart_repaired, value: 1}
+          - type: public_event
+            event: town.cart_repaired
+            summary: 唐真换好了小车车轴，北棚可用更省力的车装两份矿。
+            data: {location_id: old_workshop, paid: 70, board: 1, ore: 1}
+      fund_urn_apprentice:
+        label: 出七十五分请唐真带宋桥制桶
+        action: manage_contract
+        at: old_workshop
+        goals: [learning]
+        terms:
+          description: 托管一班教工和练手的工钱
+          result: fund_urn_apprentice
+          minutes: 3
+          requires: [actor.role == 'player', actor.state.location_id == 'old_workshop', world.thermal_master != '',
+            world.thermal_training == 0, world.kitchen_urn_installed == 0, "world.thermal_order != 2 or world.thermal_maker == ''",
+            actor.inventory.coin >= 75, world.workshop_boards >= 1]
+          reserve: {coin: 75, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: thermal_training_escrow, delta: 75}
+          - {type: world_property_set, property: thermal_training, value: 1}
+          - type: public_event
+            event: town.thermal_training_funded
+            summary: 有人为旧站托管了七十五分学徒工钱，等唐真和宋桥各自排出一班。
+            data: {location_id: old_workshop, paid: 75, target_id: workshop_master}
+      fund_urn_apprentice_shop:
+        label: 唐真拿旧站的收入聘宋桥练手
+        action: manage_contract
+        at: old_workshop
+        goals: [learning]
+        terms:
+          description: 旧站从自己的账户锁定教工和练手费用
+          result: fund_urn_apprentice_shop
+          minutes: 3
+          requires: [actor.id == world.thermal_master, actor.state.location_id == 'old_workshop', world.thermal_order == 2,
+            world.thermal_maker == '', world.thermal_training == 0, world.workshop_cash >= 1600,
+            world.workshop_boards >= 2, world.thermal_cart_escrow == 0]
+          reserve: {workshop_cash: 75, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_resource_delta, resource_id: thermal_training_escrow, delta: 75}
+          - {type: world_property_set, property: thermal_training, value: 1}
+          - type: public_event
+            event: town.thermal_training_funded
+            summary: 旧站两家订单接连到手。唐真用店账付七十五分，请宋桥学着接下一单。
+            data: {location_id: old_workshop, paid: 75, target_id: workshop_master}
+      demonstrate_urn:
+        label: 唐真示范茶桶夹层与验货
+        action: craft_goods
+        at: old_workshop
+        goals: [learning]
+        terms:
+          description: 唐真备好教学样板，等宋桥亲手试做
+          result: demonstrate_urn
+          minutes: 24
+          requires: [actor.id == world.thermal_master, actor.state.location_id == 'old_workshop', world.thermal_training == 1,
+            world.thermal_training_escrow == 75, world.workshop_boards >= 1, world.thermal_cart_escrow == 0]
+          reserve: {thermal_training_escrow: 35, workshop_boards: 1, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: inventory_add, item: coin, quantity: 35}
+          - {type: world_property_set, property: thermal_training, value: 2}
+          - type: public_event
+            event: town.thermal_demonstrated
+            summary: 唐真完成示范并领到教师工钱。宋桥还须自己试做并验过接缝。
+            data: {location_id: old_workshop, paid: 35}
+      practice_urn:
+        label: 宋桥照样板练手并验收接缝
+        action: craft_goods
+        at: old_workshop
+        goals: [learning]
+        terms:
+          description: 完成旧站练手，取得独立交工资格
+          result: practice_urn
+          minutes: 28
+          requires: [actor.id == 'carpenter_songqiao', actor.state.location_id == 'old_workshop', world.thermal_training == 2,
+            world.thermal_training_escrow == 40, actor.state.stamina >= 35]
+          reserve: {thermal_training_escrow: 40, thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: inventory_add, item: coin, quantity: 40}
+          - {type: world_property_set, property: thermal_training, value: 3}
+          - {type: world_property_set, property: thermal_apprentice, value: actor.id}
+          - {type: relationship_delta, target_id: workshop_master, relation: apprentice, delta: 0.5}
+          - type: public_event
+            event: town.thermal_apprentice_qualified
+            summary: 宋桥亲手做好接缝，领到练手工钱。下一只炊坊茶桶可以交给他独立制作。
+            data: {location_id: old_workshop, paid: 40}

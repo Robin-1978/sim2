@@ -1,4 +1,4 @@
-"""Deterministic Director layer: choose the next structural growth target.
+"""Select and follow the world's next development direction.
 
 The Director owns intent, not content.  It reads the shared growth ledger and
 writes one renewable ``season_plan`` (target cell, baseline, expiry).  Story
@@ -67,7 +67,21 @@ class DirectorRuntimeMixin:
             metric_changed = target == "verb" and plan.get("behavior_action") != config.get("behavior_action")
             growth = not metric_changed and counts.get(target, 0) > int(plan.get("baseline", 0) or 0)
             evidence = None
-            if growth and plan.get("evidence"):
+            if observe := plan.get("observe"):
+                match = dict(observe.get("match") or {})
+                actor_id = match.pop("actor_id", None)
+                receipts = store.repositories.events.recent_events_by_types(
+                    [observe["event"]], since_minute=plan["created_minute"],
+                    after_event_id=plan["event_cursor"], actor_id=actor_id, payload_fields=match,
+                    limit=observe.get("count", 1),
+                )
+                outcome_event = receipts[0]["event_id"] if len(receipts) == observe.get("count", 1) else None
+                if receipts and not plan.get("first_use_event_id"):
+                    plan["first_use_event_id"] = receipts[-1]["event_id"]
+                    metadata.set("season_plan", plan)
+                if outcome_event:
+                    plan["use_event_ids"] = [event["event_id"] for event in reversed(receipts)]
+            elif growth and plan.get("evidence"):
                 evidence = match_growth_evidence(store, plan, plan["evidence"])
                 outcome_event = evidence.outcome
             else:
@@ -101,6 +115,8 @@ class DirectorRuntimeMixin:
                     plan.update(closure_reason="world stage changed", replan_event_id=replan_event)
                 elif metric_changed:
                     plan["closure_reason"] = "growth metric changed"
+                elif observe:
+                    plan["closure_reason"] = "expected outcome was not observed"
                 elif growth:
                     plan["closure_reason"] = "registered content has no verified use"
             else:
@@ -249,12 +265,13 @@ class DirectorRuntimeMixin:
                 "gap_id": spec["id"], "label": spec["label"], "targets": cells,
                 "count": len(witnesses), "events": list(witnesses.values()),
                 "evidence_cursor": newest,
+                **({"observe": spec["observe"]} if "observe" in spec else {}),
             })
         return gaps
 
     def _write_plan(
         self, minute: int, target: str, counts: dict[str, int], reason: str | None = None,
-        *, rotate: bool = True, mainline: dict[str, Any] | None = None,
+        *, rotate: bool = True, mainline: dict[str, Any] | None = None, observe: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         config = self._config() or {}
         store = self._dependency("store")
@@ -274,7 +291,9 @@ class DirectorRuntimeMixin:
         }
         if target == "verb" and config.get("behavior_action"):
             plan["behavior_action"] = config["behavior_action"]
-        if target in config.get("evidence", {}):
+        if observe:
+            plan["observe"] = observe
+        elif target in config.get("evidence", {}):
             plan["evidence"] = config["evidence"][target]
         if target in config.get("followups", {}):
             plan["followup"] = config["followups"][target]
@@ -305,6 +324,8 @@ class DirectorRuntimeMixin:
     def _ensure_plan_task(self, plan: dict[str, Any], minute: int) -> None:
         """Keep a task attached to this plan, including plans saved before this invariant."""
 
+        if plan.get("observe"):
+            return
         store = self._dependency("store")
         task_id = f"director:growth:{plan['plan_id']}"
         legacy_id = f"director:growth:{plan['created_minute']}"
@@ -349,7 +370,7 @@ class DirectorRuntimeMixin:
         last = metadata.get("last_completed_season_plan", {}) or {}
         last_target = str(last.get("target_cell") or "")
         instruction = (
-            ("You are the Director. Choose a structural target cell from: " if config.get("context_events") else
+            ("You are the Director. Choose the world's next development direction and its target cell from: " if config.get("context_events") else
              "You are the Director. Choose the least-covered structural target cell from: ")
             + ", ".join(targets)
             + ". Current counts: "
@@ -383,10 +404,12 @@ class DirectorRuntimeMixin:
             for gap in gaps:
                 events = [{key: event[key] for key in ("event_id", "event_type", "actor_id", "resident", "location_id", "units", "paid")
                            if key in event} for event in gap["events"]]
-                options.append({key: gap[key] for key in ("gap_id", "label", "targets", "count")} | {"events": events})
+                options.append({key: gap[key] for key in ("gap_id", "label", "targets", "count", "observe") if key in gap} | {"events": events})
             instruction += (
                 ' Select one of these open gaps. Include its "gap_id", one of its "targets", and a "source_event_id"'
-                ' from that gap. If intervention is unwarranted, return {"target_cell":"wait"}. Open gaps: '
+                ' from that gap. A gap with "observe" follows existing actions and closes only on its listed receipts.'
+                ' Other gaps can commission a new structural capability. You do not choose for the residents.'
+                ' If intervention is unwarranted, return {"target_cell":"wait"}. Open gaps: '
                 + json.dumps(options, ensure_ascii=False)
             )
         if config.get("context_residents"):
@@ -456,6 +479,7 @@ class DirectorRuntimeMixin:
                     and isinstance(choice, str) and choice.strip()):
                 brief = {"source_event_id": source_id, "objective": objective.strip()[:240],
                          "player_choice": choice.strip()[:320]}
+        observe = None
         if gaps:
             if not brief:
                 return None
@@ -468,7 +492,8 @@ class DirectorRuntimeMixin:
                 return None
             gap, = matches
             brief.update(gap_id=gap["gap_id"], evidence_cursor=gap["evidence_cursor"])
-        return self._write_plan(minute, target, counts, str(response.get("reason") or ""), mainline=brief)
+            observe = gap.get("observe")
+        return self._write_plan(minute, target, counts, str(response.get("reason") or ""), mainline=brief, observe=observe)
 
     def _config(self) -> dict[str, Any] | None:
         root = self._dependency("store").repositories.metadata.get("evolution", {}) or {}

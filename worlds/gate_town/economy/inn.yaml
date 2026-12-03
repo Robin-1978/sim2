@@ -959,16 +959,17 @@ inn_services:
     - id: sell_urn_kitchen
       label: 给炊坊交一件保温茶桶 · 收 230 分
       location: river_kitchen
-      requires: [actor.role == 'player', world.inn_open == 1, world.inn_thermal_tech == 1, world.kitchen_urn_installed == 0, world.kitchen_water
+      requires: [actor.role == 'player', world.inn_open == 1, world.inn_thermal_tech == 1, world.kitchen_urn_installed == 0, world.thermal_order != 2, world.kitchen_water
           >= 2, world.kitchen_fuel >= 1]
       costs:
-        reserve: {thermal_urn: 1, kitchen_cash: 230}
+        reserve: {thermal_urn: 1, kitchen_cash: 230, thermal_order_slot: 1}
         per_minute: {}
         on_success: {}
         on_failure: {}
         refund: {}
       effects:
       - {type: inventory_add, item: coin, quantity: 230}
+      - {type: world_resource_delta, resource_id: thermal_order_slot, delta: 1}
       - {type: world_property_set, property: kitchen_urn_installed, value: 1}
       - type: public_event
         event: town.urn_adopted

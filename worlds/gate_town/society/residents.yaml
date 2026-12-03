@@ -35,6 +35,20 @@ resident_dialogue:
       workshop_master:
         intro: 唐真抱着一只从旧车上拆下的木轮。伙计们来借器具时，她总要多问一句打算去哪儿。
         topics:
+          workshop_development:
+            question: 最近旧站在忙什么？
+            lines:
+            - when: world.thermal_cart_escrow > 0
+              text: 北棚先付了修车钱。做完这根车轴，才能腾手安排试烧。
+            - when: world.thermal_apprentice != ''
+              text: 宋桥试过接缝了，能独立把茶桶交给炊坊。北棚要是再送车来，我能腾出手。
+            - when: world.thermal_training > 0
+              text: 教工和练手的钱都已经备好。我先做样板，接缝要宋桥自己验过。
+            - when: world.thermal_master != ''
+              text: 夹层的法子我试成了。买家肯先下单，我才舍得拆板拿布。要有人一起做，还得给他一班练手。
+            - when: world.thermal_trial_escrow > 0
+              text: 试烧的钱在账上。留一束柴给我，我在空班里试试能不能让桶多留一份热。
+            - text: 梁照在门边做茶；等她卖出两份，就有实账能判断值不值得试烧。
           tools:
             question: 修具该留给哪件事？
             lines:
@@ -399,6 +413,7 @@ resident_routines:
       daily_1:
       - drink
       - eat
+      - buy_inn_public_tea
       - stay_at_player_inn
       - ration_water
       - ration_meal
@@ -416,6 +431,7 @@ resident_routines:
       daily_2:
       - drink
       - eat
+      - buy_inn_public_tea
       - stay_at_player_inn
       - visit_inn_day
       - ration_water
@@ -446,6 +462,13 @@ resident_routines:
       workshop_master:
         activities:
         - group: daily_1
+        - repair_shed_cart
+        - deliver_thermal_inn
+        - deliver_thermal_kitchen
+        - run_thermal_trial
+        - fund_urn_apprentice_shop
+        - demonstrate_urn
+        - craft_thermal_order
         - bring_fair_tools
         - drink_workshop_tea
         - carry_shop_ore_resume
@@ -487,6 +510,12 @@ resident_routines:
       innkeeper:
         activities:
         - group: daily_1
+        - fund_thermal_trial
+        - order_urn_inn
+        - stock_inn_tea_water
+        - stock_inn_tea_fuel
+        - brew_inn_public_urn
+        - brew_inn_public_tea
         - carry_clinic_water_resume
         - carry_herbs_resume
         - carry_clinic_water_return
@@ -641,6 +670,7 @@ resident_routines:
       cook_xunlian:
         activities:
         - group: daily_1
+        - order_urn_kitchen
         - deliver_kitchen_relief
         - endorse_commons
         - manage_plot_meal
@@ -777,6 +807,9 @@ resident_routines:
         activities:
         - drink_workshop_tea
         - group: daily_1
+        - deliver_thermal_kitchen
+        - practice_urn
+        - craft_thermal_order
         - buy_inn_counter_meal
         - carry_shop_fuel_resume
         - carry_shop_ore_resume
@@ -895,6 +928,10 @@ residents_policy:
     wake_while:
       town.supply_review: contract.inn_supply.misses >= 2 and world.hefeng_deposit == 0 and world.inn_food <= 4
     wake_events:
+    - town.thermal_trial_funded
+    - town.thermal_ordered
+    - town.thermal_training_funded
+    - town.cart_repair_funded
     - town.supply_review
     - town.credit_opened
     - town.commission_signed

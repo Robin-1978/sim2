@@ -223,6 +223,15 @@ world_state:
       bay_cloth_price: 30
       inn_day_gross: 0
       inn_day_meals_enabled: 0
+      inn_public_tea_sales: 0
+      inn_public_urn: 0
+      inn_public_urn_batches: 0
+      thermal_master: ''
+      thermal_apprentice: ''
+      thermal_maker: ''
+      thermal_order: 0
+      thermal_training: 0
+      shed_cart_repaired: 0
       inn_thermal_tech: 0
       kitchen_urn_installed: 0
       inn_bench_position: ''
@@ -255,6 +264,11 @@ player_template:
   - inn_fittings
   - inn_workshop
   - study_inn_thermal
+  - buy_inn_public_tea
+  - sponsor_thermal_trial
+  - supply_thermal_fuel
+  - fund_cart_repair
+  - fund_urn_apprentice
   - build_cistern
   - store_cistern_water
   - release_cistern_water

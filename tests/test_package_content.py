@@ -409,7 +409,7 @@ def test_freight_decision_view_projects_route_why_now_and_history(tmp_path):
 
 def test_offer_semantic_report_lists_thin_visible_offers():
     report = describe_config(world_path("gate_town"))["offer_semantics"]
-    assert report["total"] == 245
+    assert report["total"] == 265
     assert report["complete"] >= 44
     gaps = {gap["id"]: gap["missing"] for gap in report["gaps"]}
     assert "carry_grain" not in gaps

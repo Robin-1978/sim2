@@ -13,6 +13,12 @@ story:
   - town.inn_day_service
   - town.inn_craft_learned
   - town.urn_adopted
+  - town.thermal_trial_funded
+  - town.thermal_knowledge
+  - town.thermal_ordered
+  - town.thermal_training_funded
+  - town.thermal_apprentice_qualified
+  - town.cart_repaired
   - town.kitchen_tea_sale
   - route.used
   - director.plan.completed
@@ -65,6 +71,12 @@ story:
   - town.inn_day_service
   - town.inn_craft_learned
   - town.urn_adopted
+  - town.thermal_trial_funded
+  - town.thermal_knowledge
+  - town.thermal_ordered
+  - town.thermal_training_funded
+  - town.thermal_apprentice_qualified
+  - town.cart_repaired
   - town.kitchen_tea_sale
   - route.used
   - director.plan.completed
@@ -137,6 +149,26 @@ evolution:
     - verb
     - rule
     gaps:
+    - id: thermal_trial
+      label: 驿舍已付试烧费，旧站可以在修车和试烧之间安排工班
+      events: [town.thermal_trial_funded]
+      targets: [verb]
+      observe: {event: town.thermal_knowledge}
+    - id: thermal_adoption
+      label: 唐真已有实测记录，接着看驿舍是否连续用桶生产并卖得出去
+      events: [town.thermal_knowledge]
+      targets: [verb]
+      observe: {event: town.tea_brewed, match: {service: public_urn}, count: 2}
+    - id: thermal_training
+      label: 旧站已有两份教工和练手的预算，观察宋桥能否独立交出炊坊的茶桶
+      events: [town.thermal_training_funded]
+      targets: [social]
+      observe: {event: town.urn_adopted, match: {location_id: river_kitchen, actor_id: carpenter_songqiao}}
+    - id: cart_service
+      label: 北棚收到修车托款，核对唐真是否真正完成修车
+      events: [town.cart_repair_funded]
+      targets: [verb]
+      observe: {event: town.cart_repaired}
     - id: unavailable_provisions
       label: 公仓或饮水出现短缺，需要补齐能执行的一段供应
       events: [town.shortage]
@@ -215,7 +247,7 @@ evolution:
     followups:
       place: {after: 4h, for: god, task: gate_town_place_use, max_reviews: 3, observe_after_first_use: 2d}
       rule: {after: 4h, for: god, task: gate_town_rule_use}
-    instruction: 先问已经发生的事让谁缺少可以亲自采取的行动。当地出现长期落脚、装运或维修缺口时，考虑一个能从旧路实际走到的地点。货款和救济仍靠可执行交割。不要选择只宣布资金重新分配却无到账动作的规则。目标、地点和取舍要跟本档回执相符。
+    instruction: 你负责在技术、经营、公共设施和社会安排中选择值得追踪的发展。考虑谁出资、谁能做、谁受益、要看到哪张回执。现有行动足够时选择观察项。给新能力的提案说明缺失的条件。你可以等待。先问已经发生的事让谁缺少可以亲自采取的行动。当地出现长期落脚、装运或维修缺口时，考虑一个能从旧路实际走到的地点。货款和救济仍靠可执行交割。不要选择只宣布资金重新分配却无到账动作的规则。目标、地点和取舍要跟本档回执相符。
     narrative_direction: true
     replan_on:
     - town.season_closed
@@ -234,6 +266,12 @@ evolution:
     - town.inn_day_service
     - town.inn_craft_learned
     - town.urn_adopted
+    - town.thermal_trial_funded
+    - town.thermal_knowledge
+    - town.thermal_ordered
+    - town.thermal_training_funded
+    - town.thermal_apprentice_qualified
+    - town.cart_repaired
     - town.kitchen_tea_sale
     - town.food_delivered
     - town.ore_delivered
@@ -266,6 +304,11 @@ evolution:
     - town.season_closed
     context_residents: 3
     context_properties:
+    - thermal_master
+    - thermal_training
+    - thermal_order
+    - inn_public_urn_batches
+    - shed_cart_repaired
     - season_number
     - public_cash
     - relief_cash
@@ -337,6 +380,12 @@ evolution:
     - town.inn_day_service
     - town.inn_craft_learned
     - town.urn_adopted
+    - town.thermal_trial_funded
+    - town.thermal_knowledge
+    - town.thermal_ordered
+    - town.thermal_training_funded
+    - town.thermal_apprentice_qualified
+    - town.cart_repaired
     - town.kitchen_tea_sale
     - town.charter_signed
     - town.delegation
@@ -366,7 +415,7 @@ evolution:
     - query_history
     - propose_story_beat
     - wait
-    purpose: 从已发生的事接续一项有真实现行入口的选择。
+    purpose: 把实际出资、完工、使用和独立交割串成下一件玩家能见到的事。可从试烧转到采购或从交工转到学徒工钱，写清现在有哪个可执行入口。
   - id: town_emergency
     'on': [town.shortage]
     for: story

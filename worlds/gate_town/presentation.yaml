@@ -361,6 +361,12 @@ setting:
       - town.inn_furniture_changed
       - town.tea_brewed
       - town.urn_adopted
+      - town.public_tea_sale
+      - town.thermal_trial_funded
+      - town.thermal_knowledge
+      - town.thermal_ordered
+      - town.thermal_apprentice_qualified
+      - town.cart_repaired
       - town.market_delivery
       - town.market_supply_used
       - town.court_shift_meal_taken
@@ -413,6 +419,9 @@ setting:
           stocks:
           - shed_ore
           highlights:
+          - when: world.shed_cart_repaired == 1
+            label: 小车换上了新车轴
+            detail: 车夫费的力气少了，精力略低时也能装两份矿。
           - when: world.gate_status >= 1 and world.lane_closed == 0
             label: 货门已通车
             detail: 货门到石湾九分钟，可去地图比较陆路和通行费。
@@ -453,7 +462,12 @@ setting:
             when: world.inn_day_opened == 1
           - id: inn_day_tea
             when: world.inn_day_opened == 1
+          - id: inn_public_tea
+            when: world.inn_public_tea > 0
           highlights:
+          - when: world.inn_public_urn == 1
+            label: 梁照用上了旧站的保温桶
+            detail: 门边街坊茶一份 40 分。一束柴能备两份，仍烧两份水。
           - when: world.resident_moved == 1
             label: 顾禾的固定铺位
             detail: 靠墙这张床留给顾禾，晚班累了可以提早回来歇脚。
@@ -566,6 +580,19 @@ setting:
         old_workshop:
           host: workshop_master
           theme: workshop
+          highlights:
+          - when: world.thermal_apprentice != ''
+            label: 宋桥会独立做茶桶了
+            detail: 听听他实际接了谁的订单，店账记着交割工钱。
+          - when: world.thermal_training == 1 or world.thermal_training == 2
+            label: 旧站在带学徒
+            detail: 示范和练手分别结工钱，宋桥验过接缝才能独立接单。
+          - when: world.thermal_cart_escrow > 0
+            label: 北棚的小车先上工位
+            detail: 修理费已经托管，唐真完成车轴后再安排制桶。
+          - when: world.thermal_trial_escrow > 0
+            label: 旧站接到保温试烧委托
+            detail: 唐真有一束柴、空工位并做完手头工作后才能试烧。
           description: 旧车轨被抬起来当工作台。要听见唐真说话，得等铁锤落下去的间隙。
           at:
             night: 工作台还留着铁屑。门外已经静了，木架上晾着白天修好的器具。
@@ -2246,7 +2273,10 @@ setting:
         town.inn_day_service: 白天驿舍实收
         town.inn_furniture_changed: 驿舍家具摆放变化
         town.inn_craft_learned: 旧站工艺学成
-        town.urn_adopted: 炊坊验收保温茶桶
+        town.urn_adopted: 买家验收保温茶桶
+        town.thermal_knowledge: 唐真实测保温工艺
+        town.thermal_apprentice_qualified: 宋桥学会独立交工
+        town.cart_repaired: 北棚小车换好车轴
         town.kitchen_tea_sale: 炊坊的新茶卖出
         route.used: 邻居走了新便道
         town.inn_meal_sale: 何风验收温饭
@@ -2476,6 +2506,12 @@ labels:
     kitchen_cash: 炊坊现款
     workshop_cash: 修具台现款
     inn_day_water: 昼柜饮水
+    inn_public_tea: 驿舍门边的街坊茶
+    inn_public_urn_batches: 驿舍用保温桶完成的茶炉
+    thermal_trial_escrow: 旧站试烧托款
+    thermal_order_escrow: 茶桶订单托款
+    thermal_cart_escrow: 北棚修车托款
+    thermal_training_escrow: 教工和练手托款
     inn_day_tea: 昼柜热茶
     inn_day_meals: 昼柜简餐
     inn_day_seats: 可用白日席位

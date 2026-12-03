@@ -953,7 +953,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
     assert len(actors) == 26
     assert {row["routine_bt_id"] for row in actors.values()} == {"resident_routine"}
     catalog = store.repositories.entities.behavior_catalog()
-    assert len(catalog.templates) == 9 and len(catalog.entries) == 245
+    assert len(catalog.templates) == 9 and len(catalog.entries) == 265
     assert all("nodes" not in entry for entry in catalog.entries.values())
     assert catalog.entries["buy_water"]["bt"] == "common.go_and_act"
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):

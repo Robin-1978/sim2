@@ -300,7 +300,7 @@ class EventsRepository:
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
         since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
-        payload_fields: dict[str, str] | None = None,
+        payload_fields: dict[str, str | int | float] | None = None,
     ) -> list[dict[str, Any]]:
         """Return the newest events of the given types, newest first."""
 

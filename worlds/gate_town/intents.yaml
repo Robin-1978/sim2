@@ -6,6 +6,7 @@ includes:
 - economy/kitchen.yaml#kitchen
 - economy/freight.yaml#freight
 - economy/inn.yaml#inn
+- economy/development.yaml#development
 - economy/storefront.yaml#storefront
 - society/civic.yaml#civic
 - story/errands.yaml#cast_errands

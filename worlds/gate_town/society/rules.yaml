@@ -320,6 +320,16 @@ progression:
     complete_when:
       event_type: town.stay_settled
       count: 1
+  - id: workshop_development
+    label: 看旧站现在在做什么
+    summary: 找唐真试烧，替北棚垫修车费，或出钱让宋桥学会接单。每笔钱和交工都可在街面核对。
+    priority: 1.00
+    visible_when: world.inn_public_tea_sales >= 2 or world.thermal_trial_escrow > 0 or world.thermal_master != ''
+    target_behaviors:
+    - sponsor_thermal_trial
+    - supply_thermal_fuel
+    - fund_cart_repair
+    - fund_urn_apprentice
   - id: town_assembly
     label: 让水庭和商会定近期用钱办法
     summary: 荀莲看公仓余粮，白砾查货门，冯禾核床位。到广场联署后可选对应拨款。结算时缺口已补上，预留款就退回镇账。

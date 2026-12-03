@@ -49,6 +49,13 @@ agents:
     controller: llm
     ultimate_goal: 做耐用工具并培养能单独交工的学徒。
     initial_bt_ids:
+    - repair_shed_cart
+    - deliver_thermal_inn
+    - deliver_thermal_kitchen
+    - run_thermal_trial
+    - fund_urn_apprentice_shop
+    - demonstrate_urn
+    - craft_thermal_order
     - bring_fair_tools
     - drink_workshop_tea
     - forge_shift
@@ -110,6 +117,12 @@ agents:
     controller: llm
     ultimate_goal: 留住夜班居民，让账上的钱能一直付出下一个班。
     initial_bt_ids:
+    - fund_thermal_trial
+    - order_urn_inn
+    - stock_inn_tea_water
+    - stock_inn_tea_fuel
+    - brew_inn_public_urn
+    - brew_inn_public_tea
     - carry_clinic_water
     - carry_herbs
     - cook_shift
@@ -357,6 +370,7 @@ agents:
     controller: bt
     ultimate_goal: 给夜班做得起热饭，愿接有现金保障的委托。
     initial_bt_ids:
+    - order_urn_kitchen
     - deliver_kitchen_relief
     - endorse_commons
     - manage_plot_meal
@@ -523,6 +537,9 @@ agents:
     controller: bt
     ultimate_goal: 自己不被欠工钱，也能有人代班。
     initial_bt_ids:
+    - deliver_thermal_kitchen
+    - practice_urn
+    - craft_thermal_order
     - drink_workshop_tea
     - forge_shift
     - carry_shop_fuel
@@ -657,12 +674,18 @@ agent:
       agent_decision:
       - 先核对自身饮水、饱足、体力和已经接下的工作。买卖和采集只有平台执行后才会发生。
       - 在实际的委托、欠款、押货和组织职责之间选择。按可执行机会决定交货、拒绝或重谈。
+      - 工位和账目代表实际取舍。按自己的岗位、需求与已接委托选择试烧、修车、订货、授艺或等待。故事和导演线索可供判断，只有自己接受并经平台记录的承诺才有履约义务。
+      agent_reflection:
+      - 比较自己实际做过的事和先前预期。可从试烧、学徒练手、交工或退货中提炼一个能影响下次行动的经验。区分会做、已做出来、已被别人采用，能力成长要引用本人的合格回执。
       story:
       - 从交割、实际入住、工程验收、拨款或亲见记录续写。使用人、地点和账目当下证实的事实。发布一个玩家已有或能明确找到入口的行动。
+      - 区分试烧、制造、安装与重复使用。托款仍是托款。用真实交割说明谁付款、谁工作、谁采用，以及玩家下次在哪里能改变选择。
       - 新地点的创建回执只证实地点和通路。床位、上货、机器和住客必须各有独立验收，第一次可以邀请玩家去实地看看。
       god:
+      - 如果当前计划在观察既有试烧、制桶、安装、修车或练手，且现有行为可以继续，就返回 wait。一次已有交工回执不构成新结构缺口。
       - 引用已经存在的路、仓、组织和人物。只建有资源来源、可达且有人能用的设施和定义。
       - 含货款、工资、托管或授权的行为应复用已经登记的交易、验收与退货动作。新的定义不能直接增减这些账目或替单据写入收货结论。
+      - Director 选观察目标时，现有经营和居民选择即可推动发展。需要生成内容时先指出哪项知识、工位、可执行动作或授艺规则确实缺失，并明确合格证据。
       - 先复用已有服务和行动，把新地点、货物或工位作为参数。只有现有组成无法表达新交付时才提议新的行为。居民的固定排班由公用日常和岗位配置处理。
 
 positions:

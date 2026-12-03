@@ -118,7 +118,7 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
     result = []
     seen = set()
     for spec in value:
-        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match"}:
+        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe"}:
             raise ValueError("invalid director.gaps entry")
         key, label = spec.get("id"), spec.get("label")
         if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in seen:
@@ -146,6 +146,16 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
         if condition is not None:
             if not isinstance(condition, str) or any(not path.startswith("world.") for path in reference_paths(parse_expression(condition))):
                 raise ValueError("director gap conditions read world properties only")
+        if "observe" in spec:
+            outcome = spec["observe"]
+            if (not isinstance(outcome, dict) or set(outcome) - {"event", "match", "count"}
+                    or not isinstance(outcome.get("event"), str) or not outcome["event"].strip()
+                    or type(outcome.get("count", 1)) is not int or not 1 <= outcome.get("count", 1) <= 12
+                    or not isinstance(outcome.get("match", {}), dict)
+                    or ("actor_id" in outcome.get("match", {}) and not isinstance(outcome["match"]["actor_id"], str))
+                    or any(not isinstance(field, str) or not field.isidentifier() or type(expected) not in (str, int, float)
+                           for field, expected in outcome.get("match", {}).items())):
+                raise ValueError("director gap observe requires an outcome event, optional scalar fields and 1–12 receipts")
         seen.add(key)
         result.append({**spec, "count": count, "within_minutes": within})
     return result

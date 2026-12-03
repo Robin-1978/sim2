@@ -224,6 +224,14 @@ objects:
     research_discoveries:
     - id: researched:thermal_urn_notes:insulation
       fact: 旧站试烧后确认，木桶的夹层能留热。同一束柴可服务两份净水，耗水仍为两份。
+  - id: thermal_urn_trials
+    type: archive
+    name: 驿舍委托的茶桶试烧簿
+    initial_state: {location_id: old_workshop, readable: true}
+    research_required: 1
+    research_discoveries:
+    - id: researched:thermal_urn_trials:insulation
+      fact: 驿舍的试烧实测证实，夹层桶能用一束柴备两份茶，各仍消耗一份净水。
   - id: hot_tea
     name: 随身热茶
     type: item
@@ -1094,6 +1102,60 @@ resources:
     limits:
       min: 0
       max: 1
+    project: true
+  - id: inn_public_tea
+    name: 驿舍门边的街坊茶
+    at: south_inn
+    initial: 0
+    limits: {min: 0, max: 2}
+    project: true
+  - id: inn_tea_fuel
+    name: 驿舍茶炉柴架
+    at: south_inn
+    initial: 2
+    limits: {min: 0, max: 2}
+    project: true
+  - id: workshop_urn_cloth
+    name: 旧站制桶用布
+    at: old_workshop
+    initial: 2
+    limits: {min: 0, max: 2}
+    project: true
+  - id: thermal_bench
+    name: 旧站装配工位
+    at: old_workshop
+    initial: 1
+    limits: {min: 0, max: 1}
+    project: true
+  - id: thermal_order_slot
+    name: 旧站待结茶桶单
+    at: old_workshop
+    initial: 1
+    limits: {min: 0, max: 1}
+    project: true
+  - id: thermal_trial_escrow
+    name: 试烧托款
+    at: old_workshop
+    initial: 0
+    limits: {min: 0, max: 35}
+    project: true
+  - id: thermal_order_escrow
+    name: 茶桶托款
+    at: old_workshop
+    initial: 0
+    limits: {min: 0, max: 230}
+    project: true
+  - id: thermal_training_escrow
+    name: 教工与练手托款
+    at: old_workshop
+    initial: 0
+    limits: {min: 0, max: 75}
+    project: true
+  - id: thermal_cart_escrow
+    name: 北棚修车托款
+    at: old_workshop
+    initial: 0
+    limits: {min: 0, max: 70}
     project: true
   - id: workshop_boards
     name: 旧站木板
