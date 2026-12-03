@@ -1140,3 +1140,13 @@ def test_listen_finds_the_latest_local_sound_after_unrelated_activity(tmp_path):
                 repo.events.append_event("world_minute.advanced", None, 2, {})
         heard = platform.perception.listen("lin_bo", limit=1)["events"]
         assert heard == [{"event_type": "alarm.raised", "world_minute": 1, "summary": "local alarm"}]
+
+
+def test_release_check_exits_unsuccessfully_on_provider_failure(capsys):
+    import json
+    from scripts.verify_agent_models import report_results
+
+    assert report_results([{"quality": True, "provider_status": "rate_limited"}]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["provider_blocked"] and not report["all_quality_checks_passed"]
+    assert report_results([{"quality": True, "provider_status": None}]) == 0

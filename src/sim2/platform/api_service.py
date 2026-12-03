@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from pathlib import Path
 from typing import Any, Callable
@@ -183,6 +184,10 @@ class RuntimeApiService(PlatformService):
                            resume_token: str, authorized: bool) -> dict[str, Any]:
         """Claim a new browser character or prove ownership before resuming a save."""
         metadata = self.store.repositories.metadata
+        browser_claim = not player_id and re.fullmatch(r"[0-9a-f]{64}", resume_token) is not None
+        if browser_claim:
+            # The same browser can retry creation even before it learns the generated id.
+            player_id = "player_" + hashlib.sha256(f"player:{resume_token}".encode()).hexdigest()[:32]
         with self.store.transaction():
             try:
                 existing = self.store.repositories.entities.get_agent(player_id) if player_id else None
@@ -194,11 +199,15 @@ class RuntimeApiService(PlatformService):
                 verified = secrets.compare_digest(metadata.get(f"player_resume_hash:{player_id}", ""), digest)
                 if not verified and not authorized:
                     raise PermissionError("请从创建角色的浏览器继续，或由存档管理者恢复角色。")
+            if browser_claim and existing and (existing.get("name") != name or existing.get("origin_id") != origin_id):
+                return {"status": "rejected", "failed_check": "entry_changed",
+                        "message": "这个浏览器已经建过角色。请刷新入口后继续原角色。"}
             result = self.enter_player(player_id, origin_id, name=name)
             if result.get("status") != "accepted":
                 return result
             if not verified:
-                resume_token = secrets.token_urlsafe(32)
+                if not browser_claim:
+                    resume_token = secrets.token_urlsafe(32)
                 digest = hashlib.sha256(resume_token.encode()).hexdigest()
                 metadata.set(f"player_resume_hash:{result['player_id']}", digest)
             return {**result, "resume_token": resume_token}

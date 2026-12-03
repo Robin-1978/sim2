@@ -1,4 +1,5 @@
-import { request, write } from "./api.js";
+import { entryCredential } from "./player_claim.js";
+import { newIdempotencyKey, request, write } from "./api.js";
 import { renderAll } from "./app.js";
 import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
 import { openActionDialog, placeActionFeedback, renderActions, renderMobileActionBar, renderTask, renderVentureMode } from "./render_actions.js";
@@ -124,8 +125,8 @@ export async function submitEntry(button, forcedPlayerId = null) {
     await withPending(button, async () => {
       try {
         const payload = resumingId
-          ? { player_id: resumingId, resume_token: storageGet(ownerKey(state.entry?.instance_id, resumingId), "") }
-          : { origin_id: originId, name };
+          ? { player_id: resumingId, resume_token: entryCredential(state.entry?.instance_id, resumingId) }
+          : { origin_id: originId, name, resume_token: entryCredential(state.entry?.instance_id) };
         const result = await write("/api/v1/player/enter", payload);
         if (result.status !== "accepted") throw new Error(result.message || "无法进入世界");
         usePlayerSession(result, resumingId, name);
@@ -632,12 +633,39 @@ export async function taskPath(taskId) {
   }
 
 
-export async function startWaitTask(minutes) {
-    const result = await write(await waitPath(), {
-      minutes: Math.max(1, Math.min(480, Number(minutes || 1))),
+function waitStorageKey() {
+    return "sim2.wait." + JSON.stringify([state.entry?.instance_id, state.playerId]);
+}
+
+export async function startWaitTask(minutes, purpose = "wait") {
+    const key = waitStorageKey();
+    const saved = storageGet(key, null);
+    let duration = minutes;
+    if (saved?.id) {
+      let previous;
+      try {
+        previous = (await request(await taskPath(saved.id))).task;
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+      if (previous && saved.purpose === purpose && saved.minutes === minutes) {
+        if (previous.state !== "cancelled") return previous;
+        const target = previous.start_minute + previous.requested_minutes;
+        const now = Math.max(previous.world_minute, Number(state.view?.server_minute || 0));
+        duration = Math.max(0, target - now);
+        if (!duration) return { ...previous, state: "completed" };
+        toast(`上次已推进 ${previous.completed_minutes} 分钟，继续剩余 ${duration} 分钟。`, "info");
+      }
+    }
+    const retry = saved && !saved.id && saved.purpose === purpose && saved.minutes === minutes;
+    const submission = retry ? saved : { purpose, minutes, key: newIdempotencyKey(), body: {
+      minutes: Math.max(1, Math.min(480, Number(duration || 1))),
       provider: selectedProvider(),
-    });
+    } };
+    storageSet(key, submission);
+    const result = await write(await waitPath(), submission.body, submission.key);
     if (!result.task?.task_id) throw new Error(result.message || "无法推进世界");
+    storageSet(key, { id: result.task.task_id, minutes, purpose });
     return result.task;
   }
 
@@ -656,6 +684,11 @@ export async function awaitWaitTask(task, { onProgress } = {}) {
       }
     }
     onProgress?.(current);
+    const key = waitStorageKey();
+    if (current?.state === "cancelled") {
+      throw new Error(`等待已中断，已推进 ${current.completed_minutes} 分钟。再次选择同一等待可继续。`);
+    }
+    if (storageGet(key, null)?.id === current?.task_id) storageSet(key, null);
     if (current?.state === "failed") throw new Error(current.error || "推进世界失败");
     return current;
   }
@@ -670,7 +703,7 @@ export async function advanceTask(prefix = "") {
       if (!active.bt && !active.action) return;
       // The server stops when this execution ends. The timestamp of the next
       // step is insufficient for multi-step journeys and construction.
-      const started = await startWaitTask(480);
+      const started = await startWaitTask(480, "active");
       const task = await awaitWaitTask(started, {
         onProgress: (progress) => {
           state.taskProgress = progress;
@@ -709,7 +742,7 @@ export async function waitOneMinute(button) {
     if (!state.playerId || state.advancing) return;
     await withPending(button, async () => {
       try {
-        const started = await startWaitTask(1);
+        const started = await startWaitTask(1, "step");
         const task = await awaitWaitTask(started);
         await loadView();
         const decisions = Number(task?.result?.report?.decisions || 0);
@@ -743,7 +776,7 @@ export async function waitFor(minutes, button) {
           });
           await loadView();
           const report = task?.result?.report || {};
-          const advanced = Math.max(0, Number(report.end_minute || 0) - Number(report.start_minute || 0)) || Number(task?.completed_minutes || 0) || amount;
+          const advanced = Math.max(0, Number(report.end_minute || 0) - Number(report.start_minute || 0)) || Number(task?.completed_minutes || 0);
           const decisions = Number(report.decisions || 0);
           toast(`世界推进了 ${advanced} 分钟${decisions ? `，居民做了 ${decisions} 次决策` : ""}。`, "ok");
           await Promise.allSettled([loadFeed(), loadDialogue()]);

@@ -1,3 +1,4 @@
+import { entryCredential } from "./player_claim.js";
 import { request, write } from "./admin_api.js";
 import { $, consoleNotice, describeRejection, ensureOperator, make, setConnection, setConsoleResult, setInstanceResult, setInteractionResult, setPlayerResult, showNotice, state, withPending } from "./admin_core.js";
 import { parseDraft, renderDiagnostics, sourcePackageName, switchView } from "./admin_editor.js";
@@ -108,7 +109,7 @@ export async function enterPlayer() {
         ? { player_id: playerId, origin_id: originId || undefined, name: name || undefined }
         : { origin_id: originId || undefined, name };
       const ownerKey = (id) => "sim2.owner." + JSON.stringify([state.playerEntry?.instance_id, id]);
-      if (playerId) payload.resume_token = JSON.parse(localStorage.getItem(ownerKey(playerId)) || '""');
+      payload.resume_token = entryCredential(state.playerEntry?.instance_id, playerId);
       const result = await write("/api/v1/player/enter", payload);
       if (result.status !== "accepted") throw new Error(result.message || "玩家进入失败");
       const resolvedId = result.player_id || playerId;

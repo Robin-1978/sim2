@@ -7,12 +7,14 @@ server control lock between chunks, and publishes progress on the stream.
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from ...platform.manual_waits import ManualWaitHistory
 from .context import ApiError
 
 
@@ -43,6 +45,7 @@ class TaskRecord:
             "task_id": self.task_id,
             "player_id": self.player_id,
             "state": self.state,
+            "start_minute": self.start_minute,
             "requested_minutes": int(self.requested_minutes),
             "completed_minutes": int(self.completed_minutes),
             "world_minute": int(self.world_minute),
@@ -55,13 +58,19 @@ class TaskRecord:
 
 
 class ManualTaskRunner:
-    MAX_TASKS = 200
+    MAX_TASKS = ManualWaitHistory.LIMIT
 
     def __init__(self, server: Any):
         self.server = server
         self._lock = threading.RLock()
         self._tasks: dict[str, TaskRecord] = {}
         self._active: dict[str, str] = {}
+        self.open_history()
+
+    def open_history(self) -> None:
+        self.history = ManualWaitHistory(self.server.control.platform.store) if self.server.control else None
+        if self.history:
+            self.history.recover()
 
     def submit(
         self,
@@ -70,11 +79,19 @@ class ManualTaskRunner:
         minutes: int,
         provider: str | None,
         instance_id: str,
+        request_key: str = "",
     ) -> dict[str, Any]:
         minutes = max(1, min(int(minutes), 480))
         with self.server._control_lock:
             if instance_id != self.server.instance_id:
                 raise ApiError(409, "instance_changed", "the world instance changed", failed_check="instance_changed")
+            task_id = f"task_{uuid4().hex}"
+            if request_key:
+                digest = hashlib.sha256(f"{player_id}\0{request_key}".encode()).hexdigest()
+                task_id = f"task_{digest}"
+                previous = self.history.get(player_id, task_id)
+                if previous:
+                    return previous
             runtime = self.server.runtime_status()
             if runtime.get("running"):
                 raise ApiError(
@@ -84,7 +101,7 @@ class ManualTaskRunner:
                     failed_check="runtime_running",
                 )
             record = TaskRecord(
-                task_id=f"task_{uuid4().hex}",
+                task_id=task_id,
                 player_id=str(player_id),
                 instance_id=str(instance_id),
                 provider=str(provider).strip() if provider else None,
@@ -115,20 +132,20 @@ class ManualTaskRunner:
             return snapshot
 
     def get(self, player_id: str, task_id: str) -> dict[str, Any] | None:
-        with self._lock:
-            record = self._tasks.get(str(task_id))
-            if record is None or record.player_id != str(player_id):
-                return None
-            return record.snapshot()
+        with self.server._control_lock:
+            return self.history.get(player_id, task_id) if self.history else None
 
     def cancel(self, player_id: str, task_id: str) -> dict[str, Any] | None:
-        with self._lock:
+        with self.server._control_lock, self._lock:
             record = self._tasks.get(str(task_id))
-            if record is None or record.player_id != str(player_id):
+            if record is None or record.generation != self.server.world_generation:
+                return self.get(player_id, task_id)
+            if record.player_id != str(player_id):
                 return None
             if record.state in {"queued", "running"}:
                 record.state = "cancelling"
                 record.cancel.set()
+                self.history.save(record.snapshot())
             return record.snapshot()
 
     # ---- runner -------------------------------------------------------------
@@ -216,6 +233,7 @@ class ManualTaskRunner:
                 return
             if record.cancel.is_set() and kind == "task.progress":
                 return
+            self.history.save(record.snapshot())
             self.server.stream.publish(
                 kind,
                 {"player_id": record.player_id, "task": record.snapshot()},

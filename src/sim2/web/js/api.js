@@ -60,8 +60,7 @@ export function newIdempotencyKey() {
   }
 
 
-export async function write(path, body = {}) {
-    const key = newIdempotencyKey();
+export async function write(path, body = {}, key = newIdempotencyKey()) {
     const attempt = () => request(path, {
       method: "POST",
       headers: { "Idempotency-Key": key },

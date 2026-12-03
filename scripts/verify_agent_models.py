@@ -102,6 +102,8 @@ def main() -> int:
                 reports.append({"provider": "local", "model": model, **run_session(platform, decision_provider, "agent_decision", "lu_xingzhou")})
                 reports.append({"provider": "local", "model": model, **run_session(platform, reflection_provider, "agent_reflection", "lu_xingzhou")})
             remote = config.providers.get(args.provider)
+            if not args.skip_remote and not remote:
+                reports.append({"provider": args.provider, "status": "blocked", "reason": "provider is not configured", "quality": False})
             if remote and not args.skip_remote:
                 if remote.api_key_env and not __import__("os").environ.get(remote.api_key_env):
                     reports.append({"provider": "remote", "model": remote.model, "status": "blocked", "reason": "configured API key environment variable is not available to this process", "quality": False})
@@ -112,12 +114,17 @@ def main() -> int:
                     reports.append({"provider": args.provider, "model": args.remote_model or remote.model, **run_session(platform, remote_provider, "god", "god")})
         finally:
             platform.close()
+    return report_results(reports)
+
+
+def report_results(reports: list[dict[str, Any]]) -> int:
+    passed = bool(reports) and all(item.get("quality") and not item.get("provider_status") for item in reports)
     print(json.dumps({
         "checks": reports,
-        "provider_blocked": any(item.get("provider_status") in {"rate_limited", "cooldown", "upstream_unavailable"} for item in reports),
-        "all_quality_checks_passed": bool(reports) and all(item.get("quality") and not item.get("provider_status") for item in reports),
+        "provider_blocked": any(item.get("status") == "blocked" or item.get("provider_status") in {"rate_limited", "cooldown", "upstream_unavailable"} for item in reports),
+        "all_quality_checks_passed": passed,
     }, ensure_ascii=False, indent=2))
-    return 0 if reports and all(item.get("quality") for item in reports) else 1
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

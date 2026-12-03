@@ -4,7 +4,7 @@ import io
 import shutil
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -135,6 +135,8 @@ def test_switch_can_cancel_manual_wait_without_lock_inversion(server, monkeypatc
         finally:
             allow_chunk.set()
         server.tasks._tasks[task["task_id"]].thread.join(timeout=5)
+    assert server.tasks.get("lin_bo", task["task_id"]) is None
+    assert server.activate_instance({"instance_id": "original"})["status"] == "accepted"
     assert server.tasks.get("lin_bo", task["task_id"])["state"] == "cancelled"
     assert server.control.status()["world_minute"] == 0
 
@@ -222,3 +224,56 @@ def test_recovery_uses_failure_event_order_with_legacy_revision_fallback(tmp_pat
             events.append("resource.changed", "lin_bo", 5, {})
         assert failure_block_recovered(store, {**block, "failed_event_id": failure})
         assert failure_block_recovered(store, block)
+
+
+@contextmanager
+def reopened_server(db):
+    server = ControlHTTPServer(("127.0.0.1", 0), db)
+    try:
+        yield server
+    finally:
+        server.close_after_serve_forever()
+
+
+def test_browser_creation_retries_after_lost_response_and_restart(tmp_path):
+    db = create_instance(WORLD, "browser-claim", tmp_path)
+    with reopened_server(db) as first:
+        body = {"name": "小雨", "origin_id": first.player_entry()["origins"][0]["id"], "resume_token": "ab" * 32}
+        created = first.enter_player(body)
+    with reopened_server(db) as reopened:
+        retried = reopened.enter_player(body)
+        assert retried["resumed"] and retried["player_id"] == created["player_id"]
+        assert reopened.enter_player({**body, "resume_token": "cd" * 32})["failed_check"] == "player_limit"
+        assert reopened.enter_player({"player_id": created["player_id"], "resume_token": body["resume_token"]})["resumed"]
+
+
+def test_reopened_manual_wait_counts_committed_minutes_once(server, tmp_path):
+    from sim2.api.v1.tasks import TaskRecord
+
+    # Save the exact crash window between a tick commit and its progress receipt.
+    snapshot = tmp_path / "restart.sqlite3"
+    task = TaskRecord("task_crash", "lin_bo", server.instance_id, "offline", 4, server.world_generation)
+    server.tasks._publish("task.progress", task)
+    server.control.platform.step()
+    server.control.snapshot(snapshot)
+    with reopened_server(snapshot) as reopened:
+        record = reopened.tasks.get("lin_bo", task.task_id)
+        assert (record["stop_reason"], record["completed_minutes"]) == ("interrupted", 1)
+        assert reopened.tasks.get("other", task.task_id) is None
+        remaining = record["requested_minutes"] - record["completed_minutes"]
+        follow = reopened.tasks.submit("lin_bo", minutes=remaining, provider="offline", instance_id=reopened.instance_id)
+        reopened.tasks._tasks[follow["task_id"]].thread.join(timeout=10)
+        assert reopened.tasks.get("lin_bo", follow["task_id"])["world_minute"] == 4
+
+
+def test_lost_wait_reply_replays_completed_task_after_restart(tmp_path):
+    db = create_instance(WORLD, "lost-wait", tmp_path)
+    with reopened_server(db) as server:
+        args = dict(minutes=2, provider="offline", instance_id=server.instance_id, request_key="same click")
+        original = server.tasks.submit("lin_bo", **args)
+        server.tasks._tasks[original["task_id"]].thread.join(timeout=10)
+    with reopened_server(db) as server:
+        replay = server.tasks.submit("lin_bo", **args)
+        assert replay["task_id"] == original["task_id"]
+        assert replay["state"] == "completed"
+        assert server.player_state("lin_bo")["world_minute"] == 2

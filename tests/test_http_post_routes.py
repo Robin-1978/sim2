@@ -36,7 +36,7 @@ class FakeTasks:
             "error": "",
         }
 
-    def submit(self, player_id, *, minutes, provider, instance_id):
+    def submit(self, player_id, *, minutes, provider, instance_id, request_key=""):
         self.submitted.append((player_id, minutes, provider, instance_id))
         return {**self.task, "player_id": player_id, "requested_minutes": minutes}
 

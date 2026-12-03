@@ -518,6 +518,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
             self.registry.mark_active(target)
             self.instance_id = str(self.registry.describe(target)["instance_id"])
             self.world_generation += 1
+            self.tasks.open_history()
             self.runtime = RuntimeSupervisor(replacement, provider_factory=self.runtime_provider_factory)
             self.stream.reset_after_activation(replacement.platform.store.repositories.events.latest_event_id())
             if previous is not None:
@@ -974,6 +975,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
                 return {"status": "rejected", "message": str(exc), "failed_check": "snapshot"}
             self.runtime = RuntimeSupervisor(self.control, provider_factory=self.runtime_provider_factory)
             self.world_generation += 1
+            self.tasks.open_history()
             event_id = self.control.platform.store.repositories.events.latest_event_id()
             self.stream.reset_after_restore(event_id)
             return {"status": "ok", "restored": str(candidate), "world_status": result, "runtime": self.runtime.status()}

@@ -30,7 +30,10 @@ def browser():
 
 @contextmanager
 def server_url(tmp_path: Path, database: Path | None = None):
-    with ControlHTTPServer(("127.0.0.1", 0), database, runtime_root=tmp_path, authoring_root=WORLDS) as server:
+    # Viewport assertions measure UI behavior. Local provider credentials must
+    # not add live network calls to a button click or change its outcome.
+    with ControlHTTPServer(("127.0.0.1", 0), database, runtime_root=tmp_path, authoring_root=WORLDS,
+                           runtime_provider_factory=lambda _: {}) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -686,16 +689,21 @@ def test_scene_badges_and_cards_share_the_world_thresholds(tmp_path, browser):
             pw.expect(tags.locator(".badge", has_text="船体")).to_be_visible()
             pw.expect(tags.locator(".danger, .warning")).to_have_count(0)
             for pressure, hull, storm_level, hull_level in [(35, 0.64, "warning", "warning"), (65, 0.34, "danger", "danger")]:
-                page.evaluate("""async ([storm, hull]) => {
+                counts = page.evaluate("""async ([storm, hull, stormLevel, hullLevel]) => {
                     const {state} = await import('/js/core.js');
                     const scene = await import('/js/render_scene.js');
                     Object.assign(state.view.world_properties, {storm_pressure: storm, hull_integrity: hull});
                     scene.renderScene();
                     scene.renderCrisisStrip();
-                }""", [pressure, hull])
-                for label, level in [("风暴压力", storm_level), ("船体", hull_level)]:
-                    pw.expect(tags.locator(f".badge.{level}", has_text=label)).to_have_count(1)
-                    pw.expect(page.locator(f".crisis-metric.{level}", has_text=label)).to_have_count(1)
+                    // Read both projections before a live SSE refresh restores the real save.
+                    const count = (selector, label) => Array.from(document.querySelectorAll(selector))
+                        .filter(node => node.textContent.includes(label)).length;
+                    return [["风暴压力", stormLevel], ["船体", hullLevel]].map(([label, level]) => [
+                        count("#scene-tags .badge." + level, label),
+                        count(".crisis-metric." + level, label),
+                    ]);
+                }""", [pressure, hull, storm_level, hull_level])
+                assert counts == [[1, 1], [1, 1]]
             summary_labels = page.evaluate("""async () => {
                 const {state} = await import('/js/core.js');
                 const {renderCharacter} = await import('/js/render_character.js');
@@ -1279,3 +1287,56 @@ def test_player_can_accept_a_residents_water_offer_in_the_conversation(tmp_path,
         inventory = service.platform.store.repositories.entities.get_agent(PLAYER)["inventory"]
         assert inventory["coin"] == initial["coin"] - 5
         assert inventory["water"] == initial["water"] + 1
+
+
+def test_lost_entry_replies_recover_on_browser_reload(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "lost-entry", tmp_path)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page()
+        replies = []
+        try:
+            def lose_response(route):
+                response = route.fetch()
+                replies.append(response.json()["player_id"])
+                route.abort("failed")
+
+            page.route("**/api/v1/player/enter", lose_response)
+            page.goto(url)
+            page.locator("#entry-name").fill("小雨")
+            page.locator("#entry-submit").click()
+            pw.expect(page.locator("#entry-error")).not_to_be_empty()
+            assert len(replies) == 2 and len(set(replies)) == 1
+            page.unroute("**/api/v1/player/enter")
+            page.reload()
+            page.get_by_role("button", name="继续 小雨").first.click()
+            pw.expect(page.locator("#game")).to_be_visible()
+            assert page.evaluate("async () => (await import('/js/core.js')).state.playerId") == replies[0]
+        finally:
+            page.close()
+
+
+def test_browser_continues_only_remaining_wait_after_reload(tmp_path, browser):
+    from sim2.api.v1.tasks import TaskRecord
+    from sim2.platform.manual_waits import ManualWaitHistory
+
+    db = create_instance(WORLDS / "starter_village", "resume-wait", tmp_path)
+    with closing(ControlService(db)) as service:
+        assert service.enter_player("hero", "courier", "小雨")["status"] == "accepted"
+        progress = TaskRecord("task_previous", "hero", "resume-wait", "offline", 4, 0)
+        ManualWaitHistory(service.platform.store).save(progress.snapshot())
+        service.platform.step()
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page()
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 小雨").first.click()
+            page.wait_for_function("async () => (await import('/js/core.js')).state.view?.player?.id === 'hero'")
+            task = page.evaluate("""async () => {
+              const actions = await import('/js/actions.js');
+              localStorage.setItem('sim2.wait.' + JSON.stringify(['resume-wait', 'hero']),
+                JSON.stringify({id: 'task_previous', minutes: 4, purpose: 'wait'}));
+              return actions.awaitWaitTask(await actions.startWaitTask(4));
+            }""")
+            assert (task["start_minute"], task["requested_minutes"], task["world_minute"]) == (1, 3, 4)
+        finally:
+            page.close()

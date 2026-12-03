@@ -93,6 +93,8 @@ class V1Router:
             resolved = self.server.resolve_agent_id(ctx.param("player_id"))
             ctx.params["player_id"] = resolved
         self._authorize(route, ctx)
+        if route.name == "player.wait" and idempotency_key:
+            ctx.body["idempotency_key"] = idempotency_key.strip()
         ctx.body = self._validate_request(route, ctx)
         idem_key = self._idempotency_key(route, ctx, idempotency_key)
         if not idem_key:

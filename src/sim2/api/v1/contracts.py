@@ -210,6 +210,7 @@ class TaskV1(ProjectionModel):
     player_id: str
     state: str
     requested_minutes: int
+    start_minute: int = 0
     completed_minutes: int = 0
     world_minute: int = 0
     decisions: int = 0
@@ -273,7 +274,7 @@ class ActionRequestV1(BaseModel):
 class WaitRequestV1(WireModel):
     minutes: int = 1
     provider: str | None = None
-    idempotency_key: str | None = None
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
     @field_validator("minutes")
     @classmethod

@@ -45,6 +45,7 @@ def player_wait(ctx: RequestContext) -> JsonResponse:
     task = ctx.server.tasks.submit(
         player_id,
         minutes=int(body.get("minutes", 1) or 1),
+        request_key=body.get("idempotency_key") or "",
         provider=body.get("provider"),
         instance_id=ctx.session.get("instance_id") if ctx.session.get("role") == "player" else ctx.server.instance_id,
     )
