@@ -300,6 +300,7 @@ class EventsRepository:
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
         since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
+        payload_fields: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Return the newest events of the given types, newest first."""
 
@@ -323,6 +324,9 @@ class EventsRepository:
         if location_id is not None:
             clauses.append("json_extract(data_json,'$.location_id')=?")
             parameters.append(location_id)
+        for key, value in (payload_fields or {}).items():
+            clauses.append("json_extract(data_json,?)=?")
+            parameters.extend((f"$.{key}", value))
         if action_ids:
             filters = []
             for ref in action_ids:

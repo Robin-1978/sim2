@@ -381,7 +381,7 @@ class DirectorRuntimeMixin:
             source_ids = {event["event_id"] for gap in gaps for event in gap["events"]}
             options = []
             for gap in gaps:
-                events = [{key: event[key] for key in ("event_id", "event_type", "actor_id", "location_id", "units", "paid")
+                events = [{key: event[key] for key in ("event_id", "event_type", "actor_id", "resident", "location_id", "units", "paid")
                            if key in event} for event in gap["events"]]
                 options.append({key: gap[key] for key in ("gap_id", "label", "targets", "count")} | {"events": events})
             instruction += (

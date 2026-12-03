@@ -21,8 +21,7 @@ freight:
     goals: [trade]
     version: 2
     summary: 材料 160 分，买家付 260 分，依当下线路交通。
-    entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.coin >= 160, world.shed_ore >= 4, actor.inventory.ore <= 4, world.bay_cash
-        >= 260, world.bay_ore < 8 or world.bay_cash >= 360, world.bay_ore <= 20, world.first_freight == 1]
+    entry_conditions: [actor.alive, actor.role == 'player', actor.inventory.coin >= 160, world.shed_ore >= 4, actor.inventory.ore <= 4, world.bay_cash >= 360, world.bay_ore <= 20, world.first_freight == 1 or world.opening_expired == 1]
     cooldown_minutes: 0
     bt: common.prepare_and_deliver
     args:
@@ -138,6 +137,28 @@ freight:
             summary: 芦岸验收两件修具，石湾用这笔货款恢复矿料采购。
             data: {location_id: reed_bank, units: 2, paid: reserved.bay_tool_escrow}
           interrupt_if: world.reed_tools > 6
+      deliver_bay_tool_single:
+        label: 去芦岸送一件修具并结货款
+        action: freight_receive
+        at: reed_bank
+        kind: unload_bay_tool_single
+        goals: [trade]
+        terms:
+          description: 在芦岸验收一件修具，石湾回款 145 分
+          result: unload_bay_tool_single
+          minutes: 4
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'reed_bank', actor.inventory.bay_tool_parcel == 1, world.bay_tool_escrow
+              == 145, world.reed_tools <= 7]
+          reserve: {bay_tool_parcel: 1, bay_tool_escrow: 145}
+          effects:
+          - {type: resource_transfer, resource_id: bay_cash, source_resource: bay_tool_escrow, quantity: reserved}
+          - {type: world_resource_delta, resource_id: reed_tools, delta: 1}
+          - {type: world_resource_delta, resource_id: bay_tool_lot, delta: 1}
+          - type: public_event
+            event: town.bay_tools_settled
+            summary: 芦岸验收一件修具，石湾用这笔货款恢复矿料采购。
+            data: {location_id: reed_bank, units: 1, paid: reserved.bay_tool_escrow}
+          interrupt_if: world.reed_tools > 7
       forge_bay_tools:
         label: 把矿铸成渡口需要的修具
         action: craft_goods
@@ -148,7 +169,7 @@ freight:
           result: forge_bay_tools
           minutes: 38
           requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'stone_bay', actor.state.stamina >= 35, world.bay_tools
-              <= 2, world.bay_ore >= 4, world.fuel_stock >= 2, world.bay_cash >= 100, world.reed_cash >= 270, world.reed_tools <= 2]
+              <= 2, world.bay_ore >= 4, world.fuel_stock >= 2, world.bay_cash >= 100, world.reed_cash >= 145, world.reed_tools <= 2]
           reserve: {bay_ore: 4, fuel_stock: 2, bay_cash: 100}
           effects:
           - {type: world_resource_delta, resource_id: bay_tools, delta: 4}
@@ -258,9 +279,7 @@ freight:
           result: haul_small_load
           minutes: 5
           requires: [actor.state.location_id == "north_shed", 'actor.state.profession in ["broker", "carrier"]', world.haul_managed == 1, world.freight_slots
-              == 1, actor.inventory.small_ore_parcel == 0, world.holding_freight_cash >= 115, world.bay_cash >= 130, world.bay_ore < 8 or world.bay_cash
-              >= 230, world.bay_ore <= 22, world.shed_ore >= 2, (world.holding_freight_cash < 445 or world.bay_cash < 520 or (world.bay_ore >=
-              8 and world.bay_cash < 620) or world.bay_ore > 16 or world.shed_ore < 8), actor.state.stamina >= 34]
+              == 1, actor.inventory.small_ore_parcel == 0, world.holding_freight_cash >= 115, world.bay_cash >= 230, world.bay_ore <= 22, world.shed_ore >= 2, (world.holding_freight_cash < 445 or world.bay_cash < 620 or world.bay_ore > 16 or world.shed_ore < 8), actor.state.stamina >= 34]
           reserve: {freight_slots: 1, holding_freight_cash: 115, shed_ore: 2, bay_cash: 130}
           effects:
           - {type: world_resource_delta, resource_id: haul_small_buyer, delta: 130}
@@ -357,7 +376,7 @@ freight:
           result: haul_load
           minutes: 8
           requires: [actor.state.location_id == 'north_shed', (actor.state.profession == 'carrier' or actor.state.profession == 'broker'), world.haul_managed
-              == 1, world.holding_freight_cash >= 445, world.bay_cash >= 520, world.bay_ore < 8 or world.bay_cash >= 620, world.bay_ore <= 16,
+              == 1, world.holding_freight_cash >= 445, world.bay_cash >= 620, world.bay_ore <= 16,
             world.shed_ore >= 8, world.freight_slots >= 1, actor.inventory.wholesale_ore == 0, actor.need.hydration >= 40, actor.need.satiety
               >= 40]
           reserve: {holding_freight_cash: 445, freight_slots: 1, shed_ore: 8, bay_cash: 520}
@@ -389,15 +408,14 @@ freight:
           - {type: world_resource_delta, resource_id: holding_freight_cash, delta: 520}
           - {type: world_resource_delta, resource_id: freight_slots, delta: 1}
           - {type: inventory_add, item: coin, quantity: 100}
-          - {type: world_resource_delta, resource_id: freight_cash, delta: 320}
-          - {type: world_resource_delta, resource_id: toll_cash, delta: 25}
+          - {type: world_resource_delta, resource_id: freight_cash, delta: 345}
           - {type: world_property_delta, property: freight_gross, delta: 520}
           - {type: world_property_delta, property: freight_season, delta: 1}
           - {type: world_property_set, property: wages_dispute, value: 0}
           - type: public_event
             event: town.ore_delivered
-            summary: 石湾验收整车矿，给车夫发薪一百，货运账净入七十五分。
-            data: {units: 8, paid: 520, wage: 100, profit: 75, location_id: stone_bay}
+            summary: 石湾验收整车矿，车夫领一百，北棚实收矿款三百二十分和调度费二十五分，业主净入七十五分。
+            data: {units: 8, paid: 520, wage: 100, dispatch_fee: 25, profit: 75, location_id: stone_bay}
           interrupt_if: (world.bay_ore > 16)
       hire_hauler:
         label: 委托北棚班组按预算接矿单
@@ -443,15 +461,14 @@ freight:
         goals: [social, trade]
         inherit: false
         details:
-          entry_conditions: [actor.alive, actor.role == 'player', world.credit_receipt >= 1, world.shed_ore >= 4, world.bay_cash >= 260, world.bay_ore
-              < 8 or world.bay_cash >= 360, actor.inventory.credit_ore == 0, location.safe]
+          entry_conditions: [actor.alive, actor.role == 'player', world.credit_receipt >= 1, world.shed_ore >= 4, world.bay_cash >= 360, actor.inventory.credit_ore == 0, location.safe]
           cooldown_minutes: 0
         terms:
           description: 有两次交割见证即可担保四份矿
           result: open_credit
           minutes: 5
           requires: [actor.state.location_id == 'north_shed', actor.role == 'player', context.counterparty_trust >= 0.66, world.credit_receipt
-              >= 1, world.shed_ore >= 4, world.bay_cash >= 260, world.bay_ore < 8 or world.bay_cash >= 360, actor.inventory.credit_ore == 0, location.safe]
+              >= 1, world.shed_ore >= 4, world.bay_cash >= 360, actor.inventory.credit_ore == 0, location.safe]
           reserve: {credit_receipt: 1, shed_ore: 4, bay_cash: 260}
           effects:
           - {type: inventory_add, item: credit_ore, quantity: 4}
@@ -505,19 +522,21 @@ freight:
         goals: [building]
         details: {cooldown_minutes: 0}
         terms:
-          description: 拿一件修具维护门线
+          description: 从专项采购旧站修具并支付维修工钱
           result: repair_gate
           minutes: 45
-          requires: [actor.state.location_id == 'north_shed', world.gate_status > 0, world.gate_status <= 9, actor.inventory.repair_kit >= 1,
-            world.toll_cash >= 100]
-          reserve: {repair_kit: 1, toll_cash: 100}
+          requires: [actor.state.location_id == 'north_shed', world.gate_status > 0, world.gate_status <= 9, world.workshop_tools >= 1,
+            world.toll_cash >= 245]
+          reserve: {workshop_tools: 1, toll_cash: 245}
           effects:
+          - {type: world_resource_delta, resource_id: workshop_cash, delta: 145}
           - {type: inventory_add, item: coin, quantity: 100}
           - {type: world_property_delta, property: gate_status, delta: 3}
           - type: public_event
             event: town.gate_maintained
-            summary: 北棚用一件修具补了三格门况，工钱由维修专项发放。
-            data: {location_id: north_shed}
+            summary: 旧站交付一件修具，北棚完成三格维修。专项实付料款一百四十五分和工钱一百分。
+            data: {location_id: north_shed, paid: 245, material_cost: 145, wage: 100}
+          interrupt_if: world.gate_status == 0 or world.gate_status > 9
       restore_gate:
         label: 修复北棚通往石湾的货门
         action: build_facility
@@ -567,6 +586,32 @@ freight:
             summary: 闻鹭将满仓未收的修具送回，芦岸的预付已退。
             data: {location_id: stone_bay, units: 2, refunded: reserved.bay_tool_escrow}
           interrupt_if: world.bay_tools > 6
+      return_bay_tool_single:
+        label: 把芦岸无法接收的一件修具送回去
+        action: freight_return
+        at: stone_bay
+        kind: return_bay_tool_single
+        goals: [trade]
+        inherit: false
+        details:
+          entry_conditions: [actor.alive, actor.state.profession == 'bay_broker', actor.inventory.bay_tool_parcel == 1, world.bay_tool_escrow
+              == 145 and world.reed_tools > 7]
+        terms:
+          description: 芦岸已装不下，原货返回石湾并退款
+          result: return_bay_tool_single
+          minutes: 4
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'stone_bay', actor.inventory.bay_tool_parcel == 1, world.bay_tool_escrow
+              == 145, world.bay_tools <= 7]
+          reserve: {bay_tool_parcel: 1, bay_tool_escrow: 145}
+          effects:
+          - {type: resource_transfer, resource_id: reed_cash, source_resource: bay_tool_escrow, quantity: reserved}
+          - {type: world_resource_delta, resource_id: bay_tools, delta: 1}
+          - {type: world_resource_delta, resource_id: bay_tool_lot, delta: 1}
+          - type: public_event
+            event: town.bay_tools_returned
+            summary: 闻鹭将满仓未收的修具送回，芦岸的预付已退。
+            data: {location_id: stone_bay, units: 1, refunded: reserved.bay_tool_escrow}
+          interrupt_if: world.bay_tools > 7
       return_credit:
         label: 退回白砾担保的矿
         action: refund_order
@@ -637,6 +682,27 @@ freight:
             event: town.bay_tools_dispatched
             summary: 芦岸留好货款，闻鹭已装两件修具。
             data: {location_id: stone_bay, units: 2, held: 270}
+          interrupt_if: world.reed_tools > 2
+      ship_bay_tool_single:
+        label: 为芦岸打包一件已经预订的修具
+        action: freight_load
+        at: stone_bay
+        kind: load_bay_tool_single
+        goals: [trade]
+        terms:
+          description: 芦岸锁好 145 分，装一件修具
+          result: load_bay_tool_single
+          minutes: 4
+          requires: [actor.state.profession == 'bay_broker', actor.state.location_id == 'stone_bay', actor.inventory.bay_tool_parcel == 0, world.bay_tool_lot
+              == 1, world.bay_tools >= 1, world.reed_cash >= 145, world.reed_cash < 270 or world.bay_tools == 1, world.reed_tools <= 2]
+          reserve: {bay_tool_lot: 1, bay_tools: 1, reed_cash: 145}
+          effects:
+          - {type: resource_transfer, resource_id: bay_tool_escrow, source_resource: reed_cash, quantity: reserved}
+          - {type: inventory_add, item: bay_tool_parcel, quantity: 1}
+          - type: public_event
+            event: town.bay_tools_dispatched
+            summary: 芦岸留好货款，闻鹭已装一件修具。
+            data: {location_id: stone_bay, units: 1, held: 145}
           interrupt_if: world.reed_tools > 2
       suspend_gate:
         label: 通知石湾，暂停本镇货门
@@ -895,6 +961,63 @@ freight_routes:
       return_label: 退回在途修具台矿袋
       unit_label: 矿
       supplier: freight_cash
+    reed_grain:
+      origin: reed_bank
+      destination: river_kitchen
+      stock: reed_grain
+      receiving_stock: kitchen_grain
+      parcel: parcel_reed_grain
+      parcel_name: 在途芦岸谷
+      payer: kitchen_cash
+      units: 4
+      payment: 160
+      wage: 20
+      dispatch_limit: 10
+      receive_limit: 14
+      return_limit: 20
+      label: 从芦岸给炊坊运四袋谷
+      return_label: 把在途芦岸谷退回渡口
+      unit_label: 谷
+      supplier: reed_cash
+      extra_load_checks: [context.calendar_day >= 2, world.kitchen_cash >= 260, world.reed_cash < 540 or world.grain_stock < 4]
+    reed_fuel:
+      origin: reed_bank
+      destination: water_court
+      stock: reed_fuel
+      receiving_stock: court_fuel
+      parcel: parcel_reed_fuel
+      parcel_name: 在途芦岸柴
+      payer: coop_cash
+      units: 4
+      payment: 100
+      wage: 20
+      dispatch_limit: 5
+      receive_limit: 14
+      return_limit: 14
+      label: 从芦岸给滤台送四束柴
+      return_label: 把在途芦岸柴退回渡口
+      unit_label: 柴
+      supplier: reed_cash
+      extra_load_checks: [context.calendar_day >= 2, world.coop_cash >= 500, world.reed_cash < 540 or world.fuel_stock < 3]
+    bay_cloth:
+      origin: stone_bay
+      destination: south_clinic
+      stock: bay_cloth
+      receiving_stock: clinic_cloth
+      parcel: parcel_bay_cloth
+      parcel_name: 在途石湾布卷
+      payer: clinic_cash
+      units: 2
+      payment: 80
+      wage: 20
+      dispatch_limit: 3
+      receive_limit: 6
+      return_limit: 22
+      label: 从石湾给诊所送两卷布
+      return_label: 把在途石湾布卷退回布铺
+      unit_label: 布
+      supplier: bay_cash
+      extra_load_checks: [context.calendar_day >= 2, world.clinic_cash >= 180]
   action_variants:
     freight_load:
       result: carry_${key}_load

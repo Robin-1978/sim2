@@ -409,10 +409,13 @@ def test_freight_decision_view_projects_route_why_now_and_history(tmp_path):
 
 def test_offer_semantic_report_lists_thin_visible_offers():
     report = describe_config(world_path("gate_town"))["offer_semantics"]
-    assert report["total"] == 228
-    assert report["complete"] >= 35
+    assert report["total"] == 245
+    assert report["complete"] >= 44
     gaps = {gap["id"]: gap["missing"] for gap in report["gaps"]}
     assert "carry_grain" not in gaps
+    assert "carry_reed_grain" not in gaps
+    assert "carry_reed_fuel" not in gaps
+    assert "carry_bay_cloth" not in gaps
     assert "buy_water" not in gaps
     assert "buy_fair_tool" in gaps
     assert "summary" in gaps["buy_fair_tool"]
@@ -911,6 +914,25 @@ def test_reassigned_inn_duty_and_second_cook_run_from_registered_behaviors(tmp_p
         start(service, "cook_shift", "clerk_xuwen")
         cooked = finish(service, "clerk_xuwen")["world_properties"]
         assert cooked["kitchen_meals"] == after["kitchen_meals"] + 8
+
+
+        repo = service.platform.store.repositories
+        with service.platform.store.transaction():
+            tick = service.platform._services["tick"]
+            tick.set_world_property("first_stay", 2)
+            tick.set_world_property("inn_guest_water", 0)
+        start(service, "restock_inn", "grocer_luxian")
+        assert finish(service, "grocer_luxian")["world_properties"]["inn_guest_water"] == 1
+
+        start(service, "start_food")
+        finish(service)
+        stage_inn_actor(service, PLAYER, "south_inn")
+        inn_choice(service, "town_market_trade", "meals_to_inn")
+        receipt, = repo.events.recent_events_by_types(["town.market_delivery"])
+        assert receipt["buyer_id"] == "grocer_luxian"
+        assert repo.entities.relationship_strength("grocer_luxian", PLAYER, "trust") == 0.25
+        start(service, "reserve_inn_meals")
+        assert finish(service)["world_properties"]["inn_supply_advance_buyer"] == "grocer_luxian"
 
 
 def test_legacy_inn_escrow_keeps_its_buyer_when_duty_changes(tmp_path):

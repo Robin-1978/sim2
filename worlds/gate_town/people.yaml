@@ -588,6 +588,14 @@ agents:
     controller: bt
     ultimate_goal: 用谷和柴换回芦岸需要的修具与药。
     initial_bt_ids:
+    - carry_reed_grain
+    - carry_reed_grain_resume
+    - carry_reed_grain_return
+    - carry_reed_fuel
+    - carry_reed_fuel_resume
+    - carry_reed_fuel_return
+    - harvest_reed_grain
+    - cut_reed_fuel
     - visit_inn_day
     - redeem_reed_bed
     traits: {pragmatic: 0.55, cooperative: 0.5}
@@ -602,14 +610,21 @@ agents:
     controller: bt
     ultimate_goal: 愿为准时交货的货主续签。
     initial_bt_ids:
+    - carry_bay_cloth
+    - carry_bay_cloth_resume
+    - carry_bay_cloth_return
+    - weave_bay_cloth
     - visit_inn_day
     - forge_bay_tools
     - ship_bay_tools
+    - ship_bay_tool_single
     - haul_relay_pickup
     - haul_small_resume
     - haul_small_return
     - deliver_bay_tools
+    - deliver_bay_tool_single
     - return_bay_tools
+    - return_bay_tool_single
     - redeem_bay_bed
     traits: {pragmatic: 0.55, cooperative: 0.5}
     needs: {hydration: 86, satiety: 86, belonging: 65, standing: 58}
@@ -663,7 +678,7 @@ positions:
     occupancy: multiple
     members: [cook_xunlian]
     capabilities: [kitchen_cook]
-    offers: [cook_shift]
+    offers: [cook_shift, cook_urgent]
   storefront_server:
     location: gate_shop_plot
     members: [server_mizhao]

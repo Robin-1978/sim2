@@ -105,8 +105,9 @@ setting:
         prefer_when: world.plot_owner == actor.id and world.plot_stage >= 1
         stages:
         - when: world.plot_stage == 0
-          title: 木棚的卷帘还空着
-          text: 门前铺地归宋桥登记。花 20 分试摆两小时，或花 180 分留下这块地，以后给自己的铺子起名。
+          title: 用随身的一份饭试摆
+          preview: 用随身的一份饭试摆 · 20 分
+          text: 花 20 分租两小时。把饭摆上柜，看看谁会是第一位客人。你也可以花 180 分登记长期使用。
           actions:
           - trial_gate_plot
           - claim_gate_plot
@@ -116,9 +117,40 @@ setting:
           actions:
           - buy_plot_meal
           - buy_plot_medicine
+        - when: world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes
+          title: 两小时的试摆结束了
+          text: 取走收到的货款和剩下的货。想继续做生意，可以保留柜台，过几天再挂牌开店。
+          actions:
+          - draw_plot_funds
+          - collect_plot_meal
+          - collect_plot_medicine
+          - release_trial_plot
+          - upgrade_plot_tenure
+        - when: world.plot_stage == 1 and world.plot_customers > 0
+          title: 柜台已经有成交
+          text: 街景记着谁来过，店簿记着实收。可以补货或收钱。若是冯禾买了饭，下回到南巷诊所，可以问她晚班在哪儿吃饭。
+          actions:
+          - draw_plot_funds
+          - stock_plot_meal
+          - stock_plot_medicine
+          - wait_for_plot_customer
+          - upgrade_plot_tenure
+          - collect_plot_meal
+          - collect_plot_medicine
+          - release_trial_plot
+        - when: world.plot_stage == 1 and world.plot_meals > 0
+          title: 温饭上架了，等第一位客人
+          text: 冯禾早班可能来买饭。你可以在柜边等等，也可以先去做自己的事。
+          actions:
+          - wait_for_plot_customer
+          - stock_plot_meal
+          - stock_plot_medicine
+          - collect_plot_meal
+          - collect_plot_medicine
+          - upgrade_plot_tenure
         - when: world.plot_stage == 1
-          title: 在木棚下试做半天店主
-          text: 把随身的饭或药摆出来。有人来买，钱才进你的柜台。喜欢这个位置就留下，也能收回余货。
+          title: 小柜台开了，先摆一份货
+          text: 可以从行囊摆一份温饭或疗剂。温饭一份卖 {meal_price} 分，来客付款才会入账。
           actions:
           - stock_plot_meal
           - stock_plot_medicine
@@ -171,7 +203,7 @@ setting:
           - shop_book
         - when: world.plot_stage == 3 and world.plot_communal_table == 1
           title: 今晚给谁留座？
-          text: 窗边能放四份货，现在有 {plot_meals} 份饭，夜班留 {plot_meal_floor} 份。冯禾傍晚得空会来，何风只买留饭之外的现货。
+          text: 柜上有 {plot_meals} 份饭，留给夜班 {plot_meal_floor} 份。南巷只买留饭之外的现货。傍晚回来看看冯禾有没有到，店簿会记下她实际付的饭钱。
           actions:
           - stock_plot_meal
           - shop_book
@@ -320,6 +352,7 @@ setting:
       - town.management_settled
       - town.inn_restocked
       - town.plot_sale
+      - town.supper_served
       - town.waystation_used
       - town.ore_deposited
       - town.ore_collected
@@ -933,7 +966,7 @@ setting:
         receipt: 柴已经上架，合作社把工钱结给了你。
       - behavior: ship_again
         group: earn
-        label: 再跑一车石湾矿单
+        label: 跑一车石湾现款矿单
         button: 装货并送往石湾
         purpose: 先在北棚垫付矿钱，再到石湾过秤收款。货栈装满或没钱就不接单。
         actions:
@@ -1818,7 +1851,7 @@ setting:
         management:
           property: haul_managed
           label: 白砾领班
-          detail: 两份矿的小车需 115 分，整车需 445 分。石湾托管货款、北棚备足矿和费用后才装车。
+          detail: 两份矿的小车需 115 分。整车需 445 分，含矿款 320 分、工钱 100 分、北棚调度费 25 分。石湾托管货款后才装车。
         desk:
           groups:
           - id: main
@@ -1845,12 +1878,12 @@ setting:
           notes:
           - when: world.bay_cash < 130
             text: 石湾现有 {bay_cash} 分，两份矿要 130 分。可转看旧站的两份矿单。
-          - when: world.bay_cash >= 130 and world.bay_cash < 520 and (world.bay_ore < 8 or world.bay_cash >= 230)
+          - when: world.bay_cash >= 230 and world.bay_cash < 620
             text: 石湾还有钱付两份矿。已授权且资金够时，北棚可用小车接这一批。
-          - when: world.bay_ore >= 8 and world.bay_cash < 230
-            text: 石湾有 {bay_ore} 份矿、{bay_cash} 分钱。两炉矿已备好，买下一车前得留下 100 分开炉。到石湾买布每卷 30 分，钱进货栈。
-          - when: world.bay_ore >= 4 and world.reed_tools <= 2 and world.reed_cash < 270
-            text: 芦岸有 {reed_cash} 分，两件船台修具要付 270 分。若你正要备料，可去芦岸买两袋谷 70 分或两束柴 40 分，钱进渡口账。
+          - when: world.bay_cash >= 130 and world.bay_cash < 230
+            text: 石湾有 {bay_ore} 份矿、{bay_cash} 分钱。买矿须留 100 分开炉，现款低于 230 分就暂停两矿单。到石湾买布每卷 30 分，钱进货栈。
+          - when: world.bay_ore >= 4 and world.reed_tools <= 2 and world.reed_cash < 145
+            text: 芦岸有 {reed_cash} 分，一件船台修具要付 145 分。若你正要备料，可去芦岸买两袋谷 70 分或两束柴 40 分，钱进渡口账。
           - when: world.haul_buyer_escrow > 0
             text: 石湾已锁款，班组正在办这张整车单。验收后才结运费。
           ledger:
@@ -2240,7 +2273,7 @@ setting:
         town.opening_closed: 首日预订窗口结束
         town.food_delivered: 饭食真实交割
         town.ore_delivered: 石湾验收矿料
-        town.guest_arrived: 外埠旅客实际入住
+        town.guest_arrived: 旅客实际入住
         town.stay_settled: 首夜房款结清
         town.stay_expired: 到期预订结算
         town.holding_opened: 新产业开办
@@ -2385,7 +2418,7 @@ setting_defaults:
     build_inn: 把储物房改成两张长租床
     build_clinic_path: 把芦田到诊所修成八分钟便道
     restore_gate: 修复北棚通往石湾的货门
-    repair_gate: 拿一件修具维护门线
+    repair_gate: 从维修专项支付 245 分采购修具和结工钱
     call_meeting: 在门前广场召集居民议事
     charter_commons: 公仓保留口粮，镇账支持配给
     charter_trade: 开放货运，先给维修专项出资

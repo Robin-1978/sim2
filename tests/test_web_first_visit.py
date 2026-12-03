@@ -274,6 +274,48 @@ def test_gate_town_scene_connects_real_work_to_the_resident_who_did_it(tmp_path,
 
 
 @pytest.mark.parametrize("width", [390, 1366])
+def test_gate_town_trial_counter_shows_the_first_real_customer(tmp_path, browser, width):
+    database = create_instance(WORLDS / "gate_town", "town-first-customer", tmp_path)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=width < 500)
+        try:
+            page.goto(url)
+            page.locator("#entry-name").fill("青禾")
+            page.locator("#entry-submit").click()
+            picker = page.get_by_role("group", name="今天想做什么")
+            shop = picker.get_by_role("button", name="开自己的铺子")
+            pw.expect(shop).to_contain_text("用随身的一份饭试摆")
+            shop.click()
+            choices = page.locator("#opportunity-choices")
+            choices.get_by_role("button", name="短租门前柜台", exact=False).click()
+            title = page.locator("#opportunity-title")
+            pw.expect(title).to_have_text("小柜台开了，先摆一份货", timeout=25000)
+            choices.get_by_role("button", name="带一份温饭上架").click()
+            pw.expect(title).to_have_text("温饭上架了，等第一位客人", timeout=25000)
+            pw.expect(page.locator("#scene-moment")).to_be_hidden()
+            choices.get_by_role("button", name="在柜边等客", exact=False).click()
+            pw.expect(title).to_have_text("柜台已经有成交", timeout=35000)
+            moment = page.locator("#scene-moment")
+            pw.expect(moment).to_contain_text("冯禾")
+            pw.expect(moment).to_contain_text("饭钱付进铺面钱柜")
+            page.reload()
+            pw.expect(moment).to_contain_text("冯禾", timeout=20000)
+            for place in ("门前广场", "南巷驿舍", "南巷诊所"):
+                page.locator("#open-map").click()
+                page.locator("#map-canvas").get_by_role("button", name=f"{place} 可前往").click()
+                pw.expect(page.locator("#scene-title")).to_have_text(place, timeout=25000)
+            page.locator("#street-life").get_by_role("button", name="冯禾", exact=False).click()
+            page.get_by_role("button", name="晚班有地方吃饭了吗？").click()
+            pw.expect(page.locator("#dialogue-list")).to_contain_text("我从你柜上买了份温饭")
+            page.locator("#character-close").click()
+            choices.get_by_role("button", name="取回", exact=False).click()
+            pw.expect(page.locator("#summary-stats")).to_contain_text("615 分", timeout=25000)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        finally:
+            page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1366])
 def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_path, browser, width):
     database = create_instance(WORLDS / "gate_town", "town-phone", tmp_path)
     with server_url(tmp_path, database) as url:

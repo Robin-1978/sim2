@@ -673,6 +673,8 @@ class ActivityRuntimeMixin:
                 event_type = str(effect["event"])
 
                 def _resolve_public_value(value: Any) -> Any:
+                    if value == "actor.id":
+                        return agent["id"]
                     if value == "actor.state.location_id":
                         return agent["initial_state"].get("location_id")
                     if isinstance(value, str) and value.startswith("context."):

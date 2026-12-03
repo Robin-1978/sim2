@@ -285,8 +285,12 @@ resident_dialogue:
           window_table:
             question: 晚班有地方吃饭了吗？
             lines:
-            - when: world.plot_evening_last >= 0
+            - speaker_receipt: {type: town.supper_served, actor: resident, speaker_field: seller_id}
               text: 我在你窗边那张桌上吃过，饭钱当场放进柜里。忙到天黑也知道去哪儿歇脚。
+            - speaker_receipt: {type: town.plot_sale, actor: resident, speaker_field: seller_id, actions: [{action: buy_goods, kind: buy_plot_meal}]}
+              text: 那天我从你柜上买了份温饭，带回诊所留着值班吃。要是哪天你铺里能坐下吃，傍晚我还想来。
+            - when: world.plot_evening_last >= 0
+              text: 我以前在门前铺子的共食桌吃过。忙到天黑也知道去哪儿歇脚。
             - when: world.plot_meal_floor > 0
               text: 听说你给夜班留了两份。傍晚要是还有饭，我带着饭钱来。
             - text: 值晚班时我倒希望有人留张桌。
@@ -654,6 +658,7 @@ resident_routines:
         - manage_food_small
         - action: craft_goods
           parameters: {kind: brew_kitchen_tea}
+        - cook_urgent
         - cook_game_meat
         - cook_upgraded_shift
         - cook_shift
@@ -726,6 +731,7 @@ resident_routines:
       orderly_fenghe:
         activities:
         - eat_at_plot_table
+        - {behavior: buy_plot_meal, when: 'world.plot_stage == 1 and world.plot_customers == 0 and context.day_phase == "dawn" and actor.inventory.meal < 2 and actor.need.hydration >= 35 and actor.state.stamina >= 25'}
         - group: daily_1
         - endorse_housing
         - issue_court_shift_meal
@@ -815,6 +821,18 @@ resident_routines:
         - rest_at_public_shelter
         - sleep
         - rest
+        - carry_reed_grain_resume
+        - carry_reed_grain_return
+        - carry_reed_grain
+        - carry_reed_fuel_resume
+        - carry_reed_fuel_return
+        - carry_reed_fuel
+        - harvest_reed_grain
+        - cut_reed_fuel
+        - carry_bay_cloth_resume
+        - carry_bay_cloth_return
+        - carry_bay_cloth
+        - weave_bay_cloth
         idle_minutes: 35
       bay_broker_wenlu:
         activities:
@@ -827,8 +845,11 @@ resident_routines:
         - haul_small_return
         - haul_relay_pickup
         - deliver_bay_tools
+        - deliver_bay_tool_single
         - return_bay_tools
+        - return_bay_tool_single
         - ship_bay_tools
+        - ship_bay_tool_single
         - forge_bay_tools
         idle_minutes: 35
       default:

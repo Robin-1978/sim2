@@ -105,6 +105,13 @@ minute_effects:
     - {type: world_resource_delta, resource_id: reed_beasts, delta: 3}
     - {type: world_resource_delta, resource_id: ridge_beasts, delta: 1}
     - {type: world_resource_delta, resource_id: wild_herbs, delta: 4}
+  - id: outlying_growth
+    scope: world
+    every_minutes: 1440
+    effects:
+    - {type: world_resource_delta, resource_id: reed_harvest, delta: 8}
+    - {type: world_resource_delta, resource_id: reed_coppice, delta: 4}
+    - {type: world_resource_delta, resource_id: bay_flax, delta: 4}
   - id: hydration_decay
     scope: agent
     every_minutes: 60
@@ -188,6 +195,14 @@ minute_effects:
     event_type: town.ferry_serviced
     event_summary: 芦岸从渡口仓领一件修具保养船台，随后会按库存和现金决定是否续买。
     event_data: {location_id: reed_bank, units: 1}
+  - id: report_persistent_shortage
+    scope: world
+    every_minutes: 1440
+    condition: world.supply_alert_streak == 3 and world.hall_notice == 1 and (world.public_food <= world.relief_alert_stock or world.water_stock < world.floor_water)
+    effects: [{type: world_property_set, property: hall_notice, value: 1}]
+    event_type: town.shortage
+    event_summary: 水庭复查确认口粮或净水仍然短缺。
+    event_data: {location_id: water_court}
   - id: mark_supply_pressure
     scope: world
     every_minutes: 60
@@ -199,24 +214,35 @@ minute_effects:
     effects:
     - {type: world_property_set, property: hall_notice, value: 1}
     - {type: world_property_set, property: supply_alert_streak, value: 3}
-    condition: world.supply_alert_streak == 2
+    condition: (world.public_food <= world.relief_alert_stock or world.water_stock < world.floor_water) and (world.supply_alert_streak == 2 or (world.supply_alert_streak == 3 and world.hall_notice == 0))
     event_type: town.shortage
     event_summary: 水庭连续巡查确认口粮或净水接近用完，布告栏可以召集议事。
     event_data: {location_id: water_court}
   - id: reset_supply_pressure
     scope: world
     every_minutes: 60
-    condition: world.supply_alert_streak > 0 and world.public_food > world.relief_alert_stock and world.water_stock >= world.floor_water
-    effects: [{type: world_property_set, property: supply_alert_streak, value: 0}]
+    condition: (world.supply_alert_streak > 0 or world.hall_notice == 1) and world.public_food > world.relief_alert_stock and world.water_stock >= world.floor_water
+    effects:
+    - {type: world_property_set, property: supply_alert_streak, value: 0}
+    - {type: world_property_set, property: hall_notice, value: 0}
   - id: season_book
     scope: world
     every_minutes: 20160
     effects:
     - {type: world_property_delta, property: season_number, delta: 1}
     - {type: world_property_set, property: charter_stage, value: 0}
-    - {type: world_property_set, property: hall_notice, value: 0}
     event_type: town.season_closed
     event_summary: 一季走完，货物、未结款、工坊和关系留在本镇账里。
+  - id: pay_prior_housing_appropriation
+    scope: world
+    every_minutes: 1
+    condition: world.mutual_cash >= 160
+    effects:
+    - {type: world_resource_delta, resource_id: mutual_cash, delta: -160}
+    - {type: world_resource_delta, resource_id: inn_cash, delta: 160}
+    event_type: town.housing_funds_paid
+    event_summary: 已交付的长租床补结旧账拨款一百六十分。
+    event_data: {location_id: south_inn, units: 2, paid: 160}
   - id: first_pledges_expire
     scope: world
     every_minutes: 1440
@@ -265,12 +291,14 @@ progression:
       count: 1
   - id: freight_start
     label: 给石湾交第一车矿
-    summary: 把矿真正送到石湾验收。旧货门没开，陆路现在能走。
+    summary: 走陆路送四份矿到石湾。首日可接预付单，之后按石湾的现款接单。
     priority: 0.92
-    visible_when: world.first_freight == 0 and world.opening_expired == 0 and (world.freight_open == 1 or actor.inventory.ore >= 4 or (world.farm_open == 0 and world.inn_open == 0))
+    visible_when: world.first_freight == 0 and (world.freight_open == 1 or actor.inventory.ore >= 4 or (world.farm_open == 0 and world.inn_open == 0))
     target_behaviors:
     - start_freight
     - unload_first_ore
+    - ship_again
+    - sell_regular_ore
     support_behaviors:
     - load_own_ore
     complete_when:
@@ -465,10 +493,10 @@ progression:
     world.charter_support_trade == 1: 等白砾核对货门和货单，到广场为维修联署。
     world.charter_support_housing == 1: 等冯禾核对可分床位，到广场为夜班联署。
     world.first_stay >= 1: 先结清或释放首夜预订的床位。
-    world.first_freight == 1: 先完成石湾第一车矿单。
-    world.bay_ore < 8 or world.bay_cash >= 230: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
-    world.bay_ore < 8 or world.bay_cash >= 360: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
-    world.bay_ore < 8 or world.bay_cash >= 620: 石湾已有两炉矿，这批若接下就留不够 100 分柴款和工钱。
+    world.first_freight == 1 or world.opening_expired == 1: 首日可接预付矿单。预付款退回后，可按石湾现款接四份矿。
+    world.bay_cash >= 230: 小车付矿款后须留 100 分柴款和工钱。
+    world.bay_cash >= 360: 这一批会凑足开炉的矿，结款后须留 100 分柴款和工钱。
+    world.bay_cash >= 620: 这一批会凑足开炉的矿，结款后须留 100 分柴款和工钱。
     world.bay_cash >= 260: 石湾货栈现钱不够，暂时不收常规矿单。
     world.bay_ore <= 20: 石湾的货仓剩余空间不足，等货栈腾出地方再来。
     world.clinic_cash >= 78: 诊所现钱不够，暂时收不了布。

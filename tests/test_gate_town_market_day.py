@@ -53,6 +53,11 @@ def test_owner_returns_to_paid_supper_and_employee_obeys_budget(town):
     receipt = served["holding_reports"]["gate_plot"]["receipts"][0]
     assert receipt["actor"] == "冯禾" and receipt["amount"] == wallet - repo.entities.get_agent(actor)["inventory"]["coin"]
     assert served["location"]["id"] == "reed_fields"
+    supper_event, = repo.events.recent_events_by_types(["town.supper_served"])
+    assert supper_event["seller_id"] == PLAYER
+    returned = go(town, "gate_shop_plot")
+    assert any(moment["event_id"] == supper_event["event_id"] and moment["actor"] == "冯禾"
+               for moment in returned["street_scene"]["local_moments"])
     clock(town, 665 + 1440)
     stage_inn_actor(town, actor, "gate_shop_plot")
     assert routine(town, actor)["world_properties"]["plot_meals"] == 2
@@ -328,7 +333,7 @@ def test_steward_can_finish_an_abandoned_player_agenda_after_a_day(town):
 @pytest.mark.parametrize(("policy", "stock", "needed", "sufficient", "account", "amount"), [
     ("commons", "public_food", 16, 17, "relief_cash", 120),
     ("trade", "gate_status", 1, 2, "toll_cash", 100),
-    ("housing", "migration_beds", 1, 2, "mutual_cash", 160),
+    ("housing", "migration_beds", 1, 2, "inn_cash", 160),
 ])
 def test_signed_appropriation_rechecks_need_and_refunds(town, policy, stock, needed, sufficient, account, amount):
     from test_gate_town import endorse

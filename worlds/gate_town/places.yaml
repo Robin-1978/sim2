@@ -806,6 +806,24 @@ resources:
       min: 0
       max: 12
     project: true
+  - id: reed_harvest
+    name: 芦岸待收的谷
+    at: reed_bank
+    initial: 8
+    limits: {min: 0, max: 16}
+    project: true
+  - id: reed_coppice
+    name: 芦岸可采的岸柴
+    at: reed_bank
+    initial: 4
+    limits: {min: 0, max: 8}
+    project: true
+  - id: bay_flax
+    name: 石湾待纺的麻
+    at: stone_bay
+    initial: 4
+    limits: {min: 0, max: 8}
+    project: true
   - id: reed_grain
     name: 芦岸外埠谷仓
     at: reed_bank

@@ -47,7 +47,7 @@ inn:
         operations:
         - action: procure_stock
           params: {kind: inn_staff_day_meals}
-      - when: world.first_stay >= 1 and world.inn_guest_water == 0 and world.holding_inn_cash >= 15 and world.water_stock >= 17
+      - when: world.first_stay >= 1 and (world.inn_guest_water == 0 or (world.inn_offer == 0 and world.inn_wash_position != '' and world.inn_guest_water == 1)) and world.holding_inn_cash >= 15 and world.water_stock > world.floor_water
         destination: water_court
         operations:
         - action: procure_stock
@@ -361,7 +361,7 @@ inn:
           - type: public_event
             event: town.guest_arrived
             summary: 一位预付的外埠客人实际入住并结算九十五分。
-            data: {guest: bay, paid: reserved.bay_guest_funds, location_id: south_inn}
+            data: {guest: bay, resident: actor.id, paid: reserved.bay_guest_funds, location_id: south_inn}
       redeem_reed_bed:
         label: 去南巷入住已经预付的旅床
         action: settle_order
@@ -388,7 +388,7 @@ inn:
           - type: public_event
             event: town.guest_arrived
             summary: 一位预付的外埠客人实际入住并结算九十五分。
-            data: {guest: reed, paid: reserved.reed_guest_funds, location_id: south_inn}
+            data: {guest: reed, resident: actor.id, paid: reserved.reed_guest_funds, location_id: south_inn}
       refund_inn_meals:
         label: 退还南巷值班采购人预支的 60 分
         action: refund_order

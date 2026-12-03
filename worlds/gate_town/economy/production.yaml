@@ -139,8 +139,7 @@ kinds:
     inn_restock_water:
       description: 何风从水庭为旅店购一份净水
       result: inn_restock_water
-      requires: [world.inn_managed == 1, actor.state.profession == 'host', actor.state.location_id == 'water_court', world.inn_open == 1, world.inn_guest_water
-          == 0, world.holding_inn_cash >= 15, world.water_stock >= 17]
+      requires: [world.inn_managed == 1, actor.can_inn_supply_duty, actor.state.location_id == 'water_court', world.inn_open == 1, (world.inn_guest_water == 0 or (world.inn_offer == 0 and world.inn_wash_position != '' and world.inn_guest_water == 1)), world.holding_inn_cash >= 15, world.water_stock > world.floor_water]
       reserve: {holding_inn_cash: 15, water_stock: 1}
       effects:
       - {type: world_resource_delta, resource_id: coop_cash, delta: 10}
@@ -152,10 +151,11 @@ kinds:
         summary: 何风向水庭订一份水，商家送到驿舍。店账付十五分，含五分工钱。
         data: {cost: 15, wage: 5, location_id: south_inn}
       minutes: 8
+      interrupt_if: world.inn_guest_water >= 12
     inn_restock_meal:
       description: 何风从炊坊为旅店购一份饭
       result: inn_restock_meal
-      requires: [world.inn_managed == 1, actor.state.profession == 'host', actor.state.location_id == 'river_kitchen', world.inn_open == 1,
+      requires: [world.inn_managed == 1, actor.can_inn_supply_duty, actor.state.location_id == 'river_kitchen', world.inn_open == 1,
         world.inn_offer == 0, world.inn_guest_food == 0, world.holding_inn_cash >= 40, world.kitchen_meals >= 5]
       reserve: {holding_inn_cash: 40, kitchen_meals: 1}
       effects:
@@ -444,17 +444,18 @@ kinds:
       description: 卖四份矿给石湾 · 收 260 分
       result: sell_regular_ore
       minutes: 4
-      requires: [actor.state.location_id == 'stone_bay', actor.role == 'player', actor.inventory.ore >= 4, world.bay_cash >= 260, world.bay_ore
-          < 8 or world.bay_cash >= 360, world.bay_ore <= 20, world.first_freight == 1]
+      requires: [actor.state.location_id == 'stone_bay', actor.role == 'player', actor.inventory.ore >= 4, world.bay_cash >= 360, world.bay_ore <= 20, world.first_freight == 1 or world.opening_expired == 1]
       reserve: {ore: 4, bay_cash: 260}
       effects:
       - {type: world_resource_delta, resource_id: bay_ore, delta: 4}
       - {type: inventory_add, item: coin, quantity: 260}
+      - {type: world_property_set, property: first_freight, value: 1}
+      - {type: world_property_set, property: freight_open, value: 1}
       - {type: world_property_delta, property: freight_gross, delta: 260}
       - {type: world_property_delta, property: freight_season, delta: 1}
       - type: public_event
         event: town.ore_delivered
-        summary: 石湾又验收一车矿料，货款已结清。
+        summary: 石湾验收四份矿料，货款已结清。
         data: {units: 4, paid: 260, location_id: stone_bay}
       - {type: relationship_delta, target_id: freight_broker, relation: trust, delta: 0.3333333333333333, direction: incoming, description: 白砾核对过你送抵石湾的矿和结清的货款。}
       interrupt_if: (world.bay_ore > 20)
@@ -477,7 +478,7 @@ kinds:
       - type: public_event
         event: town.guest_arrived
         summary: 一位住客用了一张歇脚床和一份水，退房时付了五十五分。
-        data: {paid: 55, location_id: south_inn}
+        data: {paid: 55, resident: actor.id, location_id: south_inn}
       minutes: 60
     stay_at_player_inn:
       description: 付九十五分住店并补给
@@ -498,7 +499,7 @@ kinds:
       - type: public_event
         event: town.guest_arrived
         summary: 住客自付九十五分，使用了企业饭水和一张床。
-        data: {paid: 95, location_id: south_inn}
+        data: {paid: 95, resident: actor.id, location_id: south_inn}
       minutes: 90
     stay_inn_wash:
       description: 住宿、吃饭并使用洗漱台
@@ -520,14 +521,47 @@ kinds:
       - type: public_event
         event: town.guest_arrived
         summary: 这位住客用过热饭、洗漱台和两份晚水，离店结了 115 分。
-        data: {location_id: south_inn, paid: 115, service: wash, units: 1}
+        data: {location_id: south_inn, paid: 115, resident: actor.id, service: wash, units: 1}
       minutes: 90
 
 production_orders:
   parameters: {label: string, at: id, stock: id, units: integer, capacity_before: integer, payer: id, inputs: mapping, requires: list, minutes: integer,
-    wage: integer}
-  defaults: {wage: 100}
+    wage: integer, operating_hours: string}
+  defaults: {wage: 100, operating_hours: "context.day_phase != 'night'"}
   rows:
+    harvest_reed_grain:
+      label: 为芦岸谷仓收四袋谷
+      at: reed_bank
+      stock: reed_grain
+      units: 4
+      capacity_before: 20
+      payer: reed_cash
+      inputs: {reed_harvest: 4}
+      requires: [actor.state.profession == 'reed_broker', world.reed_grain <= 4]
+      minutes: 35
+      wage: 35
+    cut_reed_fuel:
+      label: 为渡口柴架收四束岸柴
+      at: reed_bank
+      stock: reed_fuel
+      units: 4
+      capacity_before: 14
+      payer: reed_cash
+      inputs: {reed_coppice: 4}
+      requires: [actor.state.profession == 'reed_broker', world.reed_fuel <= 2]
+      minutes: 30
+      wage: 20
+    weave_bay_cloth:
+      label: 为石湾布铺织四卷麻布
+      at: stone_bay
+      stock: bay_cloth
+      units: 4
+      capacity_before: 20
+      payer: bay_cash
+      inputs: {bay_flax: 4}
+      requires: [actor.state.profession == 'bay_broker', world.bay_cloth <= 4, world.bay_cash >= 140]
+      minutes: 40
+      wage: 40
     filter_water:
       label: 为水庭滤出二十四份净水
       at: water_court
@@ -626,7 +660,8 @@ production_orders:
       capacity_before: 16
       payer: kitchen_cash
       inputs: {kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
-      requires: [world.kitchen_meals <= 14, world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water >= 2]
+      requires: [world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water >= 2]
+      operating_hours: context.day_phase != 'night' or (actor.can_kitchen_cook and world.kitchen_meals <= 4)
       minutes: 30
     cook_upgraded_shift:
       label: 在改过的灶上做十份饭
@@ -637,6 +672,7 @@ production_orders:
       payer: kitchen_cash
       inputs: {kitchen_grain: 2, kitchen_fuel: 1, kitchen_water: 2}
       requires: [world.kiln_upgrade == 1, world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water >= 2]
+      operating_hours: context.day_phase != 'night' or (actor.can_kitchen_cook and world.kitchen_meals <= 4)
       minutes: 30
     forge_shift:
       label: 在旧站打两件修具
@@ -667,7 +703,7 @@ production_orders:
       - actor.state.stamina >= 45
       - actor.need.hydration >= 40
       - actor.need.satiety >= 40
-      - context.day_phase != 'night'
+      - ${operating_hours}
       - actor.state.location_id == '${at}'
       - world.${payer} >= ${wage}
       - {splice: requires}

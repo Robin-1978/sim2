@@ -410,6 +410,21 @@ livelihoods:
         at: old_workshop
         goals: [work]
         details: {cooldown_minutes: 25}
+      harvest_reed_grain:
+        label: 为芦岸谷仓收四袋谷
+        action: work_shift
+        at: reed_bank
+        goals: [work]
+      cut_reed_fuel:
+        label: 为渡口柴架收四束岸柴
+        action: work_shift
+        at: reed_bank
+        goals: [work]
+      weave_bay_cloth:
+        label: 为石湾布铺织四卷麻布
+        action: work_shift
+        at: stone_bay
+        goals: [work]
       hunt_reed_beast:
         label: 追猎芦团兽
         action: gather

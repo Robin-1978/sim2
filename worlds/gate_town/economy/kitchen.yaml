@@ -1,6 +1,17 @@
 kitchen:
   # 河滩炊坊的开张、雇工、备餐和委托。
   offers:
+  - id: cook_urgent
+    label: 给快售罄的炊坊补一炉饭
+    goals: [work]
+    entry_conditions: [actor.alive, actor.can_kitchen_cook, actor.state.stamina >= 45, actor.need.hydration >= 50, actor.need.satiety >= 50,
+      world.kitchen_cash >= 100, world.kitchen_grain >= 2, world.kitchen_fuel >= 1, world.kitchen_water >= 2,
+      world.kitchen_meals <= 8, context.day_phase != 'night' or world.kitchen_meals <= 4]
+    bt: common.go_and_try
+    args:
+      destination: river_kitchen
+      preferred: {action: work_shift, params: {kind: cook_upgraded_shift}}
+      fallback: {action: work_shift, params: {kind: cook_shift}}
   - id: deliver_kitchen_relief
     label: 把炊坊的应急饭送到水庭
     goals: [food, trade]

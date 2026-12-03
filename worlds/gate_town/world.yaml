@@ -263,6 +263,7 @@ player_template:
   - pause_plot_manager
   - clear_plot_use
   - trial_gate_plot
+  - wait_for_plot_customer
   - claim_gate_plot
   - release_trial_plot
   - upgrade_plot_tenure

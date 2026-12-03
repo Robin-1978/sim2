@@ -1,5 +1,16 @@
 storefront:
   # 门前铺面的租用、开张、备货与熟客。
+  offers:
+  - id: wait_for_plot_customer
+    label: 在柜边等客 · 40 分钟
+    summary: 街坊照常走动。有人买饭，才会扣货并记一笔收款。
+    goals: [trade]
+    version: 1
+    entry_conditions: [actor.alive, actor.role == 'player', actor.state.location_id == 'gate_shop_plot', world.plot_owner == actor.id,
+      world.plot_stage == 1, world.plot_meals > 0, context.world_minute < world.plot_trial_since + world.plot_trial_minutes]
+    cooldown_minutes: 0
+    bt: common.wait
+    args: {minutes: 40}
   tables:
   - extends: travel_intents
     rows:
@@ -77,7 +88,8 @@ storefront:
           summary: 柜台有货才接待。付到铺面账上后带走一份温饭。
           entry_conditions: [actor.alive, actor.id != world.plot_owner, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since
               + world.plot_trial_minutes) or world.plot_stage == 3), world.plot_meals > world.plot_meal_floor, actor.inventory.coin >= world.meal_price,
-            (actor.role == "player" or actor.need.satiety < 55), world.plot_checkout == 1]
+            (actor.role == "player" or actor.need.satiety < 55 or (actor.can_storefront_orderly and world.plot_stage == 1 and world.plot_customers == 0
+            and context.day_phase == "dawn" and actor.inventory.meal < 2)), world.plot_checkout == 1]
         terms:
           description: 到门前铺地买一份温饭
           result: buy_plot_meal
@@ -92,8 +104,8 @@ storefront:
           - {type: world_property_delta, property: plot_customers, delta: 1}
           - type: public_event
             event: town.plot_sale
-            summary: 顾客亲自到门前铺地买走一份温饭。
-            data: {location_id: gate_shop_plot, goods: meal, units: 1, paid: reserved.coin}
+            summary: 从柜上买走一份温饭，饭钱付进铺面钱柜。
+            data: {location_id: gate_shop_plot, seller_id: world.plot_owner, goods: meal, units: 1, paid: reserved.coin}
           interrupt_if: (world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes)
           minutes: 3
       buy_plot_medicine:
@@ -248,8 +260,8 @@ storefront:
           - {type: world_property_set, property: plot_evening_last, value: clock.minute}
           - type: public_event
             event: town.supper_served
-            summary: 冯禾在共食桌边吃了一份温饭，把当晚饭钱放进柜里。
-            data: {location_id: gate_shop_plot, paid: reserved.coin}
+            summary: 在靠窗的共食桌吃了店里留的温饭，饭钱付进铺面钱柜。
+            data: {location_id: gate_shop_plot, seller_id: world.plot_owner, paid: reserved.coin}
           interrupt_if: context.minute_of_day >= 1260 or world.plot_communal_table != 1
       fill_counter_pledge:
         label: 把南巷预订的两份饭装进南巷柜台

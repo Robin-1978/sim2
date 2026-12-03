@@ -20,6 +20,7 @@ from sim2.intents.models import BehaviorIntent
 from sim2.llm.config import ProviderConfig
 from sim2.llm.gateway import OpenAICompatibleProvider
 from sim2.llm.request_budget import ModelRequestBudgetExhausted, model_request, model_request_available
+from sim2.platform.resident_conversations import authored_reply
 from sim2.prompting.renderer import render_context_with_metrics
 from sim2.simulation.runner import SimulationRunner
 from sim2.world.market import market_quote
@@ -952,7 +953,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
     assert len(actors) == 26
     assert {row["routine_bt_id"] for row in actors.values()} == {"resident_routine"}
     catalog = store.repositories.entities.behavior_catalog()
-    assert len(catalog.templates) == 9 and len(catalog.entries) == 228
+    assert len(catalog.templates) == 9 and len(catalog.entries) == 245
     assert all("nodes" not in entry for entry in catalog.entries.values())
     assert catalog.entries["buy_water"]["bt"] == "common.go_and_act"
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):
@@ -1141,7 +1142,8 @@ def test_charters_can_change_in_a_new_season_with_settled_economy_intact(town):
     state = town.player_view(PLAYER)["world_properties"]
     assert state["town_charter"] == 3
     assert state["public_cash"] == 2720
-    assert state["mutual_cash"] == 160
+    assert state["mutual_cash"] == 0
+    assert state["inn_cash"] == 1160
     assert state["migration_beds"] == 2
     assert cash_total(town) == 20000
 
@@ -1710,11 +1712,38 @@ def test_gate_plot_trial_sales_and_expiry_preserve_property_and_receipts(town):
     assert store.repositories.entities.get_agent(buyer)["needs"]["satiety"] > 60
     for _ in range(122):
         town.platform.step()
+    expired = town.player_view(PLAYER)
+    assert next(p for p in expired["pursuits"] if p["id"] == "shop")["title"] == "两小时的试摆结束了"
     start(town, "draw_plot_funds")
     view = finish(town)
     assert view["inventory"]["coin"] == 615
     start(town, "release_trial_plot")
     assert finish(town)["world_properties"]["plot_key"] == 1
+
+
+def test_trial_customer_remembers_the_seller_at_the_clinic(town):
+    runner = SimulationRunner(town.platform, {})
+    store = town.platform.store
+    repo = store.repositories
+    buyer = "orderly_fenghe"
+    for action in ("trial_gate_plot", "stock_plot_meal", "wait_for_plot_customer"):
+        start(town, action)
+        runner.run(60, require_running=False, until_actor_idle=PLAYER)
+    receipt, = repo.events.recent_events_by_types(["town.plot_sale"])
+    assert (receipt["actor_id"], receipt["seller_id"], receipt["paid"]) == (buyer, PLAYER, 35)
+    assert receipt["world_minute"] < repo.metadata.world_properties()["plot_trial_since"] + 120
+    assert cash_total(town) == 20000
+
+    start(town, "travel", parameters={"location_id": "south_clinic"})
+    runner.run(20, require_running=False, until_actor_idle=PLAYER)
+    assert town.player_view(PLAYER)["location"]["id"] == "south_clinic"
+    reply = town.dialogue(PLAYER, buyer, "window_table", "晚班有地方吃饭了吗？", offline=True)
+    assert reply["reply"]["status"] == "completed"
+    assert "我从你柜上买了份温饭" in town.player_dialogue_history(PLAYER, buyer)["exchanges"][-1]["message"]
+
+    resident = repo.entities.get_agent(buyer)
+    unrelated = authored_reply(store, town.platform.conditions, resident, "window_table", speaker_id="innkeeper")
+    assert unrelated == "值晚班时我倒希望有人留张桌。"
 
 
 @pytest.mark.parametrize(("goods", "stage", "materials", "output"), [
@@ -1975,8 +2004,8 @@ def test_becoming_too_poor_for_a_whole_truck_still_allows_two_ore(town, return_c
     carrier = "carrier_ruansheng"
     with store.transaction():
         world = store.repositories.metadata.world_properties()
-        tick.set_world_property("reed_cash", world["reed_cash"] + world["bay_cash"] - 185)
-        tick.set_world_property("bay_cash", 185)
+        tick.set_world_property("reed_cash", world["reed_cash"] + world["bay_cash"] - 230)
+        tick.set_world_property("bay_cash", 230)
         tick.set_world_property("shed_ore", 4)
     before = store.repositories.metadata.world_properties()
     wallet = store.repositories.entities.get_agent(carrier)["inventory"]["coin"]

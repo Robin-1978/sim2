@@ -32,6 +32,7 @@ story:
   - town.food_delivered
   - town.ore_delivered
   - town.stay_settled
+  - town.guest_arrived
   - town.delegation
   - town.freight_delay
   - town.freight_returned
@@ -83,6 +84,7 @@ story:
   - town.food_delivered
   - town.ore_delivered
   - town.stay_settled
+  - town.guest_arrived
   - town.delegation
   - town.freight_delay
   - town.freight_returned
@@ -143,9 +145,9 @@ evolution:
       targets: [place, verb, rule]
     - id: unmet_lodging
       label: 顾客已经实际住下，需在夜班短住、长租和旅商之间分配床位
-      events: [town.stay_settled, town.housing_reserved]
+      events: [town.guest_arrived, town.housing_reserved]
       count: 2
-      distinct_by: actor_id
+      distinct_by: resident
       within: 2d
       when: world.inn_open == 1 or world.migration_beds > 0
       targets: [place, social, rule]
@@ -239,6 +241,7 @@ evolution:
     - town.ferry_serviced
     - town.plot_sale
     - town.stay_settled
+    - town.guest_arrived
     - town.inn_policy
     - town.inn_restocked
     - town.inn_meal_sale
@@ -340,6 +343,7 @@ evolution:
     - town.freight_delay
     - town.freight_returned
     - town.stay_settled
+    - town.guest_arrived
     - town.wild_goods_sold
     - town.construction
     - town.inn_meal_sale

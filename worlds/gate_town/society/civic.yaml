@@ -188,14 +188,14 @@ civic:
               + 1440), world.charter_support_housing == 1, world.migration_beds < 2, world.public_cash >= 160]
           reserve: {public_cash: 160}
           effects:
-          - {type: world_resource_delta, resource_id: mutual_cash, delta: 160}
+          - {type: world_resource_delta, resource_id: inn_cash, delta: 160}
           - {type: world_property_set, property: town_charter, value: 3}
           - {type: world_property_set, property: charter_stage, value: 2}
           - {type: world_property_delta, property: public_contracts, delta: 1}
           - {type: world_resource_delta, resource_id: migration_beds, delta: 2}
           - type: public_event
             event: town.charter_signed
-            summary: 给夜班和新住户补两张长租床。生效款项已经从镇账拨到执行账户。
+            summary: 南巷交付两张可分配的长租床，镇账向驿舍支付一百六十分。
             data: {policy: 3, paid: 160, location_id: gate_square}
           interrupt_if: world.charter_stage != 1 or not (world.migration_beds < 2)
           failure_result: charter_unpaid

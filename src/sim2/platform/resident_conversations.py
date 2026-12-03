@@ -30,8 +30,17 @@ def authored_reply(store: Any, conditions: Any, resident: dict[str, Any], topic:
         if receipt := line.get("speaker_receipt"):
             if not isinstance(receipt, dict) or not receipt.get("type") or not speaker_id:
                 continue
+            receipt_actor = speaker_id
+            payload_fields = None
+            if receipt.get("actor") == "resident":
+                speaker_field = receipt.get("speaker_field")
+                if not isinstance(speaker_field, str) or not speaker_field.isidentifier():
+                    continue
+                receipt_actor = resident["id"]
+                payload_fields = {speaker_field: speaker_id}
             if not store.repositories.events.recent_events_by_types(
-                [receipt["type"]], actor_id=speaker_id, action_ids=receipt.get("actions") or (), limit=1,
+                [receipt["type"]], actor_id=receipt_actor, action_ids=receipt.get("actions") or (),
+                payload_fields=payload_fields, limit=1,
             ):
                 continue
         return str(line.get("text") or "")
