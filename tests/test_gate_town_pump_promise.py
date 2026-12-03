@@ -1,0 +1,133 @@
+"""The same apprenticeship can follow a resident decision or a player's intervention."""
+
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from sim2.api.service import ControlService
+from sim2.intents.models import BehaviorIntent
+from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town
+from test_gate_town_development import MASTER, do
+
+PUMP = "pump_sutao"
+
+
+def events(town, kind):
+    return town.platform.store.repositories.events.recent_events_by_types([kind], oldest_first=True)
+
+
+def clock(town, minute):
+    with town.platform.store.transaction():
+        town.platform.store.repositories.metadata.set("world_minute", minute)
+
+
+def begin_lesson(town):
+    stage_inn_actor(town, PUMP, "water_court", rested=True)
+    tick = town.platform._services["tick"]
+    with town.platform.store.transaction():
+        tick.set_world_property("water_stock", 40)
+    assert do(town, "pump_first_filter", PUMP)["pump_first_shift"] == 1
+    stage_inn_actor(town, PUMP, "old_workshop", rested=True)
+    stage_inn_actor(town, MASTER, "old_workshop", rested=True)
+    balance = town.platform.store.repositories.entities.get_agent(PUMP)["inventory"]["coin"]
+    assert do(town, "book_pump_lesson", PUMP)["pump_lesson_escrow"] == 35
+    booked, = events(town, "town.pump_lesson_booked")
+    assert town.platform.store.repositories.entities.get_agent(PUMP)["inventory"]["coin"] == balance - 35
+    return booked["world_minute"]
+
+
+@pytest.mark.parametrize("path", ["endorse", "cart", "leave"])
+def test_pump_lesson_branches_and_water_court_reunion(town, path):
+    booked = begin_lesson(town)
+    assert town.platform.submit_behavior(BehaviorIntent.from_json(
+        {"behavior_ref": "inspect_pump_batch"}, actor_id=PUMP,
+    ))["status"] == "rejected"
+    if path == "endorse":
+        stage_inn_actor(town, PLAYER, "old_workshop")
+        assert any(item["ref"] == "behavior:ask_pump_lesson_first" for item in town.player_view(PLAYER)["actions"])
+        assert do(town, "ask_pump_lesson_first")["pump_endorser"] == PLAYER
+        stage_inn_actor(town, PLAYER, "north_shed")
+        assert town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:fund_cart_repair"})["status"] == "rejected"
+    elif path == "cart":
+        stage_inn_actor(town, PLAYER, "north_shed")
+        do(town, "fund_cart_repair")
+        stage_inn_actor(town, PLAYER, "old_workshop")
+        assert town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:ask_pump_lesson_first"})["status"] == "rejected"
+        do(town, "defer_pump_for_cart", MASTER)
+        deferred, = events(town, "town.pump_lesson_deferred")
+        clock(town, 480)
+
+        class Director:
+            def complete_json(self, *, system, context):
+                assert "pump_cart_priority" in context and "苏陶" in context
+                return {"gap_id": "pump_cart_priority", "target_cell": "social",
+                        "source_event_id": deferred["event_id"], "objective": "车轴交工后核对苏陶能否学成",
+                        "player_choice": "先修车保住北棚下一班，苏陶要再等一班"}
+
+        plan = town.platform.plan_structure_with_provider(Director(), 480)
+        assert plan["status"] == "active"
+        assert plan["mainline"]["source_event_id"] == deferred["event_id"]
+        assert do(town, "repair_shed_cart", MASTER)["shed_cart_repaired"] == 1
+    if path == "leave":
+        clock(town, booked + 120)
+    assert do(town, "demonstrate_pump", MASTER)["pump_lesson_stage"] == 2
+    start(town, "practice_pump", PUMP)
+    town.platform.step()
+    assert cash_total(town) == 20000
+    assert town.platform.interrupt_behavior(PUMP, "test interruption")["status"] == "cancelled"
+    view = town.player_view(PLAYER)["world_properties"]
+    assert (view["pump_lesson_escrow"], view["thermal_bench"], view["pump_lesson_stage"]) == (35, 1, 2)
+    assert do(town, "practice_pump", PUMP)["pump_lesson_stage"] == 3
+    qualified, = events(town, "town.pump_lesson_qualified")
+    assert qualified["endorser_id"] == (PLAYER if path == "endorse" else "")
+    if path == "cart":
+        deferred, = events(town, "town.pump_lesson_deferred")
+        repaired, = events(town, "town.cart_repaired")
+        assert deferred["event_id"] < repaired["event_id"] < qualified["event_id"]
+
+    stage_inn_actor(town, PUMP, "water_court", rested=True)
+    with town.platform.store.transaction():
+        town.platform._services["tick"].set_world_property("water_stock", 40)
+    assert do(town, "prepare_pump_batch", PUMP)["pump_pending_water"] == 24
+    assert town.player_view(PLAYER)["world_properties"]["water_stock"] == 40
+    # Reopen through the normal service while inspection is in progress.
+    start(town, "inspect_pump_batch", PUMP)
+    stage_inn_actor(town, PLAYER, "water_court")
+    database = Path(town.platform.store.connection.execute("PRAGMA database_list").fetchone()[2])
+    with closing(ControlService(database)) as reopened:
+        props = finish(reopened, PUMP)["world_properties"]
+        assert (props["pump_pending_water"], props["water_stock"], props["pump_checked_by"]) == (0, 64, PUMP)
+        assert cash_total(reopened) == 20000
+        assert reopened.dialogue(PLAYER, PUMP, "people", "你和唐真约了什么？", offline=True)["reply"]["status"] == "completed"
+        assert "亲手检完" in reopened.player_dialogue_history(PLAYER, PUMP)["exchanges"][-1]["message"]
+        cleared, = events(reopened, "town.pump_batch_cleared")
+        assert cleared["actor_id"] == PUMP
+        if path == "cart":
+            clock(reopened, 959)
+            reopened.platform.step()
+            plan = reopened.platform.store.repositories.metadata.get("last_completed_season_plan", {})
+            assert plan["use_event_ids"] == [repaired["event_id"], qualified["event_id"], cleared["event_id"]]
+        assert reopened.platform.submit_behavior(BehaviorIntent.from_json(
+            {"behavior_ref": "inspect_pump_batch"}, actor_id=PUMP,
+        ))["status"] == "rejected"
+
+
+def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):
+    booked = begin_lesson(town)
+    clock(town, booked + 1440)
+    assert do(town, "reclaim_pump_fee", PUMP)["pump_lesson_stage"] == 5
+    assert town.platform.submit_behavior(BehaviorIntent.from_json(
+        {"behavior_ref": "reclaim_pump_fee"}, actor_id=PUMP,
+    ))["status"] == "rejected"
+    refunded, = events(town, "town.pump_lesson_refunded")
+    assert refunded["refunded"] == 35
+    assert cash_total(town) == 20000
+    with town.platform.store.transaction():
+        tick = town.platform._services["tick"]
+        tick.set_world_property("pump_lesson_stage", 0)
+    stage_inn_actor(town, PUMP, "old_workshop", {"coin": 134})
+    assert town.platform.submit_behavior(BehaviorIntent.from_json(
+        {"behavior_ref": "book_pump_lesson"}, actor_id=PUMP,
+    ))["status"] == "rejected"
+    assert len(events(town, "town.pump_lesson_booked")) == 1

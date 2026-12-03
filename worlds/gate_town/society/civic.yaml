@@ -293,6 +293,11 @@ civic:
             data: {paid: reserved.coop_cash, payer: coop_cash, location_id: water_court}
           interrupt_if: world.public_food > world.relief_alert_stock
           minutes: 6
+      pump_first_filter:
+        label: 苏陶做完水庭的一班净水
+        action: work_shift
+        at: water_court
+        goals: [work]
       filter_water:
         label: 为水庭滤出二十四份净水
         action: work_shift

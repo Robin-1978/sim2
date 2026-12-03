@@ -3,7 +3,7 @@ import { applyAmbientProfile } from "./audio.js";
 import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldProperty, humanizeKey, state, toast, uiConfig } from "./core.js";
 import { openCharacter } from "./render_panels.js";
 import { renderNeighborhood, renderSceneStations } from "./render_neighborhood.js";
-import { showGameScreen } from "./actions.js";
+import { beginAction, showGameScreen } from "./actions.js";
 
 
 export function sceneTheme(location) {
@@ -101,6 +101,17 @@ export function renderScene() {
       const item = el("div", "scene-milestone-entry");
       item.append(el("strong", "", highlight.label));
       if (!holding?.stations && highlight.detail) item.append(el("span", "", highlight.detail));
+      const choices = el("div", "venture-controls");
+      for (const choice of highlight.choices || []) {
+        const action = view.actions?.find(row => row.ref === `behavior:${choice.behavior}`);
+        if (!action) continue;
+        const button = el("button", "button", choice.label);
+        button.type = "button";
+        button.disabled = Boolean(state.busy || view.active_task?.action || view.active_task?.bt);
+        button.addEventListener("click", () => beginAction(action, button));
+        choices.append(button);
+      }
+      if (choices.childElementCount) item.append(choices);
       milestone.append(item);
     }
     if (holding && !holding.stations && (holding.room || reaction.textContent || milestone.childElementCount)) {

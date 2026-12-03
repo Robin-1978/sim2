@@ -526,8 +526,8 @@ kinds:
 
 production_orders:
   parameters: {label: string, at: id, stock: id, units: integer, capacity_before: integer, payer: id, inputs: mapping, requires: list, minutes: integer,
-    wage: integer, operating_hours: string}
-  defaults: {wage: 100, operating_hours: "context.day_phase != 'night'"}
+    wage: integer, operating_hours: string, after_work: list}
+  defaults: {wage: 100, after_work: [], operating_hours: "context.day_phase != 'night'"}
   rows:
     harvest_reed_grain:
       label: 为芦岸谷仓收四袋谷
@@ -562,7 +562,7 @@ production_orders:
       requires: [actor.state.profession == 'bay_broker', world.bay_cloth <= 4, world.bay_cash >= 140]
       minutes: 40
       wage: 40
-    filter_water:
+    filter_water: &court_water
       label: 为水庭滤出二十四份净水
       at: water_court
       stock: water_stock
@@ -572,6 +572,12 @@ production_orders:
       inputs: {raw_water: 24, court_fuel: 1}
       requires: [world.water_stock <= 54, world.raw_water >= 24, world.court_fuel >= 1]
       minutes: 35
+    pump_first_filter:
+      <<: *court_water
+      label: 苏陶做完水庭的一班净水
+      requires: [actor.id == 'pump_sutao', world.pump_first_shift == 0, world.water_stock <= 54, world.raw_water >= 24, world.court_fuel >= 1]
+      after_work:
+      - {type: world_property_set, property: pump_first_shift, value: 1}
     harvest_grain:
       label: 给芦田收一块熟谷
       at: reed_fields
@@ -715,3 +721,4 @@ production_orders:
       - {type: inventory_add, item: coin, quantity: '${wage}'}
       - {type: attribute_delta, attribute: stamina, delta: -14}
       - {type: attribute_delta, attribute: skill, delta: 1}
+      - {splice: after_work}

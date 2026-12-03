@@ -43,6 +43,24 @@ resident_dialogue:
       workshop_master:
         intro: 唐真抱着一只从旧车上拆下的木轮。伙计们来借器具时，她总要多问一句打算去哪儿。
         topics:
+          pump_lesson:
+            question: 旧站这班先修车还是先教苏陶？
+            lines:
+            - speaker_receipt: {type: town.pump_lesson_endorsed}
+              text: 上次是你替苏陶开了口。学费是她自己的，练完之后才进我的账。
+            - when: world.pump_lesson_stage == 5
+              text: 期限到了，三十五分退给了她。这趟误了她的工夫。
+            - when: world.pump_lesson_stage >= 3
+              text: 苏陶亲手过完了这一课。你去水庭找她，看第一批水验到哪一步。
+            - when: world.pump_lesson_stage == 2
+              text: 我已经示范过了，接下来让她自己在台上试一遍。
+            - when: world.pump_lesson_stage == 1 and world.pump_deferred_at > 0 and world.shed_cart_repaired == 0
+              text: 北棚先付了托款。我交了车轴，才能给苏陶排课。原来那笔学费还在账上。
+            - when: world.pump_lesson_stage == 1 and world.shed_cart_repaired == 0
+              text: 她已经带来了三十五分。车轴和这堂课都要这张台。北棚若先付托款，我就先做车。
+            - when: world.pump_lesson_stage == 1
+              text: 她的学费已经托管了。工台空出来就能教。
+            - text: 我以前答应苏陶，等她做完水庭的活，来学怎么独立检泵。
           workshop_development:
             question: 最近旧站在忙什么？
             lines:
@@ -123,7 +141,25 @@ resident_dialogue:
           people:
             question: 你和唐真约了什么？
             lines:
-            - text: 我在攒学费。既然每天要洗滤台，最好也知道坏了怎么修。
+            - when: world.pump_checked_by == 'pump_sutao'
+              text: 第一批水是我亲手检完放进公仓的，二十四份。以后滤台有问题，我会先顺着那几处自己查。
+            - when: world.pump_lesson_stage == 5
+              text: 我把三十五分拿回来了。答应过的一班一直没轮到我。
+            - when: world.pump_lesson_stage == 3
+              text: 旧站的练习我做完了。水庭得先滤出待检的一批，才轮到我自己验。
+            - when: world.pump_lesson_stage == 2
+              text: 唐师傅给我演过一遍。现在轮到我自己上台。
+            - when: world.pump_lesson_stage == 1 and world.pump_deferred_at > 0 and world.shed_cart_repaired == 0
+              text: 唐师傅说先交车轴。我七等八等，还是想把这课学完，钱还留在旧站账上。
+            - when: world.pump_lesson_stage == 1 and world.pump_deferred_at > 0 and world.shed_cart_repaired == 1
+              text: 车轴交了，我再去旧站等空台。只要还在约好的期限内，我就赶这一班。
+            - when: world.pump_lesson_stage == 1 and world.shed_cart_repaired == 0
+              text: 我把学费放在旧站账上了。车轴也等着用工台。那车要是先修，我的课就得往后排。
+            - when: world.pump_lesson_stage == 1
+              text: 我把学费放在旧站账上了。现在等唐师傅腾出工台。
+            - when: world.pump_first_shift == 1
+              text: 水庭这一班做完了。我想去旧站问问，你到了也可以找唐师傅。
+            - text: 我们约过，等我手头宽松、做完水庭这一班，就去旧站学检泵。
       wood_wuzhi:
         intro: 松坳采薪工。雨季前留一段可用林道，不把木都砍光。
         topics:
@@ -480,7 +516,9 @@ resident_routines:
       workshop_master:
         activities:
         - group: daily_1
+        - defer_pump_for_cart
         - repair_shed_cart
+        - demonstrate_pump
         - deliver_thermal_inn
         - deliver_thermal_kitchen
         - run_thermal_trial
@@ -580,6 +618,13 @@ resident_routines:
       pump_sutao:
         activities:
         - group: daily_1
+        - reclaim_pump_fee
+        - practice_pump
+        - wait_for_pump_lesson
+        - book_pump_lesson
+        - inspect_pump_batch
+        - prepare_pump_batch
+        - pump_first_filter
         - issue_court_shift_meal
         - carry_court_fuel_resume
         - carry_clinic_water_resume

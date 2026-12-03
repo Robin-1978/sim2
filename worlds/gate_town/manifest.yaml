@@ -1,7 +1,7 @@
 world_id: gate_town
 name: 门下小镇
 order: 16
-config_version: gate-town-0.17.1
+config_version: gate-town-0.18.0
 time_unit: minute
 start_world_minute: 0
 random_seed: 6141
@@ -49,7 +49,7 @@ files:
 - assets/shop-supper.webp
 - assets/south-inn.webp
 format_version: 2
-content_version: gate-town-0.17.1
+content_version: gate-town-0.18.0
 sources:
 - actions.yaml
 - behavior_trees.yaml

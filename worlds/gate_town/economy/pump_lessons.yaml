@@ -1,0 +1,240 @@
+pump_lessons:
+  tables:
+  - extends: travel_intents
+    rows:
+      book_pump_lesson:
+        label: 苏陶到旧站赴约，托管三十五分学费
+        action: manage_contract
+        at: old_workshop
+        goals: [social]
+        details:
+          summary: 托管学费后把苏陶的赴约记进旧站账
+          purpose: 让已做完一班净水的苏陶兑现先前的约定
+          success_results: [旧站托管三十五分，记下赴约时刻]
+          failure_results: [手头不足一百三十五分或尚未做完水庭工作]
+        terms:
+          description: 带学费去找唐真，留足一百分生活费
+          result: book_pump_lesson
+          minutes: 3
+          requires: [actor.id == 'pump_sutao', actor.state.location_id == 'old_workshop', world.pump_first_shift == 1,
+            world.pump_lesson_stage == 0, actor.inventory.coin >= 135, "context.day_phase in ['dawn', 'workday']"]
+          reserve: {coin: 35}
+          effects:
+          - {type: resource_transfer, resource_id: pump_lesson_escrow, source_item: coin, quantity: reserved}
+          - {type: world_property_set, property: pump_booked_at, value: clock.minute}
+          - {type: world_property_set, property: pump_lesson_stage, value: 1}
+          - type: public_event
+            event: town.pump_lesson_booked
+            summary: 苏陶到了旧站，托管三十五分学费，等唐真安排工台。
+            data: {location_id: old_workshop, target_id: workshop_master, student_id: pump_sutao, paid: 35}
+      ask_pump_lesson_first:
+        label: 替苏陶开口 · 请唐真先兑现旧约
+        action: record_decision
+        at: old_workshop
+        params: {target_id: workshop_master}
+        goals: [social]
+        inherit: false
+        details:
+          entry_conditions: [actor.role == 'player', world.pump_lesson_stage == 1, world.pump_endorser == '', world.thermal_cart_escrow == 0,
+            world.pump_deferred_at == 0, world.thermal_bench == 1, context.world_minute < world.pump_booked_at + 120]
+          cooldown_minutes: 0
+          summary: 唐真把下一段空工位留给已托学费的苏陶
+          purpose: 白砾尚未托款时让苏陶优先练习
+          success_results: [记录出面的人和唐真承接的次序]
+          failure_results: [修车已托款、唐真不在场或工位被占]
+        terms:
+          description: 请唐真留工台给已托款的苏陶，学费仍由苏陶承担
+          result: ask_pump_lesson_first
+          minutes: 1
+          parameters: {target_id: string}
+          requires: [actor.role == 'player', actor.state.location_id == 'old_workshop', context.target.id == 'workshop_master', context.target.visible,
+            world.pump_lesson_stage == 1, world.pump_endorser == '', world.thermal_cart_escrow == 0,
+            world.pump_deferred_at == 0, world.thermal_bench == 1, context.world_minute < world.pump_booked_at + 120]
+          reserve: {thermal_bench: 1}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: world_property_set, property: pump_endorser, value: actor.id}
+          - type: public_event
+            event: town.pump_lesson_endorsed
+            summary: 有人代苏陶开口，唐真答应先把空工台留给这堂课。
+            data: {location_id: old_workshop, target_id: workshop_master, student_id: pump_sutao}
+      defer_pump_for_cart:
+        label: 唐真把苏陶的课改到车轴交工后
+        action: record_decision
+        at: old_workshop
+        goals: [social]
+        details:
+          summary: 把正在等开课的苏陶排到已经托款的车轴后面
+          purpose: 履行北棚的已签修车约
+          success_results: [留下苏陶改期的回执，学费继续托管]
+          failure_results: [没有已托款的车轴或已经记过改期]
+        terms:
+          description: 已托款的车必须先修，原学费仍可退
+          result: defer_pump_for_cart
+          minutes: 1
+          requires: [actor.id == 'workshop_master', actor.state.location_id == 'old_workshop', world.pump_lesson_stage == 1,
+            world.pump_deferred_at == 0, world.thermal_cart_escrow == 70]
+          effects:
+          - {type: world_property_set, property: pump_deferred_at, value: clock.minute}
+          - type: public_event
+            event: town.pump_lesson_deferred
+            summary: 唐真先履行北棚的修车单，苏陶的学费仍在账上，车轴交工后再排课。
+            data: {location_id: old_workshop, target_id: pump_sutao, broker_id: freight_broker}
+      wait_for_pump_lesson:
+        label: 苏陶在旧站等工台
+        action: work_shift
+        at: old_workshop
+        goals: [social]
+        details:
+          summary: 在旧站停十分钟等唐真拿出工台
+          purpose: 让苏陶留在师傅能当面示范的地方
+          success_results: [苏陶仍在旧站等待]
+          failure_results: [已经示范、超过赴约期限或已到晚间]
+        terms:
+          description: 先在旧站等一小会，留出与邻居说话的时间
+          result: wait_for_pump_lesson
+          minutes: 10
+          requires: [actor.id == 'pump_sutao', actor.state.location_id == 'old_workshop', world.pump_lesson_stage == 1,
+            "context.day_phase in ['dawn', 'workday']", context.world_minute < world.pump_booked_at + 1440]
+      demonstrate_pump:
+        label: 唐真在旧站示范检泵
+        action: craft_goods
+        at: old_workshop
+        params: {target_id: pump_sutao}
+        goals: [social, work]
+        inherit: false
+        details:
+          entry_conditions: [actor.id == 'workshop_master', world.pump_lesson_stage == 1, world.thermal_cart_escrow == 0,
+            world.thermal_bench == 1, "context.day_phase in ['dawn', 'workday']",
+            "world.pump_endorser != '' or context.world_minute >= world.pump_booked_at + 120"]
+          cooldown_minutes: 0
+          summary: 用工台二十分钟当面给苏陶看检泵步骤
+          purpose: 让苏陶有可亲手复做的一套步骤
+          success_results: [留下示范记录，学费待练习验收后结清]
+          failure_results: [苏陶未到、车轴已托款或工台被占用]
+        terms:
+          description: 车轴托款优先，其余工班在苏陶到场时开课
+          result: demonstrate_pump
+          minutes: 20
+          parameters: {target_id: string}
+          requires: [actor.id == 'workshop_master', actor.state.location_id == 'old_workshop',
+            context.target.id == 'pump_sutao', context.target.visible,
+            world.pump_lesson_stage == 1, world.pump_lesson_escrow == 35, world.thermal_cart_escrow == 0,
+            "context.day_phase in ['dawn', 'workday']", context.world_minute < world.pump_booked_at + 1440,
+            "world.pump_endorser != '' or context.world_minute >= world.pump_booked_at + 120"]
+          interrupt_if: not context.target.visible
+          reserve: {thermal_bench: 1, pump_lesson_escrow: 35}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: resource_transfer, resource_id: pump_lesson_escrow, source_resource: pump_lesson_escrow, quantity: reserved}
+          - {type: world_property_set, property: pump_lesson_stage, value: 2}
+          - type: public_event
+            event: town.pump_demonstrated
+            summary: 唐真和苏陶在旧站看过了检泵顺序，下一步由苏陶亲手操作。
+            data: {location_id: old_workshop, target_id: pump_sutao}
+      practice_pump:
+        label: 苏陶亲手做完旧站的检泵练习
+        action: craft_goods
+        at: old_workshop
+        goals: [work]
+        details:
+          summary: 苏陶用工台二十五分钟按示范做一次
+          purpose: 完成旧约，取得水庭独立检泵资格
+          success_results: [旧站结清学费三十五分，课业合格]
+          failure_results: [尚无示范、工台被占或授课期限已到]
+        terms:
+          description: 苏陶在工台按示范操作，验过才结清学费
+          result: practice_pump
+          minutes: 25
+          requires: [actor.id == 'pump_sutao', actor.state.location_id == 'old_workshop', world.pump_lesson_stage == 2,
+            "context.day_phase in ['dawn', 'workday']", context.world_minute < world.pump_booked_at + 1440]
+          reserve: {thermal_bench: 1, pump_lesson_escrow: 35}
+          effects:
+          - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}
+          - {type: resource_transfer, resource_id: workshop_cash, source_resource: pump_lesson_escrow, quantity: reserved}
+          - {type: world_property_set, property: pump_lesson_stage, value: 3}
+          - {type: need_delta, need: standing, delta: 5}
+          - {type: relationship_delta, target_id: workshop_master, relation: promise, delta: -0.3333333333333333, description: 唐真兑现了教检泵的旧约。}
+          - {type: relationship_delta, target_id: workshop_master, relation: trust, delta: 0.2, description: 约定的检泵课已经学完。}
+          - type: public_event
+            event: town.pump_lesson_qualified
+            summary: 苏陶亲手做完练习，旧站收讫三十五分。下一次待检批次可以由她自己负责。
+            data: {location_id: old_workshop, target_id: workshop_master, student_id: pump_sutao, paid: 35, endorser_id: world.pump_endorser}
+      reclaim_pump_fee:
+        label: 苏陶取回过期的检泵课学费
+        action: manage_contract
+        at: old_workshop
+        goals: [social]
+        details:
+          summary: 从旧站托管账取回逾期课程的三十五分
+          purpose: 结束没有履行的旧约
+          success_results: [钱退回苏陶的原钱包，留下一次退费回执]
+          failure_results: [期限未满、课程已完成或已经退费]
+        terms:
+          description: 到次日同一时刻仍未完成课程，退回原来的三十五分
+          result: reclaim_pump_fee
+          minutes: 3
+          requires: [actor.id == 'pump_sutao', actor.state.location_id == 'old_workshop',
+            "world.pump_lesson_stage in [1, 2]", context.world_minute >= world.pump_booked_at + 1440]
+          reserve: {pump_lesson_escrow: 35}
+          effects:
+          - {type: inventory_add, item: coin, quantity: reserved.pump_lesson_escrow}
+          - {type: world_property_set, property: pump_lesson_stage, value: 5}
+          - {type: relationship_delta, target_id: workshop_master, relation: promise, delta: -0.3333333333333333, description: 课的约定已到期，苏陶收回了学费。}
+          - type: public_event
+            event: town.pump_lesson_refunded
+            summary: 旧站在约定期限内未教完检泵，苏陶收回原款。
+            data: {location_id: old_workshop, target_id: workshop_master, student_id: pump_sutao, refunded: 35}
+      prepare_pump_batch:
+        label: 苏陶滤出一批额外的待检水
+        action: work_shift
+        at: water_court
+        goals: [work]
+        details:
+          summary: 实际用原水和柴产生二十四份待检水
+          purpose: 给学成的苏陶留一批独立验收的水
+          success_results: [待检水留在水庭，完成过滤才结常规工钱]
+          failure_results: [公仓暂未腾位、缺原料或试批已做过]
+        terms:
+          description: 用二十四份原水和一束柴完成试批，暂不放入饮水公仓
+          result: prepare_pump_batch
+          minutes: 35
+          requires: [actor.id == 'pump_sutao', actor.state.location_id == 'water_court', world.pump_lesson_stage == 3,
+            world.pump_pending_water == 0, world.water_stock <= 72, context.day_phase != 'night',
+            actor.need.satiety >= 40, actor.need.hydration >= 40, actor.state.stamina >= 45]
+          reserve: {raw_water: 24, court_fuel: 1, coop_cash: 100}
+          effects:
+          - {type: world_resource_delta, resource_id: pump_pending_water, delta: 24}
+          - {type: inventory_add, item: coin, quantity: 100}
+          - {type: attribute_delta, attribute: stamina, delta: -14}
+          - {type: attribute_delta, attribute: skill, delta: 1}
+          - type: public_event
+            event: town.pump_batch_ready
+            summary: 苏陶滤好了第一批待检水，仍未入公仓。
+            data: {location_id: water_court, units: 24, fuel: 1}
+      inspect_pump_batch:
+        label: 苏陶独立检泵，放行净水
+        action: work_shift
+        at: water_court
+        goals: [work]
+        details:
+          summary: 苏陶亲手检查水庭试批并放行二十四份
+          purpose: 让学成的本领首次投入实际净水工作
+          success_results: [公仓收到二十四份，记录检泵人]
+          failure_results: [试批未完成、未学成或公仓缺二十四份余量]
+        terms:
+          description: 独立核对滤台和待检水，再按公仓容量放行
+          result: inspect_pump_batch
+          minutes: 12
+          requires: [actor.id == 'pump_sutao', actor.state.location_id == 'water_court', world.pump_lesson_stage == 3,
+            world.water_stock <= 72]
+          interrupt_if: world.water_stock > 72
+          reserve: {pump_pending_water: 24}
+          effects:
+          - {type: resource_transfer, resource_id: water_stock, source_resource: pump_pending_water, quantity: reserved}
+          - {type: world_property_set, property: pump_lesson_stage, value: 4}
+          - {type: world_property_set, property: pump_checked_by, value: actor.id}
+          - type: public_event
+            event: town.pump_batch_cleared
+            summary: 苏陶在水庭独立检泵，二十四份净水已实际进入公仓。
+            data: {location_id: water_court, units: 24, target_id: pump_sutao}

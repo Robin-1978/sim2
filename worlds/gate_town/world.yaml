@@ -219,6 +219,12 @@ world_state:
       thermal_training: 0
       kitchen_urn_maker: ''
       shed_cart_repaired: 0
+      pump_first_shift: 0
+      pump_lesson_stage: 0
+      pump_booked_at: 0
+      pump_deferred_at: 0
+      pump_endorser: ''
+      pump_checked_by: ''
       inn_thermal_tech: 0
       kitchen_urn_installed: 0
       inn_bench_position: ''
@@ -254,6 +260,7 @@ player_template:
   - buy_inn_public_tea
   - sponsor_thermal_trial
   - supply_thermal_fuel
+  - ask_pump_lesson_first
   - fund_cart_repair
   - cosign_cart_repair
   - fund_urn_apprentice

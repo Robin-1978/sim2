@@ -19,6 +19,10 @@ story:
   - town.thermal_training_funded
   - town.thermal_apprentice_qualified
   - town.cart_repaired
+  - town.pump_lesson_deferred
+  - town.pump_lesson_qualified
+  - town.pump_lesson_refunded
+  - town.pump_batch_cleared
   - town.kitchen_tea_sale
   - route.used
   - director.plan.completed
@@ -77,6 +81,10 @@ story:
   - town.thermal_training_funded
   - town.thermal_apprentice_qualified
   - town.cart_repaired
+  - town.pump_lesson_deferred
+  - town.pump_lesson_qualified
+  - town.pump_lesson_refunded
+  - town.pump_batch_cleared
   - town.kitchen_tea_sale
   - route.used
   - director.plan.completed
@@ -149,6 +157,17 @@ evolution:
     - verb
     - rule
     gaps:
+    - id: pump_cart_priority
+      label: 北棚的修车托款占了苏陶原想用的班次，观察车轴交工后她能否赴约
+      events: [town.pump_lesson_deferred]
+      when: world.pump_lesson_stage != 5
+      targets: [social]
+      observe:
+        event: town.cart_repaired
+        match: {actor_id: workshop_master}
+        then:
+        - {event: town.pump_lesson_qualified, match_source: {actor_id: target_id}}
+        - {event: town.pump_batch_cleared, match_source: {actor_id: target_id}}
     - id: thermal_trial
       label: 驿舍已付试烧费，旧站可以在修车和试烧之间安排工班
       events: [town.thermal_trial_funded]
@@ -275,6 +294,10 @@ evolution:
     - town.thermal_training_funded
     - town.thermal_apprentice_qualified
     - town.cart_repaired
+    - town.pump_lesson_deferred
+    - town.pump_lesson_qualified
+    - town.pump_lesson_refunded
+    - town.pump_batch_cleared
     - town.kitchen_tea_sale
     - town.food_delivered
     - town.ore_delivered
@@ -313,6 +336,9 @@ evolution:
     - thermal_order
     - inn_public_urn_batches
     - shed_cart_repaired
+    - pump_lesson_stage
+    - pump_deferred_at
+    - pump_pending_water
     - season_number
     - public_cash
     - relief_cash
@@ -390,6 +416,10 @@ evolution:
     - town.thermal_training_funded
     - town.thermal_apprentice_qualified
     - town.cart_repaired
+    - town.pump_lesson_deferred
+    - town.pump_lesson_qualified
+    - town.pump_lesson_refunded
+    - town.pump_batch_cleared
     - town.kitchen_tea_sale
     - town.charter_signed
     - town.delegation
@@ -412,7 +442,7 @@ evolution:
     - town.season_closed
     - world.location.created
     - entity.created
-    priority_events: [town.thermal_apprentice_qualified, town.urn_adopted, town.cart_repaired, town.freight_returned, town.resident_promoted, town.charter_signed]
+    priority_events: [town.pump_batch_cleared, town.pump_lesson_refunded, town.thermal_apprentice_qualified, town.urn_adopted, town.cart_repaired, town.freight_returned, town.resident_promoted, town.charter_signed]
     for: story
     every: 6h
     external: true

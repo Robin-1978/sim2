@@ -554,6 +554,13 @@ class _TemplateChecks:
                         self.errors.append(f"street_scene.places.{location_id} highlight needs a condition and label")
                         continue
                     self.check_expression(highlight["when"], f"street_scene.places.{location_id} highlight")
+                    choices = highlight.get("choices", [])
+                    if not isinstance(choices, list) or any(
+                        not isinstance(choice, dict) or not isinstance(choice.get("label"), str)
+                        or not choice["label"].strip() or not isinstance(choice.get("behavior"), str)
+                        or choice["behavior"] not in self.behavior_ids for choice in choices
+                    ):
+                        self.errors.append(f"street_scene.places.{location_id} highlight choices need known behaviors and labels")
                     name_property = highlight.get("name_property")
                     if name_property is not None and (not isinstance(name_property, str) or name_property not in self.world_properties):
                         self.errors.append(f"street_scene.places.{location_id} highlight has unknown name_property")

@@ -155,7 +155,8 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
         "stock_ids": stocks,
         "highlights": [
             {"label": str(world.get(row.get("name_property")) or row["label"]),
-             "detail": row.get("detail", ""), "visual": row.get("visual", "")}
+             "detail": row.get("detail", ""), "visual": row.get("visual", ""),
+             "choices": row.get("choices", [])}
             for row in place.get("highlights", [])
             if platform.conditions.evaluate(row["when"], agent=player, world=world, context=clock)
         ][:3],

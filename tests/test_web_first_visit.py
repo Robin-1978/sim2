@@ -1218,3 +1218,29 @@ def test_return_recap_only_shows_unread_events_in_the_selected_world(tmp_path, b
             page.close()
             server.shutdown()
             thread.join()
+
+
+def test_gate_town_pump_promise_offers_a_choice_at_the_workshop(tmp_path, browser):
+    from test_gate_town_pump_promise import begin_lesson
+    from test_gate_town import PLAYER, stage_inn_actor
+
+    database = create_instance(WORLDS / "gate_town", "town-pump-promise", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player(PLAYER, "entrepreneur", "叶枫")["status"] == "accepted"
+        begin_lesson(service)
+        stage_inn_actor(service, PLAYER, "old_workshop")
+
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            pw.expect(page.get_by_text("苏陶带着学费来赴约", exact=True).first).to_be_visible()
+            pw.expect(page.get_by_role("button", name="去北棚先修车 · 70 分")).to_be_enabled()
+            choice = page.get_by_role("button", name="替苏陶向唐真开口").first
+            pw.expect(choice).to_be_visible()
+            pw.expect(choice).to_be_enabled()
+            choice.click()
+            pw.expect(page.get_by_text("唐真留了工位", exact=False).first).to_be_visible(timeout=20000)
+        finally:
+            page.close()

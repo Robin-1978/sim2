@@ -1127,6 +1127,18 @@ resources:
     initial: 1
     limits: {min: 0, max: 1}
     project: true
+  - id: pump_lesson_escrow
+    name: 苏陶的学费托款
+    at: old_workshop
+    initial: 0
+    limits: {min: 0, max: 35}
+    project: true
+  - id: pump_pending_water
+    name: 水庭待检净水
+    at: water_court
+    initial: 0
+    limits: {min: 0, max: 24}
+    project: true
   - id: thermal_order_slot
     name: 旧站待结茶桶单
     at: old_workshop

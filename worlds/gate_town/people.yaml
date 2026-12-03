@@ -49,6 +49,8 @@ agents:
     controller: llm
     ultimate_goal: 做耐用工具并培养能单独交工的学徒。
     initial_bt_ids:
+    - defer_pump_for_cart
+    - demonstrate_pump
     - repair_shed_cart
     - deliver_thermal_inn
     - deliver_thermal_kitchen
@@ -207,6 +209,13 @@ agents:
     controller: bt
     ultimate_goal: 把泵维护好，再攒钱向旧站学手艺。
     initial_bt_ids:
+    - pump_first_filter
+    - book_pump_lesson
+    - wait_for_pump_lesson
+    - practice_pump
+    - reclaim_pump_fee
+    - prepare_pump_batch
+    - inspect_pump_batch
     - filter_water
     - carry_court_fuel
     - carry_clinic_water
@@ -690,7 +699,9 @@ agent:
       - 有争议时分清对方信任的是谁、争的是哪笔钱。查当事人的旧账、工位和本次托款再决定接单、请人担保或等待。
       agent_reflection:
       - 比较自己实际做过的事和先前预期。可从试烧、学徒练手、交工或退货中提炼一个能影响下次行动的经验。区分会做、已做出来、已被别人采用，能力成长要引用本人的合格回执。
+      - 学艺先看师傅示范、亲手练习和自己交工。改期、退费和成功履约各自留下凭据。
       story:
+      - 苏陶的课若因修车改期，优先让玩家去找仍在等的人。只有实际放行的水才算学艺开始有用。
       - 从交割、实际入住、工程验收、拨款或亲见记录续写。使用人、地点和账目当下证实的事实。发布一个玩家已有或能明确找到入口的行动。
       - 区分试烧、制造、安装与重复使用。托款仍是托款。用真实交割说明谁付款、谁工作、谁采用，以及玩家下次在哪里能改变选择。
       - 新地点的创建回执只证实地点和通路。床位、上货、机器和住客必须各有独立验收，第一次可以邀请玩家去实地看看。

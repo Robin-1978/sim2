@@ -408,8 +408,9 @@ def test_freight_decision_view_projects_route_why_now_and_history(tmp_path):
 
 
 def test_offer_semantic_report_lists_thin_visible_offers():
-    report = describe_config(world_path("gate_town"))["offer_semantics"]
-    assert report["total"] == 266
+    config = describe_config(world_path("gate_town"))
+    report = config["offer_semantics"]
+    assert report["total"] == config["counts"]["offers"]
     assert report["complete"] >= 44
     gaps = {gap["id"]: gap["missing"] for gap in report["gaps"]}
     assert "carry_grain" not in gaps
@@ -417,6 +418,7 @@ def test_offer_semantic_report_lists_thin_visible_offers():
     assert "carry_reed_fuel" not in gaps
     assert "carry_bay_cloth" not in gaps
     assert "buy_water" not in gaps
+    assert "ask_pump_lesson_first" not in gaps
     assert "buy_fair_tool" in gaps
     assert "summary" in gaps["buy_fair_tool"]
 
@@ -471,7 +473,7 @@ def test_package_plan_detects_ordered_and_nested_changes():
 def test_domain_sources_preserve_freight_row_provenance():
     package = compile_package(world_path("gate_town"))
     assert package.valid
-    assert len(package.source_files) + 1 == 20
+    assert package.source_for("offers", "ask_pump_lesson_first")["file"] == "economy/pump_lessons.yaml"
     assert package.source_for("offers", "carry_grain")["path"] == "freight_routes.rows.grain"
     assert package.source_for("action_variants", "freight_receive.grain")["file"] == "economy/freight.yaml"
     assert package.source_for("objects", "parcel_kitchen_grain")["path"] == "freight_routes.rows.grain"

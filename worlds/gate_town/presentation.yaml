@@ -368,6 +368,11 @@ setting:
       - town.thermal_ordered
       - town.thermal_apprentice_qualified
       - town.cart_repaired
+      - town.pump_lesson_booked
+      - town.pump_lesson_deferred
+      - town.pump_lesson_qualified
+      - town.pump_lesson_refunded
+      - town.pump_batch_cleared
       - town.market_delivery
       - town.market_supply_used
       - town.court_shift_meal_taken
@@ -375,6 +380,10 @@ setting:
       places:
         gate_square:
           host: grocer_luxian
+          highlights:
+          - when: world.pump_lesson_stage == 1 and world.thermal_cart_escrow == 0 and world.shed_cart_repaired == 0 and context.minute < world.pump_booked_at + 120 and world.pump_endorser == ''
+            label: 苏陶去了旧站
+            detail: 她带足了学费，北棚也在等那张工台。顺路可以去听听他们怎么安排。
           description: 旧门的影子横过石板。摊子沿着影边摆开，往河滩走闻得到新米的气味。
           at:
             dawn: 街上的木板摊刚支开。往河滩是灶烟，北棚那头传来试车轮的声响。
@@ -533,6 +542,13 @@ setting:
           - raw_water
           - public_food
           - cistern_raw
+          highlights:
+          - when: world.pump_lesson_stage == 4
+            label: 苏陶亲手验了第一批净水
+            detail: 二十四份水已经入公仓。遇到苏陶可以问她怎么检泵。
+          - when: world.pump_lesson_stage == 3
+            label: 苏陶学会了检泵
+            detail: 等水庭滤出一批待检水，她会亲自检完再放行。
           description: 井口的石栏被桶绳磨出一道印。净水归一边，公粮归另一边，两边都要过账。
           receipts:
           - type: town.construction
@@ -581,7 +597,23 @@ setting:
         old_workshop:
           host: workshop_master
           theme: workshop
+          receipts:
+          - type: town.pump_lesson_endorsed
+            actions: [{action: record_decision, kind: ask_pump_lesson_first}]
+            text: 唐真留了工位。苏陶做完练习后，可以去水庭问她何时检泵。
           highlights:
+          - when: world.pump_lesson_stage == 1 and world.pump_deferred_at > 0 and world.shed_cart_repaired == 0
+            label: 苏陶的课排到车轴交工后
+            detail: 学费仍在旧站。去北棚看车轴，或在水庭找苏陶问下一班。
+          - when: world.pump_lesson_stage == 1 and world.thermal_cart_escrow == 0 and world.shed_cart_repaired == 0 and world.pump_endorser == '' and context.minute < world.pump_booked_at + 120
+            label: 苏陶带着学费来赴约
+            detail: 车轴也需要这张工台。你可以帮一边先办，也可以让两人自己安排。
+            choices:
+            - {behavior: ask_pump_lesson_first, label: 替苏陶向唐真开口}
+            - {behavior: fund_cart_repair, label: 去北棚先修车 · 70 分}
+          - when: world.pump_lesson_stage == 2
+            label: 苏陶在等最后的实操
+            detail: 唐真已经示范过，苏陶亲手做完才算学成。
           - when: world.thermal_apprentice != ''
             label: 宋桥会独立做茶桶了
             detail: 听听他实际接了谁的订单，店账记着交割工钱。
@@ -714,6 +746,15 @@ setting:
           kind: set_inn_offer
         places:
         - south_inn
+      - behavior: ask_pump_lesson_first
+        group: business
+        label: 让苏陶先用旧站工台
+        button: 替苏陶向唐真开口
+        purpose: 苏陶已托管三十五分。若北棚还未订下工台，唐真可以先兑现旧约。
+        places: [old_workshop]
+        actions:
+        - {action: record_decision, kind: ask_pump_lesson_first}
+        receipt: 唐真留了工位。苏陶同她学完之后，可以去水庭问苏陶接了哪批活。
       - behavior: filter_water
         group: earn
         label: 替公仓滤水，领工钱
