@@ -14,7 +14,7 @@ sha256sum dist/*.whl
 在目标虚拟环境安装该 wheel 后，用安装包自带的世界创建新实例。
 
 ```bash
-python -m pip install dist/*.whl
+python -m pip install dist/sim2-0.2.0-py3-none-any.whl
 sim2 init --world gate_town --instance-id gate-town --runtime-root /srv/sim2/player1
 sim2 serve --host 127.0.0.1 --port 8080 --runtime-root /srv/sim2/player1 --instance-id gate-town
 ```
