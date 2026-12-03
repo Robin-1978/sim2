@@ -9,7 +9,7 @@ from ..agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS, validate_to
 from ..intents.models import BehaviorIntent
 from ..platform.runtime import Platform
 from .protocol import normalize_provider_intent
-from .reflection_policy import MEANINGFUL_REFLECTION_EVENTS
+from .reflection_policy import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
 from .runtime_policy import configured_role_tools, interaction_tools, is_triggered_task
 
 if TYPE_CHECKING:
@@ -125,7 +125,10 @@ class AgentIntentGateway:
         if context.get("recent_outcomes") or context.get("memories"):
             return True
         return any(
-            isinstance(item, dict) and str(item.get("event_type", "")) in MEANINGFUL_REFLECTION_EVENTS
+            isinstance(item, dict) and (
+                str(item.get("event_type", "")) in MEANINGFUL_REFLECTION_EVENTS
+                or bool(item.get("observed_by") and item.get("summary"))
+            )
             for item in (context.get("recent_actions") or [])
         )
 
@@ -442,7 +445,7 @@ class AgentIntentGateway:
             call.context if call.context is not None else {
                 "recent_outcomes": self.platform.store.repositories.events.recent_outcomes_for_actor(call.actor_id, limit=1),
                 "memories": self.platform.store.repositories.memory.list_memories(call.actor_id, limit=1),
-                "recent_actions": self.platform.store.repositories.events.recent_events_for_actor(call.actor_id, limit=20),
+                "recent_actions": recent_reflection_events(self.platform.store, call.actor_id),
             }
         ):
             return {

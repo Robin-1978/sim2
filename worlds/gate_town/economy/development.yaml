@@ -298,7 +298,7 @@ development:
           - type: public_event
             event: town.cart_repair_funded
             summary: 北棚收到七十分修车托款，唐真会先排车轴，再接新的试烧和制桶。
-            data: {location_id: north_shed, paid: 70, target_id: workshop_master}
+            data: {location_id: north_shed, paid: 70, broker_id: freight_broker, target_id: workshop_master}
       cosign_cart_repair:
         label: 凭石湾交割请白砾分担修车费
         action: manage_contract
@@ -324,7 +324,7 @@ development:
           - type: public_event
             event: town.cart_repair_funded
             summary: 白砾认下这位交货人的信用，北棚和担保人各出三十五分，旧站拿到足额托款。
-            data: {location_id: north_shed, paid: 70, broker_paid: 35, sponsor_paid: 35, counterparty_id: freight_broker, target_id: workshop_master}
+            data: {location_id: north_shed, paid: 70, broker_paid: 35, sponsor_paid: 35, broker_id: freight_broker, counterparty_id: freight_broker, target_id: workshop_master}
           parameters: {counterparty_id: string}
       repair_shed_cart:
         label: 唐真修好北棚小车的车轴
@@ -347,7 +347,7 @@ development:
           - type: public_event
             event: town.cart_repaired
             summary: 唐真换好了小车车轴，北棚可用更省力的车装两份矿。
-            data: {location_id: old_workshop, paid: 70, board: 1, ore: 1}
+            data: {location_id: old_workshop, paid: 70, board: 1, ore: 1, broker_id: freight_broker}
       fund_urn_apprentice:
         label: 出七十五分请唐真带宋桥制桶
         action: manage_contract

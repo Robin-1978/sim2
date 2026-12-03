@@ -125,6 +125,7 @@ class _TemplateChecks:
         self.check_personal_requests()
         self.check_recipes()
         self.check_context_rules()
+        self.check_memory_rules()
         self.check_vital_and_needs()
         self.check_minute_effects()
         self.check_relationships()
@@ -1059,6 +1060,26 @@ class _TemplateChecks:
                     errors.append(f"recipe {recipe.get('id')} item {item.get('item')} has unsupported scope {item.get('scope')}")
 
     # -------------------------------------------------------------------- rules
+
+    def check_memory_rules(self) -> None:
+        policy = self.rules.get("memory_quality", {})
+        active_limit = policy.get("active_limit", 0) if isinstance(policy, dict) else None
+        if type(active_limit) is not int or active_limit < 0:
+            self.errors.append("rules.memory_quality.active_limit must be a nonnegative integer")
+        receipts = self.rules.get("memory_receipts", {})
+        if not isinstance(receipts, dict):
+            self.errors.append("rules.memory_receipts must map event types to receipt policies")
+            return
+        for event_type, policy in receipts.items():
+            if not isinstance(policy, dict) or set(policy) - {"participants", "fields", "status"}:
+                self.errors.append(f"rules.memory_receipts.{event_type} has an invalid policy")
+                continue
+            for key in ("participants", "fields"):
+                values = policy.get(key, [])
+                if not isinstance(values, list) or any(not isinstance(value, str) or not value.isidentifier() for value in values):
+                    self.errors.append(f"rules.memory_receipts.{event_type}.{key} needs payload field names")
+            if policy.get("status", "observed") not in ("observed", "confirmed", "failed", "disputed", "false"):
+                self.errors.append(f"rules.memory_receipts.{event_type} has an invalid claim status")
 
     def check_context_rules(self) -> None:
         errors = self.errors

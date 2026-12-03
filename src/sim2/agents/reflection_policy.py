@@ -28,8 +28,18 @@ def _routine_result(event: dict) -> tuple | None:
     if event.get("event_type") != "behavior.completed" or not event.get("behavior_id"):
         return None
     outcome = event.get("outcome") or {}
-    return (event["behavior_id"], event.get("result"), outcome.get("delta"), event.get("domain_result"),
+    return (event.get("actor_id"), event["behavior_id"], event.get("result"), outcome.get("delta"), event.get("domain_result"),
             event.get("target_id"), event.get("location_id"))
+
+
+def recent_reflection_events(store: Any, actor_id: str, *, after: int | None = None, limit: int = 8) -> list[dict]:
+    repo = store.repositories
+    rules = repo.metadata.config_fields("rules", "memory_receipts")
+    receipts = rules.get("memory_receipts") or {}
+    return repo.events.recent_events_by_types(
+        sorted(MEANINGFUL_REFLECTION_EVENTS | receipts.keys()),
+        participant_id=actor_id, after_event_id=after, limit=limit,
+    )
 
 
 def daily_reflection_evidence(store: Any, actor_id: str) -> tuple[str, int, bool]:
@@ -37,9 +47,7 @@ def daily_reflection_evidence(store: Any, actor_id: str) -> tuple[str, int, bool
     key = f"reflection_evidence:{actor_id}"
     repo = store.repositories
     previous = repo.metadata.get(key, None)
-    events = repo.events.recent_events_by_types(
-        sorted(MEANINGFUL_REFLECTION_EVENTS), actor_id=actor_id, after_event_id=previous, limit=65,
-    )
+    events = recent_reflection_events(store, actor_id, after=previous, limit=65)
     if not events:
         initial_memory = previous is None and bool(repo.memory.list_memories(actor_id, limit=1))
         return key, previous or 0, initial_memory

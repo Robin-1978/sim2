@@ -72,7 +72,9 @@ class MemoryService:
             return 0.0
         return len(left_tokens & right_tokens) / len(left_tokens | right_tokens)
 
-    def _rank(self, items: list[dict[str, Any]], query: str, limit: int, dimensions: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def _rank(
+        self, items: list[dict[str, Any]], query: str, limit: int, dimensions: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         """Rank permitted memories by relevance, importance, recency and access.
 
         Tag metadata is a soft alignment feature, not a hard filter.  A small
@@ -83,10 +85,16 @@ class MemoryService:
         if not items:
             return []
         ranked = self.similarity.rank(query, items, limit=len(items))
+        if query.strip():
+            threshold = (
+                self.similarity.embedding_retrieval_threshold
+                if self.similarity._method.startswith("embedding_cosine") else self.similarity.retrieval_threshold
+            )
+            ranked = [item for item in ranked if item.get("pending_decision") or item.get("_retrieval_relevance", 0.0) >= threshold]
         now = int(self.store.repositories.metadata.get("world_minute", 0) or 0)
         weights = self.ranking
 
-        def score(item: dict[str, Any]) -> tuple[float, float, float]:
+        def score(item: dict[str, Any]) -> tuple[bool, float, float, float]:
             relevance = 1.0 if not str(query or "").strip() else float(item.get("_retrieval_relevance", 0.0))
             importance = max(0.0, min(1.0, float(item.get("importance", 0.5) or 0.0)))
             last_access = item.get("last_access_minute")
@@ -105,7 +113,7 @@ class MemoryService:
                 + weights["access"] * access
                 + 0.10 * tag_boost
             )
-            return (total, importance, uses)
+            return (bool(item.get("pending_decision")), total, importance, uses)
 
         ranked.sort(key=score, reverse=True)
         target = max(1, int(limit))
@@ -129,7 +137,17 @@ class MemoryService:
 
     def recall(self, agent_id: str, question: str = "", limit: int = 8, *, scope: str = "all") -> dict[str, Any]:
         scope = scope if scope in {"all", "short_term", "long_term"} else "all"
-        memories = self.retrieve(agent_id, query=question, limit=limit, scope=scope, touch=True)
+        limit = max(1, min(int(limit), 20))
+        memories = self.retrieve(agent_id, query=question, limit=limit, scope=scope)
+        if question.strip():
+            archived = self.store.repositories.memory.list_memories(
+                agent_id, limit=limit, query=question, archived=True,
+                tier=scope if scope != "all" else None,
+            )
+            pending = [item for item in memories if item.get("pending_decision")]
+            other = [item for item in memories if not item.get("pending_decision")]
+            memories = [*pending, *archived, *other][:limit]
+        self.store.repositories.memory.touch_memories([item["id"] for item in memories])
         knowledge = self.relevant_facts(agent_id, query=question, limit=limit)
         return {"status": "ok", "question": question, "scope": scope, "memories": memories, "knowledge": knowledge, "source": "agent_memory"}
 
@@ -153,21 +171,9 @@ class MemoryService:
         limit = max(1, min(int(limit), 20))
         def relevant(items: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
             ranked_items = self._rank(items, query, budget, dimensions)
-            if not query.strip():
-                return ranked_items
-            # Do not fill the prompt with the highest-scoring irrelevant row.
-            # Pending interaction records remain visible because they require
-            # an immediate response even when their wording shares no terms
-            # with the current goal.
-            projected = []
-            threshold = self.similarity.embedding_retrieval_threshold if self.similarity._method.startswith("embedding_cosine") else self.similarity.retrieval_threshold
             for item in ranked_items:
-                relevance = float(item["_retrieval_relevance"]) if "_retrieval_relevance" in item else self.similarity.relevance(query, item)
-                if relevance >= threshold or bool(item.get("pending_decision")):
-                    projected.append(item)
-            for item in projected:
                 item.pop("_retrieval_relevance", None)
-            return projected
+            return ranked_items
 
         if scope in {"short_term", "long_term"}:
             candidates = self.store.repositories.memory.list_memories(agent_id, limit=1000, tier=scope, touch=False)
@@ -210,9 +216,6 @@ class MemoryService:
             return []
         requested = max(1, min(int(limit), 20))
         ranked = self._rank(facts, query, requested, dimensions)
-        if query.strip():
-            threshold = self.similarity.embedding_retrieval_threshold if self.similarity._method.startswith("embedding_cosine") else self.similarity.retrieval_threshold
-            ranked = [item for item in ranked if float(item.get("_retrieval_relevance", self.similarity.relevance(query, item))) >= threshold]
         for item in ranked:
             item.pop("_retrieval_relevance", None)
         return ranked[: max(1, min(int(limit), 20))]
@@ -236,56 +239,47 @@ class MemoryService:
         return "other"
 
     def compact(self, agent_id: str, *, keep: int = 24) -> dict[str, Any]:
-        """Create a structured, bounded summary and forget old raw items."""
+        """Summarize a sample of overflow and keep the original records in the archive."""
 
-        all_items = self.store.repositories.memory.list_memories(agent_id, limit=1000)
-        if len(all_items) <= keep:
-            return {"status": "unchanged", "count": len(all_items)}
-        retained = all_items[:keep]
-        forgotten = all_items[keep:]
-        buckets: dict[str, list[str]] = {"facts": [], "lessons": [], "open_loops": [], "other": []}
-        seen: set[str] = set()
-        for item in forgotten[:64]:
-            text = str(
-                item.get("summary") or item.get("fact") or item.get("topic")
-                or item.get("goal") or item.get("reason") or item.get("type", "memory")
-            ).strip()
-            key = text.casefold()
-            if not text or key in seen:
-                continue
-            seen.add(key)
-            bucket = self._consolidation_bucket(item)
-            if len(buckets[bucket]) < 8:
-                buckets[bucket].append(text)
-        snippets = [text for values in buckets.values() for text in values]
+        keep = max(0, int(keep))
+        rules = self.store.repositories.metadata.config_fields("rules", "memory_quality")
+        active_limit = (rules.get("memory_quality") or {}).get("active_limit", 256)
+        if active_limit:
+            keep = min(keep, active_limit - 1)
+        repo = self.store.repositories.memory
         with self.store.transaction():
-            summary_id = self.store.repositories.memory.put_memory(
-                agent_id,
-                "summary",
-                {
-                    "summary": " | ".join(snippets),
-                    "sections": buckets,
-                    "source_count": len(forgotten),
-                    "retained_count": len(retained),
-                    "consolidated_types": sorted({str(item.get("memory_type") or item.get("type") or "unknown") for item in forgotten}),
-                },
+            sample = repo.list_memories(agent_id, limit=64, offset=keep)
+            if not sample:
+                return {"status": "unchanged", "count": len(repo.list_memories(agent_id, limit=keep or 1))}
+            buckets: dict[str, list[dict[str, Any]]] = {key: [] for key in ("facts", "lessons", "open_loops", "other")}
+            for item in sample:
+                bucket = buckets[self._consolidation_bucket(item)]
+                text = str(item.get("summary") or item.get("fact") or item.get("message")
+                           or item.get("topic") or item.get("goal") or item.get("reason") or "")[:240]
+                if text and len(bucket) < 8:
+                    bucket.append({
+                        "summary": text, "memory_id": item["id"],
+                        **{key: item[key] for key in ("source_event_id", "source_type", "claim_status", "dialogue_id", "offer_id") if key in item},
+                    })
+            archived = repo.archive_overflow(agent_id, keep)
+            summary_id = repo.put_memory(
+                agent_id, "summary",
+                {"summary": "Archived personal memories. Each excerpt retains its own source and claim status.",
+                 "sections": buckets, "source_count": archived, "retained_count": keep},
             )
-            deleted = self.store.repositories.memory.delete_memories(agent_id, [int(item["id"]) for item in forgotten if item.get("id")])
-        return {
-            "status": "compacted",
-            "summary_id": summary_id,
-            "forgotten": deleted,
-            "retained": len(retained),
-            "sections": {key: len(value) for key, value in buckets.items()},
-        }
+        return {"status": "compacted", "summary_id": summary_id, "archived": archived, "retained": keep,
+                "sections": {key: len(value) for key, value in buckets.items()}}
 
     def forget(self, agent_id: str, *, maximum: int = 64) -> dict[str, Any]:
-        """Apply a hard memory bound while retaining newest items."""
-
-        items = self.store.repositories.memory.list_memories(agent_id, limit=1000)
-        if len(items) <= maximum:
-            return {"status": "unchanged", "count": len(items)}
-        old = items[maximum:]
+        """Bound the active set while keeping the original record in the personal archive."""
+        maximum = max(0, int(maximum))
+        repo = self.store.repositories.memory
         with self.store.transaction():
-            deleted = self.store.repositories.memory.delete_memories(agent_id, [int(item["id"]) for item in old if item.get("id")])
-        return {"status": "forgotten", "deleted": deleted, "remaining": maximum}
+            archived = repo.archive_overflow(agent_id, maximum)
+            if not archived:
+                count = self.store.connection.execute(
+                    "SELECT count(*) FROM memory_item WHERE agent_id=? AND COALESCE(json_extract(data_json,'$.archived'),0)=0",
+                    (agent_id,),
+                ).fetchone()[0]
+                return {"status": "unchanged", "count": count}
+        return {"status": "forgotten", "archived": archived, "remaining": maximum}

@@ -97,10 +97,18 @@ def memory_line(item: dict[str, Any]) -> str:
     summary = " ".join(str(summary).split())
     if len(summary) > 360:
         summary = summary[:357] + "..."
+    if item.get("type") == "summary" and isinstance(item.get("sections"), dict):
+        excerpts = [entry for entries in item["sections"].values() if isinstance(entries, list)
+                    for entry in entries if isinstance(entry, dict)]
+        summary += "".join(f" | {memory_line(entry)}" for entry in excerpts[:2])
     metadata: list[str] = []
+    if item.get("source_event_id"):
+        metadata.append(f"event:{item['source_event_id']}")
     source = item.get("source_type") or item.get("source")
     if source:
         metadata.append(f"source={plain(source)}")
+    if item.get("trade_status"):
+        metadata.append(f"offer={plain(item['trade_status'])}")
     claim_status = item.get("claim_status")
     if claim_status:
         metadata.append(f"claim={plain(claim_status)}")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..agents.reflection_policy import recent_reflection_events
 from ..actions.conditions import ConditionEngine
 from ..actions.resources import ResourceLedger
 from ..actions.targets import TargetResolver
@@ -320,6 +321,8 @@ class AgentViewCompiler(
             )
         ]
         recent_actions, recent_outcomes = self._recent_activity(agent_id, bt_defs)
+        if role == "agent_reflection":
+            recent_actions = [self._humanize_record(event) for event in recent_reflection_events(self.store, agent_id)]
         observation_facts = []
         if current_location:
             observation_facts.append(f"You are at {current_location.get('name', location_id)}.")

@@ -3,6 +3,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from ..memory.receipts import OUTCOME_STATES, receipt_fields, receipt_summary
+from ..perception.event_access import can_cite_event
+
 
 class LearningRuntimeMixin:
     """Validated intent handlers separated from the Platform coordinator."""
@@ -37,22 +40,13 @@ class LearningRuntimeMixin:
                 "behavior": str(event_ref or ""),
             })
             source_event = self._resolve_experience_source(actor_id, event_ref)
-            if source_event:
-                data.update({
-                    "source_event_id": int(source_event["event_id"]),
-                    "source_event_type": str(source_event["event_type"]),
-                    "source_world_minute": int(source_event["world_minute"]),
-                })
-            elif claim_status in {"observed", "confirmed", "disputed", "false", "failed"}:
-                result = {
-                    "status": "rejected",
-                    "message": "Observed, confirmed, and failed lessons must cite a recorded event or completed outcome. Use inferred for a conclusion or promised for an unverified commitment.",
-                    "failed_check": "claim_evidence",
-                    "retryable": True,
-                }
-                self.store.repositories.evolution.create_intent(intent_id, actor_id, "record_experience", data, world_minute)
-                self.store.repositories.evolution.finish_intent(intent_id, "rejected", result)
-                return result
+            if not self._ground_experience(data, source_event):
+                return self._context.services["intent"].reject_intent(
+                    intent_id, actor_id, "record_experience", data,
+                    {"status": "rejected", "message": "This claim needs a visible receipt that supports its status. Use inferred for a conclusion or reported for testimony.",
+                     "failed_check": "claim_evidence", "retryable": True},
+                )
+            summary = data["summary"]
             similarity = self.memory.experience_match(actor_id, summary)
             if similarity["duplicate"]:
                 result = {
@@ -81,6 +75,30 @@ class LearningRuntimeMixin:
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
 
+    def _ground_experience(self, data: dict[str, Any], event: dict[str, Any] | None) -> bool:
+        status = data["claim_status"]
+        factual = status in {"observed", "confirmed", "failed", "disputed", "false"}
+        if not event:
+            data.pop("behavior", None)
+            data.pop("event_ref", None)
+            return not factual
+        event_type = event["event_type"]
+        if factual:
+            rules = self.store.repositories.metadata.config_fields("rules", "memory_receipts")
+            policy = (rules.get("memory_receipts") or {}).get(event_type, {})
+            actual = policy.get("status", OUTCOME_STATES.get(event_type))
+            if status != actual and not (status == "observed" and actual in {"confirmed", "failed"}):
+                return False
+            summary = receipt_summary(event)
+            if not summary:
+                return False
+            fields = policy.get("fields", ["actor_id", "target_id", "location_id", "paid", "amount", "units", "item_id", "result"])
+            data.update(summary=summary, confidence=1.0, source_type="platform_receipt",
+                        receipt=receipt_fields(event, fields))
+        data.update(source_event_id=event["event_id"], source_event_type=event_type,
+                    source_world_minute=event["world_minute"])
+        return True
+
     def _resolve_experience_source(self, actor_id: str, event_ref: str) -> dict[str, Any] | None:
         """Resolve a short model-facing event reference to one real event."""
 
@@ -100,10 +118,7 @@ class LearningRuntimeMixin:
             event_type = str(event.get("event_type") or "").casefold()
             if event_type == "world_minute.advanced":
                 continue
-            participant = actor_id in (event.get("actor_id"), event.get("target_id"))
-            audience = event.get("audience") or []
-            public = not event.get("actor_id") and (not audience or actor_id in audience)
-            if not participant and not public:
+            if not can_cite_event(event, actor_id):
                 continue
             behavior_id = str(event.get("behavior_id") or "").casefold()
             if exact or event_type in reference or (behavior_id and behavior_id in reference):

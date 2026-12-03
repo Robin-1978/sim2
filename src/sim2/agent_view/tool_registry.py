@@ -244,7 +244,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         },
     },
     "record_experience": {
-        "purpose": "Submit a short subjective summary of a completed experience.",
+        "purpose": "Retain a personal lesson, a report, or a visible platform receipt.",
         "kind": "intent",
         "parameters": {
             "type": "object",
@@ -252,7 +252,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                 "event": {"type": "string", "description": "Cite the visible event:<id> from the outcome review when available."},
                 "summary": {"type": "string", "maxLength": 500},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-                "claim_status": {"type": "string", "enum": ["observed", "confirmed", "reported", "promised", "inferred", "disputed", "false", "failed"], "description": "Evidence provenance. Use reported or promised for unverified testimony, inferred for a conclusion, and disputed or false only with corroborating event evidence."},
+                "claim_status": {"type": "string", "enum": ["observed", "confirmed", "reported", "promised", "inferred", "disputed", "false", "failed"], "description": "Use inferred for a lesson and reported or promised for testimony. Factual statuses require a matching visible receipt and store its verified wording."},
             },
             "required": ["summary"],
             "additionalProperties": False,

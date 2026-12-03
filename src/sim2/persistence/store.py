@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS memory_item (
   access_count INTEGER NOT NULL DEFAULT 0,
   last_access_minute INTEGER
 );
+CREATE INDEX IF NOT EXISTS memory_item_owner_archive_idx
+  ON memory_item(agent_id, COALESCE(json_extract(data_json,'$.archived'),0));
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   agent_id UNINDEXED,
   content,

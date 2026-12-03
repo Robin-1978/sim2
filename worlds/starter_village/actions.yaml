@@ -324,6 +324,7 @@ actions:
   failure: {condition: alarm_device.broken, result: failed}
   information:
     event_type: alarm.raised
+    data: {visibility: public, broadcast: true}
     wake: [story]
     summary: An alarm was broadcast from a configured watch post.
     result: alarm_raised

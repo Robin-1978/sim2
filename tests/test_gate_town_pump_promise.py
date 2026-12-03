@@ -1,10 +1,12 @@
 """The same apprenticeship can follow a resident decision or a player's intervention."""
 
+import json
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from sim2.agents.engine import AgentEngine
 from sim2.api.service import ControlService
 from sim2.intents.models import BehaviorIntent
 from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town
@@ -103,6 +105,36 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         assert "亲手检完" in reopened.player_dialogue_history(PLAYER, PUMP)["exchanges"][-1]["message"]
         cleared, = events(reopened, "town.pump_batch_cleared")
         assert cleared["actor_id"] == PUMP
+        platform = reopened.platform
+        repo = platform.store.repositories
+        for resident in (PUMP, MASTER):
+            personal = repo.memory.list_memories(resident, limit=20)
+            assert qualified["event_id"] in {item.get("source_event_id") for item in personal}
+        assert cleared["event_id"] not in {
+            item.get("source_event_id") for item in repo.memory.list_memories(MASTER, limit=20)
+        }
+        if path in {"endorse", "leave"}:
+            stage_inn_actor(reopened, PUMP, "water_court", {"water": 2})
+            request = platform.submit_dialogue(PLAYER, PUMP, "旧站工台", "能匀我一份随身的水吗？")
+            assert request["status"] == "accepted"
+
+            class RememberingTrader:
+                def complete_json(self, *, system, context, tools=None, messages=None):
+                    transcript = json.dumps(messages or [], ensure_ascii=False)
+                    if "Archived personal memories" not in transcript and "agent_memory" not in transcript:
+                        return {"tool_call": {"name": "recall_memory", "arguments": {"question": "有人代苏陶开口，唐真答应先把空工台留给这堂课"}}}
+                    has_support = "town.pump_lesson_endorsed" in transcript and PLAYER in transcript
+                    assert has_support == (path == "endorse")
+                    return {"intent_type": "create_trade_offer", "recipient": "旅人",
+                            "give": {"water": 1}, "want": {"coin": 5 if has_support else 10}}
+
+            turn = AgentEngine(platform, RememberingTrader(), max_iterations=3).run(role="agent_decision", actor_id=PUMP)
+            assert turn.result["status"] == "accepted", turn.result
+            offer, = repo.social.list_trade_offers(PUMP)
+            assert offer["want"] == {"coin": 5 if path == "endorse" else 10}
+            assert platform.accept_trade_offer(PLAYER, offer["offer_id"])["status"] == "accepted"
+            assert repo.entities.get_agent(PUMP)["inventory"]["water"] == 1
+            assert cash_total(reopened) == 20000
         if path == "cart":
             clock(reopened, 959)
             reopened.platform.step()

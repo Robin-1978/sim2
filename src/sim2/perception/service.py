@@ -163,7 +163,7 @@ class PerceptionService:
         policy = (rules.get("perception", {}) or {}) if isinstance(rules, dict) else {}
         audible_types = tuple(str(item) for item in (policy.get("audible_event_types", []) or []))
         audible_prefixes = tuple(str(item) for item in (policy.get("audible_event_prefixes", []) or []))
-        rows = self.store.repositories.events.audible_events(location_id, audible_types, audible_prefixes, max(1, min(int(limit), 40)))
+        rows = self.store.repositories.events.audible_events(agent_id, location_id, audible_types, audible_prefixes, max(1, min(int(limit), 40))) if location_id else []
         events = [
             {"event_type": row["event_type"], "world_minute": row["world_minute"],
              "summary": row.get("summary") or row.get("result") or row.get("topic") or row["event_type"]}

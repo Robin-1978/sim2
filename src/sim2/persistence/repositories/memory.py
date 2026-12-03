@@ -477,56 +477,77 @@ class MemoryRepository:
         )
         memory_id = int(cur.lastrowid)
         self.store.connection.execute("INSERT INTO memory_fts(agent_id,content,memory_id) VALUES (?,?,?)", (agent_id, encoded, str(memory_id)))
+        rules = self.store.repositories.metadata.config_fields("rules", "memory_quality")
+        active_limit = (rules.get("memory_quality") or {}).get("active_limit", 256)
+        if active_limit and memory_type != "summary":
+            self.archive_overflow(agent_id, active_limit)
         return memory_id
 
-    def list_memories(self, agent_id: str, *, limit: int = 8, query: str = "", tier: str | None = None, touch: bool = False) -> list[dict[str, Any]]:
-        """Return the agent's newest memories, optionally matching plain text.
+    _PENDING_OFFER = """memory_type='trade_offer' AND EXISTS (
+        SELECT 1 FROM trade_offer t WHERE t.offer_id=json_extract(memory_item.data_json,'$.offer_id')
+        AND t.recipient_id=memory_item.agent_id AND t.status='open'
+    )"""
+    _MEMORY_PRIORITY = (
+        f"({_PENDING_OFFER}) DESC, (importance + salience + MIN(access_count, 100) * 0.01) DESC, id DESC"
+    )
 
-        Memory retrieval is intentionally small and role-scoped.  The full
-        event log and other agents' memories never enter an AgentView.
-        """
-
+    def list_memories(
+        self, agent_id: str, *, limit: int = 8, query: str = "", tier: str | None = None,
+        touch: bool = False, archived: bool = False, offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Return one owner's ranked memories and derive actionable offers from current state."""
         limit = max(1, min(int(limit), 1000))
-        tier_clause = " AND memory_tier=?" if tier in {"short_term", "long_term"} else ""
-        tier_args: tuple[Any, ...] = (tier,) if tier in {"short_term", "long_term"} else ()
+        clauses = ["agent_id=?", "COALESCE(json_extract(data_json,'$.archived'),0)=?"]
+        params: list[Any] = [agent_id, int(archived)]
+        if tier in {"short_term", "long_term"}:
+            clauses.append("memory_tier=?")
+            params.append(tier)
         if query.strip():
             try:
-                fts_rows = self.store.connection.execute(
-                    "SELECT memory_id FROM memory_fts WHERE agent_id=? AND memory_fts MATCH ? LIMIT ?",
-                    (agent_id, query.replace('"', ' '), limit),
+                ids = self.store.connection.execute(
+                    "SELECT memory_id FROM memory_fts WHERE agent_id=? AND memory_fts MATCH ? LIMIT 1000",
+                    (agent_id, '"' + query.strip().replace('"', '""') + '"'),
                 ).fetchall()
-                ids = [int(row["memory_id"]) for row in fts_rows]
-                if ids:
-                    placeholders = ",".join("?" for _ in ids)
-                    rows = self.store.connection.execute(
-                        f"SELECT id,memory_type,memory_tier,data_json,importance,salience,access_count,last_access_minute FROM memory_item WHERE agent_id=?{tier_clause} AND id IN ({placeholders}) ORDER BY (importance + salience + MIN(access_count, 100) * 0.01) DESC, id DESC LIMIT ?",
-                        (agent_id, *tier_args, *ids, limit),
-                    ).fetchall()
-                else:
-                    rows = []
             except sqlite3.OperationalError:
-                rows = self.store.connection.execute(
-                    f"SELECT id,memory_type,memory_tier,data_json,importance,salience,access_count,last_access_minute FROM memory_item WHERE agent_id=?{tier_clause} AND data_json LIKE ? ORDER BY (importance + salience + MIN(access_count, 100) * 0.01) DESC, id DESC LIMIT ?",
-                    (agent_id, *tier_args, f"%{query}%", limit),
-                ).fetchall()
-        else:
-            rows = self.store.connection.execute(
-                f"SELECT id,memory_type,memory_tier,data_json,importance,salience,access_count,last_access_minute FROM memory_item WHERE agent_id=?{tier_clause} ORDER BY (importance + salience + MIN(access_count, 100) * 0.01) DESC, id DESC LIMIT ?",
-                (agent_id, *tier_args, limit),
-            ).fetchall()
-        result = []
-        for row in rows:
-            value = json.loads(row["data_json"])
-            result.append({"id": row["id"], "type": row["memory_type"], "tier": row["memory_tier"], "importance": row["importance"], "salience": row["salience"], "uses": row["access_count"], "last_access_minute": row["last_access_minute"], **value})
-        if result and touch:
-            was_in_transaction = self.store.connection.in_transaction
-            self.store.connection.executemany(
-                "UPDATE memory_item SET access_count=access_count+1,last_access_minute=? WHERE id=?",
-                [(int(self.store.repositories.metadata.get("world_minute", 0)), int(item["id"])) for item in result],
-            )
-            if not was_in_transaction:
-                self.store.connection.commit()
+                ids = []
+            if ids and not archived:
+                placeholders = ",".join("?" for _ in ids)
+                clauses.append(f"id IN ({placeholders})")
+                params.extend(int(row["memory_id"]) for row in ids)
+            else:
+                clauses.append("instr(lower(data_json),lower(?))>0")
+                params.append(query.strip())
+        rows = self.store.connection.execute(
+            f"SELECT id,memory_type,memory_tier,data_json,importance,salience,access_count,last_access_minute, "
+            f"({self._PENDING_OFFER}) AS actionable, "
+            "(SELECT status FROM trade_offer WHERE offer_id=json_extract(memory_item.data_json,'$.offer_id') "
+            "AND (offerer_id=memory_item.agent_id OR recipient_id=memory_item.agent_id)) AS trade_status "
+            f"FROM memory_item WHERE {' AND '.join(clauses)} "
+            f"ORDER BY {self._MEMORY_PRIORITY} LIMIT ? OFFSET ?", (*params, limit, max(0, offset)),
+        )
+        result = [
+            {**json.loads(row["data_json"]), "id": row["id"], "type": row["memory_type"], "tier": row["memory_tier"],
+             "importance": row["importance"], "salience": row["salience"], "uses": row["access_count"],
+             "last_access_minute": row["last_access_minute"], "pending_decision": bool(row["actionable"]),
+             **({"trade_status": row["trade_status"]} if row["trade_status"] else {})}
+            for row in rows
+        ]
+        for item in result:
+            if item["type"] in {"experience", "summary"} and item.get("source_type") != "platform_receipt":
+                if item.get("claim_status") in {"observed", "confirmed", "failed", "disputed", "false"}:
+                    item["claim_status"] = "inferred"
+        if touch:
+            self.touch_memories([item["id"] for item in result])
         return result
+
+    def archive_overflow(self, agent_id: str, keep: int) -> int:
+        """Archive every row outside the active budget, including rows beyond a read batch."""
+        cur = self.store.connection.execute(
+            "UPDATE memory_item SET data_json=json_set(data_json,'$.archived',1) WHERE id IN ("
+            "SELECT id FROM memory_item WHERE agent_id=? AND COALESCE(json_extract(data_json,'$.archived'),0)=0 "
+            f"ORDER BY {self._MEMORY_PRIORITY} LIMIT -1 OFFSET ?)", (agent_id, max(0, keep)),
+        )
+        return int(cur.rowcount)
 
     def delete_memories(self, agent_id: str, memory_ids: list[int]) -> int:
         if not memory_ids:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, TYPE_CHECKING
 
+from .reflection_policy import recent_reflection_events
 from ..agent_view.action_text import choice_key
 from ..agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS, validate_tool_arguments
 from ..world.index import inspect_definition, query_world_index
@@ -157,7 +158,7 @@ class AgentToolExecutor:
             context.update(
                 recent_outcomes=events.recent_outcomes_for_actor(self.actor_id, limit=1),
                 memories=self.platform.store.repositories.memory.list_memories(self.actor_id, limit=1),
-                recent_actions=events.recent_events_for_actor(self.actor_id, limit=20),
+                recent_actions=recent_reflection_events(self.platform.store, self.actor_id),
             )
         return context
 

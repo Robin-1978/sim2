@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..memory.receipts import receipt_fields, receipt_recipients, receipt_summary
 from .services import PlatformService
 
 
@@ -50,16 +51,41 @@ class EventService(PlatformService):
         with ``wake`` delegates to explicitly declared follow-up consumers.
         """
 
-        event_id = self.append(
-            event_type,
-            actor_id,
-            minute,
-            payload,
-            causation_id=causation_id,
-            correlation_id=correlation_id,
-        )
-        if wake is not None:
-            self.wake(event_id, event_type, actor_id, minute, wake=wake)
+        repo = self.store.repositories
+        rules = repo.metadata.config_fields("rules", "memory_receipts")
+        policy = (rules.get("memory_receipts") or {}).get(event_type)
+        if policy is None:
+            event_id = self.append(event_type, actor_id, minute, payload,
+                                   causation_id=causation_id, correlation_id=correlation_id)
+            if wake is not None:
+                self.wake(event_id, event_type, actor_id, minute, wake=wake)
+            return event_id
+
+        data = dict(payload or {})
+        receipt = {**data, "actor_id": actor_id}
+        people = receipt_recipients(receipt, policy)
+        data["observed_by"] = people
+        with self.store.transaction():
+            event_id = self.append(event_type, actor_id, minute, data,
+                                   causation_id=causation_id, correlation_id=correlation_id)
+            summary = receipt_summary(receipt)
+            if summary:
+                facts = receipt_fields(receipt, policy.get("fields", []))
+                for person in people:
+                    try:
+                        agent = repo.entities.get_agent(person)
+                    except KeyError:
+                        continue
+                    if agent.get("role") == "player":
+                        continue
+                    repo.memory.put_memory(person, "receipt", {
+                        **facts, "summary": summary, "world_minute": minute,
+                        "source_event_id": event_id, "source_event_type": event_type,
+                        "source_type": "platform_receipt", "claim_status": policy.get("status", "observed"),
+                        "participants": people, "importance": 0.82,
+                    }, tier="long_term")
+            if wake is not None:
+                self.wake(event_id, event_type, actor_id, minute, wake=wake)
         return event_id
 
     def wake(

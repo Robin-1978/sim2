@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any
 
+from ...perception.event_access import UNRESTRICTED_AUDIENCE, personal_event_filter
 from ..store import json_dumps
 
 
@@ -40,28 +41,37 @@ class EventsRepository:
         ).fetchall()
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
-    def audible_events(self, location: str | None, types: tuple[str, ...], prefixes: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
-        clauses = ["event_type NOT GLOB 'runtime.*'", "event_type != 'llm.call'"]
-        params: list[Any] = []
+    def audible_events(
+        self, agent_id: str, location: str, types: tuple[str, ...], prefixes: tuple[str, ...], limit: int,
+    ) -> list[dict[str, Any]]:
+        if not types and not prefixes:
+            return []
         allowed = []
+        params: list[Any] = []
         if types:
             allowed.append(f"event_type IN ({','.join('?' for _ in types)})")
             params.extend(types)
         for prefix in prefixes:
             allowed.append("substr(event_type, 1, ?) = ?")
             params.extend((len(prefix), prefix))
-        if allowed:
-            clauses.append("(" + " OR ".join(allowed) + ")")
-        if location is not None:
-            clauses.append("COALESCE(NULLIF(json_extract(data_json,'$.location_id'),''), "
-                           "json_extract(data_json,'$.payload.location_id'), ?) = ?")
-            params.extend((location, location))
-        rows = self.store.connection.execute(
-            "SELECT event_type,world_minute,data_json FROM event_log WHERE "
-            + " AND ".join(clauses) + " ORDER BY event_id DESC LIMIT ?", (*params, limit),
+        personal, people = personal_event_filter(agent_id)
+        public_sound = (
+            f"({UNRESTRICTED_AUDIENCE} AND (json_extract(data_json,'$.visibility')='public' "
+            "OR (event_type NOT IN ('dialogue.completed','trade.offer_created','trade.countered','trade.completed') "
+            "AND json_extract(data_json,'$.visibility') IS NULL)))"
         )
-        return [{**json.loads(row["data_json"]), "event_type": row["event_type"], "world_minute": row["world_minute"]}
-                for row in rows]
+        rows = self.store.connection.execute(
+            "SELECT event_id,event_type,world_minute,data_json FROM event_log "
+            "WHERE event_type NOT GLOB 'runtime.*' AND event_type != 'llm.call' "
+            f"AND ({' OR '.join(allowed)}) AND ({personal} OR {public_sound}) "
+            "AND (COALESCE(NULLIF(json_extract(data_json,'$.location_id'),''), "
+            "json_extract(data_json,'$.payload.location_id'))=? "
+            f"OR ({UNRESTRICTED_AUDIENCE} AND json_extract(data_json,'$.visibility')='public' "
+            "AND json_extract(data_json,'$.broadcast')=1)) "
+            "ORDER BY event_id DESC LIMIT ?", (*params, *people, location, limit),
+        )
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"],
+                 "world_minute": row["world_minute"]} for row in rows]
 
     def pending_interactions(self, *, limit: int = 100, after: int = 0) -> list[dict[str, Any]]:
         cursor = int(self.store.repositories.metadata.get("interaction_event_cursor", 0) or 0)
@@ -301,6 +311,7 @@ class EventsRepository:
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
         since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
         payload_fields: dict[str, str | int | float] | None = None, oldest_first: bool = False,
+        participant_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Read matching receipts in commit order or reverse commit order."""
 
@@ -321,6 +332,10 @@ class EventsRepository:
         if actor_id is not None:
             clauses.append("actor_id=?")
             parameters.append(actor_id)
+        if participant_id is not None:
+            clause, people = personal_event_filter(participant_id)
+            clauses.append(clause)
+            parameters.extend(people)
         if location_id is not None:
             clauses.append("json_extract(data_json,'$.location_id')=?")
             parameters.append(location_id)

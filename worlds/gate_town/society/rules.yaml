@@ -14,6 +14,19 @@ rules:
   - society/residents.yaml#residents_policy
   - society/rules.yaml#survival
   - economy/market.yaml#economy
+  perception:
+    audible_event_types: [town.pump_lesson_deferred, town.pump_batch_cleared, town.cart_repaired, town.fair_sale]
+  memory_quality: {active_limit: 256}
+  memory_receipts:
+    town.pump_lesson_booked: {participants: [target_id], fields: [actor_id, target_id, location_id, paid]}
+    town.pump_lesson_endorsed: {participants: [target_id, student_id], fields: [actor_id, target_id, student_id, location_id], status: confirmed}
+    town.pump_lesson_deferred: {participants: [target_id, broker_id], fields: [actor_id, target_id, broker_id, location_id]}
+    town.pump_demonstrated: {participants: [target_id], fields: [actor_id, target_id, location_id], status: confirmed}
+    town.pump_lesson_qualified: {participants: [target_id], fields: [actor_id, target_id, endorser_id, location_id, paid], status: confirmed}
+    town.pump_lesson_refunded: {participants: [target_id], fields: [actor_id, target_id, location_id, refunded], status: confirmed}
+    town.pump_batch_cleared: {fields: [actor_id, location_id, units], status: confirmed}
+    town.cart_repair_funded: {participants: [target_id, broker_id], fields: [actor_id, target_id, broker_id, paid, broker_paid, sponsor_paid, location_id]}
+    town.cart_repaired: {participants: [broker_id], fields: [actor_id, broker_id, paid, location_id], status: confirmed}
   placements: [economy/inn.yaml#inn_furnishings]
   travel:
     minutes_per_distance: 1

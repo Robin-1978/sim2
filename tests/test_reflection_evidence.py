@@ -36,9 +36,10 @@ def _tool_result(*, event_type: str | None = None, outcomes: bool = False, memor
 
     events = [{"event_type": event_type}] if event_type else []
     repositories = SimpleNamespace(
+        metadata=SimpleNamespace(config_fields=lambda *keys: {}),
         events=SimpleNamespace(
             recent_outcomes_for_actor=lambda actor_id, limit: [{"result": "done"}] if outcomes else [],
-            recent_events_for_actor=lambda actor_id, limit: events,
+            recent_events_by_types=lambda types, **kwargs: events if event_type in types else [],
         ),
         memory=SimpleNamespace(list_memories=lambda actor_id, limit: [{"id": 1}] if memories else []),
     )

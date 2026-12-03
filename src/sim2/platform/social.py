@@ -734,7 +734,7 @@ class SocialRuntimeMixin:
             self.store.repositories.evolution.create_intent(intent_id, speaker, "send_message", {"target_id": listener, "topic": topic, "message": message, "origin": origin}, minute)
             exchange_id = self.store.repositories.social.put_dialogue_exchange(speaker, listener, topic, minute, {"message": message, "source": "direct_text", "origin": origin})
             self.store.repositories.memory.put_memory(speaker, "dialogue", {"topic": topic, "message": message, "target_id": listener, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.35, "claim_status": "observed", "source_type": "own_statement"})
-            self.store.repositories.memory.put_memory(listener, "testimony", {"topic": topic, "message": message, "speaker_id": speaker, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.45, "pending_decision": True, "claim_status": "reported", "source_type": "testimony", **testimony})
+            self.store.repositories.memory.put_memory(listener, "testimony", {"topic": topic, "message": message, "speaker_id": speaker, "world_minute": minute, "dialogue_id": exchange_id, "importance": 0.45, "claim_status": "reported", "source_type": "testimony", **testimony})
             reply_id = None
             conversations = (self.store.repositories.metadata.rules().get("resident_conversations") or {}) if offline else {}
             authored = controller_mode(listener_agent) == "bt" or (offline and conversations.get("llm_offline_topics"))
