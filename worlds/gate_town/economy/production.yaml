@@ -299,6 +299,11 @@ kinds:
       - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
       - {type: inventory_add, item: meal, quantity: 8}
       - {type: attribute_delta, attribute: stamina, delta: -14}
+      - type: public_event
+        event: town.production_batch
+        summary: 河滩灶已出炉，材料款入公账。
+        data: {location_id: river_kitchen, item_id: meal, units: 8, paid: reserved.coin, account_id: coop_cash,
+          inputs: {grain: reserved.kitchen_grain, fuel: reserved.kitchen_fuel, water: reserved.kitchen_water}}
       minutes: 30
     cook_own_upgraded:
       description: 给自己的店做 10 份温饭 · 材料 110 分
@@ -310,6 +315,11 @@ kinds:
       - {type: world_resource_delta, resource_id: coop_cash, delta: 110}
       - {type: inventory_add, item: meal, quantity: 10}
       - {type: attribute_delta, attribute: stamina, delta: -14}
+      - type: public_event
+        event: town.production_batch
+        summary: 河滩灶已出炉，材料款入公账。
+        data: {location_id: river_kitchen, item_id: meal, units: 10, paid: reserved.coin, account_id: coop_cash,
+          inputs: {grain: reserved.kitchen_grain, fuel: reserved.kitchen_fuel, water: reserved.kitchen_water}}
       minutes: 30
     brew_kitchen_tea:
       description: 荀莲用炊坊的新茶桶备两份茶
@@ -721,4 +731,9 @@ production_orders:
       - {type: inventory_add, item: coin, quantity: '${wage}'}
       - {type: attribute_delta, attribute: stamina, delta: -14}
       - {type: attribute_delta, attribute: skill, delta: 1}
+      - type: public_event
+        event: town.production_batch
+        summary: ${label}
+        data: {location_id: '${at}', resource_id: '${stock}', units: '${units}', inputs: '${inputs}',
+          account_id: '${payer}', wages: 'reserved.${payer}'}
       - {splice: after_work}

@@ -23,6 +23,7 @@ setting:
     start_minute: 380
     season: 渡口季
   ui:
+    repeat_actions: [gather_wild_herbs]
     relationship_labels: {trust: 信任, rivalry: 竞争, partnership: 合作, apprentice: 师徒, kinship: 亲属, promise: 约定, sponsorship: 担保}
     portrait_style: Paint the resident like a figure in the town's spring gouache illustrations. Use luminous warm skin, tapered brown lines for
       expressive anime eyes, a single cool cel shadow along the jaw, and matte brushstrokes on indigo cotton or unbleached linen. Distinguish age,
@@ -215,6 +216,7 @@ setting:
           - fill_counter_pledge
           - stock_plot_meal
           - make_plot_meal
+          - make_plot_meal_small
           - return_counter_pledge
         - when: world.plot_stage == 3 and contract.inn_supply.misses >= 2
           title: 何风接连两次没拿到饭
@@ -222,6 +224,7 @@ setting:
           actions:
           - stock_plot_meal
           - make_plot_meal
+          - make_plot_meal_small
           - shop_book
         - when: world.plot_stage == 3 and world.plot_communal_table == 1
           title: 今晚给谁留座？
@@ -234,27 +237,33 @@ setting:
           - draw_plot_funds
         - when: world.plot_stage == 3
           title: 饭铺开门，第一声招呼由你来打
-          text: 柜上有 {plot_meals} 份饭，钱柜有 {plot_funds} 分。摆上第一份现饭，街坊就能来买。想招待晚班的冯禾，可以点门边的店簿，腾位置摆共食桌。
+          text: 柜上有 {plot_meals} 份饭，钱柜有 {plot_funds} 分。街坊可以自己来买。南巷缺货时，采购人可用 80 分收两份。货款入钱柜后，可取回行囊。
           actions:
+          - draw_plot_funds
+          - wait_for_plot_customer
+          - collect_plot_meal
           - stock_plot_meal
           - make_plot_meal
+          - make_plot_meal_small
           - shop_book
           - fund_plot
           - hire_plot_manager
         - title: 把药摆进自己店里的柜子
           text: 柜上有 {plot_medicine} 份疗剂，钱柜有 {plot_funds} 分。街坊受了伤会来买，你也可以自己出门找药。
           actions:
+          - draw_plot_funds
+          - wait_for_plot_customer
           - stock_plot_medicine
           - make_plot_medicine
-          - draw_plot_funds
           - gather_wild_herbs
       herbs:
         label: 沿田埂找药
         stages:
         - when: actor.inventory.herb >= 2 and world.herb_bed_planted == 0
           title: 两把野药，根上还带着泥
-          text: 秦医在南巷收鲜草。你可以挣 50 分，也可以用一份水配成随身疗剂。若把根种回田埂，许芥以后就多了一床药可剪。
+          text: 田埂还剩 {wild_herbs} 份野药，每次采两份。随身草药可到诊所卖 50 分、配药或栽回田埂。
           actions:
+          - gather_wild_herbs
           - sell_wild_herbs
           - brew_field_medicine
           - plant_herb_bed
@@ -821,6 +830,57 @@ setting:
         related:
         - buy_tool
         - ship_again
+      - behavior: make_plot_meal
+        group: build
+        label: 用门前工台做一炉温饭
+        button: 在店里做一炉温饭
+        purpose: 用两袋谷、一束柴和一份净水做六份饭。可先把柜台剩饭领回行囊。估算按实际耗料分摊采购价，并按整炉售完计算。
+        actions:
+        - action: craft_goods
+          kind: make_plot_meal
+        places: [gate_shop_plot]
+        production_quote:
+          stock: plot_meals
+          sale: {action: buy_goods, kind: buy_plot_meal}
+          purchases:
+          - {action: buy_goods, kind: buy_reed_grain}
+          - {action: buy_goods, kind: buy_reed_fuel}
+          - {action: buy_goods, kind: buy_water}
+        related: [buy_reed_grain, buy_reed_fuel]
+      - behavior: make_plot_meal_small
+        group: build
+        label: 在共食桌旁开小锅
+        button: 在店里做四份温饭
+        purpose: 用一袋谷、一束柴和一份净水做四份饭。可先把柜台剩饭领回行囊。估算按实际耗料分摊采购价，并按整炉售完计算。
+        actions:
+        - action: craft_goods
+          kind: make_plot_meal_small
+        places: [gate_shop_plot]
+        production_quote:
+          stock: plot_meals
+          sale: {action: buy_goods, kind: buy_plot_meal}
+          purchases:
+          - {action: buy_goods, kind: buy_reed_grain}
+          - {action: buy_goods, kind: buy_reed_fuel}
+          - {action: buy_goods, kind: buy_water}
+        related: [buy_reed_grain, buy_reed_fuel]
+      - behavior: make_plot_medicine
+        group: build
+        label: 用门前工台做一批基础疗剂
+        button: 在店里做一批疗剂
+        purpose: 用两份草药、一卷布和一份净水制成三份疗剂。草药按诊所收购价估值。开工前须空出三份柜台空间。
+        actions:
+        - action: craft_goods
+          kind: make_plot_medicine
+        places: [gate_shop_plot]
+        production_quote:
+          stock: plot_medicine
+          sale: {action: buy_goods, kind: buy_plot_medicine}
+          purchases:
+          - {action: buy_goods, kind: buy_cloth}
+          - {action: buy_goods, kind: buy_water}
+          material_sales:
+          - {action: sell_goods, kind: herbs}
       - behavior: build_cistern
         group: build
         label: 给水庭留一口备用池
@@ -1391,6 +1451,13 @@ setting:
         property: cistern_raw
         suffix: ' 份'
     holdings:
+      quantities:
+        stock_plot_meal_amount: {holding: gate_plot, replaces: stock_plot_meal, item: meal, capacity: plot_capacity, occupied: [plot_meals, plot_medicine]}
+        stock_plot_medicine_amount: {holding: gate_plot, replaces: stock_plot_medicine, item: medicine, capacity: plot_capacity, occupied: [plot_meals, plot_medicine]}
+        collect_plot_meal_amount: {holding: gate_plot, replaces: collect_plot_meal, property: plot_meals}
+        collect_plot_medicine_amount: {holding: gate_plot, replaces: collect_plot_medicine, property: plot_medicine}
+        fund_plot_amount: {holding: gate_plot, replaces: fund_plot, item: coin}
+        draw_plot_amount: {holding: gate_plot, replaces: draw_plot_funds, property: plot_funds}
       title: 镇上生意
       summary: 亲自接单，或者把工钱和补货交给店里的人。
       nav_label: 经营
@@ -1436,6 +1503,7 @@ setting:
           - 44
           actions:
           - make_plot_meal
+          - make_plot_meal_small
           - make_plot_medicine
           - fund_plot
           - hire_plot_manager
@@ -1551,6 +1619,12 @@ setting:
             property: plot_stage
             values:
             - 3
+        - id: make_plot_meal_small
+          label: 共食桌旁做四份温饭
+          show_when: plot_communal_table
+          when_values:
+            property: plot_stage
+            values: [3]
         - id: make_plot_medicine
           label: 在店里制药
           show_when: plot_has_workbench
@@ -1655,6 +1729,13 @@ setting:
             town.plot_sale:
               label: 柜台实际成交
               amount: paid
+            town.plot_funded:
+              label: 存入钱柜
+              amount: paid
+            town.plot_drawn:
+              label: 取回行囊
+              amount: paid
+              expense: true
             town.plot_shift_settled:
               label: 工钱和进货
               amount: paid
@@ -2368,6 +2449,7 @@ setting:
         town.fair_sale: 午集交割
         town.fair_closed: 今日散集
         town.plot_sale: 门前铺面收款
+        town.plot_drawn: 业主取回钱柜实收
         town.plot_leased: 门前铺面长期登记
         town.plot_built: 门前店面完工
         town.bay_tools_settled: 石湾修具到达芦岸
@@ -2464,7 +2546,7 @@ setting_defaults:
     sleep: 回登记的住处过夜
     medicine: 用基础疗剂恢复健康
     first_night: 用临时床票住一夜
-    buy_medicine: 到诊所买一份基础疗剂 · 65 分
+    buy_medicine: 到诊所买一份基础疗剂 · 按当前报价
     buy_tool: 向唐真的修具台买一件修具 · 145 分
     buy_cloth: 在石湾按卷数买布
     buy_reed_grain: 从芦岸购两袋谷 · 70 分

@@ -194,6 +194,7 @@ world_state:
       cook_promotion: 0
       haul_managed: 0
       meal_price: 35
+      medicine_price: 65
       water_price: 10
       relief_alert_stock: 4
       relief_target_stock: 8
@@ -268,6 +269,7 @@ player_template:
   - store_cistern_water
   - release_cistern_water
   - fund_plot
+  - fund_plot_amount
   - hire_plot_manager
   - pause_plot_manager
   - clear_plot_use
@@ -281,14 +283,20 @@ player_template:
   - fit_plot_shelves
   - fit_plot_workbench
   - draw_plot_funds
+  - draw_plot_amount
   - stock_plot_meal
+  - stock_plot_meal_amount
   - buy_plot_meal
   - make_plot_meal
+  - make_plot_meal_small
   - collect_plot_meal
+  - collect_plot_meal_amount
   - stock_plot_medicine
+  - stock_plot_medicine_amount
   - buy_plot_medicine
   - make_plot_medicine
   - collect_plot_medicine
+  - collect_plot_medicine_amount
   - prepare_waystation
   - rest_at_waystation
   - plant_herb_bed

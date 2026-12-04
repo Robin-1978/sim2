@@ -420,6 +420,19 @@ class _TemplateChecks:
                         self.errors.append(f"action_guide {behavior_id}.purchase needs a known action")
                 except ValueError as error:
                     self.errors.append(f"action_guide {behavior_id}.purchase: {error}")
+            if "production_quote" in entry:
+                quote = entry["production_quote"]
+                purchases = quote.get("purchases") if isinstance(quote, dict) else None
+                material_sales = quote.get("material_sales", []) if isinstance(quote, dict) else None
+                if (not isinstance(purchases, list) or not purchases or not isinstance(material_sales, list)
+                        or not isinstance(quote.get("stock"), str) or not quote["stock"]):
+                    self.errors.append(f"action_guide {behavior_id}.production_quote needs a stock and purchase actions")
+                else:
+                    try:
+                        if not all(resolve_action_reference(actions_by_id, ref) for ref in [quote.get("sale"), *purchases, *material_sales]):
+                            self.errors.append(f"action_guide {behavior_id}.production_quote needs known sale and purchase actions")
+                    except ValueError as error:
+                        self.errors.append(f"action_guide {behavior_id}.production_quote: {error}")
             for field in ("action_variant", "purchase_variant"):
                 variant = entry.get(field)
                 if field not in entry:

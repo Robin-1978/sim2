@@ -96,6 +96,11 @@ def test_freight_can_fund_the_workshops_next_forging_shift(town):
     forged = finish(town, smith)["world_properties"]
     assert forged["workshop_ore"] == 0
     assert forged["workshop_tools"] == sold["world_properties"]["workshop_tools"] + 2
+    batch, = town.platform.store.repositories.events.recent_events_by_types(["town.production_batch"], actor_id=smith)
+    assert (batch["resource_id"], batch["units"], batch["inputs"]) == (
+        "workshop_tools", 2, {"workshop_ore": 2, "workshop_fuel": 1}
+    )
+    assert batch["account_id"] == "workshop_cash" and batch["wages"] == 100
     assert cash_total(town) == 20000
 
 

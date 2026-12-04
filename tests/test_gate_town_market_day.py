@@ -67,6 +67,36 @@ def test_owner_returns_to_paid_supper_and_employee_obeys_budget(town):
     assert cash_total(town) == 20000
 
 
+def test_counter_buyer_can_retry_after_same_day_restock(town):
+    open_shop(town)
+    host = "host_hefeng"
+    clock(town, 140)
+    stage_inn_actor(town, host, "gate_shop_plot", rested=True)
+    missed = routine(town, host)["world_properties"]
+    assert missed["hefeng_misses"] == 1
+    for _ in range(3):
+        start(town, "stock_plot_meal")
+        finish(town)
+    at_counter = town.player_view(PLAYER)
+    assert "behavior:wait_for_plot_customer" in {row["ref"] for row in at_counter["actions"]}
+    stage_inn_actor(town, host, "gate_shop_plot", rested=True)
+    sold = routine(town, host)["world_properties"]
+    assert sold["plot_funds"] == 80 and sold["plot_meals"] == 1 and sold["hefeng_misses"] == 0
+    receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.counter_order_paid"], actor_id=host)
+    assert (receipt["units"], receipt["paid"], receipt["account_id"]) == (2, 80, "plot_funds")
+    start(town, "stock_plot_meal")
+    finish(town)
+    with town.platform.store.transaction():
+        town.platform._services["tick"].set_world_property("inn_food", 4)
+    stage_inn_actor(town, host, "gate_shop_plot", rested=True)
+    rejected = town.platform.submit_behavior(BehaviorIntent.from_json({"behavior_ref": "take_counter_meals"}, actor_id=host))
+    assert rejected["status"] == "rejected"
+    start(town, "draw_plot_funds")
+    paid = finish(town)
+    assert paid["world_properties"]["plot_funds"] == 0
+    assert paid["inventory"]["coin"] == at_counter["inventory"]["coin"] + 80
+
+
 @pytest.mark.parametrize("resolution", ["fill", "refund", "switch"])
 def test_two_missed_visits_change_buyer_and_secure_real_money(town, resolution):
     open_shop(town)

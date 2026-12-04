@@ -1790,8 +1790,8 @@ def test_trial_customer_remembers_the_seller_at_the_clinic(town):
 
 
 @pytest.mark.parametrize(("goods", "stage", "materials", "output"), [
-    ("meal", 3, {"grain": 2, "fuel": 1, "water": 1}, 3),
-    ("medicine", 4, {"herb": 2, "cloth": 1, "water": 1}, 2),
+    ("meal", 3, {"grain": 2, "fuel": 1, "water": 1}, 6),
+    ("medicine", 4, {"herb": 2, "cloth": 1, "water": 1}, 3),
 ])
 def test_named_store_layout_changes_its_actual_production(town, goods, stage, materials, output):
     store = town.platform.store

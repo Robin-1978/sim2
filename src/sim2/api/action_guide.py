@@ -32,6 +32,57 @@ def _receives(action: dict[str, Any], world: dict[str, Any]) -> dict[str, float]
     return bundle
 
 
+def _production_quote(
+    craft: dict[str, Any], spec: dict[str, Any], actions: dict[str, dict[str, Any]],
+    world: dict[str, Any], items: dict[str, str], money: str, unit: str | None,
+) -> dict[str, Any]:
+    sale = resolve_action_reference(actions, spec["sale"])
+    stock = spec["stock"]
+    sale_cost = _bundle(sale, world)
+    sale_units, sale_payment = sale_cost.get(stock), sale_cost.get(money)
+    output = sum(
+        effect["delta"] for effect in craft.get("effects", [])
+        if effect.get("type") == "world_resource_delta" and effect.get("resource_id") == stock
+        and isinstance(effect.get("delta"), (int, float))
+    )
+    if not (sale_units and sale_payment and output > 0):
+        return {}
+    purchases = {}
+    for ref in spec["purchases"]:
+        purchase = resolve_action_reference(actions, ref)
+        price = _bundle(purchase, world).get(money)
+        delivered = _receives(purchase, world)
+        if price and len(delivered) == 1:
+            item, quantity = next(iter(delivered.items()))
+            if quantity > 0:
+                purchases[item] = (price, quantity)
+    for ref in spec.get("material_sales", []):
+        material_sale = resolve_action_reference(actions, ref)
+        payout = _receives(material_sale, world).get(money)
+        outgoing = _bundle(material_sale, world, items)
+        if payout and len(outgoing) == 1:
+            item, quantity = next(iter(outgoing.items()))
+            purchases[item] = (payout, quantity)
+    materials = _bundle(craft, world, items)
+    if not materials or any(item not in purchases for item in materials):
+        return {}
+    breakdown = []
+    allocated = 0.0
+    for item, used in materials.items():
+        price, pack = purchases[item]
+        cost = price * (used / pack)
+        breakdown.append({"item": item, "label": items[item], "used": used, "pack": pack,
+                          "pack_price": price, "allocated_cost": round(cost, 2)})
+        allocated += cost
+    revenue = output * sale_payment / sale_units
+    return {
+        "units": output, "unit": unit, "unit_price": round(sale_payment / sale_units, 2),
+        "material_cost": round(allocated, 2), "revenue": round(revenue, 2),
+        "gross_profit": round(revenue - allocated, 2),
+        "gross_margin_pct": round(100 * (revenue - allocated) / revenue, 1), "materials": breakdown,
+    }
+
+
 def build_action_guide(
     platform: Any, config: dict[str, Any], player: dict[str, Any], world: dict[str, Any],
     items: dict[str, str], currency: dict[str, Any], visible_places: dict[str, Any],
@@ -98,6 +149,10 @@ def build_action_guide(
         if len(steps) == 2 and money in given[0] and money in taken[1]:
             row["resale"] = {"cost": given[0][money], "revenue": taken[1][money],
                              "margin": taken[1][money] - given[0][money], "unit": unit}
+        if spec.get("production_quote") and money:
+            quote = _production_quote(steps[0], spec["production_quote"], definitions, world, items, money, unit)
+            if quote:
+                row["production_quote"] = quote
         edit = next((effect for effect in steps[-1].get("effects", [])
                      if effect.get("type") == "route_edit" and effect.get("distance")), None)
         crossing = resolve_action_reference(definitions, spec["crossing"]) if spec.get("crossing") else {}

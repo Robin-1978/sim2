@@ -76,15 +76,18 @@ retail:
       account: clinic_cash
       products:
       - id: buy_medicine
-        label: 到诊所买一份基础疗剂 · {price} 分
+        label: 到诊所买一份基础疗剂 · 按当前报价
         item: medicine
         stock: clinic_medicine
-        price: 65
+        price: world.medicine_price
         tags: [recovery]
-        summary: 在南巷诊所花 {price} 分买 1 份基础疗剂；付款进入诊所账。
+        summary: 在南巷诊所按当前药价买 1 份基础疗剂；付款进入诊所账。
         purpose: 受伤或生病时补充基础疗剂。
-        success_results: ['疗剂已交付，{price} 分已入诊所账']
+        success_results: ['疗剂已交付，药价已入诊所账']
         failure_results: [疗剂未交付，钱未入账]
+        receipt:
+          event: town.retail_medicine
+          summary: 诊所已交付基础疗剂，货款入诊所账。
     old_workshop:
       account: workshop_cash
       products:
@@ -97,6 +100,9 @@ retail:
         purpose: 需要修具时补充随身工具。
         success_results: ['修具已交付，{price} 分已入修具台账']
         failure_results: [修具未交付，钱未入账]
+        receipt:
+          event: town.retail_tool
+          summary: 旧站已交付修具，货款入修具台账。
     stone_bay:
       account: bay_cash
       products:
@@ -129,6 +135,9 @@ retail:
         purpose: 需要谷料做饭、留种或转卖时采购。
         success_results: ['两袋谷已交付，{price} 分已入芦岸账']
         failure_results: [谷未交付，钱未入账]
+        receipt:
+          event: town.retail_grain
+          summary: 芦岸已交付谷料，货款入渡口账。
       - id: buy_reed_fuel
         label: 从芦岸购两束柴 · {price} 分
         item: fuel
@@ -139,3 +148,6 @@ retail:
         purpose: 需要柴火开炉或修建时采购。
         success_results: ['两束柴已交付，{price} 分已入芦岸账']
         failure_results: [柴未交付，钱未入账]
+        receipt:
+          event: town.retail_fuel
+          summary: 芦岸已交付柴束，货款入渡口账。
