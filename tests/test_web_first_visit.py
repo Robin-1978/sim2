@@ -56,9 +56,13 @@ def test_open_player_page_refreshes_after_snapshot_restore(tmp_path, browser):
         page.get_by_role("button", name="继续 回档主角").first.click()
         page.wait_for_function("async () => (await import('/js/core.js')).state.streamConnected")
         saved = server.snapshot_create({"label": "opening"})["snapshot_id"]
+        page.evaluate("Object.defineProperty(document, 'hidden', {configurable: true, value: true})")
         with server.control.platform.store.transaction():
             server.control.platform.store.repositories.metadata.set("world_minute", 85)
-        page.evaluate("async () => (await import('/js/actions.js')).loadView()")
+        page.evaluate("""() => {
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
         page.wait_for_function("async () => (await import('/js/core.js')).state.view?.world_time.minute === 85")
 
         assert server.snapshot_restore({"snapshot_id": saved})["status"] == "ok"
@@ -131,7 +135,8 @@ def test_gate_town_counter_quantities_reconcile_in_place(tmp_path, browser):
             person["inventory"].update(meal=2, medicine=3)
             store.repositories.entities.update_agent("hero", person)
             tick = service.platform._services["tick"]
-            for key, value in {"plot_owner": "hero", "plot_stage": 3, "plot_capacity": 6, "plot_meals": 3}.items():
+            for key, value in {"plot_owner": "hero", "plot_stage": 3, "plot_capacity": 6, "plot_meals": 3,
+                               "plot_has_workbench": 1}.items():
                 tick.set_world_property(key, value)
     with server_url(tmp_path, database) as url:
         page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -144,6 +149,8 @@ def test_gate_town_counter_quantities_reconcile_in_place(tmp_path, browser):
             pw.expect(page.locator("#scene-title")).to_have_text("门前铺地", timeout=25000)
             page.get_by_role("button", name="经营", exact=True).click()
             card = page.locator('[data-plot="gate_plot"]')
+            card.get_by_text("材料估值 100 分 · 满售毛利 110 分（52.4%）").click()
+            pw.expect(card.get_by_text("每份 35 分，6 份全部售出共 210 分。")).to_be_visible()
             counter = card.get_by_role("region", name="钱柜与货架")
 
             def balance(name, value):
@@ -162,7 +169,7 @@ def test_gate_town_counter_quantities_reconcile_in_place(tmp_path, browser):
                     field.fill(str(maximum + 1))
                     assert not field.evaluate("field => field.checkValidity()")
                 field.fill(str(value))
-                dialog.get_by_role("button", name="开始行动").click()
+                field.press("Enter")
                 dialog.wait_for(state="hidden")
 
             transact("向钱柜存入周转金", 27, None)
@@ -228,6 +235,8 @@ def test_gate_town_follows_public_agendas_from_scene_to_journal(tmp_path, browse
                 director.update(autonomous_agenda=True, agenda_max_active=8, cadence_minutes=1)
                 repo.metadata.set("evolution", evolution)
                 repo.metadata.set("world_minute", 1)
+                pump = repo.events.append_event("town.pump_checked", "pump_hand", 1, {"location_id": "water_court"})
+                mine = repo.events.append_event("town.ore_delivered", None, 1, {"location_id": "stone_bay"})
                 order = repo.events.append_event("town.thermal_ordered", "innkeeper", 1, {"location_id": "south_inn"})
                 shortage = repo.events.append_event("town.shortage", None, 1, {"location_id": "river_kitchen"})
                 repo.events.append_event("town.public_tea_sale", "innkeeper", 1, {"location_id": "south_inn", "paid": 40})
@@ -235,6 +244,10 @@ def test_gate_town_follows_public_agendas_from_scene_to_journal(tmp_path, browse
             class Director:
                 def complete_json(self, **kwargs):
                     return {"changes": [
+                        {"op": "open", "question": "水庭会再次检泵吗？", "reason": "水庭刚检查了泵。",
+                         "evidence_ids": [pump], "subjects": ["water_court"]},
+                        {"op": "open", "question": "石湾能持续收矿吗？", "reason": "石湾已有一批矿。",
+                         "evidence_ids": [mine], "subjects": ["stone_bay"]},
                         {"op": "open", "question": "茶桶会带来新生意吗？", "reason": "驿舍已经下单。",
                          "evidence_ids": [order], "subjects": ["south_inn"],
                          "observe": [{"event": "town.public_tea_sale", "label": "茶钱到账",
@@ -243,7 +256,7 @@ def test_gate_town_follows_public_agendas_from_scene_to_journal(tmp_path, browse
                          "evidence_ids": [shortage], "subjects": ["river_kitchen"]},
                     ]}
 
-            first, _ = platform.plan_structure_with_provider(Director(), 1)["agenda_opened"]
+            _, _, first, _ = platform.plan_structure_with_provider(Director(), 1)["agenda_opened"]
             agenda = DirectorAgenda(platform)
             opened = platform.submit_story_beat("story", {"beat": "等一位茶客", "summary": "驿舍在等愿意付钱的茶客。"},
                                                source_event_ids=[agenda.state()["issues"][first]["event_id"]])
@@ -251,6 +264,12 @@ def test_gate_town_follows_public_agendas_from_scene_to_journal(tmp_path, browse
             watch = page.get_by_role("region", name="世界走向")
             watch.get_by_role("heading", name="茶桶会带来新生意吗？").wait_for()
             watch.get_by_role("heading", name="炊坊什么时候能恢复供给？").wait_for()
+            watch.get_by_role("button", name="查看全部 4 条议题").click()
+            pw.expect(page.locator("#journal-stories-title")).to_be_focused()
+            pw.expect(page.locator("#journal-story-list summary")).to_have_count(4)
+            page.get_by_role("navigation", name="游戏画面").get_by_role("button", name="探索").click()
+            pw.expect(watch.get_by_role("article").filter(has_text="炊坊什么时候能恢复供给？")
+                      .get_by_role("button", name="查看议题进展")).to_be_visible()
             with platform.store.transaction():
                 repo.metadata.set("world_minute", 2)
                 sale = repo.events.append_event("town.public_tea_sale", "innkeeper", 2, {"location_id": "south_inn", "paid": 40})
@@ -348,7 +367,8 @@ def test_gate_town_can_spend_the_day_in_the_fields_without_opening_a_business(tm
             choices = page.locator("#opportunity-choices")
             choices.get_by_role("button", name="采两份野生药草", exact=False).click()
             pw.expect(page.locator("#opportunity-title")).to_have_text("两把野药，根上还带着泥", timeout=30000)
-            pw.expect(choices.get_by_role("button")).to_have_count(3)
+            pw.expect(choices.get_by_role("button", name="采两份野生药草", exact=False)).to_be_enabled()
+            pw.expect(choices.get_by_role("button", name="给许芥留一床药根", exact=False)).to_be_enabled()
             field_art = page.locator("#scene-world-cover img")
             pw.expect(field_art).to_be_visible()
             assert field_art.evaluate("img => img.decode().then(() => img.naturalWidth)") == 1280
@@ -526,7 +546,7 @@ def test_gate_town_trial_counter_shows_the_first_real_customer(tmp_path, browser
 
 
 @pytest.mark.parametrize("width", [390, 1366])
-def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_path, browser, width):
+def test_gate_town_shows_four_openings_and_continues_the_chosen_business(tmp_path, browser, width):
     database = create_instance(WORLDS / "gate_town", "town-phone", tmp_path)
     with server_url(tmp_path, database) as url:
         page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=width < 500)
@@ -539,6 +559,7 @@ def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_pa
             page.locator("#entry-submit").click()
             choices = page.locator("#opportunity-choices")
             picker = page.get_by_role("group", name="今天想做什么")
+            pw.expect(picker.get_by_role("button", name="试摆自己的柜台")).to_be_enabled()
             pw.expect(picker.get_by_role("button", name="替荀莲做首班饭")).to_be_enabled()
             pw.expect(picker.get_by_role("button", name="给石湾运一车矿")).to_be_enabled()
             pw.expect(picker.get_by_role("button", name="接两张旅床预订")).to_be_enabled()
@@ -555,7 +576,7 @@ def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_pa
             encounter.click()
             pw.expect(page.locator("#character-controller")).to_have_text("居民 · 按行为规则行动")
             page.get_by_role("button", name="陆弦，镇上有什么事？").click()
-            pw.expect(page.locator("#dialogue-list")).to_contain_text("我摊边夹了三张便条")
+            pw.expect(page.locator("#dialogue-list")).to_contain_text("门前的柜台能短租")
             page.locator("#character-close").click()
             pw.expect(choices.get_by_role("button", name="跑一趟石湾矿单")).to_be_enabled()
             pw.expect(choices.get_by_role("button", name="接两张旅床的首夜预订")).to_be_enabled()
@@ -625,6 +646,11 @@ def test_gate_town_phone_explains_trade_and_construction_before_spending(tmp_pat
             pw.expect(guide.get_by_text("芦田药圃 → 南巷诊所 · 修路前 17 分钟 → 修好后 8 分钟")).to_be_visible()
             pw.expect(guide.get_by_text("陆路 28 分钟 · 货门 9 分钟（25 分 / 单程）", exact=False)).to_be_visible()
             pw.expect(guide.get_by_text("修具还差 2", exact=False)).to_be_visible()
+            page.locator("#action-guide-more").click()
+            meal = guide.locator("[id='guide-behavior:make_plot_meal']")
+            meal.get_by_text("材料估值 100 分 · 满售毛利 110 分（52.4%）").click()
+            pw.expect(meal).to_contain_text("6 份全部售出共 210 分")
+            pw.expect(meal).to_contain_text("按 2 份 40 分估值，计入 20 分")
 
             guide.get_by_role("button", name="赚钱", exact=True).click()
             sale = guide.locator("[id='guide-behavior:supply_clinic_cloth']")
@@ -954,6 +980,12 @@ def test_game_navigation_keeps_the_player_and_current_choice(tmp_path, browser, 
             nav.get_by_role("button", name="角色").click()
             pw.expect(page.locator("#player-name")).to_be_visible()
             pw.expect(page.locator("#player-role")).to_have_text("制图师")
+            page.locator("#open-ledger").click()
+            pw.expect(page.locator("#ledger-close")).to_be_focused()
+            pw.expect(page.locator("#ledger-goals")).to_contain_text("需准备")
+            page.keyboard.press("Escape")
+            pw.expect(page.locator("#ledger-drawer")).to_be_hidden()
+            pw.expect(page.locator("#open-ledger")).to_be_focused()
             pw.expect(page.locator("#carried-items .inventory-item").first).to_be_visible()
             page.get_by_text("身体与状态", exact=True).click()
             pw.expect(page.locator("#need-bars")).to_be_visible()
@@ -1588,5 +1620,64 @@ def test_gate_town_returns_to_the_customer_from_yesterdays_receipt(tmp_path, bro
             page.get_by_role("button", name="纪事", exact=True).click()
             page.locator("#journal-visits").get_by_role("button", name="在现场查看").click()
             pw.expect(visit).to_be_visible()
+        finally:
+            page.close()
+
+
+def test_player_dialogue_ignores_late_failure_and_target_only_action_can_submit(tmp_path, browser):
+    db = create_instance(WORLDS / "starter_village", "conversation-order", tmp_path)
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page()
+        try:
+            page.goto(url)
+            page.locator("#entry-name").fill("访客")
+            page.locator("#entry-submit").click()
+            pw.expect(page.locator("#game")).to_be_visible()
+            page.wait_for_function("async () => Boolean((await import('/js/core.js')).state.view)")
+            # Hold an older read for the same resident until the new exchange is visible.
+            page.evaluate("""async () => {
+                const {state} = await import('/js/core.js');
+                const {loadDialogue} = await import('/js/actions.js');
+                const fetch = window.fetch;
+                const reads = [];
+                window.fetch = (url, options) => String(url).includes('dialogue?with=resident')
+                    ? new Promise(resolve => reads.push(resolve)) : fetch(url, options);
+                try {
+                    state.selectedCharacter = {id: 'resident'};
+                    const older = loadDialogue('resident');
+                    const newer = loadDialogue('resident');
+                    const json = (body, status) => new Response(JSON.stringify(body), {
+                        status, headers: {'Content-Type': 'application/json'}
+                    });
+                    reads[1](json({exchanges: [{speaker_id: 'resident', message: '刚刚收到的答复'}]}, 200));
+                    await newer;
+                    reads[0](json({message: '暂不可用'}, 503));
+                    await older;
+                } finally {
+                    window.fetch = fetch;
+                }
+            }""")
+            pw.expect(page.locator("#dialogue-list")).to_contain_text("刚刚收到的答复")
+
+            page.evaluate("""async () => {
+                window.targetChoice = (await import('/js/render_actions.js')).openActionDialog({
+                    name: '选择同行者', target_required: true,
+                    target_options: [{id: 'resident', name: '同行居民'}], parameters: []
+                });
+            }""")
+            page.get_by_role("button", name="开始行动").click()
+            assert page.evaluate("window.targetChoice") == {"target": {"name": "resident"}, "parameters": {}}
+            page.evaluate("""async () => {
+                window.messageChoice = (await import('/js/render_actions.js')).openActionDialog({
+                    name: '留言', parameters: ['message (string, required): 留言']
+                });
+            }""")
+            message = page.get_by_role("dialog").get_by_role("textbox")
+            message.fill("   ")
+            page.get_by_role("button", name="开始行动").click()
+            assert not message.evaluate("field => field.checkValidity()")
+            message.fill("明天见")
+            page.get_by_role("button", name="开始行动").click()
+            assert page.evaluate("window.messageChoice")["parameters"] == {"message": "明天见"}
         finally:
             page.close()

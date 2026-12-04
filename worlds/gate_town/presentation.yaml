@@ -104,7 +104,7 @@ setting:
       old_workshop: assets/old-workshop.webp
     opening_choices:
       location: gate_square
-      intro: 陆弦在摊边压了三张便条。
+      intro: 陆弦把今天的生意便条摊在桌上。
       choices:
       - {ref: 'behavior:start_food', label: 替荀莲做首班饭, text: 付 190 分，交首班饭收 210 分。}
       - {ref: 'behavior:trial_gate_plot', pursuit: shop, label: 试摆自己的柜台, text: 花 20 分短租两小时，摆一份温饭。}

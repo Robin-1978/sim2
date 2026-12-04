@@ -1,3 +1,4 @@
+import { productionEstimate } from "./render_actions.js";
 import { paintLocationHeader } from "./art.js";
 import { advanceTask, beginAction, showGameScreen, submitAction, waitFor } from "./actions.js";
 import { $, el, formatMinute, formatWorldProperty, resolveWorldTemplate, state, translateTime } from "./core.js";
@@ -60,7 +61,12 @@ function actionList(specs, view, active, useSpec = false) {
             };
             return beginAction(choice, button).finally(renderHoldings);
         });
-        list.append(button);
+        const quote = view.action_guide?.entries?.find(entry => entry.ref === ref)?.production_quote;
+        if (quote) {
+            const craft = el("div", "holding-craft");
+            craft.append(button, productionEstimate(quote));
+            list.append(craft);
+        } else list.append(button);
     }
     return list;
 }

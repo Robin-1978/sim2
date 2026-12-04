@@ -1,3 +1,4 @@
+import { goalStatusLabel } from "./render_world.js";
 import { loadView } from "./actions.js";
 import { $, el, formatWorldProperty, state, uiConfig } from "./core.js";
 
@@ -37,7 +38,9 @@ export function renderLedger() {
     if (recipes) {
       recipes.replaceChildren();
       const list = Array.isArray(state.view?.recipes) ? state.view.recipes : [];
-      if (!list.length) {
+      if (!Array.isArray(state.view?.recipes)) {
+        recipes.append(ledgerCard("正在读取配方…"));
+      } else if (!list.length) {
         recipes.append(ledgerCard("还没有配方", "世界会在这里展示可制作的东西。"));
       }
       for (const recipe of list) {
@@ -61,7 +64,7 @@ export function renderLedger() {
       for (const goal of list.slice(0, 6)) {
         const current = Number(goal.progress?.current || 0);
         const required = Number(goal.progress?.required || 0);
-        const progress = required > 0 ? `${current} / ${required}` : (goal.status || "");
+        const progress = required > 0 ? `${current} / ${required}` : goalStatusLabel(goal.status);
         goals.append(ledgerCard(
           goal.label || goal.id,
           [goal.summary || "", progress].filter(Boolean).join(" · "),
@@ -74,10 +77,19 @@ export function renderLedger() {
 
 export function openLedger() {
     $("ledger-drawer")?.classList.remove("hidden");
-    loadView().catch(() => renderLedger());
+    $("ledger-close").focus();
+    renderLedger();
+    loadView().catch(() => {
+      if (!$("ledger-drawer").classList.contains("hidden") && !Array.isArray(state.view?.recipes)) {
+        $("ledger-recipes").replaceChildren(ledgerCard("配方暂时无法读取", "重新打开账本可再试一次。"));
+      }
+    });
 }
 
 
 export function closeLedger() {
     $("ledger-drawer")?.classList.add("hidden");
+    const opener = $("open-ledger");
+    if (opener.getClientRects().length) opener.focus();
+    else document.querySelector('.game-nav [aria-pressed="true"]')?.focus();
 }

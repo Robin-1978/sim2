@@ -22,8 +22,9 @@ export function openStory(id) {
     switchTab("feed");
     renderStories(id);
     const story = [...$("journal-story-list").children].find(node => node.dataset.agenda === id);
-    story?.scrollIntoView({block: "nearest"});
-    story?.querySelector("summary")?.focus({preventScroll: true});
+    const destination = story?.querySelector("summary") || $("journal-stories-title");
+    destination.scrollIntoView({block: "nearest"});
+    destination.focus({preventScroll: true});
 }
 
 
@@ -44,12 +45,20 @@ export function renderCityDirections(watch) {
         const assessment = godAssessment(issue);
         if (assessment) article.append(el("p", "hint", `God · ${assessment}`));
         if (issue.id) {
-            const story = el("button", "text-button", "去纪事看这条故事");
+            const published = watch.agenda_chapters?.some(chapter => chapter.agenda_id === issue.id
+                && !chapter.event_type?.startsWith("director."));
+            const story = el("button", "text-button", published ? "去纪事看这条故事" : "查看议题进展");
             story.type = "button";
             story.onclick = () => openStory(issue.id);
             article.append(story);
         }
         panel.append(article);
+    }
+    if (directions.length > 3) {
+        const more = el("button", "text-button", `查看全部 ${directions.length} 条议题`);
+        more.type = "button";
+        more.onclick = () => openStory();
+        panel.append(more);
     }
 }
 
@@ -77,6 +86,7 @@ export function renderStories(focus) {
         if (issue?.origin) details.append(el("p", "", issue.origin));
         const assessment = godAssessment(issue);
         if (assessment) details.append(el("p", "hint", `God · ${assessment}`));
+        if (issue?.pending?.length) details.append(el("p", "hint", `待观察 · ${issue.pending.join("、")}`));
         if (!chapters.length) details.append(el("p", "hint", "正在观察，尚无已发布章节。"));
         for (const chapter of [...chapters].sort((a, b) => a.event_id - b.event_id)) {
             const director = chapter.event_type?.startsWith("director.");

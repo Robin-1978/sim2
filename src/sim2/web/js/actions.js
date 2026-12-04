@@ -846,13 +846,21 @@ export function actionForRef(ref) {
   }
 
 
+let dialogueLoadSequence = 0;
+
 export async function loadDialogue(characterId = state.selectedCharacter?.id || "") {
     const root = $("dialogue-list");
-    if (!root) return;
+    if (!root || !state.playerId || !characterId || characterId !== state.selectedCharacter?.id) return;
+    if (root.dataset.character !== characterId) {
+      root.dataset.character = characterId;
+      root.replaceChildren(el("p", "dialogue-empty", "正在读取对话…"));
+    }
+    const sequence = ++dialogueLoadSequence;
+    const current = () => sequence === dialogueLoadSequence && characterId === (state.selectedCharacter?.id || "");
     try {
       const query = characterId ? `?with=${encodeURIComponent(characterId)}` : "";
-      const response = await request(`/api/v1/player/${encodeURIComponent(state.playerId)}/dialogue${query}`);
-      if (state.selectedCharacter?.id && state.selectedCharacter.id !== characterId) return;
+      const response = await readPlayer(`dialogue${query}`);
+      if (!response || !current()) return;
       const exchanges = response.exchanges || [];
       root.replaceChildren();
       const typing = state.dialogueTyping && (!characterId || state.dialogueTypingTarget === characterId);
@@ -879,7 +887,7 @@ export async function loadDialogue(characterId = state.selectedCharacter?.id || 
       }
       root.scrollTop = root.scrollHeight;
     } catch (error) {
-      root.replaceChildren(el("p", "dialogue-empty", "对话记录暂不可用。"));
+      if (current()) root.replaceChildren(el("p", "dialogue-empty", "对话记录暂不可用。"));
     }
   }
 

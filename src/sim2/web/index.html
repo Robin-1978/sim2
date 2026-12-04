@@ -6,7 +6,7 @@
   <meta name="description" content="sim2 游戏客户端">
   <title>sim2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2310181c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23c6a06b'/%3E%3Cpath d='M32 8Q34 30 52 32Q34 34 32 56Q30 34 12 32Q30 30 32 8Z' fill='%23f1d6a7'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/app.css?v=39">
+  <link rel="stylesheet" href="/app.css?v=40">
   <link rel="stylesheet" href="/player.css?v=3">
 </head>
 <body>
@@ -124,29 +124,6 @@
         <div class="panel-title"><div><span class="eyebrow">回来啦</span><h2 id="recap-title">最近发生</h2></div><button id="recap-dismiss" class="text-button" type="button">收起</button></div>
         <div id="recap-list" class="recap-list"></div>
       </section>
-      <section id="street-life" class="panel street-life hidden" aria-label="街巷近况">
-        <div class="street-local">
-          <div class="street-heading"><h2>街上遇见</h2><span id="street-count"></span></div>
-          <div id="street-people" class="people-row street-people"></div>
-          <details id="street-extra" class="street-extra hidden">
-            <summary id="street-extra-label"></summary>
-            <div id="street-extra-people" class="people-row street-people"></div>
-          </details>
-        </div>
-        <div class="street-city">
-          <div class="street-heading"><h2>城中近况</h2></div>
-          <ul id="city-signals" class="city-signals"></ul>
-          <section id="city-direction" class="city-agendas hidden" aria-label="世界走向"></section>
-          <details id="city-districts" class="hidden">
-            <summary>各处谁在忙</summary>
-            <ul id="city-district-list" class="city-signals"></ul>
-          </details>
-          <details id="city-milestones">
-            <summary>最近发生的事</summary>
-            <ol id="city-milestone-list"></ol>
-          </details>
-        </div>
-      </section>
       <section class="panel scene-panel">
         <div id="scene-countdown" class="scene-countdown hidden"></div>
         <div id="scene-art" class="scene-art" data-scene="harbor">
@@ -222,6 +199,30 @@
             <span class="scene-label">资源与公共设施</span>
             <div id="scene-resources" class="resource-row"></div>
           </div>
+        </div>
+      </section>
+
+      <section id="street-life" class="panel street-life hidden" aria-label="街巷近况">
+        <div class="street-local">
+          <div class="street-heading"><h2>街上遇见</h2><span id="street-count"></span></div>
+          <div id="street-people" class="people-row street-people"></div>
+          <details id="street-extra" class="street-extra hidden">
+            <summary id="street-extra-label"></summary>
+            <div id="street-extra-people" class="people-row street-people"></div>
+          </details>
+        </div>
+        <div class="street-city">
+          <div class="street-heading"><h2>城中近况</h2></div>
+          <ul id="city-signals" class="city-signals"></ul>
+          <section id="city-direction" class="city-agendas hidden" aria-label="世界走向"></section>
+          <details id="city-districts" class="hidden">
+            <summary>各处谁在忙</summary>
+            <ul id="city-district-list" class="city-signals"></ul>
+          </details>
+          <details id="city-milestones">
+            <summary>最近发生的事</summary>
+            <ol id="city-milestone-list"></ol>
+          </details>
         </div>
       </section>
 
@@ -323,7 +324,7 @@
         </div>
         <div id="tab-feed" class="tab-body active">
           <section id="journal-stories" class="journal-visits journal-stories hidden" aria-labelledby="journal-stories-title">
-            <h2 id="journal-stories-title">故事线</h2>
+            <h2 id="journal-stories-title" tabindex="-1">故事线</h2>
             <div id="journal-story-list"></div>
           </section>
           <section id="journal-visits" class="journal-visits hidden" aria-labelledby="journal-visits-title">
@@ -654,6 +655,6 @@
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <!-- bump ?v= whenever app.js/app.css changes so stale tabs refetch -->
-  <script type="module" src="/app.js?v=39"></script>
+  <script type="module" src="/app.js?v=40"></script>
 </body>
 </html>

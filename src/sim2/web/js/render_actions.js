@@ -97,6 +97,18 @@ function guideMargin(entry) {
 }
 
 
+export function productionEstimate(quote) {
+    const unit = quote.unit || "";
+    const details = el("details", "guide-terms");
+    details.append(el("summary", "", `材料估值 ${quote.material_cost} ${unit} · 满售毛利 ${quote.gross_profit} ${unit}（${quote.gross_margin_pct}%）`));
+    details.append(el("p", "", `每份 ${quote.unit_price} ${unit}，${quote.units} 份全部售出共 ${quote.revenue} ${unit}。`));
+    for (const row of quote.materials) {
+      details.append(el("p", "", `${row.label}用 ${row.used} 份，按 ${row.pack} 份 ${row.pack_price} ${unit}估值，计入 ${row.allocated_cost} ${unit}。`));
+    }
+    return details;
+}
+
+
 function guideLink(ref) {
     const entry = guideEntry(ref);
     if (!entry) return null;
@@ -170,6 +182,7 @@ function renderActionGuide() {
       }
       if (!entry.done) {
         for (const term of guideTerms(entry)) row.append(el("p", "guide-terms", term));
+        if (entry.production_quote) row.append(productionEstimate(entry.production_quote));
         if (entry.resale) {
           row.append(el("p", "guide-terms guide-margin", guideMargin(entry)));
         }
@@ -998,7 +1011,7 @@ export function ensureActionDialog() {
     cancel.type = "button";
     cancel.addEventListener("click", () => dialog.close());
     const confirm = el("button", "button primary", "开始行动");
-    confirm.type = "button";
+    confirm.type = "submit";
     confirm.id = "action-dialog-confirm";
     actions.append(cancel, confirm);
     form.append(actions);
@@ -1019,7 +1032,7 @@ export function openActionDialog(action) {
     fields.replaceChildren();
 
     if (action.target_required) {
-      const label = el("label", "", "对谁说");
+      const label = el("label", "", "选择对象");
       const select = document.createElement("select");
       select.id = "action-target";
       for (const option of action.target_options || []) {
@@ -1086,8 +1099,8 @@ export function openActionDialog(action) {
     if (!fields.children.length) {
       fields.append(el("p", "hint", "该行动不需要额外参数。"));
     }
-    const confirm = $("action-dialog-confirm");
-    confirm.onclick = () => {
+    form.onsubmit = (event) => {
+      event.preventDefault();
       if (missingChoice) {
         toast("当前地点没有可用选项。", "error");
         return;
@@ -1099,17 +1112,14 @@ export function openActionDialog(action) {
       }
       const parameters = {};
       for (const node of fields.querySelectorAll("[data-param]")) {
-        const value = String(node.value || "").trim();
+        const value = node.value.trim();
+        if (!value && node.required) node.value = "";
         if (!node.checkValidity()) {
           node.reportValidity();
           node.focus();
           return;
         }
         if (value) parameters[node.dataset.param] = node.type === "number" ? node.valueAsNumber : value;
-      }
-      if (action.target_required && !parameters.message) {
-        toast("请填写一条消息。", "error");
-        return;
       }
       dialog.close();
       dialog.dataset.choice = "confirmed";

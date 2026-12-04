@@ -236,6 +236,10 @@ export function wireUi() {
         closeEnding(true);
         return;
       }
+      if (!$("ledger-drawer").classList.contains("hidden")) {
+        closeLedger();
+        return;
+      }
       if (!$("editor-overlay").classList.contains("hidden")) {
         closeEditor();
         return;
@@ -249,6 +253,9 @@ export function wireUi() {
         return;
       }
       if (!$("settings-drawer").classList.contains("hidden")) closeSettings();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && state.playerId && !$("game").classList.contains("hidden")) refreshAll();
     });
     window.addEventListener("message", (event) => {
       if (event.origin !== location.origin) return;

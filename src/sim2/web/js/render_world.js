@@ -137,6 +137,10 @@ export function dismissRecap() {
     $("recap-card")?.classList.add("hidden");
 }
 
+export function goalStatusLabel(status) {
+    return {ready: "可推进", needs_support: "需准备", blocked: "受阻", completed: "已完成"}[status] || status || "";
+}
+
 export function renderGoals() {
     const root = $("goal-list");
     root.replaceChildren();
@@ -170,7 +174,6 @@ export function renderGoals() {
       root.append(el("p", "goal-empty", "当前世界没有公开的目标投影。"));
       return;
     }
-    const statusNames = { ready: "可推进", needs_support: "需准备", blocked: "受阻", completed: "已完成" };
     const visibleGoals = state.goalsExpanded ? goals : goals.slice(0, 3);
     visibleGoals.forEach((goal) => {
       const status = String(goal.status || "blocked");
@@ -180,7 +183,7 @@ export function renderGoals() {
       copy.append(el("strong", "", goal.label || goal.id));
       copy.append(el("span", "", goal.summary || ""));
       head.append(copy);
-      head.append(el("span", `goal-status ${status}`, statusNames[status] || status));
+      head.append(el("span", `goal-status ${status}`, goalStatusLabel(status)));
       card.append(head);
 
       const current = Number(goal.progress?.current || 0);

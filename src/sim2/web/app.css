@@ -1537,7 +1537,7 @@ body.ending-open { overflow: hidden; }
   .center-stage, .left-rail { display: contents; }
   .center-stage > *, .left-rail > * { width: 100%; }
   .right-rail { order: 20; width: 100%; }
-  .scene-panel { order: 1; }
+  .scene-panel, .street-life { order: 1; }
   .crisis-strip { order: 6; }
   .crisis-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .crisis-metric { padding: 8px 8px 7px; }
@@ -2348,6 +2348,7 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
   font-size: .85rem;
 }
 .holding-actions { display: grid; gap: 5px; }
+.holding-craft { display: grid; align-content: start; gap: 4px; }
 .holding-choice { display: grid; gap: 3px; text-align: left; padding: 8px 10px; min-height: 38px; border: 1px solid #a98b605c; border-radius: 3px; color: #f5e7c7; background: #f7ddaa0a; cursor: pointer; }
 .holding-choice:hover:not(:disabled), .holding-choice:focus-visible { background: #f7ddaa22; border-color: #c7a16d; }
 .holding-choice:disabled { opacity: .54; cursor: default; }
