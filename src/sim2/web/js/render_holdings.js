@@ -20,6 +20,15 @@ function metrics(container, definitions, view) {
 }
 
 
+function quantityLimit(spec, view) {
+    const props = view.world_properties || {};
+    const supply = Number(valueFor(spec, view) || 0);
+    const space = spec.capacity ? Number(props[spec.capacity] || 0)
+        - (spec.occupied || []).reduce((total, key) => total + Number(props[key] || 0), 0) : Infinity;
+    return Math.max(0, Math.floor(Math.min(supply, space)));
+}
+
+
 function actionList(specs, view, active, useSpec = false) {
     const list = el("div", "holding-actions");
     const props = view.world_properties || {};
@@ -30,16 +39,27 @@ function actionList(specs, view, active, useSpec = false) {
         if (spec.when_item && !view.inventory?.[spec.when_item]) continue;
         const ref = `behavior:${spec.id}`;
         const action = (view.actions || []).find((row) => row.ref === ref);
-        const hint = (view.unavailable_actions || []).find((row) => row.ref === ref)?.reasons?.[0];
+        const limit = spec.quantity ? quantityLimit(spec.quantity, view) : null;
+        const unavailable = (view.unavailable_actions || []).find((row) => row.ref === ref);
+        const hint = unavailable?.reasons?.[0];
         const button = el("button", "holding-choice");
         button.type = "button";
-        button.disabled = Boolean(!action || state.busy || active);
-        button.append(el("strong", "", (useSpec && spec.label) || action?.choice || spec.label));
+        button.disabled = Boolean(!action || state.busy || state.advancing || active || limit === 0);
+        button.append(el("strong", "", (useSpec && spec.label) || action?.choice || spec.label || unavailable?.choice));
         const summary = spec.summary || action?.summary;
         if (summary) button.append(el("span", "holding-choice-copy", summary));
         if (!action && hint && !active) button.append(el("span", "holding-choice-copy holding-blocked", hint));
         if (action?.time) button.append(el("small", "", translateTime(action.time)));
-        if (action) button.addEventListener("click", () => beginAction(action, button).finally(renderHoldings));
+        if (action && limit !== null) button.append(el("small", "", `当前最多可操作 ${limit}`));
+        if (action) button.addEventListener("click", () => {
+            const choice = limit === null ? action : {
+                ...action,
+                numeric_parameters: {...action.numeric_parameters, quantity: {
+                    minimum: 1, maximum: limit, default: 1,
+                }},
+            };
+            return beginAction(choice, button).finally(renderHoldings);
+        });
         list.append(button);
     }
     return list;
@@ -297,8 +317,20 @@ function renderHoldingDesk(card, plot, view, active, unit) {
     }
     const desk = el("div", "holding-desk");
     const controls = el("div", "holding-controls");
+    const ownsPlot = !plot.owner_property || view.world_properties?.[plot.owner_property] === state.playerId;
+    const quantities = ownsPlot ? Object.entries(view.ui?.holdings?.quantities || {})
+        .filter(([, spec]) => spec.holding === plot.id) : [];
+    const replaced = new Set(quantities.map(([, spec]) => spec.replaces));
+    if (quantities.length) {
+        const block = el("section", "holding-control");
+        block.setAttribute("aria-label", "钱柜与货架");
+        const specs = quantities.map(([id, quantity]) => ({id, label: quantity.label, quantity}));
+        block.append(el("h3", "", "钱柜与货架"), actionList(specs, view, active, true));
+        controls.append(block);
+    }
     for (const group of plot.desk.groups || []) {
-        const list = actionList((plot.actions || []).filter(spec => (spec.group || "main") === group.id), view, active, true);
+        const list = actionList((plot.actions || []).filter(spec =>
+            !replaced.has(spec.id) && (spec.group || "main") === group.id), view, active, true);
         if (!list.childElementCount) continue;
         const block = el("section", "holding-control");
         block.append(el("h3", "", group.label), list);

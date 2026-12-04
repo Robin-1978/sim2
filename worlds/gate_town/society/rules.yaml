@@ -498,6 +498,16 @@ progression:
     world.holding_farm_cash >= 235: 炊坊的经营现金还不够准备一炉，请存入周转金。
     world.plot_owner == actor.id: 由持有门前铺地使用权的业主办理。
     world.plot_meals + world.plot_medicine < world.plot_capacity: 柜台已经摆满，可以先收回余货，或换成储物架。
+    world.plot_meals + world.plot_medicine + context.quantity <= world.plot_capacity: 货架空位不足，可以少摆几份，或先取回柜台余货。
+    actor.inventory.meal >= context.quantity: 行囊里的温饭不够。
+    actor.inventory.medicine >= context.quantity: 行囊里的成品疗剂不够。
+    actor.inventory.coin >= context.quantity: 随身钱不够。
+    world.plot_meals >= context.quantity: 柜上的温饭不够。
+    world.plot_medicine >= context.quantity: 柜上的疗剂不够。
+    world.plot_funds >= context.quantity: 钱柜里的余额不够。
+    '((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3)': 只有营业中的短租柜台或饭铺可以上架温饭。
+    '((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3 or world.plot_stage == 4)': 先开铺营业，短租到期后也可办理长期登记。
+    '((world.plot_stage == 1 or world.plot_stage == 3) and world.plot_meals > world.plot_meal_floor) or world.plot_medicine > 0': 柜上没有可出售的货，先摆一份温饭或成品疗剂。
     world.plot_shift_slot == 1: 店里的备货班还在忙，等工钱和库存结算后再操作。
     world.plot_checkout == 1: 有一位客人正在结账，等这一笔完成后再操作。
     world.plot_has_workbench == 1: 要先保留两格加工工台。

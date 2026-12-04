@@ -4,6 +4,7 @@ import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldPrope
 import { openCharacter } from "./render_panels.js";
 import { renderNeighborhood, renderSceneStations } from "./render_neighborhood.js";
 import { beginAction, showGameScreen } from "./actions.js";
+import { openStory, renderCityDirections } from "./render_stories.js";
 
 
 export function sceneTheme(location) {
@@ -253,12 +254,7 @@ export function renderScene() {
         signals.append(line);
       }
       if (!watch.signals.length) signals.append(el("li", "scene-empty", "各处照常开工。"));
-      const direction = watch.direction;
-      $("city-direction").classList.toggle("hidden", !direction);
-      $("city-direction-title").textContent = direction?.stage || "";
-      $("city-direction-objective").textContent = direction?.objective || "";
-      $("city-direction-choice").textContent = direction?.choice || "";
-      $("city-direction-evidence").textContent = [direction?.place, direction?.actor, direction?.evidence].filter(Boolean).join(" · ");
+      renderCityDirections(watch);
       const districts = $("city-district-list");
       districts.replaceChildren();
       $("city-districts").classList.toggle("hidden", !watch.districts?.length);
@@ -270,13 +266,22 @@ export function renderScene() {
       }
       const milestones = $("city-milestone-list");
       milestones.replaceChildren();
-      $("city-milestones").classList.toggle("hidden", !watch.milestones.length);
-      for (const entry of watch.milestones) {
+      const recent = [...watch.milestones, ...(watch.role_receipts || [])].sort((a, b) => b.id - a.id).slice(0, 8);
+      $("city-milestones").classList.toggle("hidden", !recent.length);
+      for (const entry of recent) {
         const row = el("li");
         const clock = formatMinute(entry.minute);
         row.append(el("small", "", clock), el("strong", "", entry.title));
         row.append(el("p", "", entry.summary));
-        if (entry.actor) row.append(el("small", "", entry.actor));
+        const source = entry.role === "god" ? "God" : entry.role === "story" ? "Story" : entry.actor;
+        if (source) row.append(el("small", "", source));
+        if (typeof entry.paid === "number") row.append(el("small", "", `实付 ${entry.paid} 分`));
+        if (entry.agenda_id) {
+          const link = el("button", "text-button", "去纪事看这条故事");
+          link.type = "button";
+          link.onclick = () => openStory(entry.agenda_id);
+          row.append(link);
+        }
         milestones.append(row);
       }
     }

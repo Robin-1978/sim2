@@ -2179,6 +2179,15 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 #city-milestone-list li { padding-top: 6px; border-top: 1px solid #b49e7738; }
 #city-milestone-list small { margin-right: 7px; color: #c5b794; }
 #city-milestone-list p { margin: 3px 0; }
+.city-agendas { display: grid; gap: 8px; margin-block: 10px; }
+.city-agenda, .story-chapter { padding: 8px 10px; border-left: 2px solid #b88f59; }
+.city-agenda h3, .story-chapter h3 { margin: 3px 0; font: 600 15px/1.4 var(--serif); }
+.city-agenda p, .story-chapter p { margin: 4px 0; }
+.story-thread { padding: 9px 0; border-top: 1px solid #b49e7738; }
+.story-thread summary { cursor: pointer; }
+.story-thread summary small { margin-inline-start: 8px; }
+.story-chapter { margin-top: 10px; }
+.story-evidence { font-size: 12px; padding-inline-start: 18px; }
 .resident-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .resident-choices .button { min-height: 38px; }
 .resident-interactions { padding: 8px 0; }

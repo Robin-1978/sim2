@@ -136,12 +136,7 @@
         <div class="street-city">
           <div class="street-heading"><h2>城中近况</h2></div>
           <ul id="city-signals" class="city-signals"></ul>
-          <details id="city-direction" class="hidden">
-            <summary id="city-direction-title"></summary>
-            <p id="city-direction-objective"></p>
-            <p id="city-direction-choice"></p>
-            <p id="city-direction-evidence" class="hint"></p>
-          </details>
+          <section id="city-direction" class="city-agendas hidden" aria-label="世界走向"></section>
           <details id="city-districts" class="hidden">
             <summary>各处谁在忙</summary>
             <ul id="city-district-list" class="city-signals"></ul>
@@ -327,6 +322,10 @@
           <button class="segment" data-tab="trade" type="button">交易</button>
         </div>
         <div id="tab-feed" class="tab-body active">
+          <section id="journal-stories" class="journal-visits journal-stories hidden" aria-labelledby="journal-stories-title">
+            <h2 id="journal-stories-title">故事线</h2>
+            <div id="journal-story-list"></div>
+          </section>
           <section id="journal-visits" class="journal-visits hidden" aria-labelledby="journal-visits-title">
             <h2 id="journal-visits-title">可以回访的人</h2>
             <ul id="journal-visit-list"></ul>

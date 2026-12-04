@@ -7,9 +7,8 @@ storefront:
     goals: [trade]
     version: 2
     entry_conditions: [actor.alive, actor.role == 'player', actor.state.location_id == 'gate_shop_plot', world.plot_owner == actor.id,
-      '(world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes and world.plot_meals > 0)
-      or (world.plot_stage == 3 and world.plot_meals > world.plot_meal_floor)
-      or (world.plot_stage == 4 and world.plot_medicine > 0)']
+      '((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3 or world.plot_stage == 4)',
+      '((world.plot_stage == 1 or world.plot_stage == 3) and world.plot_meals > world.plot_meal_floor) or world.plot_medicine > 0']
     cooldown_minutes: 0
     bt: common.wait
     args: {minutes: 40}
@@ -30,7 +29,7 @@ storefront:
           description: 挂牌建饭铺 · 60 分工钱
           result: build_gate_meal_shop
           requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_stage == 2,
-            actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2, actor.inventory.coin >= 60, world.plot_medicine == 0]
+            actor.inventory.repair_kit >= 1, actor.inventory.cloth >= 2, actor.inventory.coin >= 60]
           reserve: {coin: 60, repair_kit: 1, cloth: 2}
           effects:
           - {type: world_resource_delta, resource_id: workshop_cash, delta: 60}
@@ -121,13 +120,13 @@ storefront:
         details:
           summary: 柜台有货才接待。付到铺面账上后带走一份疗剂。
           entry_conditions: [actor.alive, actor.id != world.plot_owner, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since
-              + world.plot_trial_minutes) or world.plot_stage == 4), world.plot_medicine >= 1, actor.inventory.coin >= world.medicine_price, (actor.role == "player"
+              + world.plot_trial_minutes) or world.plot_stage == 3 or world.plot_stage == 4), world.plot_medicine >= 1, actor.inventory.coin >= world.medicine_price, (actor.role == "player"
               or actor.state.integrity < 72), world.plot_checkout == 1]
         terms:
           description: 到门前铺地买一份疗剂
           result: buy_plot_medicine
           requires: [actor.state.location_id == "gate_shop_plot", actor.id != world.plot_owner, world.plot_checkout == 1, ((world.plot_stage ==
-              1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 4), world.plot_medicine >=
+              1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or world.plot_stage == 3 or world.plot_stage == 4), world.plot_medicine >=
               1, actor.inventory.coin >= world.medicine_price, context.args.quantity == 1]
           reserve: {plot_checkout: 1, coin: world.medicine_price, plot_medicine: 1}
           effects:
@@ -765,7 +764,7 @@ storefront:
           result: stock_plot_medicine
           requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_meals + world.plot_medicine
               < world.plot_capacity, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or
-              world.plot_stage == 4), actor.inventory.medicine >= 1]
+              world.plot_stage == 3 or world.plot_stage == 4), actor.inventory.medicine >= 1]
           reserve: {medicine: 1}
           effects:
           - {type: resource_transfer, resource_id: plot_medicine, source_item: medicine, quantity: reserved}
@@ -782,13 +781,13 @@ storefront:
         at: gate_shop_plot
         goals: [trade]
         params: {quantity: context.quantity}
-        details: {summary: 指定从行囊上架的疗剂份数, inputs: {quantity: {type: integer, description: 份数, minimum: 1}}, parameter_defaults: {quantity: 1}}
+        details: {summary: 从行囊摆上成品疗剂，和温饭共用货架。顾客实付的钱进铺面钱柜。, inputs: {quantity: {type: integer, description: 份数, minimum: 1}}, parameter_defaults: {quantity: 1}}
         terms:
           description: 上架疗剂
           result: stock_plot_medicine_amount
           requires: [actor.role == "player", world.plot_owner == actor.id, actor.state.location_id == "gate_shop_plot", world.plot_meals + world.plot_medicine
               + context.args.quantity <= world.plot_capacity, ((world.plot_stage == 1 and context.world_minute < world.plot_trial_since + world.plot_trial_minutes) or
-              world.plot_stage == 4), actor.inventory.medicine >= context.args.quantity, context.args.quantity >= 1, world.plot_checkout == 1]
+              world.plot_stage == 3 or world.plot_stage == 4), actor.inventory.medicine >= context.args.quantity, context.args.quantity >= 1, world.plot_checkout == 1]
           parameters: {quantity: {type: integer, minimum: 1}}
           reserve: {plot_checkout: 1, medicine: {scope: agent, formula: context.args.quantity}}
           effects:

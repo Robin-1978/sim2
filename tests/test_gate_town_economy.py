@@ -115,6 +115,59 @@ def test_storefront_crafting_quote_matches_stock_and_real_sale(town, item, stage
     assert cash_total(town) == 20000
 
 
+@pytest.mark.parametrize("stage", [1, 3])
+def test_counter_medicine_supports_shared_shelf_and_paid_sale(town, stage):
+    shop = "gate_shop_plot"
+    buyer = "cook_xunlian"
+    stage_inn_actor(town, PLAYER, shop, {"medicine": 4}, rested=True)
+    stage_inn_actor(town, buyer, shop, rested=True)
+    store = town.platform.store
+    repo = store.repositories
+    with store.transaction():
+        tick = town.platform._services["tick"]
+        for key, value in {
+            "plot_owner": PLAYER, "plot_stage": stage, "plot_capacity": 3, "plot_meals": 1,
+            "plot_meal_floor": 1,
+        }.items():
+            tick.set_world_property(key, value)
+        person = repo.entities.get_agent(buyer)
+        person["initial_state"]["integrity"] = 68
+        repo.entities.update_agent(buyer, person)
+    assert "behavior:wait_for_plot_customer" not in {row["ref"] for row in town.player_view(PLAYER)["actions"]}
+    rejected = town.player_act({
+        "player_id": PLAYER, "behavior_ref": "stock_plot_medicine_amount", "parameters": {"quantity": 3},
+    })
+    assert rejected["status"] == "rejected"
+    assert repo.entities.get_agent(PLAYER)["inventory"]["medicine"] == 4
+    start(town, "stock_plot_medicine")
+    assert finish(town)["world_properties"]["plot_medicine"] == 1
+    start(town, "stock_plot_medicine_amount", parameters={"quantity": 1})
+    stocked = finish(town)
+    assert stocked["inventory"]["medicine"] == 2
+    assert stocked["world_properties"]["plot_medicine"] == 2
+    assert "behavior:wait_for_plot_customer" in {row["ref"] for row in stocked["actions"]}
+    assert "behavior:buy_plot_medicine" in {row["ref"] for row in town.player_view(buyer)["actions"]}
+
+    before = repo.entities.get_agent(buyer)["inventory"]
+    start(town, "buy_plot_medicine", buyer)
+    sold = finish(town, buyer)
+    sale, = repo.events.recent_events_by_types(["town.plot_sale"], actor_id=buyer)
+    assert (sale["item_id"], sale["units"], sale["paid"], sale["account_id"]) == ("medicine", 1, 65, "plot_funds")
+    after = repo.entities.get_agent(buyer)["inventory"]
+    assert after["coin"] == before["coin"] - 65
+    assert after["medicine"] == before.get("medicine", 0) + 1
+    assert sold["world_properties"]["plot_funds"] == 65
+    assert sold["world_properties"]["plot_meals"] == 1
+    assert sold["world_properties"]["plot_medicine"] == 1
+    if stage == 1:
+        stage_inn_actor(town, PLAYER, shop, {"repair_kit": 1, "cloth": 2}, rested=True)
+        start(town, "upgrade_plot_tenure")
+        assert finish(town)["world_properties"]["plot_stage"] == 2
+        start(town, "build_gate_meal_shop", parameters={"shop_name": "门前小店"})
+        opened = finish(town)["world_properties"]
+        assert (opened["plot_stage"], opened["plot_medicine"], opened["plot_funds"]) == (3, 1, 65)
+
+
 def test_professional_recipe_catalog_matches_the_production_orders():
     goods = yaml.safe_load((WORLD / "economy/goods.yaml").read_text())
     recipes = {row["id"]: row for row in goods["recipes"]["recipes"]}

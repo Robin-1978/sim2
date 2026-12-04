@@ -810,6 +810,20 @@ export function renderResultBeat() {
       chips.push(`${attributeLabel(key)} ${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)}`);
     }
     for (const chip of chips.slice(0, 4)) deltas.append(el("span", "badge", chip));
+    if (!failed && state.view.ui?.repeat_actions?.includes(outcome.behavior_id)) {
+      const ref = `behavior:${outcome.behavior_id}`;
+      const action = state.view.actions?.find(row => row.ref === ref);
+      const unavailable = state.view.unavailable_actions?.find(row => row.ref === ref);
+      const label = action?.choice || unavailable?.choice || outcome.behavior_choice;
+      if (label) {
+        const repeat = el("button", "button ghost", `再${label}`);
+        repeat.type = "button";
+        repeat.disabled = !action || state.busy || state.advancing || Boolean(state.view.active_task?.bt || state.view.active_task?.action);
+        if (action) repeat.onclick = () => beginAction(action, repeat);
+        deltas.append(repeat);
+        if (!action && unavailable?.reasons?.[0]) deltas.append(el("small", "hint", humanizeReason(unavailable.reasons[0])));
+      }
+    }
     if (!failed && guide) {
       for (const ref of guide.related.slice(0, 2)) {
         const link = guideLink(ref);

@@ -23,8 +23,6 @@ def web_asset(path: str) -> tuple[bytes, str] | None:
     refusing absolute paths, parent traversal and unknown extensions.
     """
 
-    if path in {"/v2", "/v2/"}:
-        path = "/v2/index.html"
     name = "index.html" if path in {"", "/", "/index.html"} else path.removeprefix("/")
     if not name or name.startswith("/"):
         return None

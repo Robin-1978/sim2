@@ -2,7 +2,7 @@ import { entryCredential } from "./player_claim.js";
 import { newIdempotencyKey, request, write } from "./api.js";
 import { renderViewChanges } from "./app.js";
 import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
-import { openActionDialog, placeActionFeedback, renderActions, renderMobileActionBar, renderTask, renderVentureMode } from "./render_actions.js";
+import { openActionDialog, placeActionFeedback, renderActions, renderMobileActionBar, renderResultBeat, renderTask, renderVentureMode } from "./render_actions.js";
 import { maybeCelebrateEvents } from "./celebration.js";
 import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
 import { renderHoldings } from "./render_holdings.js";
@@ -514,7 +514,7 @@ let nextViewRead = 0;
 let appliedViewRead = 0;
 let worldReadGeneration = 0;
 
-export async function loadView() {
+export async function loadView(minimumMinute = 0) {
     const read = ++nextViewRead;
     const ui = state.view?.ui;
     const query = new URLSearchParams({
@@ -526,6 +526,7 @@ export async function loadView() {
     const view = await readPlayer("view?" + query);
     if (!view) return null;
     if (view.status !== "ok") throw new Error(view.message || "无法读取角色状态");
+    if (view.server_minute < minimumMinute) return null;
     const sameSession = state.view && state.view.world_id === view.world_id
       && state.view.player?.id === view.player?.id;
     if (sameSession && (view.revision < state.view.revision
@@ -547,6 +548,24 @@ export async function loadView() {
     renderViewChanges(previous);
     return view;
   }
+
+
+async function loadSettledView(task) {
+    const generation = worldReadGeneration;
+    const playerId = state.playerId;
+    const minute = Number(task?.world_minute || 0);
+    for (const delay of [0, 250, 500, 1000]) {
+      if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
+      if (!playerId || playerId !== state.playerId || generation !== worldReadGeneration) return null;
+      try {
+        const view = await loadView(minute);
+        if (view) return view;
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500) throw error;
+      }
+    }
+    throw new Error("行动已经结算，暂时读不到最新的现场。");
+}
 
 
 export function syncTaskProgress(task) {
@@ -623,6 +642,7 @@ export async function submitAction(action, extra = {}, button = null) {
         state.busy = false;
         if (state.view) renderNeighborhood();
         renderTask();
+        renderResultBeat();
         renderActions();
         renderGoals();
       }
@@ -723,7 +743,7 @@ export async function advanceTask(prefix = "") {
           renderTask();
         },
       });
-      await loadView();
+      if (!await loadSettledView(task)) return;
       const report = task?.result?.report || {};
       const decisions = Number(report.decisions || 0);
       const errors = Number(report.llm_errors || 0);
@@ -747,6 +767,7 @@ export async function advanceTask(prefix = "") {
       state.taskProgress = null;
       state.advancing = false;
       renderTask();
+      renderResultBeat();
     }
   }
 
@@ -757,7 +778,7 @@ export async function waitOneMinute(button) {
       try {
         const started = await startWaitTask(1, "step");
         const task = await awaitWaitTask(started);
-        await loadView();
+        if (!await loadSettledView(task)) return;
         const decisions = Number(task?.result?.report?.decisions || 0);
         toast(`世界向前推进了一分钟${decisions ? `，NPC 决策 ${decisions} 次` : ""}。`, "ok");
         await Promise.allSettled([loadFeed(), loadDialogue()]);
@@ -787,7 +808,7 @@ export async function waitFor(minutes, button) {
               if (fill) fill.style.width = `${Math.min(100, (done / total) * 100)}%`;
             },
           });
-          await loadView();
+          if (!await loadSettledView(task)) return;
           const report = task?.result?.report || {};
           const advanced = Math.max(0, Number(report.end_minute || 0) - Number(report.start_minute || 0)) || Number(task?.completed_minutes || 0);
           const decisions = Number(report.decisions || 0);
@@ -799,6 +820,7 @@ export async function waitFor(minutes, button) {
       });
     } finally {
       state.advancing = false;
+      renderResultBeat();
       bar?.classList.add("hidden");
       if (fill) fill.style.width = "0%";
     }

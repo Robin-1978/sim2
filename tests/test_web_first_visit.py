@@ -121,6 +121,208 @@ def test_gate_town_resume_shows_owned_businesses_and_an_affordable_next_step(tmp
             page.close()
 
 
+def test_gate_town_counter_quantities_reconcile_in_place(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-counter-quantities", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "铺主")["status"] == "accepted"
+        store = service.platform.store
+        with store.transaction():
+            person = store.repositories.entities.get_agent("hero")
+            person["inventory"].update(meal=2, medicine=3)
+            store.repositories.entities.update_agent("hero", person)
+            tick = service.platform._services["tick"]
+            for key, value in {"plot_owner": "hero", "plot_stage": 3, "plot_capacity": 6, "plot_meals": 3}.items():
+                tick.set_world_property(key, value)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.set_default_timeout(15000)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 铺主").first.click()
+            page.locator("#open-map").click()
+            page.locator("#map-canvas").get_by_role("button", name="门前铺地 可前往").click()
+            pw.expect(page.locator("#scene-title")).to_have_text("门前铺地", timeout=25000)
+            page.get_by_role("button", name="经营", exact=True).click()
+            card = page.locator('[data-plot="gate_plot"]')
+            counter = card.get_by_role("region", name="钱柜与货架")
+
+            def balance(name, value):
+                metric = card.get_by_text(name, exact=True).locator("..").locator("dd")
+                pw.expect(metric).to_have_text(value, timeout=15000)
+
+            def transact(name, value, maximum):
+                button = counter.get_by_role("button", name=name, exact=False)
+                if maximum is not None:
+                    pw.expect(button).to_contain_text(f"当前最多可操作 {maximum}")
+                button.click()
+                dialog = page.get_by_role("dialog")
+                field = dialog.get_by_role("spinbutton")
+                if maximum is not None:
+                    pw.expect(field).to_have_attribute("max", str(maximum))
+                    field.fill(str(maximum + 1))
+                    assert not field.evaluate("field => field.checkValidity()")
+                field.fill(str(value))
+                dialog.get_by_role("button", name="开始行动").click()
+                dialog.wait_for(state="hidden")
+
+            transact("向钱柜存入周转金", 27, None)
+            balance("钱柜实收", "27 分")
+            transact("从钱柜提取货款", 7, 27)
+            balance("钱柜实收", "20 分")
+
+            stale_view = page.evaluate("async () => (await import('/js/core.js')).state.view")
+            faults = []
+
+            def interrupt_settlement(route):
+                response = route.fetch()
+                fresh = response.json()
+                if fresh["world_properties"]["plot_medicine"] == 2 and len(faults) < 2:
+                    faults.append(fresh["server_minute"])
+                    if len(faults) == 1:
+                        route.fulfill(response=response, json={**stale_view, "ui_key": fresh["ui_key"]})
+                    else:
+                        route.fulfill(status=503, json={"message": "柜台暂时无法读取"})
+                else:
+                    route.fulfill(response=response)
+
+            path = "**/api/v1/player/*/view?*"
+            page.route(path, interrupt_settlement)
+            transact("上架疗剂", 2, 3)
+            balance("疗剂", "2 份")
+            balance("行囊疗剂", "1 份")
+            assert len(faults) == 2
+            page.unroute(path, interrupt_settlement)
+            transact("从柜台取回疗剂", 1, 2)
+            balance("疗剂", "1 份")
+            balance("行囊疗剂", "2 份")
+            transact("从柜台取回温饭", 1, 3)
+            balance("温饭", "2 份")
+            balance("行囊温饭", "3 份")
+            transact("上架温饭", 2, 3)
+            balance("温饭", "4 份")
+            balance("行囊温饭", "1 份")
+            pw.expect(card.get_by_role("button", name="在柜边等客", exact=False)).to_be_enabled()
+        finally:
+            page.close()
+
+
+def test_gate_town_follows_public_agendas_from_scene_to_journal(tmp_path, browser):
+    from sim2.platform.director_agenda import DirectorAgenda
+
+    database = create_instance(WORLDS / "gate_town", "town-story-threads", tmp_path)
+    with ControlHTTPServer(("127.0.0.1", 0), database, runtime_root=tmp_path,
+                           runtime_provider_factory=lambda _: {}) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.locator("#entry-name").fill("镇上看客")
+            page.locator("#entry-submit").click()
+            page.wait_for_function("async () => (await import('/js/core.js')).state.streamConnected")
+            platform = server.control.platform
+            repo = platform.store.repositories
+            with platform.store.transaction():
+                evolution = repo.metadata.get("evolution")
+                director = evolution.get("evolution", evolution)["director"]
+                director.update(autonomous_agenda=True, agenda_max_active=8, cadence_minutes=1)
+                repo.metadata.set("evolution", evolution)
+                repo.metadata.set("world_minute", 1)
+                order = repo.events.append_event("town.thermal_ordered", "innkeeper", 1, {"location_id": "south_inn"})
+                shortage = repo.events.append_event("town.shortage", None, 1, {"location_id": "river_kitchen"})
+                repo.events.append_event("town.public_tea_sale", "innkeeper", 1, {"location_id": "south_inn", "paid": 40})
+
+            class Director:
+                def complete_json(self, **kwargs):
+                    return {"changes": [
+                        {"op": "open", "question": "茶桶会带来新生意吗？", "reason": "驿舍已经下单。",
+                         "evidence_ids": [order], "subjects": ["south_inn"],
+                         "observe": [{"event": "town.public_tea_sale", "label": "茶钱到账",
+                                      "match": {"location_id": "south_inn"}}]},
+                        {"op": "open", "question": "炊坊什么时候能恢复供给？", "reason": "炊坊报告短缺。",
+                         "evidence_ids": [shortage], "subjects": ["river_kitchen"]},
+                    ]}
+
+            first, _ = platform.plan_structure_with_provider(Director(), 1)["agenda_opened"]
+            agenda = DirectorAgenda(platform)
+            opened = platform.submit_story_beat("story", {"beat": "等一位茶客", "summary": "驿舍在等愿意付钱的茶客。"},
+                                               source_event_ids=[agenda.state()["issues"][first]["event_id"]])
+            assert opened["status"] == "accepted", opened
+            watch = page.get_by_role("region", name="世界走向")
+            watch.get_by_role("heading", name="茶桶会带来新生意吗？").wait_for()
+            watch.get_by_role("heading", name="炊坊什么时候能恢复供给？").wait_for()
+            with platform.store.transaction():
+                repo.metadata.set("world_minute", 2)
+                sale = repo.events.append_event("town.public_tea_sale", "innkeeper", 2, {"location_id": "south_inn", "paid": 40})
+                repo.events.append_event("world.change.route", "god", 2, {
+                    "summary": "南巷的新交接通路开放。", "location_id": "south_inn",
+                })
+            platform.plan_structure(2)
+
+            class Confirm:
+                def complete_json(self, **kwargs):
+                    return {"changes": [{"op": "resolve", "id": first, "receipt_ids": [sale],
+                                         "version": agenda.state()["issues"][first]["version"],
+                                         "coverage": "complete", "outcome_kind": "payment",
+                                         "reason": "驿舍实收茶钱。"}]}
+
+            assert platform.plan_structure_with_provider(Confirm(), 2)["status"] == "response"
+            result = platform.submit_story_beat("story", {"beat": "一笔茶钱", "summary": "驿舍已经收到茶钱。"},
+                                               source_event_ids=[agenda.state()["issues"][first]["event_id"]])
+            assert result["status"] == "accepted", result
+            recent = page.locator("#city-milestones")
+            recent.get_by_text("最近发生的事", exact=True).click()
+            change = recent.get_by_role("listitem").filter(has_text="南巷的新交接通路开放。")
+            pw.expect(change.get_by_text("God", exact=True)).to_be_visible()
+            story = watch.get_by_role("article").filter(has_text="茶桶会带来新生意吗？")
+            story.get_by_role("button", name="去纪事看这条故事").click()
+            journal = page.get_by_role("region", name="故事线")
+            first_chapter = journal.get_by_role("heading", name="等一位茶客")
+            last_chapter = journal.get_by_role("heading", name="一笔茶钱")
+            pw.expect(first_chapter).to_be_visible()
+            pw.expect(last_chapter).to_be_visible()
+            assert first_chapter.bounding_box()["y"] < last_chapter.bounding_box()["y"]
+            receipt = journal.get_by_role("article").filter(has=page.get_by_role("heading", name="一笔茶钱"))
+            pw.expect(receipt.get_by_role("list", name="事件依据")).to_contain_text(f"#{sale}")
+        finally:
+            page.close()
+            server.shutdown()
+            thread.join()
+
+
+def test_gate_town_repeats_harvest_until_the_field_is_empty(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town-repeat-harvest", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "采药人")["status"] == "accepted"
+        store = service.platform.store
+        with store.transaction():
+            person = store.repositories.entities.get_agent("hero")
+            person["initial_state"]["location_id"] = "reed_fields"
+            store.repositories.entities.update_agent("hero", person)
+            service.platform._services["tick"].set_world_property("wild_herbs", 4)
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 采药人").first.click()
+            paths = page.locator("#pursuit-switch")
+            paths.wait_for()
+            browse = paths.get_by_role("button", name="我想自己逛逛")
+            if browse.is_visible():
+                browse.click()
+            paths.get_by_role("button", name="沿田埂找药").click()
+            page.locator("#opportunity-choices").get_by_role("button", name="采两份野生药草", exact=False).click()
+            result = page.locator("#result-beat")
+            repeat = result.get_by_role("button", name="再采两份野生药草", exact=True)
+            pw.expect(repeat).to_be_enabled(timeout=25000)
+            repeat.click()
+            pw.expect(result).to_contain_text("野草药还没长够一批", timeout=25000)
+            pw.expect(repeat).to_be_disabled()
+            assert page.evaluate("async () => (await import('/js/core.js')).state.view.inventory.herb") == 4
+        finally:
+            page.close()
+
+
 @pytest.mark.parametrize("width", [390, 1366])
 def test_gate_town_can_spend_the_day_in_the_fields_without_opening_a_business(tmp_path, browser, width):
     database = create_instance(WORLDS / "gate_town", "town-field-day", tmp_path)

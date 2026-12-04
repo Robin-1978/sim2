@@ -171,6 +171,16 @@ setting:
           - collect_plot_meal
           - collect_plot_medicine
           - upgrade_plot_tenure
+        - when: world.plot_stage == 1 and world.plot_medicine > 0
+          title: 疗剂上架了，等第一位客人
+          text: 柜上有 {plot_medicine} 份疗剂。你可以在柜边等等，也可以先去做自己的事。
+          actions:
+          - wait_for_plot_customer
+          - stock_plot_meal
+          - stock_plot_medicine
+          - collect_plot_meal
+          - collect_plot_medicine
+          - upgrade_plot_tenure
         - when: world.plot_stage == 1
           title: 小柜台开了，先摆一份货
           text: 可以从行囊摆一份温饭或疗剂。温饭一份卖 {meal_price} 分，来客付款才会入账。
@@ -231,18 +241,21 @@ setting:
           text: 柜上有 {plot_meals} 份饭，留给夜班 {plot_meal_floor} 份。南巷只买留饭之外的现货。傍晚回来看看冯禾有没有到，店簿会记下她实际付的饭钱。
           actions:
           - stock_plot_meal
+          - stock_plot_medicine
           - shop_book
           - fund_plot
           - hire_plot_manager
           - draw_plot_funds
         - when: world.plot_stage == 3
           title: 饭铺开门，第一声招呼由你来打
-          text: 柜上有 {plot_meals} 份饭，钱柜有 {plot_funds} 分。街坊可以自己来买。南巷缺货时，采购人可用 80 分收两份。货款入钱柜后，可取回行囊。
+          text: 柜上有 {plot_meals} 份饭、{plot_medicine} 份疗剂，钱柜有 {plot_funds} 分。南巷缺货时，采购人可用 80 分收两份饭。街坊也可来买成品疗剂，货款同样进钱柜。
           actions:
           - draw_plot_funds
           - wait_for_plot_customer
           - collect_plot_meal
           - stock_plot_meal
+          - stock_plot_medicine
+          - collect_plot_medicine
           - make_plot_meal
           - make_plot_meal_small
           - shop_book
@@ -1452,12 +1465,12 @@ setting:
         suffix: ' 份'
     holdings:
       quantities:
-        stock_plot_meal_amount: {holding: gate_plot, replaces: stock_plot_meal, item: meal, capacity: plot_capacity, occupied: [plot_meals, plot_medicine]}
-        stock_plot_medicine_amount: {holding: gate_plot, replaces: stock_plot_medicine, item: medicine, capacity: plot_capacity, occupied: [plot_meals, plot_medicine]}
-        collect_plot_meal_amount: {holding: gate_plot, replaces: collect_plot_meal, property: plot_meals}
-        collect_plot_medicine_amount: {holding: gate_plot, replaces: collect_plot_medicine, property: plot_medicine}
-        fund_plot_amount: {holding: gate_plot, replaces: fund_plot, item: coin}
-        draw_plot_amount: {holding: gate_plot, replaces: draw_plot_funds, property: plot_funds}
+        stock_plot_meal_amount: {holding: gate_plot, label: 上架温饭, replaces: stock_plot_meal, item: meal, capacity: plot_capacity, occupied: [plot_meals, plot_medicine]}
+        stock_plot_medicine_amount: {holding: gate_plot, label: 上架疗剂, replaces: stock_plot_medicine, item: medicine, capacity: plot_capacity, occupied: [plot_meals, plot_medicine]}
+        collect_plot_meal_amount: {holding: gate_plot, label: 从柜台取回温饭, replaces: collect_plot_meal, property: plot_meals}
+        collect_plot_medicine_amount: {holding: gate_plot, label: 从柜台取回疗剂, replaces: collect_plot_medicine, property: plot_medicine}
+        fund_plot_amount: {holding: gate_plot, label: 向钱柜存入周转金, replaces: fund_plot, item: coin}
+        draw_plot_amount: {holding: gate_plot, label: 从钱柜提取货款, replaces: draw_plot_funds, property: plot_funds}
       title: 镇上生意
       summary: 亲自接单，或者把工钱和补货交给店里的人。
       nav_label: 经营
@@ -1540,7 +1553,7 @@ setting:
         location: gate_shop_plot
         opened: plot_stage
         cost: 20
-        description: 先短租两小时试卖，或登记为自己的铺面。饭铺接早市饭客，药铺给受伤的居民备疗剂。
+        description: 先短租两小时试卖，或登记为自己的铺面。饭铺可做温饭，也能代售成品疗剂。药铺有工台时可以制药。
         build:
           id: trial_gate_plot
           label: 短租木棚试卖 · 20 分
@@ -1559,6 +1572,12 @@ setting:
           suffix: ' 份'
         - label: 疗剂
           property: plot_medicine
+          suffix: ' 份'
+        - label: 行囊温饭
+          item: meal
+          suffix: ' 份'
+        - label: 行囊疗剂
+          item: medicine
           suffix: ' 份'
         - label: 工台
           property: plot_has_workbench
@@ -1611,7 +1630,12 @@ setting:
             property: plot_stage
             values:
             - 1
+            - 3
             - 4
+        - id: wait_for_plot_customer
+          when_values:
+            property: plot_stage
+            values: [1, 3, 4]
         - id: make_plot_meal
           label: 在店里开灶备饭
           show_when: plot_has_workbench
@@ -1718,6 +1742,8 @@ setting:
             text: 短租两小时，期满停止售货。余款与留货可取回，也可以办长期登记。
           - when: world.plot_stage == 2
             text: 长期使用费已入镇账。带 1 件修具、2 卷布和 60 分木工费开工。
+          - when: world.plot_stage == 3
+            text: 饭铺可以代售行囊里的成品疗剂，和温饭共用货架。
           ledger:
             town.supper_served:
               label: 共食桌饭钱

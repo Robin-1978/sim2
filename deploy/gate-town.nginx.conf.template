@@ -19,7 +19,6 @@ server {
     proxy_read_timeout 5m;
 
     location = /admin.html { return 404; }
-    location = /v2/admin.html { return 404; }
     location ~ ^/api/v1/(operator|authoring|runtime|instances)/ { return 404; }
 
     location = /api/v1/instances {

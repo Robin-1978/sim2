@@ -10,6 +10,7 @@ import { openCreatePanel } from "./render_entry.js";
 import { closeCharacter, closePlayerSheet, nearbyParticipants, openPlayerSheet, renderFeed, renderMiniMap, renderNpcIntentions, renderPeople, renderTalkTargets, switchTab, updateCharacterSheet } from "./render_panels.js";
 import { renderCrisisStrip, renderScene } from "./render_scene.js";
 import { renderHoldings } from "./render_holdings.js";
+import { renderStories } from "./render_stories.js";
 import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals, renderOnboarding, renderRecap, renderWorldProperties } from "./render_world.js";
 
 
@@ -29,7 +30,8 @@ export function renderViewChanges(previous = null) {
     if (changed("player", "inventory", "needs", "capabilities", "item_labels", "ui", "active_task", "location", "world_id", "world_properties")) {
       renderCharacter();
     }
-    if (changed("ui", "world_properties", "holding_reports", "city_watch", "actions", "street_scene", "action_guide")) {
+    if (changed("ui", "world_properties", "holding_reports", "city_watch", "actions", "unavailable_actions",
+                "inventory", "active_task", "street_scene", "action_guide")) {
       renderVenture();
       if (!previous || screen === "holdings" || changed("ui")) renderHoldings();
     }
@@ -50,12 +52,13 @@ export function renderViewChanges(previous = null) {
     } else if (changed("onboarding", "onboarding_progress", "onboarding_checklist")) {
       renderOnboarding();
     }
-    if (changed("last_action_outcome", "active_task", "location", "ui")) renderResultBeat();
+    if (changed("last_action_outcome", "active_task", "location", "ui", "actions", "unavailable_actions")) renderResultBeat();
     // A session-local cursor must see every view, including a return to an unchanged scene.
     renderRecap();
     if (changed("goals", "chapter", "ui")) renderGoals();
     if (changed("world_properties", "world_property_labels", "ui")) renderWorldProperties();
     if (changed("facilities")) renderFacilities();
+    if (changed("city_watch")) renderStories();
     if (!$("ledger-drawer").classList.contains("hidden") && changed("facilities", "recipes", "goals", "ui")) renderLedger();
     if (changed("chapter", "ui")) renderEnding();
     if (changed("nearby_participants", "nearby_entities")) {
