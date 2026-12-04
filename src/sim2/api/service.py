@@ -16,7 +16,7 @@ from .action_guide import build_action_guide
 from .authoring import AuthoringService
 from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
-from .scene_life import city_watch, player_pursuits, portrait_url, scene_people, street_scene
+from .scene_life import city_watch, player_return_visits, player_pursuits, portrait_url, scene_opportunities, scene_people, street_scene
 from .timeline import build_timeline, chronicle_event_types
 
 
@@ -587,6 +587,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     world_properties = platform.store.repositories.metadata.get("world_properties", {}) or {}
     ui_settings = dict(setting.get("ui") or {})
     pursuits = player_pursuits(platform, ui_settings.pop("pursuits", {}), agent, world_properties)
+    return_visit_specs = ui_settings.pop("return_visits", [])
     street_config = ui_settings.pop("street_scene", {})
     street_view = street_scene(platform, agent, current_id, decision.get("world_time") or {}, world_properties, street_config, nodes)
     guide_config = ui_settings.pop("action_guide", {})
@@ -747,6 +748,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     visible_unavailable = unavailable_actions[:24] + [
         row for row in unavailable_actions[24:] if row["ref"] in diagnostic_refs
     ]
+    reports = holding_reports(platform, holdings, agent, world_properties, decision.get("world_time") or {}, nodes)
     return {
         "status": "ok",
         "revision": int(platform.store.repositories.metadata.get("world_revision", 0) or 0),
@@ -761,6 +763,10 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "capabilities": capabilities,
         "goals": goals,
         "pursuits": pursuits,
+        "return_visits": player_return_visits(platform, return_visit_specs, agent, decision["world_time"], nodes) if return_visit_specs else [],
+        "scene_opportunities": scene_opportunities(
+            ui_settings, goals, pursuits, visible_actions, visible_unavailable, reports, world_properties, current_id,
+        ),
         "chapter": _player_chapter(platform, player_id),
         "onboarding": _onboarding_step(platform, agent),
         "onboarding_checklist": _onboarding_checklist(platform, agent),
@@ -780,9 +786,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "ui": ui_settings,
         "street_scene": street_view,
         "action_guide": action_guide,
-        "holding_reports": holding_reports(
-            platform, holdings, agent, world_properties, decision.get("world_time") or {}, nodes,
-        ),
+        "holding_reports": reports,
         "city_watch": city_watch(platform, agent, world_properties, ui_settings, nodes),
         "resident_count": resident_count,
         "alert_thresholds": alert_thresholds,

@@ -131,6 +131,7 @@ def test_gate_town_can_spend_the_day_in_the_fields_without_opening_a_business(tm
             page.locator("#entry-name").fill("青禾")
             page.locator("#entry-submit").click()
             switch = page.get_by_role("group", name="今天想做什么")
+            switch.get_by_role("button", name="我想自己逛逛").click()
             pw.expect(switch.get_by_role("button")).to_have_count(4, timeout=20000)
             pw.expect(switch.get_by_role("button", name="沿田埂找药")).to_contain_text("也能种成药畦")
             pw.expect(switch.get_by_role("button", name="进山打猎")).to_contain_text("也会受伤")
@@ -291,11 +292,10 @@ def test_gate_town_trial_counter_shows_the_first_real_customer(tmp_path, browser
             page.locator("#entry-name").fill("青禾")
             page.locator("#entry-submit").click()
             picker = page.get_by_role("group", name="今天想做什么")
-            shop = picker.get_by_role("button", name="开自己的铺子")
-            pw.expect(shop).to_contain_text("用随身的一份饭试摆")
+            shop = picker.get_by_role("button", name="试摆自己的柜台")
+            pw.expect(shop).to_contain_text("花 20 分短租")
             shop.click()
             choices = page.locator("#opportunity-choices")
-            choices.get_by_role("button", name="短租门前柜台", exact=False).click()
             title = page.locator("#opportunity-title")
             pw.expect(title).to_have_text("小柜台开了，先摆一份货", timeout=25000)
             choices.get_by_role("button", name="带一份温饭上架").click()
@@ -336,7 +336,12 @@ def test_gate_town_shows_three_openings_and_continues_the_chosen_business(tmp_pa
             page.locator("#entry-name").fill("林晚")
             page.locator("#entry-submit").click()
             choices = page.locator("#opportunity-choices")
-            page.get_by_role("group", name="今天想做什么").get_by_role("button", name="照看生意").click()
+            picker = page.get_by_role("group", name="今天想做什么")
+            pw.expect(picker.get_by_role("button", name="替荀莲做首班饭")).to_be_enabled()
+            pw.expect(picker.get_by_role("button", name="给石湾运一车矿")).to_be_enabled()
+            pw.expect(picker.get_by_role("button", name="接两张旅床预订")).to_be_enabled()
+            picker.get_by_role("button", name="我想自己逛逛").click()
+            picker.get_by_role("button", name="照看生意").click()
             food = choices.get_by_role("button", name="开半日炊坊并供上首班饭")
             pw.expect(food).to_be_enabled(timeout=20000)
             pw.expect(page.locator("#settings-provider")).to_have_value("offline")
@@ -1338,5 +1343,48 @@ def test_browser_continues_only_remaining_wait_after_reload(tmp_path, browser):
               return actions.awaitWaitTask(await actions.startWaitTask(4));
             }""")
             assert (task["start_minute"], task["requested_minutes"], task["world_minute"]) == (1, 3, 4)
+        finally:
+            page.close()
+
+
+def test_gate_town_returns_to_the_customer_from_yesterdays_receipt(tmp_path, browser):
+    db = create_instance(WORLDS / "gate_town", "customer-return", tmp_path)
+    with closing(ControlService(db)) as service:
+        service.enter_player("hero", "entrepreneur", "叶枫")
+        store = service.platform.store
+        with store.transaction():
+            store.repositories.events.append_event("town.plot_sale", "orderly_fenghe", 30, {
+                "seller_id": "hero", "goods": "meal", "paid": 35,
+                "location_id": "gate_shop_plot", "action_id": "buy_goods",
+                "parameters": {"kind": "buy_plot_meal"},
+            })
+            assert not service.player_view("hero")["return_visits"]
+            store.repositories.metadata.set("world_minute", 1440)
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            visit = page.locator("#return-visit")
+            pw.expect(visit).to_contain_text("冯禾从你柜上买过温饭")
+            for _ in range(3):
+                if page.locator("#scene-title").inner_text() == "南巷诊所":
+                    break
+                go = visit.locator("#return-visit-go")
+                pw.expect(go).to_be_enabled()
+                expected = go.inner_text().removeprefix("先去").removeprefix("去")
+                go.click()
+                pw.expect(page.locator("#scene-title")).to_have_text(expected, timeout=35000)
+            pw.expect(page.locator("#scene-title")).to_have_text("南巷诊所", timeout=35000)
+            page.reload()
+            pw.expect(visit).to_contain_text("冯禾从你柜上买过温饭")
+            visit.get_by_role("button", name="稍后再说").click()
+            pw.expect(visit).to_be_hidden()
+            page.reload()
+            pw.expect(page.locator("#scene-title")).to_have_text("南巷诊所")
+            pw.expect(visit).to_be_hidden()
+            page.get_by_role("button", name="纪事", exact=True).click()
+            page.locator("#journal-visits").get_by_role("button", name="在现场查看").click()
+            pw.expect(visit).to_be_visible()
         finally:
             page.close()

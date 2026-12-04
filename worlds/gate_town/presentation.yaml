@@ -100,6 +100,26 @@ setting:
       gate_shop_plot: assets/shop-interior.webp
       north_shed: assets/north-shed.webp
       south_inn: assets/south-inn.webp
+    opening_choices:
+      location: gate_square
+      intro: 陆弦在摊边压了三张便条。
+      choices:
+      - {ref: 'behavior:start_food', label: 替荀莲做首班饭, text: 付 190 分，交首班饭收 210 分。}
+      - {ref: 'behavior:trial_gate_plot', pursuit: shop, label: 试摆自己的柜台, text: 花 20 分短租两小时，摆一份温饭。}
+      - {ref: 'behavior:start_freight', label: 给石湾运一车矿, text: 付 160 分装矿，验收后收 260 分。}
+      - {ref: 'behavior:open_inn', label: 接两张旅床预订, text: 付 180 分备床备餐，住客入住后结算。}
+    return_visits:
+    - event: town.plot_sale
+      resident: orderly_fenghe
+      player_field: seller_id
+      match: {goods: meal}
+      location: south_clinic
+      text: 冯禾从你柜上买过温饭。去南巷诊所问问她，晚班有地方吃饭了吗？
+    - event: town.pump_lesson_qualified
+      resident: pump_sutao
+      player_field: endorser_id
+      location: water_court
+      text: 你替苏陶开过口。她已经学会检泵，下次到水庭可以问她最近验了哪批水。
     pursuits:
       shop:
         label: 开自己的铺子

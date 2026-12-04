@@ -333,7 +333,8 @@ export function renderHoldings() {
     if ($("game").dataset.screen !== "holdings") return;
     $("holdings-title").textContent = config.title;
     $("holdings-summary").textContent = config.summary;
-    metrics($("holdings-totals"), config.metrics, view);
+    const townMetrics = view.ui.opening_choices ? view.ui.venture?.metrics || [] : [];
+    metrics($("holdings-totals"), [...(config.metrics || []), ...townMetrics], view);
     const active = updateTask(view);
     const treasury = $("holdings-treasury");
     const plots = selectHolding(config, view, active);

@@ -1,3 +1,4 @@
+import { loadView } from "./actions.js";
 import { $, el, formatWorldProperty, state, uiConfig } from "./core.js";
 
 
@@ -72,8 +73,8 @@ export function renderLedger() {
 
 
 export function openLedger() {
-    renderLedger();
     $("ledger-drawer")?.classList.remove("hidden");
+    loadView().catch(() => renderLedger());
 }
 
 

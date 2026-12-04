@@ -119,7 +119,7 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
     result = []
     seen = set()
     for spec in value:
-        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe", "observation_choice"}:
+        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe", "observation_choice", "settle_for"}:
             raise ValueError("invalid director.gaps entry")
         key, label = spec.get("id"), spec.get("label")
         if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in seen:
@@ -160,8 +160,11 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
                 raise ValueError("director gap observe.then must contain up to four receipt stages")
             for stage in [{k: v for k, v in observation.items() if k != "then"}, *stages]:
                 validate_observation_stage(stage)
+        settle_for = duration_minutes(spec["settle_for"]) if "settle_for" in spec else 0
+        if not 0 <= settle_for < within:
+            raise ValueError("director gap settle_for must leave time within its observation window")
         seen.add(key)
-        result.append({**spec, "count": count, "within_minutes": within})
+        result.append({**spec, "count": count, "within_minutes": within, "settle_for_minutes": settle_for})
     return result
 
 

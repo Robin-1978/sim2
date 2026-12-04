@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from .context import ApiError, JsonResponse, RequestContext
@@ -19,8 +21,27 @@ def enter_player(ctx: RequestContext) -> dict[str, Any]:
     return ctx.server.enter_player(dict(ctx.body), token=ctx.token)
 
 
-def player_view(ctx: RequestContext) -> dict[str, Any]:
-    return ctx.server.service_call("player_view", _player(ctx))
+def player_view(ctx: RequestContext) -> dict[str, Any] | JsonResponse:
+    view = ctx.server.service_call("player_view", _player(ctx))
+    if view.get("status") != "ok" or not ctx.query_bool("browser"):
+        return view
+    view = dict(view)
+    ui = view["ui"]
+    encoded = json.dumps(ui, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    view["ui_key"] = hashlib.sha256(encoded).hexdigest()
+    if ctx.query_value("ui_key") == view["ui_key"]:
+        del view["ui"]
+    if not ctx.query_bool("ledger"):
+        view.pop("recipes", None)
+    view["guide_complete"] = not view.get("pursuits") or ctx.query_value("screen") in {"handbook", "holdings"}
+    if not view["guide_complete"]:
+        guide = view.get("action_guide", {})
+        available = {action["ref"] for action in view["actions"]}
+        main = view["scene_opportunities"].get("main") or {}
+        available.update(f"behavior:{ref}" for ref in main.get("presentation", {}).get("compare", []))
+        if guide.get("entries"):
+            view["action_guide"] = {**guide, "entries": [entry for entry in guide["entries"] if entry["ref"] in available]}
+    return JsonResponse(200, view)
 
 
 def player_actions(ctx: RequestContext) -> dict[str, Any]:

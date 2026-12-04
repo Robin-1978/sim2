@@ -1,6 +1,6 @@
 import { entryCredential } from "./player_claim.js";
 import { newIdempotencyKey, request, write } from "./api.js";
-import { renderAll } from "./app.js";
+import { renderViewChanges } from "./app.js";
 import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
 import { openActionDialog, placeActionFeedback, renderActions, renderMobileActionBar, renderTask, renderVentureMode } from "./render_actions.js";
 import { maybeCelebrateEvents } from "./celebration.js";
@@ -57,6 +57,7 @@ export function showEntry(message = "") {
     state.playerToken = null;
     state.view = null;
     state.recapSessionKey = null;
+    state.returnVisitFocus = null;
     openWorldHub(message);
   }
 
@@ -82,6 +83,9 @@ export function showGameScreen(name) {
     if (name === "handbook") renderActions();
     else placeActionFeedback();
     window.scrollTo({ top: 0, behavior: "instant" });
+    if (name === "handbook" || name === "holdings") {
+      return loadView().catch(error => toast(describeError(error, "暂时无法加载详情"), "error"));
+    }
   }
 
 
@@ -512,7 +516,14 @@ let worldReadGeneration = 0;
 
 export async function loadView() {
     const read = ++nextViewRead;
-    const view = await readPlayer("view");
+    const ui = state.view?.ui;
+    const query = new URLSearchParams({
+      browser: "1",
+      screen: $("game").dataset.screen,
+      ui_key: ui ? state.view.ui_key || "" : "",
+      ledger: $("ledger-drawer").classList.contains("hidden") ? "0" : "1",
+    });
+    const view = await readPlayer("view?" + query);
     if (!view) return null;
     if (view.status !== "ok") throw new Error(view.message || "无法读取角色状态");
     const sameSession = state.view && state.view.world_id === view.world_id
@@ -520,6 +531,8 @@ export async function loadView() {
     if (sameSession && (view.revision < state.view.revision
         || (view.revision === state.view.revision && read < appliedViewRead))) return state.view;
     appliedViewRead = read;
+    if (!view.ui && query.get("ui_key") === view.ui_key) view.ui = ui;
+    const previous = state.view;
     state.view = view;
     if (view.world_time) {
       const offset = (Number(view.world_time.day || 1) - 1) * 1440 + Number(view.world_time.minute_of_day || 0) - Number(view.world_time.minute || 0);
@@ -531,7 +544,7 @@ export async function loadView() {
       if (saved?.token) storageSet(PLAYER_KEY, { ...saved, id: state.playerId, name: state.playerName });
     }
     syncTaskProgress(view.active_task || {});
-    renderAll();
+    renderViewChanges(previous);
     return view;
   }
 

@@ -1,4 +1,4 @@
-import { actionForRef, beginAction } from "./actions.js";
+import { actionForRef, beginAction, showGameScreen, travelToNode } from "./actions.js";
 import { $, ENDING_KEY, clamp, el, formatMinute, formatWorldProperty, humanizeKey, state, storageGet, storageSet, translateNarrative, uiConfig } from "./core.js";
 import { activeOpportunity, humanizeReason, renderMobileActionBar } from "./render_actions.js";
 
@@ -45,6 +45,55 @@ export function renderOnboarding() {
     }
   }
 
+
+export function renderReturnVisit() {
+    const view = state.view;
+    const key = "sim2.return." + JSON.stringify([state.entry?.instance_id, state.playerId]);
+    const dismissed = storageGet(key, []);
+    const visits = view?.return_visits || [];
+    const list = $("journal-visit-list");
+    list.replaceChildren();
+    $("journal-visits").classList.toggle("hidden", !visits.length);
+    for (const row of visits) {
+      const item = el("li", "", row.text);
+      const open = el("button", "text-button", "在现场查看");
+      open.type = "button";
+      open.onclick = () => {
+        storageSet(key, dismissed.filter(eventId => eventId !== row.event_id));
+        state.returnVisitFocus = {key, eventId: row.event_id};
+        showGameScreen("scene");
+        renderReturnVisit();
+        $("return-visit").scrollIntoView({block: "nearest"});
+        ($("return-visit-go").classList.contains("hidden") ? $("return-visit-dismiss") : $("return-visit-go")).focus();
+      };
+      item.append(open);
+      list.append(item);
+    }
+    const focused = state.returnVisitFocus?.key === key ? state.returnVisitFocus.eventId : null;
+    const visit = visits.find(row => row.event_id === focused && !dismissed.includes(row.event_id))
+      || visits.find(row => !dismissed.includes(row.event_id));
+    $("return-visit").classList.toggle("hidden", !visit);
+    if (!visit) return;
+    $("return-visit-text").textContent = visit.text;
+    const button = $("return-visit-go");
+    const person = view.nearby_participants?.find(row => row.id === visit.resident_id);
+    const travel = view.actions?.some(row => row.kind === "travel" && (row.destination_id || row.parameters?.location_id) === visit.next_location_id);
+    button.classList.toggle("hidden", !person && !travel);
+    button.disabled = Boolean(view.active_task?.bt || view.active_task?.action);
+    const direct = visit.next_location_id === visit.location_id;
+    button.textContent = person ? `找${person.name}交谈` : `${direct ? "去" : "先去"}${visit.next_location_name}`;
+    button.onclick = async () => {
+      if (person) (await import("./render_panels.js")).openCharacter(person);
+      else travelToNode({id: visit.next_location_id});
+    };
+    $("return-visit-dismiss").onclick = () => {
+      storageSet(key, [...dismissed.slice(-31), visit.event_id]);
+      renderReturnVisit();
+      const next = !$("return-visit").classList.contains("hidden") ? $("return-visit-dismiss")
+        : $("pursuit-picker").classList.contains("hidden") ? $("opportunity-title") : $("pursuit-question");
+      next.focus({preventScroll: true});
+    };
+}
 
 export function renderRecap() {
     const card = $("recap-card");

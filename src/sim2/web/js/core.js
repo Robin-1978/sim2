@@ -36,6 +36,7 @@ export const state = {
     feedEvents: [],
     agentEvents: [],
     recapSessionKey: null,
+    returnVisitFocus: null,
     taskKey: "",
     taskTotal: 0,
     clockOffset: 0,

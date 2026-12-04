@@ -272,6 +272,8 @@ class DirectorRuntimeMixin:
                 if not observations:
                     break
                 for item in observations:
+                    if minute - item["world_minute"] < spec.get("settle_for_minutes", 0):
+                        continue
                     if not all(item.get(field) == expected for field, expected in spec.get("match", {}).items()):
                         continue
                     if any(type(item.get(name)) not in (str, int, float) for name in source_fields):

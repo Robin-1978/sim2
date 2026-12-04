@@ -175,6 +175,7 @@ evolution:
       targets: [verb]
       observe: {event: town.thermal_knowledge, match_source: {actor_id: target_id}}
     - id: thermal_adoption
+      settle_for: 90m
       label: 唐真已有实测记录，接着看驿舍是否连续用桶生产并卖得出去
       events: [town.thermal_knowledge]
       targets: [verb]

@@ -158,6 +158,9 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         assert reopened.platform.submit_behavior(BehaviorIntent.from_json(
             {"behavior_ref": "inspect_pump_batch"}, actor_id=PUMP,
         ))["status"] == "rejected"
+        clock(reopened, 1440)
+        visits = reopened.player_view(PLAYER)["return_visits"]
+        assert [visit["event_id"] for visit in visits] == ([qualified["event_id"]] if path == "endorse" else [])
 
 
 def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):

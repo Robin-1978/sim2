@@ -1,3 +1,4 @@
+import { renderReturnVisit } from "./render_world.js";
 import { beginAction, selectedProvider, showGameScreen } from "./actions.js";
 import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, storageGet, storageSet, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
 
@@ -101,11 +102,12 @@ function guideLink(ref) {
     if (!entry) return null;
     const button = el("button", "text-button guide-link", entry.label);
     button.type = "button";
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       state.guideGroup = entry.group;
       state.guideExpanded = true;
-      if (state.view?.pursuits?.length && $("game").dataset.screen !== "handbook") showGameScreen("handbook");
-      else renderActionGuide();
+      if (state.view?.pursuits?.length && $("game").dataset.screen !== "handbook") {
+        await showGameScreen("handbook");
+      } else renderActionGuide();
       const row = $(`guide-${ref}`);
       row?.focus({ preventScroll: true });
       row?.scrollIntoView({ block: "center" });
@@ -273,9 +275,38 @@ function renderPursuitSwitch(view, opportunity) {
     const lead = view.goals?.find(goal => Object.hasOwn(uiConfig().spotlights || {}, goal.id));
     const businessHint = portfolioPlots(view).map(plot => plot.name).join("、") || lead?.summary || uiConfig().venture?.purpose;
     const directions = [{id: "", label: business, title: businessHint}, ...view.pursuits];
+    const actions = new Map(view.actions.map(action => [action.ref, action]));
     const available = new Map(view.actions.map(action => [action.ref, action.choice || action.name]));
+    const opening = view.scene_opportunities?.opening || [];
+    const showOpening = Boolean(opening.length && state.pursuitPicker !== key);
+    root.classList.toggle("opening-choices", showOpening);
+    $("pursuit-intro").textContent = showOpening
+      ? uiConfig().opening_choices.intro
+      : "先挑个方向看看。选好具体行动，才会花时间。";
     const focusedId = root.contains(document.activeElement) ? document.activeElement.dataset.pursuit : null;
     root.replaceChildren();
+    if (showOpening) {
+      for (const row of opening) {
+        const action = actions.get(row.ref);
+        const button = el("button", "pursuit-option");
+        button.type = "button";
+        button.dataset.pursuit = row.ref;
+        button.append(el("strong", "", row.label));
+        button.append(el("small", "", [row.text, action.time && translateTime(action.time)].filter(Boolean).join(" · ")));
+        button.addEventListener("click", () => {
+          state.pursuit = {key, id: row.pursuit || ""};
+          storageSet(key, state.pursuit.id);
+          beginAction(action, button);
+        });
+        root.append(button);
+        if (row.ref === focusedId) button.focus({preventScroll: true});
+      }
+      const browse = el("button", "pursuit-option pursuit-browse", "我想自己逛逛");
+      browse.type = "button";
+      browse.onclick = openPursuitPicker;
+      root.append(browse);
+      return;
+    }
     for (const row of directions) {
       const button = el("button", "pursuit-option");
       button.type = "button";
@@ -302,45 +333,14 @@ function renderPursuitSwitch(view, opportunity) {
 export function activeOpportunity() {
     const view = state.view;
     if (view?.active_task?.bt || view?.active_task?.action) return null;
-    const spotlights = uiConfig().spotlights || {};
-    const venture = uiConfig().venture;
-    const actions = new Map((view?.actions || []).map((action) => [action.ref, action]));
-    const pursuitId = view?.pursuits?.length ? currentPursuitId(view) : null;
-    const pursuit = view?.pursuits?.find(row => row.id === pursuitId);
-    if (pursuit) {
-      const choices = pursuit.refs.map(ref => actions.get(ref)).filter(Boolean);
-      const blocked = (view.unavailable_actions || []).filter(row => pursuit.refs.includes(row.ref) && !actions.has(row.ref));
-      return {
-        goal: {id: pursuit.id, label: pursuit.title, summary: resolveWorldTemplate(pursuit.text, view)},
-        choices, presentation: {pursuit: true, blocked},
-      };
-    }
-    const here = view?.location?.id;
-    const plots = portfolioPlots(view);
-    const goals = [...(view?.goals || [])];
-    const focus = (goal) => {
-      const spec = spotlights[goal.id];
-      if (spec?.pending_property && view.world_properties?.[spec.pending_property]) return 2;
-      return Number(Boolean(spec?.locations?.includes(here)));
-    };
-    goals.sort((a, b) => focus(b) - focus(a));
-    let blocked = null;
-    for (const goal of goals) {
-      if (!Object.hasOwn(spotlights, goal.id)) continue;
-      const presentation = spotlights[goal.id] || {};
-      const showSupport = venture && (!plots.length || presentation.locations);
-      const refs = [...(goal.ready_behavior_refs || []), ...(showSupport ? goal.support_behavior_refs || [] : [])];
-      const choices = [...new Set(refs)].map((ref) => actions.get(ref)).filter(Boolean);
-      if (choices.length) return { goal, choices: venture ? choices.slice(0, presentation.desk || presentation.compare ? 4 : 3) : choices, presentation };
-      const report = plots.some(plot =>
-        presentation.locations?.includes(plot.location) && view.holding_reports[plot.id]?.notes?.length);
-      if (!report && presentation.locations && presentation.blocker) return { goal, choices, presentation };
-      if (!report && venture && presentation.blocker && !blocked) blocked = { goal, choices, presentation };
-    }
-    if (!blocked && view?.pursuits?.length) {
-      return {goal: {label: venture?.portfolio_title || "镇上机会", summary: venture?.purpose || ""}, choices: [], presentation: {}};
-    }
-    return blocked;
+    const projection = view?.scene_opportunities;
+    const path = currentPursuitId(view);
+    const opportunity = projection?.pursuits?.[path] || projection?.main;
+    if (!opportunity) return null;
+    const actions = new Map(view.actions.map(action => [action.ref, action]));
+    const goal = { ...opportunity.goal };
+    if (opportunity.presentation.pursuit) goal.summary = resolveWorldTemplate(goal.summary, view);
+    return { goal, presentation: opportunity.presentation, choices: opportunity.refs.map(ref => actions.get(ref)).filter(Boolean) };
 }
 
 
@@ -366,7 +366,7 @@ export function renderVenture() {
     const view = state.view;
     const reports = view?.holding_reports || {};
     const plots = portfolioPlots(view);
-    root.classList.toggle("hidden", !venture);
+    root.classList.toggle("hidden", !venture || Boolean(uiConfig().opening_choices && !plots.length));
     root.classList.toggle("has-portfolio", Boolean(plots.length));
     portfolio.classList.toggle("hidden", !plots.length);
     portfolio.replaceChildren();
@@ -558,7 +558,12 @@ export function renderActions() {
     const actions = Array.isArray(view?.actions) ? view.actions : [];
     const opportunity = activeOpportunity();
     renderOpportunity(opportunity);
-    if (scoped && $("game").dataset.screen !== "handbook") {
+    renderReturnVisit();
+    const inHandbook = $("game").dataset.screen === "handbook";
+    const loadingGuide = scoped && inHandbook && view.guide_complete === false;
+    $("handbook-loading").classList.toggle("hidden", !loadingGuide);
+    if (loadingGuide) $("action-guide").classList.add("hidden");
+    if (scoped && (!inHandbook || loadingGuide)) {
       $("scene-guide").classList.add("hidden");
       return;
     }

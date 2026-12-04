@@ -1329,3 +1329,37 @@ def test_evolution_retry_is_explained_in_the_timeline_not_leaked_as_raw_bookkeep
 
     source = (Path(__file__).parents[1] / "src" / "sim2" / "web" / "js" / "actions.js").read_text(encoding="utf-8")
     assert 'type.startsWith("evolution.")' in source
+
+
+def test_browser_view_omits_cached_config_and_defers_handbook_without_mutating_full_view(tmp_path):
+    config = Path(__file__).parents[1] / "worlds" / "gate_town"
+    db = create_instance(config, "browser-view-slices", tmp_path)
+    with ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            player = _json_request(base + "/api/v1/player/enter", {"name": "旅人", "origin_id": "entrepreneur"})
+            path = base + f"/api/v1/player/{player['player_id']}/view"
+            headers = {"x-sim2-session": player["session_token"]}
+
+            def read(query=""):
+                with urlopen(Request(path + query, headers=headers)) as response:
+                    body = response.read()
+                    return json.loads(body), len(body)
+
+            scene, _ = read("?browser=1&screen=scene")
+            compact, small = read("?browser=1&screen=scene&ui_key=" + scene["ui_key"])
+            full, size = read()
+            handbook, _ = read("?browser=1&screen=handbook&ledger=1")
+            assert "ui" not in compact and "recipes" not in scene
+            assert full["ui"] == scene["ui"] == handbook["ui"]
+            assert full["action_guide"] == handbook["action_guide"]
+            assert handbook["recipes"] == full["recipes"]
+            assert small < size * 0.75
+            assert [item["label"] for item in scene["scene_opportunities"]["opening"]][:2] == [
+                "替荀莲做首班饭", "试摆自己的柜台",
+            ]
+        finally:
+            server.shutdown()
+            thread.join()

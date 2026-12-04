@@ -43,6 +43,7 @@
     <section id="handbook-screen" aria-labelledby="handbook-title">
       <header class="handbook-header"><h1 id="handbook-title">行动手册</h1><button id="handbook-back" class="text-button" type="button">回到现场</button></header>
       <div id="handbook-feedback" class="action-feedback"></div>
+      <p id="handbook-loading" aria-live="polite" class="hidden">正在查找镇上的行动…</p>
     </section>
     <section id="holdings-screen" class="holdings-screen" aria-labelledby="holdings-title">
       <header class="holdings-header panel">
@@ -184,9 +185,15 @@
         </div>
         <section id="opportunity-panel" class="opportunity-panel hidden" aria-labelledby="opportunity-title">
           <div id="scene-feedback" class="action-feedback"></div>
+          <section id="return-visit" class="return-visit hidden" aria-labelledby="return-visit-title">
+            <h2 id="return-visit-title">可以去见见</h2>
+            <p id="return-visit-text"></p>
+            <button id="return-visit-go" class="button primary" type="button"></button>
+            <button id="return-visit-dismiss" class="text-button" type="button">稍后再说</button>
+          </section>
           <div id="pursuit-picker" class="hidden">
             <h2 id="pursuit-question" tabindex="-1">今天想做什么？</h2>
-            <p>先挑个方向看看。选好具体行动，才会花时间。</p>
+            <p id="pursuit-intro"></p>
             <div id="pursuit-switch" class="pursuit-switch" role="group" aria-label="今天想做什么"></div>
           </div>
           <div id="pursuit-trail" class="pursuit-trail hidden">
@@ -320,6 +327,10 @@
           <button class="segment" data-tab="trade" type="button">交易</button>
         </div>
         <div id="tab-feed" class="tab-body active">
+          <section id="journal-visits" class="journal-visits hidden" aria-labelledby="journal-visits-title">
+            <h2 id="journal-visits-title">可以回访的人</h2>
+            <ul id="journal-visit-list"></ul>
+          </section>
           <div id="world-feed" class="feed" aria-live="polite"></div>
           <button id="feed-more" class="text-button wide" type="button">载入更早的事件</button>
         </div>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from typing import Any
 
 from ..behavior.controllers import controller_mode
@@ -317,3 +318,103 @@ def _public_direction(repo: Any, player_id: str, visible_locations: dict[str, An
         "actor": _person_name(repo, receipt.get("buyer_id") or receipt.get("actor_id")),
         "place": visible_locations.get(receipt.get("location_id"), {}).get("name", ""),
     }
+
+
+def _next_visit_stop(places: dict, origin: str, destination: str) -> str | None:
+    seen = {origin}
+    queue = deque((node, node) for node in places.get(origin, {}).get("routes", []))
+    while queue:
+        node, first = queue.popleft()
+        if node in seen or node not in places or not places[node].get("open", True):
+            continue
+        if node == destination:
+            return first
+        seen.add(node)
+        queue.extend((neighbor, first) for neighbor in places[node].get("routes", []))
+    return None
+
+
+def player_return_visits(platform: Any, specs: list[dict], player: dict, clock: dict, places: dict) -> list[dict]:
+    """Offer a return visit only from an event the player participated in."""
+    repo = platform.store.repositories
+    calendar = repo.metadata.config_fields("setting", "calendar").get("calendar", {})
+    day_minutes = max(1, int(calendar.get("minutes_per_day", 1440) or 1440))
+    today = clock["minute"] - clock["minute_of_day"]
+    origin = player["initial_state"].get("location_id")
+    visits = []
+    for spec in specs:
+        location = spec["location"]
+        if location not in places or is_inactive(repo.entities.get_agent(spec["resident"]).get("initial_state") or {}):
+            continue
+        filters = {**spec.get("match", {}), spec["player_field"]: player["id"]}
+        events = repo.events.recent_events_by_types(
+            [spec["event"]], since_minute=max(0, today - 3 * day_minutes),
+            actor_id=spec["resident"], payload_fields=filters, limit=1,
+        )
+        if not events:
+            continue
+        event = events[0]
+        audience = event.get("audience") or []
+        if event["world_minute"] >= today or audience and player["id"] not in audience and "player" not in audience:
+            continue
+        stop = _next_visit_stop(places, origin, location) if origin != location else None
+        visits.append({
+            "event_id": event["event_id"], "resident_id": spec["resident"],
+            "next_location_id": stop, "next_location_name": places[stop]["name"] if stop else "",
+            "location_id": location, "location_name": places[location]["name"],
+            "text": spec["text"],
+        })
+    return sorted(visits, key=lambda item: item["event_id"], reverse=True)
+
+
+def scene_opportunities(ui: dict, goals: list[dict], pursuits: list[dict], actions: list[dict],
+                        unavailable: list[dict], reports: dict, world: dict, location: str) -> dict:
+    available = {action["ref"] for action in actions}
+    paths = {
+        row["id"]: {
+            "goal": {"id": row["id"], "label": row["title"], "summary": row["text"]},
+            "refs": [ref for ref in row["refs"] if ref in available],
+            "presentation": {"pursuit": True, "blocked": [item for item in unavailable if item["ref"] in row["refs"]]},
+        }
+        for row in pursuits
+    }
+    venture = ui.get("venture")
+    spotlights = ui.get("spotlights", {})
+    plots = [plot for plot in (ui.get("holdings") or {}).get("plots", []) if plot["id"] in reports]
+
+    def focus(goal: dict) -> int:
+        spec = spotlights.get(goal["id"], {})
+        if world.get(spec.get("pending_property")):
+            return 2
+        return int(location in spec.get("locations", []))
+
+    main = None
+    for goal in sorted(goals, key=focus, reverse=True):
+        if goal["id"] not in spotlights:
+            continue
+        spec = spotlights[goal["id"]]
+        locations = spec.get("locations", [])
+        refs = list(goal.get("ready_behavior_refs", []))
+        if venture and (not plots or locations):
+            refs.extend(goal.get("support_behavior_refs", []))
+        refs = [ref for ref in dict.fromkeys(refs) if ref in available]
+        if refs:
+            if venture:
+                refs = refs[:4 if spec.get("desk") or spec.get("compare") else 3]
+            main = {"goal": goal, "refs": refs, "presentation": spec}
+            break
+        if spec.get("blocker") and not any(
+            plot["location"] in locations and reports[plot["id"]].get("notes") for plot in plots
+        ):
+            if locations:
+                main = {"goal": goal, "refs": [], "presentation": spec}
+                break
+            if venture and main is None:
+                main = {"goal": goal, "refs": [], "presentation": spec}
+    if main is None and pursuits:
+        main = {"goal": {"label": (venture or {}).get("portfolio_title", "镇上机会"),
+                         "summary": (venture or {}).get("purpose", "")}, "refs": [], "presentation": {}}
+
+    opening = ui.get("opening_choices") or {}
+    choices = [item for item in opening.get("choices", []) if item["ref"] in available]
+    return {"main": main, "pursuits": paths, "opening": choices if location == opening.get("location") and not plots else []}

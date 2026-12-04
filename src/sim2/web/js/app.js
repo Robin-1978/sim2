@@ -13,29 +13,55 @@ import { renderHoldings } from "./render_holdings.js";
 import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals, renderOnboarding, renderRecap, renderWorldProperties } from "./render_world.js";
 
 
-export function renderAll() {
-    if (!state.view) return;
-    renderClock();
-    renderCharacter();
-    renderVenture();
-    renderHoldings();
-    renderScene();
-    renderNpcIntentions();
-    renderCrisisStrip();
-    renderMiniMap();
-    renderTask();
-    renderActions();
-    renderResultBeat();
-    renderMobileActionBar();
-    renderOnboarding();
+export function renderViewChanges(previous = null) {
+    const view = state.view;
+    if (!view) return;
+    const differences = new Map();
+    const changed = (...fields) => !previous || fields.some(field => {
+      if (!differences.has(field)) {
+        differences.set(field, view[field] !== previous[field]
+          && JSON.stringify(view[field]) !== JSON.stringify(previous[field]));
+      }
+      return differences.get(field);
+    });
+    const screen = $("game").dataset.screen;
+    if (changed("world_time")) renderClock();
+    if (changed("player", "inventory", "needs", "capabilities", "item_labels", "ui", "active_task", "location", "world_id", "world_properties")) {
+      renderCharacter();
+    }
+    if (changed("ui", "world_properties", "holding_reports", "city_watch", "actions", "street_scene", "action_guide")) {
+      renderVenture();
+      if (!previous || screen === "holdings" || changed("ui")) renderHoldings();
+    }
+    if (changed("location", "world_time", "world_properties", "nearby_entities", "nearby_participants", "street_scene", "city_watch",
+                "ui", "actions", "unavailable_actions", "holding_reports", "active_task", "player", "inventory",
+                "item_labels", "map", "alert_thresholds")) {
+      renderScene();
+      renderNpcIntentions();
+      renderCrisisStrip();
+    }
+    if (changed("map", "location", "ui")) renderMiniMap();
+    if (changed("active_task", "actions")) renderTask();
+    if (changed("scene_opportunities", "pursuits", "return_visits", "actions", "unavailable_actions", "action_guide", "guide_complete", "active_task",
+                "ui", "world_properties", "player", "nearby_participants", "map", "inventory", "world_time", "goals", "holding_reports")) {
+      renderActions();
+      renderMobileActionBar();
+      renderOnboarding();
+    } else if (changed("onboarding", "onboarding_progress", "onboarding_checklist")) {
+      renderOnboarding();
+    }
+    if (changed("last_action_outcome", "active_task", "location", "ui")) renderResultBeat();
+    // A session-local cursor must see every view, including a return to an unchanged scene.
     renderRecap();
-    renderGoals();
-    renderWorldProperties();
-    renderFacilities();
-    renderLedger();
-    renderEnding();
-    renderTalkTargets();
-    renderPeople();
+    if (changed("goals", "chapter", "ui")) renderGoals();
+    if (changed("world_properties", "world_property_labels", "ui")) renderWorldProperties();
+    if (changed("facilities")) renderFacilities();
+    if (!$("ledger-drawer").classList.contains("hidden") && changed("facilities", "recipes", "goals", "ui")) renderLedger();
+    if (changed("chapter", "ui")) renderEnding();
+    if (changed("nearby_participants", "nearby_entities")) {
+      renderTalkTargets();
+      renderPeople();
+    }
     if (state.selectedCharacter) {
       const resident = nearbyParticipants().find((person) => person.id === state.selectedCharacter.id);
       if (resident) updateCharacterSheet(resident);

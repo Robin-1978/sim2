@@ -341,6 +341,8 @@ class _TemplateChecks:
             self.check_action_guide(ui["action_guide"])
         if isinstance(ui, dict) and "pursuits" in ui:
             self.check_pursuits(ui["pursuits"])
+        if isinstance(ui, dict):
+            self.check_player_scene(ui)
         travel = self.rules.get("travel") or {}
         observed_routes = travel.get("observed_routes", []) if isinstance(travel, dict) else []
         if not isinstance(observed_routes, list):
@@ -450,6 +452,39 @@ class _TemplateChecks:
             related = entry.get("related", [])
             if not isinstance(related, list) or any(not isinstance(key, str) or key not in entry_ids for key in related):
                 self.errors.append(f"action_guide {entry.get('behavior')} links to an unknown guide entry")
+
+    def check_player_scene(self, ui: dict) -> None:
+        opening = ui.get("opening_choices")
+        if opening is not None:
+            if (not isinstance(opening, dict) or not isinstance(opening.get("location"), str)
+                    or opening["location"] not in self.location_ids or not isinstance(opening.get("intro"), str)):
+                self.errors.append("world.ui.opening_choices needs a known location and introduction")
+            else:
+                choices = opening.get("choices")
+                behaviors = {f"behavior:{key}" for key in self.behavior_ids}
+                pursuits = ui.get("pursuits")
+                if not isinstance(choices, list) or not choices or any(
+                    not isinstance(choice, dict)
+                    or not all(isinstance(choice.get(key), str) and choice[key].strip() for key in ("ref", "label", "text"))
+                    or choice["ref"] not in behaviors
+                    or ("pursuit" in choice and (
+                        not isinstance(pursuits, dict) or not isinstance(choice["pursuit"], str)
+                        or choice["pursuit"] not in pursuits
+                    ))
+                    for choice in choices
+                ):
+                    self.errors.append("world.ui.opening_choices needs labeled behavior references and known pursuits")
+        visits = ui.get("return_visits", [])
+        if not isinstance(visits, list) or any(
+            not isinstance(visit, dict)
+            or not all(isinstance(visit.get(key), str) and visit[key].strip()
+                       for key in ("event", "resident", "location", "player_field", "text"))
+            or visit["resident"] not in self.agent_ids or visit["location"] not in self.location_ids
+            or not isinstance(visit.get("match", {}), dict)
+            or any(type(value) not in (str, int, bool, float) for value in visit.get("match", {}).values())
+            for visit in visits
+        ):
+            self.errors.append("world.ui.return_visits needs a source event, player field, known resident and location")
 
     def check_pursuits(self, pursuits: Any) -> None:
         if not isinstance(pursuits, dict):

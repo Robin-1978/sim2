@@ -126,7 +126,7 @@ def test_two_buyers_use_a_real_urn_after_independent_production(town, path):
 def test_director_observes_adoption_without_commissioning_god(town):
     repo = time_of_second_dawn(town)
     with town.platform.store.transaction():
-        source_id = repo.events.append_event("town.thermal_knowledge", MASTER, 1440, {"location_id": "old_workshop"})
+        source_id = repo.events.append_event("town.thermal_knowledge", MASTER, 1350, {"location_id": "old_workshop"})
 
     class Director:
         def complete_json(self, *, system, context):
@@ -136,6 +136,10 @@ def test_director_observes_adoption_without_commissioning_god(town):
                     "objective": "观察南巷新茶桶的实际出茶", "reason": "保温工艺已有试烧回执",
                     "player_choice": {"option_a": "买一碗茶", "option_b": "照常办事", "tradeoff": "现金换茶水"}}
 
+    director = town.platform._services["director"]
+    config = director._config()
+    assert not director._eligible_gaps(config, 1439, ["verb"])
+    assert director._eligible_gaps(config, 1440, ["verb"])[0]["gap_id"] == "thermal_adoption"
     plan = town.platform.plan_structure_with_provider(Director(), 1440)
     assert plan["observe"]["count"] == 2
     assert town.platform.store.connection.execute(

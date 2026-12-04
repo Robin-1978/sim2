@@ -218,3 +218,25 @@ body { background: #182c29; }
 .game-avatar { position: relative; overflow: hidden; flex-shrink: 0; }
 .game-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .game-avatar img[hidden] { display: none; }
+
+.return-visit {
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #b3a47e;
+}
+.return-visit h2 { margin-bottom: .35rem; }
+.return-visit p { margin-block: 0 .65rem; }
+.return-visit .text-button { margin-inline-start: .5rem; color: inherit; }
+.pursuit-browse { grid-column: 1 / -1; min-height: 44px; justify-content: center; }
+
+.opening-choices .pursuit-option { padding-inline-end: 10px; }
+@media (max-width: 860px) {
+  #center-stage.street-scene-layout .scene-art:has(+ .opportunity-panel .opening-choices) {
+    min-height: clamp(216px, 28svh, 280px);
+  }
+}
+#center-stage:has(.opening-choices) > .player-summary { order: -3; }
+.journal-visits { padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+.journal-visits h2 { font-size: 1rem; margin: 0; }
+.journal-visits ul { padding-inline-start: 1.1em; margin-block: .4em 0; }
+.journal-visits button { margin-inline-start: .5rem; min-height: 44px; }
