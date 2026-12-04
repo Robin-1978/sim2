@@ -109,7 +109,7 @@ def holding_reports(
                 except KeyError:
                     pass
             receipts.append({
-                "minute": event["world_minute"], "actor": actor, "label": spec["label"],
+                "event_id": event["event_id"], "minute": event["world_minute"], "actor": actor, "label": spec["label"],
                 "amount": -amount if spec.get("expense") else amount,
             })
             if len(receipts) == 4:

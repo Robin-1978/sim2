@@ -50,8 +50,10 @@ function PlayerApp() {
     setError(worldChanged ? "当前实例已切换，请选择要进入的角色。" : "角色会话已失效，请重新进入。");
     void reload().catch(() => setError("世界入口暂时不可用。"));
   }, [reload]);
-  if (!context) return <main className="frame loading"><h1>SIM2</h1><p role="status">{error || "正在载入世界…"}</p>
-    {error && <button onClick={() => location.reload()}>重新载入</button>}</main>;
+  if (!context) return <div className="player-theme"><main className="frame loading">
+    <h1>SIM2</h1><p role="status">{error || "正在载入世界…"}</p>
+    {error && <button onClick={() => location.reload()}>重新载入</button>}
+  </main></div>;
   if (session) {
     const cover = context.worlds.find(item => item.id === context.world.world_id || item.id === context.world.id);
     return <Game key={session.instanceId + ":" + session.id} session={session} world={{...cover, ...context.world}}
@@ -62,11 +64,11 @@ function PlayerApp() {
         void reload().catch(() => setError("世界入口暂时不可用。"));
       }}/>;
   }
-  return <Lobby key={context.entry.instance_id || "empty"} context={context} operator={operator} error={error}
+  return <div className="player-theme"><Lobby key={context.entry.instance_id || "empty"} context={context} operator={operator} error={error}
     onUnlock={setOperator} reload={async () => {await reload();}} onEnter={async data => {
       const saved = context.entry.instance_id && savedPlayer(context.entry.instance_id);
       setSession(await enterPlayer(context.entry, data, operator || (saved && saved.id === data.player_id ? saved.token : "")));
       setError("");
-    }}/>;
+    }}/></div>;
 }
 createRoot(document.getElementById("root")!).render(<PlayerApp/>);

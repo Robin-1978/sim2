@@ -67,6 +67,73 @@ def test_player_moves_and_resumes_after_refresh(tmp_path, browser, width):
             page.close()
 
 
+def test_desktop_player_can_wait_on_scene_and_return_from_character_and_journal(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "town", tmp_path)
+    with live_server(tmp_path, database) as (server, url):
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            page.goto(url + "/v2/")
+            page.get_by_label("角色名").fill("行旅")
+            page.get_by_role("button", name="进入世界", exact=True).click()
+            nav = page.get_by_role("navigation", name="游戏页面")
+            controls = page.get_by_role("region", name="当前任务")
+            wait = controls.get_by_role("button", name="等待", exact=True)
+            wait.wait_for()
+            assert wait.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight")
+            topbar = page.locator(".topbar")
+            background = topbar.evaluate("el => getComputedStyle(el).backgroundColor")
+            assert controls.get_by_role("spinbutton").evaluate("el => getComputedStyle(el).backgroundColor") == background
+            for tab, title in [("我的角色", "随身物品"), ("手记", "地方见闻")]:
+                nav.get_by_role("link", name=tab).click()
+                page.get_by_role("heading", name=title).wait_for()
+                assert topbar.evaluate("el => getComputedStyle(el).backgroundColor") == background
+                assert nav.get_by_role("link", name=tab).get_attribute("aria-current") == "page"
+            nav.get_by_role("link", name="现场").click()
+            controls.get_by_role("spinbutton").fill("5")
+            wait.click()
+            controls.get_by_role("status").get_by_text("经过了 5 分钟。", exact=False).wait_for()
+            assert server.control.platform.store.repositories.metadata.get("world_minute") == 5
+            page.get_by_role("button", name="前往 南巷驿舍").first.click()
+            page.get_by_role("button", name="确认行动").click()
+            page.get_by_role("heading", name="南巷驿舍", exact=True).wait_for()
+        finally:
+            page.close()
+
+
+def test_desktop_registers_gate_plot_with_a_target_guidance_string(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "plot", tmp_path)
+    with live_server(tmp_path, database) as (server, url):
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            page.goto(url + "/v2/")
+            page.get_by_label("角色名").fill("铺主")
+            page.get_by_role("button", name="进入世界", exact=True).click()
+            page.get_by_role("heading", name="门前广场", exact=True).wait_for()
+            service = server.control
+            player_id = next(entity["id"] for entity in service.platform.store.repositories.entities.list_agents()
+                             if entity.get("role") == "player")
+            view = service.player_view(player_id)
+            action = next(action for action in view["actions"] if action["ref"] == "behavior:claim_gate_plot")
+            assert isinstance(action["target"], str) and action["target"]
+            button = page.get_by_role("button", name="登记门前铺地 · 180 分")
+            if not button.first.is_visible():
+                page.get_by_role("button", name="全部行动", exact=True).click()
+            button.first.click()
+            dialog = page.get_by_role("dialog", name="登记门前铺地 · 180 分")
+            dialog.get_by_text("门前铺地使用权 × 1（预留）").wait_for()
+            with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/actions")) as sent:
+                dialog.get_by_role("button", name="确认行动").click()
+            assert sent.value.post_data_json["target"] == {}
+            page.get_by_text("行动已完成", exact=True).wait_for()
+            updated = service.player_view(player_id)
+            assert updated["world_properties"]["plot_owner"] == player_id
+            assert updated["inventory"]["coin"] == view["inventory"]["coin"] - 180
+            receipt, = service.platform.store.repositories.events.recent_events_by_types(["town.plot_leased"])
+            assert receipt["paid"] == 180
+        finally:
+            page.close()
+
+
 def test_authoring_round_trip_preserves_real_package_files_and_artwork(tmp_path, browser):
     authoring = tmp_path / "worlds"
     source = authoring / "gate_town"
@@ -323,8 +390,142 @@ def test_desktop_watch_shows_two_agendas_and_reads_the_continuing_chapter(tmp_pa
                                               source_event_ids=[agenda.state()["issues"][first]["event_id"]])
             assert final["status"] == "accepted", final
             watch.get_by_role("heading", name="一笔茶钱").wait_for()
-            watch.get_by_role("link", name="手记").click()
-            page.get_by_role("heading", name="等一位茶客").wait_for()
-            page.get_by_role("heading", name="一笔茶钱").wait_for()
+            receipt = watch.get_by_role("article").filter(has=page.get_by_role("heading", name="一笔茶钱"))
+            receipt.get_by_role("link", name="翻到这条故事").click()
+            assert "#journal/" in page.url
+            index = page.get_by_role("navigation", name="故事目录")
+            assert index.get_by_role("link", name="茶桶会带来新生意吗？").get_attribute("aria-current") == "page"
+            first_chapter = page.get_by_role("heading", name="等一位茶客")
+            last_chapter = page.get_by_role("heading", name="一笔茶钱")
+            first_chapter.wait_for()
+            last_chapter.wait_for()
+            assert first_chapter.bounding_box()["y"] < last_chapter.bounding_box()["y"]
+            chapter = page.get_by_role("article").filter(has=last_chapter)
+            chapter.get_by_text("事件依据", exact=True).click()
+            chapter.get_by_text(f"#{sale}", exact=False).wait_for()
+            page.reload()
+            last_chapter.wait_for()
+            index.get_by_role("link", name="炊坊什么时候能恢复供给？").click()
+            page.get_by_role("heading", name="炊坊什么时候能恢复供给？").wait_for()
+            assert not last_chapter.is_visible()
+        finally:
+            page.close()
+
+
+def test_desktop_map_to_counter_with_sale_quantities_and_owner_receipts(tmp_path, browser):
+    from sim2.intents.models import BehaviorIntent
+
+    database = create_instance(WORLDS / "gate_town", "v2-counter", tmp_path)
+    with live_server(tmp_path, database) as (server, url):
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.set_default_timeout(12000)
+        try:
+            page.goto(url + "/v2/")
+            page.get_by_label("角色名").fill("铺主")
+            page.get_by_role("button", name="进入世界", exact=True).click()
+            page.get_by_role("heading", name="门前广场", exact=True).wait_for()
+            service = server.control
+            platform = service.platform
+            repo = platform.store.repositories
+            owner = next(row["id"] for row in repo.entities.list_agents() if row.get("role") == "player")
+            with platform.store.transaction():
+                person = repo.entities.get_agent(owner)
+                person["initial_state"]["stamina"] = 40.90000000000092
+                person["inventory"].update(meal=4, cloth=0)
+                repo.entities.update_agent(owner, person)
+                tick = platform._services["tick"]
+                for key, value in {"plot_owner": owner, "plot_stage": 3, "plot_capacity": 6, "wild_herbs": 4}.items():
+                    tick.set_world_property(key, value)
+            page.reload()
+            nav = page.get_by_role("navigation", name="游戏页面")
+            nav.get_by_role("link", name="我的角色").click()
+            page.get_by_text("40.9%", exact=True).first.wait_for()
+            assert not page.get_by_text("40.90000000000092%", exact=True).count()
+            assert not page.locator(".character-sheet .inventory-list").get_by_text("麻布", exact=True).count()
+            goals = page.locator(".character-sheet section").filter(has=page.get_by_role("heading", name="追求与目标", exact=True))
+            goals.get_by_role("button", name="采两份野生药草", exact=False).first.wait_for()
+            assert "{" not in goals.inner_text()
+            assert not goals.get_by_role("button", name="查看选择").count()
+            nav.get_by_role("link", name="经营").click()
+            page.get_by_role("button", name="前往门前铺地", exact=True).click()
+            locations = page.get_by_role("group", name="地图地点")
+            locations.get_by_role("button", name="门前铺地", exact=False).press("Enter")
+            page.get_by_role("button", name="确认行动").click()
+            page.locator(".summary-strip").get_by_text("门前铺地", exact=False).wait_for()
+
+            counter = page.get_by_role("heading", name="钱柜与货架").locator("..")
+            def transact(action, value, limit):
+                counter.get_by_role("button", name=action, exact=False).click()
+                modal = page.get_by_role("dialog")
+                modal.get_by_text(f"当前最多可操作 {int(limit)}", exact=True).wait_for()
+                modal.get_by_role("spinbutton").fill(str(value))
+                modal.get_by_role("button", name="确认行动").click()
+                modal.wait_for(state="hidden")
+                page.get_by_text("行动已完成", exact=True).wait_for()
+
+            funds = repo.entities.get_agent(owner)["inventory"]["coin"]
+            transact("向钱柜存入周转金", 27, funds)
+            transact("从钱柜提取货款", 7, 27)
+            transact("上架温饭", 3, 4)
+            transact("从柜台取回温饭", 1, 3)
+            assert repo.metadata.world_properties()["plot_meals"] == 2
+            assert repo.metadata.world_properties()["plot_funds"] == 20
+
+            buyer = "cook_xunlian"
+            if repo.entities.get_agent(buyer)["initial_state"].get("active_behavior_id"):
+                platform.interrupt_behavior(buyer, "test shop customer")
+            with platform.store.transaction():
+                actor = repo.entities.get_agent(buyer)
+                actor["initial_state"]["location_id"] = "gate_shop_plot"
+                actor["needs"]["satiety"] = 40
+                repo.entities.update_agent(buyer, actor)
+            intent = BehaviorIntent.from_json({"behavior_ref": "buy_plot_meal"}, actor_id=buyer)
+            sale = platform.submit_behavior(intent)
+            assert sale["status"] == "accepted", sale
+            for _ in range(10):
+                platform.step()
+                if not repo.entities.get_agent(buyer)["initial_state"].get("active_behavior_id"):
+                    break
+            page.get_by_text("+35 分", exact=True).wait_for()
+            transact("从钱柜提取货款", 35, 55)
+            page.locator(".summary-strip").get_by_text(f"{int(funds + 15)} 城币", exact=False).wait_for()
+            assert repo.entities.get_agent(owner)["inventory"]["coin"] == funds + 15
+            nav.get_by_role("link", name="现场", exact=True).click()
+            watch = page.get_by_role("region", name="世界动向")
+            receipt = watch.get_by_role("article").filter(has=page.get_by_role("heading", name="门前铺面收款", exact=True))
+            receipt.get_by_text("实付 35 分", exact=True).wait_for()
+        finally:
+            page.close()
+
+
+def test_desktop_repeat_harvest_shows_exhausted_stock(tmp_path, browser):
+    database = create_instance(WORLDS / "gate_town", "v2-harvest", tmp_path)
+    with live_server(tmp_path, database) as (server, url):
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.set_default_timeout(12000)
+        try:
+            page.goto(url + "/v2/")
+            page.get_by_label("角色名").fill("采药人")
+            page.get_by_role("button", name="进入世界", exact=True).click()
+            page.get_by_role("heading", name="门前广场", exact=True).wait_for()
+            platform = server.control.platform
+            repo = platform.store.repositories
+            player = next(row["id"] for row in repo.entities.list_agents() if row.get("role") == "player")
+            with platform.store.transaction():
+                actor = repo.entities.get_agent(player)
+                actor["initial_state"]["location_id"] = "reed_fields"
+                repo.entities.update_agent(player, actor)
+                platform._services["tick"].set_world_property("wild_herbs", 4)
+            page.reload()
+            page.get_by_role("button", name="全部行动", exact=True).click()
+            page.get_by_role("button", name="采两份野生药草", exact=False).first.click()
+            page.get_by_role("button", name="确认行动").click()
+            repeat = page.get_by_role("button", name="再采两份野生药草", exact=True)
+            repeat.click(timeout=30000)
+            page.get_by_role("button", name="确认行动").click()
+            page.get_by_text("野草药还没长够一批", exact=False).wait_for(timeout=30000)
+            assert repeat.is_disabled()
+            assert repo.entities.get_agent(player)["inventory"]["herb"] == 4
+            assert repo.metadata.world_properties()["wild_herbs"] == 0
         finally:
             page.close()

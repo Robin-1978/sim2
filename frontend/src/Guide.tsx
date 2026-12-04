@@ -1,3 +1,4 @@
+import {ProductionQuote} from "./ProductionQuote";
 import {useState} from "react";
 import {actionFor, actionLabel} from "./ActionPanel";
 import type {Action, PlayerView} from "./contracts";
@@ -25,6 +26,7 @@ export function Guide({view, open}: {view: PlayerView; open: (action: Action) =>
           return <p key={index}>{[text(row.place), row.give && "付出 " + text(row.give), row.get && "得到 " + text(row.get)].filter(Boolean).join(" · ")}</p>;
         })}
         {resale.margin !== undefined && <p>进货 {text(resale.cost)} {text(resale.unit)} · 卖出 {text(resale.revenue)} {text(resale.unit)} · 货差 {text(resale.margin)} {text(resale.unit)}</p>}
+        <ProductionQuote value={entry.production_quote}/>
         {text(entry.receipt) && <small>{text(entry.receipt)}</small>}
         {list(entry.reasons).map((reason, index) => <p key={index} className="notice">{caption(reason)}</p>)}
         {action && <button onClick={() => open(action)}>{text(entry.button) || actionLabel(action)}</button>}

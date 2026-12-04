@@ -1,3 +1,4 @@
+import {ProductionQuote} from "./ProductionQuote";
 import type {FormEvent} from "react";
 import type {Action, Json, ObjectData, PlayerView} from "./contracts";
 import {caption, Dialog, list, Notice, obj, text, useCommand} from "./ui";
@@ -12,15 +13,17 @@ function details(action: Action) {
   return [action.time, ...(action.cost || []).map(caption)].filter(Boolean);
 }
 
-export function ActionCard({action, open}: {action: Action; open: (action: Action) => void}) {
+export function ActionCard({action, open, preview}: {action: Action; open: (action: Action) => void; preview?: boolean}) {
+  const summary = action.summary || action.purpose;
   return <button className="action-card" onClick={() => open(action)}>
     <strong>{actionLabel(action)}</strong>
-    <span>{action.reasons?.join(" · ") || details(action).slice(0, 2).join(" · ") || action.summary}</span>
+    {preview && summary && summary !== actionLabel(action) && <span>{summary}</span>}
+    <span>{action.reasons?.join(" · ") || details(action).slice(0, 2).join(" · ") || (!preview && summary)}</span>
   </button>;
 }
 
-export function ActionDialog({action, guide, blocked, onClose, onSubmit}: {
-  action: Action; guide?: ObjectData; blocked: boolean; onClose: () => void;
+export function ActionDialog({action, guide, preset, quantityLimit, blocked, onClose, onSubmit}: {
+  action: Action; guide?: ObjectData; preset?: Record<string, Json>; quantityLimit?: number; blocked: boolean; onClose: () => void;
   onSubmit: (parameters: Record<string, Json>, target: Record<string, Json>) => Promise<unknown>;
 }) {
   const command = useCommand();
@@ -36,19 +39,21 @@ export function ActionDialog({action, guide, blocked, onClose, onSubmit}: {
       const value = String(data.get(name) ?? "").trim();
       if (value) parameters[name] = /number|integer/.test(kind) && !action.parameter_options?.[name] ? Number(value) : value;
     }
-    const target = action.target_required ? {name: String(data.get("_target"))} : action.target || {};
+    const fixedTarget = action.target && typeof action.target === "object" && !Array.isArray(action.target) ? action.target : {};
+    const target = action.target_required ? {name: String(data.get("_target"))} : fixedTarget;
     void command.run(() => onSubmit(parameters, target)).then(ok => {if (ok) onClose();});
   }
   const missing = (action.target_required && !action.target_options?.length)
     || fields.some(({name}) => action.parameter_options?.[name]?.length === 0);
   return <Dialog title={actionLabel(action)} onClose={onClose}>
     <p>{text(guide?.purpose) || action.summary || action.purpose}</p>
-    <div className="chips">{details(action).map((line, index) => <span key={index}>{line}</span>)}</div>
+    <div className="chips">{(quantityLimit === undefined ? details(action) : [action.time].filter(Boolean)).map((line, index) => <span key={index}>{line}</span>)}</div>
     {list(guide?.terms).map((term, index) => {
       const {place, give, get} = obj(term);
       const line = [text(place), give && `付出 ${text(give)}`, get && `得到 ${text(get)}`].filter(Boolean).join(" · ");
       return line && <p className="line-item" key={index}>{line}</p>;
     })}
+    <ProductionQuote value={guide?.production_quote}/>
     {!!action.impact?.length && <p>{action.impact.map(caption).filter(Boolean).join(" · ")}</p>}
     {!!action.reasons?.length && <ul>{action.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     {missing && <p>当前位置暂无可选目标。</p>}
@@ -59,16 +64,20 @@ export function ActionDialog({action, guide, blocked, onClose, onSubmit}: {
       {fields.map(({name, kind, label}) => {
         const options = action.parameter_options?.[name];
         const bounds = action.numeric_parameters?.[name];
+        const limit = name === "quantity" ? quantityLimit : undefined;
+        const maximum = limit === undefined ? bounds?.maximum : Math.min(limit, bounds?.maximum ?? limit);
         const numeric = /number|integer/.test(kind);
         return <label key={name}>{label}
-          {options ? <select name={name} required>{options.map(option => <option key={option.value} value={option.value}>{option.name || option.value}</option>)}</select>
+          {options ? <select name={name} defaultValue={text(preset?.[name]) || undefined} required>{options.map(option => <option key={option.value} value={option.value}>{option.name || option.value}</option>)}</select>
             : name === "message" ? <textarea name={name} rows={3} required={kind.includes("required")}/>
             : <input name={name} type={numeric ? "number" : "text"} step={kind.includes("integer") ? 1 : "any"}
-                min={bounds?.minimum} max={bounds?.maximum} defaultValue={bounds?.default} required={kind.includes("required")}/>}
+                min={bounds?.minimum} max={maximum} defaultValue={bounds?.default ?? (limit === undefined ? undefined : 1)}
+                required={kind.includes("required") || limit !== undefined}/>}
+          {limit !== undefined && <small>当前最多可操作 {limit}</small>}
         </label>;
       })}
       <Notice notice={command.notice}/>
-      <button className="primary" disabled={blocked || !!action.reasons?.length || missing || command.pending}>确认行动</button>
+      <button className="primary" disabled={blocked || !!action.reasons?.length || missing || quantityLimit === 0 || command.pending}>确认行动</button>
     </form>
   </Dialog>;
 }

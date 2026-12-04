@@ -321,6 +321,7 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
                 "id": event["event_id"], "minute": event["world_minute"], "title": label, "event_type": event["event_type"],
                 "actor_id": event.get("actor_id"),
                 "summary": summary[:180], "actor": _person_name(repo, event.get("buyer_id") or event.get("actor_id")),
+                **{key: event[key] for key in ("paid", "units") if type(event.get(key)) in (int, float)},
                 "action_ref": event_actions.get(event["event_type"]),
                 **place_link(event.get("location_id")),
             })
@@ -386,7 +387,8 @@ def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[
     ids = sorted({receipt for chapter in chapters for receipt in chapter.get("evidence_ids", [])})
     receipts = {event["event_id"]: event for event in repo.events.events_by_ids(ids) if public_evidence(event)}
     fields = ("event_id", "world_minute", "title", "summary", "question", "agenda_id", "agenda_status", "previous_chapter_id")
-    return [{**{key: chapter.get(key) for key in fields}, "evidence": [{
+    return [{**{key: chapter.get(key) for key in fields},
+             "event_type": chapter.get("event_type") or "story.beat.activated", "evidence": [{
         "id": event["event_id"], "minute": event["world_minute"],
         "summary": str(event.get("summary") or event.get("fact") or event.get("result") or event["event_type"])[:240],
         "place": locations.get(event.get("location_id"), {}).get("name", ""),
@@ -401,11 +403,12 @@ def _public_agenda(repo: Any, locations: dict) -> list[dict]:
     issues = [x for x in (state.get("issues") or {}).values() if not x.get("legacy") and x.get("event_id")]
     issues.sort(key=lambda x: (x["status"] not in {"expired", "closed", "merged"}, x["event_id"], x["priority"]), reverse=True)
     rows = []
-    settled = {event["event_id"]: event for event in repo.events.events_by_ids(
-        [issue["event_id"] for issue in issues[:12] if issue["status"] == "resolved"])}
+    updates = {event["event_id"]: event for event in repo.events.events_by_ids(
+        [issue["event_id"] for issue in issues[:12]])}
     for issue in issues[:12]:
         status = issue["status"]
-        if status == "resolved" and not verified_agenda_resolution(repo, settled.get(issue["event_id"], {}), issue):
+        latest = updates.get(issue["event_id"], {})
+        if status == "resolved" and not verified_agenda_resolution(repo, latest, issue):
             status = "archive_unverified"
         evidence = (issue.get("receipt_ids") if status == "resolved" else None) or issue["evidence_ids"]
         events = repo.events.events_by_ids(evidence)
@@ -414,7 +417,13 @@ def _public_agenda(repo: Any, locations: dict) -> list[dict]:
         place_id = issue.get("location_id")
         intervention = issue.get("god_result") or {}
         progress = issue.get("progress") or {}
+        opening = events if evidence == issue["evidence_ids"] else repo.events.events_by_ids(issue["evidence_ids"])
+        origin = next((event.get("summary") or event.get("fact") or event.get("title")
+                       for event in opening if public_evidence(event)
+                       and (event.get("summary") or event.get("fact") or event.get("title"))), "")
         rows.append({"id": issue["id"], "objective": issue["question"], "status": status,
+                     "updated_minute": latest.get("world_minute", issue.get("created", 0)),
+                     "origin": str(origin)[:240],
                      "stage": {"resolved": "已有结果", "expired": "观察期结束", "closed": "已结束关注",
                                "merged": "已并入其他议题", "waiting_god": "待核查",
                                "waiting_world": "等待当事人的行动", "archive_unverified": "旧记录待核实"}.get(status, "观察中"),

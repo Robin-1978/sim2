@@ -11,10 +11,11 @@ export interface Person extends Place {
   portrait?: string;
   role?: string;
   profile?: string;
+  origin_name?: string;
   active_behavior_label?: string;
   can_talk?: boolean;
   topics?: {id: string; question: string}[];
-  attributes?: {id: string; label: string; value: number; unit?: string; cost_mode?: string}[];
+  attributes?: {id: string; label: string; value: Json; unit?: string; cost_mode?: string; kind?: string}[];
   summary?: string;
   personal_request?: {summary?: string; choices?: {behavior: string; label?: string}[]};
 }
@@ -31,9 +32,10 @@ export interface Action {
   kind?: string;
   destination_id?: string;
   effect?: string;
+  goal_tags?: string[];
   reasons?: string[];
   target_required?: boolean;
-  target?: Record<string, Json>;
+  target?: string | Record<string, Json>;
   target_options?: {id: string; name?: string}[];
   parameters?: string[] | Record<string, Json>;
   parameter_options?: Record<string, {name?: string; value: string}[]>;
@@ -55,12 +57,18 @@ export interface Task {
   message?: string;
   error?: string;
 }
+export interface MapPlace extends Place {
+  position?: {x: number; y: number} | null;
+  open?: boolean;
+  closed_reason?: string;
+  routes?: string[];
+}
 export interface PlayerView {
   status: "ok";
   revision: number;
   server_minute: number;
   world_id: string;
-  world_time?: {minute: number; day?: number; time_of_day?: string; label?: string};
+  world_time?: {minute: number; day?: number; time_of_day?: string; minute_of_day?: number; label?: string};
   player: Person;
   location: Place;
   nearby_participants?: Person[];
@@ -74,7 +82,7 @@ export interface PlayerView {
   last_action_outcome?: {status: string; message: string} | null;
   scene_opportunities?: {main?: Opportunity; opening?: {ref: string}[]};
   map?: {
-    nodes?: (Place & {position?: {x: number; y: number} | null; closed_reason?: string})[];
+    nodes?: MapPlace[];
     edges?: {from: string; to: string; minutes: number}[];
   };
   ui?: ObjectData;
