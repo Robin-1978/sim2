@@ -102,7 +102,7 @@ minute_effects:
     - {type: world_property_delta, property: fair_sessions, delta: 1}
     event_type: town.fair_opened
     event_summary: 门前广场开集，药筐和换修具的空位摆出来了。
-    event_data: {location_id: gate_square}
+    event_data: {location_id: gate_square, session_id: world.fair_sessions}
   - id: close_square_fair
     scope: world
     every_minutes: 1
@@ -110,7 +110,7 @@ minute_effects:
     effects: [{type: world_property_set, property: fair_window, value: 0}]
     event_type: town.fair_closed
     event_summary: 广场已经散集，下一集仍在明早。交过手的钱货由各家带回。
-    event_data: {location_id: gate_square}
+    event_data: {location_id: gate_square, session_id: world.fair_sessions, sales: world.fair_today}
   - id: wild_regrowth
     scope: world
     every_minutes: 1440

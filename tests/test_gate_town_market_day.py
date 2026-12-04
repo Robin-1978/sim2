@@ -132,6 +132,12 @@ def test_fair_has_two_real_lots_and_reopens_next_day(town):
     assert props["shed_tools"] == 1
     fair = second["street_scene"]["gathering"]
     assert fair["count"] == 2 and len(fair["receipts"]) == 2
+    events = town.platform.store.repositories.events
+    opened, = events.recent_events_by_types(["town.fair_opened"])
+    sales = events.recent_events_by_types(["town.fair_sale"])
+    assert {row["session_id"] for row in sales} == {opened["session_id"]}
+    assert {row["stall"] for row in sales} == {"herbs", "tools"}
+    assert next(row for row in sales if row["stall"] == "herbs")["paid"] == 50
     assert {s["status"] for s in fair["stalls"]} == {"settled"}
     start(town, "buy_fair_tool")
     assert finish(town)["inventory"]["repair_kit"] == 1

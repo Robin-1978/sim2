@@ -154,6 +154,11 @@ class WorldTickService(PlatformService):
                 event_type = str(effect.get("event_type") or "").strip()
                 if event_type:
                     payload = dict(effect.get("event_data") or {})
+                    if any(isinstance(value, str) and value.startswith("world.") for value in payload.values()):
+                        committed = self.store.repositories.metadata.world_properties()
+                        payload = {key: committed.get(value.removeprefix("world."), value)
+                                   if isinstance(value, str) and value.startswith("world.") else value
+                                   for key, value in payload.items()}
                     if effect.get("event_summary"):
                         payload["summary"] = str(effect["event_summary"])
                     if len(changes) == 1 and changes[0].get("type") == "world_property_delta":

@@ -246,21 +246,23 @@ ROLE_RECEIPT_TYPES = {
 WATCH_EVENT_TYPES = frozenset((*ROLE_RECEIPT_TYPES["god"], *ROLE_RECEIPT_TYPES["story"],
                                "director.plan.started", "director.plan.completed", "director.issue.opened",
                                "director.issue.resolved", "director.issue.expired", "director.issue.closed",
-                               "director.issue.merged", "director.issue.intervention"))
+                               "director.issue.merged", "director.issue.intervention", "director.issue.progress"))
 
 
 def _role_receipts(repo: Any, player_id: str) -> list[dict[str, Any]]:
     receipts = []
     for role, event_types in ROLE_RECEIPT_TYPES.items():
         for event in repo.events.player_actor_receipts((role,), event_types, player_id):
-            title = event.get("title") or event.get("name") or event.get("summary")
+            public_only = event.get("audience") and player_id not in event["audience"] and "player" not in event["audience"]
+            title = event.get("public_title") if public_only else event.get("title") or event.get("name") or event.get("summary")
             if title:
                 receipts.append({"id": event["event_id"], "role": role, "minute": event["world_minute"],
                                  "event_type": event["event_type"], "source_id": event.get("source_event_id"),
                                  "place_id": event.get("entity_id") if event.get("entity_type") == "location" else event.get("location_id"),
                                  "agenda_id": event.get("agenda_id"), "previous_chapter_id": event.get("previous_chapter_id"),
                                  "evidence_ids": event.get("evidence_ids") or [],
-                                 "title": str(title)[:160], "summary": str(event.get("summary") or "")[:240]})
+                                 "title": str(title)[:160], "summary": str((event.get("public_summary") if public_only
+                                                                           else event.get("summary")) or "")[:240]})
     return sorted(receipts, key=lambda item: item["id"], reverse=True)
 
 
@@ -355,7 +357,32 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
 def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[dict]:
     from ..agent_view.director_view import public_evidence
 
+    from ..evolution.agenda_evidence import verified_agenda_resolution
+
     chapters = repo.events.player_agenda_chapters(player_id)
+    issues = (repo.metadata.get("director_agenda", {}) or {}).get("issues", {})
+    source_ids = {chapter.get("source_event_id") for chapter in chapters} - {None}
+    unconfirmed = {event["event_id"] for event in repo.events.events_by_ids(sorted(source_ids))
+                   if event["event_type"] == "director.issue.resolved"
+                   and not verified_agenda_resolution(repo, event, issues.get(event.get("agenda_id"), {}))}
+    chapters = [chapter for chapter in chapters if chapter.get("source_event_id") not in unconfirmed]
+    visible_chapters = {chapter["event_id"] for chapter in chapters}
+    for chapter in chapters:
+        if chapter.get("previous_chapter_id") not in visible_chapters:
+            chapter["previous_chapter_id"] = None
+        audience = chapter.get("audience") or []
+        if audience and player_id not in audience and "player" not in audience:
+            chapter.update(title=chapter.get("public_title"), summary=chapter.get("public_summary"))
+    narrated = {chapter.get("source_event_id") for chapter in chapters}
+    notices = repo.events.recent_events_by_types(["director.issue.progress", "director.issue.resolved"], public_only=True, limit=20)
+    for notice in notices:
+        if notice["event_id"] in narrated or (notice["event_type"] == "director.issue.resolved"
+                and not verified_agenda_resolution(repo, notice, issues.get(notice.get("agenda_id"), {}))):
+            continue
+        chapters.append({**notice, "title": notice.get("question"), "agenda_status": notice.get("status"),
+                         "evidence_ids": notice.get("source_event_ids") or [],
+                         "summary": notice.get("result") or " ".join(row["fact"] for row in notice.get("progress", []))})
+    chapters.sort(key=lambda item: item["event_id"], reverse=True)
     ids = sorted({receipt for chapter in chapters for receipt in chapter.get("evidence_ids", [])})
     receipts = {event["event_id"]: event for event in repo.events.events_by_ids(ids) if public_evidence(event)}
     fields = ("event_id", "world_minute", "title", "summary", "question", "agenda_id", "agenda_status", "previous_chapter_id")
@@ -368,25 +395,37 @@ def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[
 
 def _public_agenda(repo: Any, locations: dict) -> list[dict]:
     from ..agent_view.director_view import public_evidence
+    from ..evolution.agenda_evidence import verified_agenda_resolution
 
     state = repo.metadata.get("director_agenda", {}) or {}
     issues = [x for x in (state.get("issues") or {}).values() if not x.get("legacy") and x.get("event_id")]
-    issues.sort(key=lambda x: (x["event_id"], x["priority"]), reverse=True)
+    issues.sort(key=lambda x: (x["status"] not in {"expired", "closed", "merged"}, x["event_id"], x["priority"]), reverse=True)
     rows = []
+    settled = {event["event_id"]: event for event in repo.events.events_by_ids(
+        [issue["event_id"] for issue in issues[:12] if issue["status"] == "resolved"])}
     for issue in issues[:12]:
-        evidence = issue.get("receipt_ids") or issue["evidence_ids"]
+        status = issue["status"]
+        if status == "resolved" and not verified_agenda_resolution(repo, settled.get(issue["event_id"], {}), issue):
+            status = "archive_unverified"
+        evidence = (issue.get("receipt_ids") if status == "resolved" else None) or issue["evidence_ids"]
         events = repo.events.events_by_ids(evidence)
         if len(events) != len(evidence) or not all(public_evidence(event) for event in events):
             continue
         place_id = issue.get("location_id")
         intervention = issue.get("god_result") or {}
-        rows.append({"id": issue["id"], "objective": issue["question"], "status": issue["status"],
+        progress = issue.get("progress") or {}
+        rows.append({"id": issue["id"], "objective": issue["question"], "status": status,
                      "stage": {"resolved": "已有结果", "expired": "观察期结束", "closed": "已结束关注",
                                "merged": "已并入其他议题", "waiting_god": "待核查",
-                               "waiting_world": "等待当事人的行动"}.get(issue["status"], "观察中"),
-                     "evidence": issue.get("result", ""), "evidence_ids": evidence,
+                               "waiting_world": "等待当事人的行动", "archive_unverified": "旧记录待核实"}.get(status, "观察中"),
+                     "evidence": issue.get("result", "") if status == "resolved" else "", "evidence_ids": evidence,
+                     "expiry_reason": issue.get("expiry_reason"),
+                     "progress": list(progress.values()),
+                     "pending": [stage["label"] for index, stage in enumerate(issue["observations"])
+                                 if not progress.get(str(index), {}).get("complete")],
                      "god_event_id": intervention.get("event_id"),
                      "god_status": intervention.get("status"),
+                     "god_assessment": (intervention.get("assessment") or {}).get("state"),
                      "place_id": place_id if place_id in locations else None,
                      "place": locations.get(place_id, {}).get("name", "")})
     return rows

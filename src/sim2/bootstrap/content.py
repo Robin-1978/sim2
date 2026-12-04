@@ -153,9 +153,13 @@ def _purchase_terms(product: Product, retail: Retail, shop: Shop, location: str)
         {"type": "resource_transfer", "source_item": currency, "resource_id": shop.account, "quantity": "reserved"},
     ]
     if product.receipt:
+        receipt = product.receipt.model_dump()
         effects.append({
-            "type": "public_event", **product.receipt.model_dump(),
+            "type": "public_event", **receipt,
             "summary": product.wording(product.receipt.summary),
+            "data": {**(receipt.get("data") or {}), "buyer_id": "actor.id", "location_id": location,
+                     "resource_id": stock, "account_id": shop.account, "item_id": product.item,
+                     "currency_id": currency, "units": f"reserved.{stock}", "paid": f"reserved.{currency}"},
         })
     return {"result": product.id, "requires": checks, "reserve": reserve, "effects": effects}
 

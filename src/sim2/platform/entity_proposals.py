@@ -114,7 +114,7 @@ class EntityProposalRuntimeMixin:
         entity_id = submission.entity_id
         proposal = submission.proposal
         try:
-            with self.store.transaction():
+            with self.store.transaction(savepoint=True):
                 self.store.repositories.evolution.create_intent(intent_id, actor_id, "propose_entity", submission.data, world_minute)
                 if plan.agent_state is not None:
                     self._admit_resident(plan.agent_state)

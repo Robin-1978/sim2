@@ -9,6 +9,7 @@ from pathlib import Path
 from sim2.bootstrap.service import create_instance
 from sim2.llm.gateway import LLMRouter
 from sim2.platform.runtime import Platform
+from sim2.agents.director_protocol import parse_director_response
 from sim2.simulation.runner import SimulationRunner
 from worlds import world_path
 
@@ -30,8 +31,11 @@ class RecordedDirector:
         public = {key: result[key] for key in ("changes", "wait", "_usage") if key in result}
         try:
             public["calls"] = [{"name": name, "arguments": args} for name, args, _ in parse_tool_batch(result, exchange=1)]
-        except (TypeError, ValueError):
-            public["protocol_error"] = True
+        except (TypeError, ValueError, KeyError):
+            pass
+        _, _, diagnostic = parse_director_response(result, "initial" if tools else "final")
+        if diagnostic:
+            public["protocol_error"] = diagnostic
         print(json.dumps({"system": system, "context": context, "response": public}, ensure_ascii=False),
               file=self.log, flush=True)
         return result

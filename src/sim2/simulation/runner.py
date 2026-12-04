@@ -723,7 +723,14 @@ class SimulationRunner:
         structural = (evolution.get("contracts") or {}).get("god_structural") or {}
         metadata = self.platform.store.repositories.metadata
         decision_policy = (metadata.get("rules", {}) or {}).get("decision_policy") or {}
-        for task in list(self.platform.ready_evolution_tasks()):
+        tasks = self.platform.ready_evolution_tasks()
+        if self.autonomous_agenda and any(task["task_type"] == "agenda_story" for task in tasks):
+            tasks = self._current_story_tasks(tasks)
+        ordered = sorted(tasks, key=lambda task: (
+            -(int(task.get("agenda_priority", 0)) if task["role"] in {"god", "story"} else 0),
+            task["due_minute"], task["task_id"],
+        ))
+        for task in ordered:
             role = task.get("role")
             task_type = str(task.get("task_type", "evolution"))
             if task_type in {"agenda_god", "agenda_story"} and not self.autonomous_agenda:
@@ -732,6 +739,7 @@ class SimulationRunner:
                 from ..platform.director_agenda import DirectorAgenda
 
                 agenda = DirectorAgenda(self.platform)
+                self.platform.plan_structure(metadata.world_minute())
                 pending = agenda.state().get("issues", {})
                 if not any(x["status"] == "waiting_god" and x.get("task_id") == task["task_id"] for x in pending.values()):
                     self.platform.complete_evolution_task(task["task_id"])
@@ -828,6 +836,12 @@ class SimulationRunner:
                 from functools import partial
 
                 commit_intent = partial(agenda.commit_god, task["task_id"])
+                fresh_ids = sorted({event_id for issue in pending.values() if issue.get("task_id") == task["task_id"]
+                                    for row in issue.get("progress", {}).values() for event_id in row["receipt_ids"]})
+                known = {item.get("event_id") for item in source_events}
+                source_events.extend({"event_id": i} for i in fresh_ids[-6:] if i not in known)
+            if task_type == "agenda_story" and task.get("agenda_priority") == 3:
+                engine_kwargs["max_iterations"] = min(2, getattr(provider, "max_agent_iterations", 4))
             if resident_task and (iterations := decision_policy.get("resident_session_iterations")):
                 engine_kwargs["max_iterations"] = iterations
             if role == "god" and task_type == "god_structural" and isinstance(structural.get("max_tool_calls"), int):
@@ -890,6 +904,37 @@ class SimulationRunner:
                 if self.continue_during_cooldown:
                     continue
                 return
+
+    def _current_story_tasks(self, tasks: list[dict]) -> list[dict]:
+        from ..evolution.agenda_evidence import verified_agenda_resolution
+
+        repo = self.platform.store.repositories
+        chapters = [task for task in tasks if task["task_type"] == "agenda_story"]
+        sources = {row["event_id"]: row for row in repo.events.events_by_ids(
+            [task["source_event_id"] for task in chapters if task.get("source_event_id")])}
+        issues = (repo.metadata.get("director_agenda", {}) or {}).get("issues", {})
+        future = {}
+        obsolete = []
+        for task in sorted(chapters, key=lambda item: item.get("source_event_id") or 0, reverse=True):
+            source = sources.get(task.get("source_event_id"), {})
+            issue = issues.get(source.get("agenda_id"))
+            resolved = bool(issue and issue["status"] == "resolved" and issue["event_id"] == source["event_id"]
+                            and verified_agenda_resolution(repo, source, issue))
+            active = issue and issue["status"] in {"observing", "waiting_god", "waiting_world"}
+            progress = active and source.get("event_type") == "director.issue.progress"
+            opening = active and source.get("event_type") == "director.issue.opened"
+            if not (resolved or progress or opening) or source["agenda_id"] in future:
+                obsolete.append(task["task_id"])
+                continue
+            task["agenda_priority"] = 3 if resolved else 2 if progress else 1
+            future[source["agenda_id"]] = task
+        if obsolete:
+            with self.platform.store.transaction():
+                for task_id in obsolete:
+                    repo.evolution.cancel_task(task_id)
+            jobs = set(obsolete)
+            return [task for task in tasks if task["task_id"] not in jobs]
+        return tasks
 
     def _evolution_retry_delay(self, task: dict[str, Any], result: dict[str, Any]) -> int:
         """Retry a failed evolution task without losing its Director window.

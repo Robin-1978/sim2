@@ -69,6 +69,21 @@ class EvolutionRepository:
     def mark_evolution_task_ready(self, task_id: str) -> None:
         self.store.connection.execute("UPDATE evolution_task SET status='ready' WHERE task_id=? AND status='scheduled'", (task_id,))
 
+    def cancel_task(self, task_id: str) -> None:
+        self.store.connection.execute(
+            "UPDATE evolution_task SET status='cancelled' WHERE task_id=? AND status IN ('scheduled','ready')", (task_id,),
+        )
+
+    def cancel_agenda_tasks(self, agenda_id: str, task_type: str) -> None:
+        self.store.connection.execute(
+            """UPDATE evolution_task SET status='cancelled'
+               WHERE task_type=? AND status IN ('scheduled','ready')
+               AND (json_extract(data_json,'$.agenda_id')=? OR EXISTS (
+                   SELECT 1 FROM event_log e WHERE e.event_id=json_extract(evolution_task.data_json,'$.source_event_id')
+                   AND json_extract(e.data_json,'$.agenda_id')=?
+               ))""", (task_type, agenda_id, agenda_id),
+        )
+
     def claim_evolution_task(self, task_id: str, world_minute: int) -> dict[str, Any] | None:
         row = self.store.connection.execute("SELECT task_id,role,actor_id,task_type,due_minute,cadence_minutes,status,data_json FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
         if row is None or row["status"] not in {"scheduled", "ready"} or row["due_minute"] > world_minute:

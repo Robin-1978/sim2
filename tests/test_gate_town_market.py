@@ -586,3 +586,20 @@ def test_bay_broker_works_the_paid_cloth_order_from_her_schedule(town):
     work = store.repositories.events.recent_events_by_types(["behavior.completed"], actor_id="bay_broker_wenlu")
     receipt, = [event for event in work if event.get("result") == "weave_bay_cloth"]
     assert receipt["outcome"]["delta"]["inventory"]["coin"] == {"before": 0, "after": 40}
+
+
+def test_retail_water_receipt_binds_goods_and_real_payment_to_one_execution(town):
+    stage_inn_actor(town, PLAYER, "water_court", rested=True)
+    before = town.player_view(PLAYER)
+    start(town, "buy_water")
+    after = finish(town)
+    repo = town.platform.store.repositories
+    sale, = repo.events.recent_events_by_types(["town.retail_water"], actor_id=PLAYER)
+    assert sale["resource_id"] == "water_stock" and sale["account_id"] == "coop_cash"
+    assert sale["buyer_id"] == PLAYER and sale["location_id"] == "water_court"
+    assert sale["units"] == before["world_properties"]["water_stock"] - after["world_properties"]["water_stock"] == 1
+    assert sale["paid"] == before["inventory"]["coin"] - after["inventory"]["coin"]
+    assert sale["paid"] == after["world_properties"]["coop_cash"] - before["world_properties"]["coop_cash"]
+    completed, changes = repo.events.behavior_outcome_evidence(PLAYER, sale["execution_id"])
+    assert completed["event_type"] == "behavior.completed"
+    assert any(row["resource_id"] == sale["resource_id"] and row["after"] < row["before"] for row in changes)

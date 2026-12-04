@@ -10,7 +10,9 @@ LIVE_RECEIPTS = (
 )
 EVENT_FIELDS = (
     "event_id", "event_type", "world_minute", "actor_id", "location_id", "target_id",
-    "buyer_id", "seller_id", "resource_id", "units", "paid", "amount", "behavior_id",
+    "buyer_id", "seller_id", "resource_id", "account_id", "item_id", "units", "paid", "amount", "behavior_id",
+    "execution_id", "correlation_id", "project_id", "order_id", "session_id", "stall", "repair_cost", "sales",
+    "delta", "before", "after",
     "action_id", "entity_id", "rule_id", "status", "result", "summary", "fact", "reason", "failure_reason",
 )
 SIMPLE_GUARD = re.compile(r"precondition failed: (world\.[a-zA-Z_]\w*)\s*(<=|>=|==|!=|<|>)\s*(-?\d+(?:\.\d+)?)$")
@@ -35,14 +37,16 @@ def project_event(event: dict) -> dict:
     return projected
 
 
-def _declared_receipts(repo: Any, field_types: dict[str, dict], watched: set[str]) -> None:
-    """Expose typed result fields for declared events before their first occurrence."""
+def _declared_receipts(repo: Any, field_types: dict[str, dict], watched: set[str]) -> dict[str, list[str]]:
+    """Expose receipt field types and declared locations before their first occurrence."""
     effects = []
     actions = repo.entities.get_definitions("action_def")
     for action in actions:
         variants = (action.get("variants") or {}).values()
         for spec in [action, *variants]:
             effects.extend(spec.get("effects") or [])
+    world = repo.metadata.world_properties()
+    locations: dict[str, set[str]] = {}
     for effect in effects:
         if not isinstance(effect, dict) or (effect.get("type") or effect.get("op")) != "public_event":
             continue
@@ -50,10 +54,19 @@ def _declared_receipts(repo: Any, field_types: dict[str, dict], watched: set[str
         if not isinstance(name, str) or name not in watched:
             continue
         known = field_types.setdefault(name, {"actor_id": "str"})
-        known.setdefault("actor_id", "str")
-        for field, value in (effect.get("data") or {}).items():
+        for key in ("actor_id", "location_id", "execution_id", "correlation_id"):
+            known.setdefault(key, "str")
+        data = effect.get("data") or {}
+        place = data.get("location_id")
+        if isinstance(place, str) and place.isidentifier():
+            locations.setdefault(name, set()).add(place)
+        for field, value in data.items():
             if field.isidentifier() and type(value) in (str, int, float):
-                known.setdefault(field, type(value).__name__)
+                if isinstance(value, str) and value.startswith("world."):
+                    value = world.get(value.removeprefix("world."), value)
+                kind = "int" if isinstance(value, str) and value.startswith("reserved.") else type(value).__name__
+                known.setdefault(field, kind)
+    return {event: sorted(places)[:6] for event, places in locations.items()}
 
 
 def director_briefing(repo: Any, config: dict, state: dict, minute: int, latest: int, active: set[str]) -> tuple[dict, dict, dict]:
@@ -91,7 +104,7 @@ def director_briefing(repo: Any, config: dict, state: dict, minute: int, latest:
             known_keys.extend(("behavior_id", "action_id"))
         for key in known_keys:
             standard.setdefault(key, "str")
-    _declared_receipts(repo, fields, set(config.get("context_events", [])) | set(fields))
+    declared_locations = _declared_receipts(repo, fields, set(config.get("context_events", [])) | set(fields))
     urgent = set(config.get("replan_on", []))
     sampled = []
     for rank in range(4):
@@ -101,7 +114,7 @@ def director_briefing(repo: Any, config: dict, state: dict, minute: int, latest:
     by_id = {row["event_id"]: row for row in sampled[:36]}
     issues = state.get("issues", {})
     pending = sorted((x for x in issues.values() if x["status"] in active and not x.get("legacy")),
-                     key=lambda x: (x.get("review_at", x["created"]), x["id"]))
+                     key=lambda x: (not bool(x.get("candidates")), x["expires"], x.get("review_at", x["created"]), x["id"]))
     closed = sorted((x for x in issues.values() if x["status"] not in active), key=lambda x: x["created"], reverse=True)
     shown = [*pending[:12], *closed[:4]]
     subject_ids = {value for event in by_id.values() for key, value in project_event(event).items()
@@ -118,6 +131,7 @@ def director_briefing(repo: Any, config: dict, state: dict, minute: int, latest:
         view = {key: issue[key] for key in (
             "id", "version", "question", "status", "subjects", "priority", "receipt_ids", "evidence_ids",
             "observations", "observation_feedback", "outcome_kind", "result", "god_result", "obstacle", "expires",
+            "topic_key", "scope_id", "progress", "expiry_reason",
         ) if key in issue}
         if issue.get("candidates") and issue["status"] in active:
             view["candidates"] = [
@@ -132,7 +146,7 @@ def director_briefing(repo: Any, config: dict, state: dict, minute: int, latest:
                 "world_conditions": {key: val for key, val in repo.metadata.world_properties().items()
                                      if key in config.get("context_properties", [])},
                 "previous_world_conditions": state.get("previous_world_conditions") or {},
-                "entities": entities, "receipt_fields": fields}
+                "entities": entities, "receipt_fields": fields, "declared_receipt_locations": declared_locations}
     if feedback := state.get("validation_error"):
         briefing["previous_review_feedback"] = feedback
     return briefing, by_id, fields

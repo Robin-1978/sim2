@@ -5,6 +5,20 @@ from __future__ import annotations
 from typing import Any
 
 
+def matching_receipts(events: Any, stage: dict, source: dict, *, after: int, limit: int,
+                      through_minute: int | None, public_only: bool) -> list[dict]:
+    match = dict(stage.get("match", {}))
+    for field, source_field in stage.get("match_source", {}).items():
+        value = source.get(source_field)
+        if type(value) not in (str, int, float):
+            return []
+        match[field] = value
+    return events.recent_events_by_types(
+        [stage["event"]], after_event_id=after, actor_id=match.pop("actor_id", None),
+        payload_fields=match, limit=limit, oldest_first=True, through_minute=through_minute, public_only=public_only,
+    )
+
+
 def validate_observation_stage(stage: Any) -> None:
     if (not isinstance(stage, dict) or set(stage) - {"event", "count", "match", "match_source"}
             or not isinstance(stage.get("event"), str) or not stage["event"].strip()
@@ -31,17 +45,9 @@ def observation_receipts(
     cursor = source["event_id"]
     ids = []
     for stage in [observe, *observe.get("then", [])]:
-        match = dict(stage.get("match", {}))
-        for field, source_field in stage.get("match_source", {}).items():
-            value = source.get(source_field)
-            if type(value) not in (str, int, float):
-                return ids, False
-            match[field] = value
         count = stage.get("count", 1)
-        receipts = events.recent_events_by_types(
-            [stage["event"]], after_event_id=cursor, actor_id=match.pop("actor_id", None),
-            payload_fields=match, limit=count, oldest_first=True, through_minute=through_minute, public_only=public_only,
-        )
+        receipts = matching_receipts(events, stage, source, after=cursor, limit=count,
+                                     through_minute=through_minute, public_only=public_only)
         ids.extend(row["event_id"] for row in receipts)
         if len(receipts) < count:
             return ids, False

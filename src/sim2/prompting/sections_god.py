@@ -20,6 +20,13 @@ def _evolution_trigger_lines(context: dict[str, Any]) -> list[str]:
             lines.append(f"  purpose: {trigger.get('purpose')}")
         if trigger.get("required_result") or trigger.get("result"):
             lines.append(f"  required result: {trigger.get('required_result') or trigger.get('result')}")
+        if trigger.get("subjects"):
+            lines.append(f"  agenda subjects: {plain(trigger['subjects'])}")
+        if trigger.get("observations"):
+            for index, watch in enumerate(trigger["observations"]):
+                recorded = trigger.get("progress", {}).get(str(index), {})
+                lines.append(f"  observation {index}: {watch['label']} [{watch['event']}] "
+                             f"{plain(watch.get('match'))}; receipts {plain(recorded.get('receipt_ids', []))}")
         if trigger.get("required_definition_type"):
             lines.append(f"  required definition type: {trigger.get('required_definition_type')}")
         if trigger.get("assign_to"):

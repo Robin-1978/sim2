@@ -100,6 +100,12 @@ class StoryRuntimeMixin:
             submission = self._open_submission(actor_id, proposal, source_event_ids)
             if source_event_ids and submission.source_event is None:
                 return self._reject(submission, "source_event", "The selected source event does not exist.", True)
+            source = submission.source_event or {}
+            if source.get("event_type") == "director.issue.resolved":
+                from ..evolution.agenda_evidence import verified_agenda_resolution
+
+                if not verified_agenda_resolution(self.store.repositories, source):
+                    return {"status": "wait", "reason": "This archive has no typed confirmation of the outcome."}
             for gate in (
                 self._choose_beat,
                 self._check_beat_state,
@@ -277,7 +283,7 @@ class StoryRuntimeMixin:
         # narrative thread until the fact itself changes; the source event
         # remains in the audit log for causal analysis.
         candidate_signature = _signature(beat.get("fact") or beat.get("summary"))
-        if len(candidate_signature) >= 16 and any(
+        if not source_event.get("agenda_id") and len(candidate_signature) >= 16 and any(
             _signature(item.get("fact") or item.get("summary")) == candidate_signature
             for item in prior_emergent
             if isinstance(item, dict)
@@ -298,7 +304,7 @@ class StoryRuntimeMixin:
             from ..agent_view.director_view import project_event, public_evidence
 
             receipts = self.store.repositories.events.events_by_ids(source_event.get("source_event_ids") or [])
-            source_text += " ".join(
+            source_text = " ".join(
                 str(value) for event in receipts if public_evidence(event)
                 for key, value in project_event(event).items() if not key.endswith("_id") and key != "world_minute"
             )
@@ -493,7 +499,7 @@ class StoryRuntimeMixin:
 
     def _check_duplicate_continuation(self, submission: _Submission) -> dict[str, Any] | None:
         source_event, beat = submission.source_event, submission.beat
-        if not (submission.emergent and source_event):
+        if not (submission.emergent and source_event) or source_event.get("agenda_id"):
             return None
         candidate_followup_values = tuple(sorted(str(item) for item in (beat.get("unlock_behavior_ids") or [])))
         candidate_followups = candidate_followup_values or _NO_FOLLOWUP
@@ -559,6 +565,14 @@ class StoryRuntimeMixin:
                           "agenda_status": source_event["status"], "location_id": source_event.get("location_id"),
                           "evidence_ids": source_event.get("source_event_ids") or [],
                           "question": source_event.get("question")}
+                from ..agent_view.director_view import public_evidence
+
+                receipts = self.store.repositories.events.events_by_ids(thread["evidence_ids"])
+                facts = list(dict.fromkeys(str(item.get("summary") or item.get("fact") or item.get("result") or item["event_type"])
+                                           for item in receipts))
+                if receipts and len(receipts) == len(set(thread["evidence_ids"])) and all(map(public_evidence, receipts)):
+                    thread["public_title"] = thread["question"]
+                    thread["public_summary"] = " ".join(fact for fact in facts if fact)[:400]
                 state[beat_id].update(thread)
             self.store.repositories.metadata.set("story_state", state)
             for audience_id in audience:

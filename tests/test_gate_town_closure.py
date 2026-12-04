@@ -97,6 +97,8 @@ def test_gate_fund_pays_materials_and_labour(town):
     assert a["workshop_tools"] == b["workshop_tools"] - 1
     assert a["workshop_cash"] == b["workshop_cash"] + 145
     assert after["inventory"]["coin"] == before["inventory"]["coin"] + 100
+    receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.gate_maintained"])
+    assert (receipt["project_id"], receipt["account_id"], receipt["paid"]) == ("freight_gate", "toll_cash", 245)
 
 
 def test_road_freight_settles_dispatch_fee_without_a_gate_charge(town):

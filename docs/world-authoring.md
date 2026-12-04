@@ -1669,11 +1669,31 @@ briefing and `replan_on` can select urgent receipts. Multiple issues can
 observe different results concurrently. The world keeps advancing their
 receipts even when a Director provider is unavailable.
 
-An issue can ask God to examine one obstacle. God uses the ordinary proposal
-and scheduling rules. A registration supplies a new option. An issue that
-asks whether residents will use it waits for matching execution evidence.
-Story chapters retain their issue and previous chapter, and a player's or
-resident's response to a chapter has its own receipt.
+`topic_key` and `scope_id` identify a continuing question about the same
+entity. Revise an active issue in place. A successor to a closed scoped issue
+needs its `parent_id` and evidence recorded after that closure. A revised
+observation can request `recheck: true` to find a receipt after the original
+opening even when the initial selector looked for a different event.
+
+Give each part of a multi-stage goal a separate observation with
+`required: true`. Use `phase: progress` for an intermediate receipt such as
+funding, a meeting or the first delivery. The Platform counts these receipts
+and their quantities across the full observation window. A result candidate
+must still confirm the full question. Progress, an unreviewed candidate and
+expiry without matching evidence remain distinguishable on the agenda.
+
+God can verify an executable path for a specific resident, cite an observed
+result or record a blocked dependency. A blocked review can name the
+zero-based observation that wakes it on fresh evidence. God proposals follow
+the ordinary validation and execution rules. Registration makes a new option
+available and actual adoption needs its own execution evidence.
+
+Story schedules confirmed resolutions before intermediate milestones and
+openings. If several chapters are still queued for an issue, the latest
+substantive chapter carries its current evidence. The journal can show the
+verified public summary to everyone. The chapter audience controls private
+prose and follow-up choices. A player's or resident's response to a chapter
+has its own receipt.
 
 Existing worlds can retain the authored Director policy. Enabling an agenda
 preserves an in-progress authored season plan and its associated tasks while

@@ -436,7 +436,7 @@ class WorldStore:
         )
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
+    def transaction(self, *, savepoint: bool = False) -> Iterator[sqlite3.Connection]:
         with self._write_lock:
             # Keep one revision for one logical commit.  A nested caller is
             # already inside the same commit and must not advance the world a
@@ -444,7 +444,17 @@ class WorldStore:
             # written so every event in the transaction carries the revision
             # that will become visible after commit.
             if self.connection.in_transaction:
-                yield self.connection
+                if not savepoint:
+                    yield self.connection
+                    return
+                self.connection.execute("SAVEPOINT world_operation")
+                try:
+                    yield self.connection
+                except BaseException:
+                    self.connection.execute("ROLLBACK TO world_operation")
+                    raise
+                finally:
+                    self.connection.execute("RELEASE world_operation")
                 return
             try:
                 self.connection.execute("BEGIN IMMEDIATE")

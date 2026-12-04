@@ -216,7 +216,7 @@ class DefinitionRuntimeMixin:
             return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {"status": "rejected", "message": "Definition proposal failed validation.", "failed_check": "definition_schema", "errors": plan.errors, "retryable": True})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         try:
-            with self.store.transaction():
+            with self.store.transaction(savepoint=True):
                 constraints = (contract or {}).get("behavior_constraints")
                 if constraints and self._duplicate_constrained_behavior(plan.definition):
                     return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {
@@ -243,8 +243,6 @@ class DefinitionRuntimeMixin:
             # crashing the proposal session.
             if "not executable" not in str(exc):
                 raise
-            if self.store.connection.in_transaction:
-                self.store.connection.rollback()
             return self._context.services["intent"].reject_intent(
                 intent_id,
                 actor_id,

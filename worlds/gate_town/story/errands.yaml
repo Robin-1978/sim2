@@ -508,7 +508,7 @@ cast_errands:
           - {delta: 2, resource_id: clinic_herbs, type: world_resource_delta}
           - {delta: 50, resource_id: coop_cash, type: world_resource_delta}
           - {property: fair_herbs_last, type: world_property_set, value: clock.minute}
-          - data: {account: clinic_cash, location_id: gate_square, principal_id: medic_qinyi, stall: herbs, units: 2}
+          - data: {account: clinic_cash, account_id: clinic_cash, location_id: gate_square, principal_id: medic_qinyi, stall: herbs, units: 2, paid: 'reserved.clinic_cash', session_id: world.fair_sessions}
             event: town.fair_sale
             summary: 许芥把药仓的两份草药交给诊所，五十分记入合作社。
             type: public_event
@@ -537,7 +537,7 @@ cast_errands:
           - {delta: 2, resource_id: workshop_ore, type: world_resource_delta}
           - {delta: 1, resource_id: shed_tools, type: world_resource_delta}
           - {property: fair_tools_last, type: world_property_set, value: clock.minute}
-          - data: {account: workshop_tools, location_id: gate_square, principal_id: workshop_master, stall: tools, units: 2}
+          - data: {account: workshop_tools, account_id: workshop_tools, location_id: gate_square, principal_id: workshop_master, stall: tools, units: 2, session_id: world.fair_sessions}
             event: town.fair_sale
             summary: 唐真的修具送进北棚工具柜，两袋矿归旧站下一炉。
             type: public_event

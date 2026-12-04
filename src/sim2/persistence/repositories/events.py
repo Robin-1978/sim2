@@ -79,7 +79,9 @@ class EventsRepository:
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
             f"WHERE actor_id IN ({','.join('?' for _ in actors)}) "
             f"AND event_type IN ({','.join('?' for _ in event_types)}) "
-            f"AND (({UNRESTRICTED_AUDIENCE} AND COALESCE(json_extract(data_json,'$.visibility'),'public')='public') "
+            f"AND ((({UNRESTRICTED_AUDIENCE} OR (event_type='story.beat.activated' "
+            "AND json_extract(data_json,'$.agenda_id') IS NOT NULL AND json_extract(data_json,'$.public_summary')!='')) "
+            "AND COALESCE(json_extract(data_json,'$.visibility'),'public')='public') "
             "OR EXISTS (SELECT 1 FROM json_each(data_json,'$.audience') WHERE value=?)) "
             "ORDER BY event_id DESC LIMIT 3", (*actors, *event_types, player_id),
         )
@@ -421,7 +423,8 @@ class EventsRepository:
             """SELECT event_id,world_minute,data_json FROM event_log
                WHERE event_type='story.beat.activated' AND json_extract(data_json,'$.agenda_id') IS NOT NULL
                AND ((COALESCE(json_extract(data_json,'$.visibility'),'public')='public'
-                     AND COALESCE(json_array_length(data_json,'$.audience'),0)=0)
+                     AND (COALESCE(json_array_length(data_json,'$.audience'),0)=0
+                          OR json_extract(data_json,'$.public_summary')!=''))
                     OR EXISTS (SELECT 1 FROM json_each(data_json,'$.audience') WHERE value IN (?,'player')))
                ORDER BY event_id DESC LIMIT ?""",
             (player_id, limit),

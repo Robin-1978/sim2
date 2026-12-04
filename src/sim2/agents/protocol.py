@@ -39,6 +39,7 @@ class ProviderProtocol:
         context: str,
         messages: list[dict[str, Any]] | None = None,
         allowed_tools: list[str] | set[str] | None = None,
+        task_type: str = "",
     ) -> dict[str, Any]:
         method = self.provider.complete_json
         kwargs: dict[str, Any] = {"system": system, "context": context}
@@ -51,7 +52,7 @@ class ProviderProtocol:
             # tool execution and to avoid a registry/protocol import cycle.
             from ..agent_view.tool_registry import tool_schemas_for_role
 
-            kwargs["tools"] = tool_schemas_for_role(role, allowed_tools)
+            kwargs["tools"] = tool_schemas_for_role(role, allowed_tools, agenda_review=task_type == "agenda_god")
         if "role" in parameters:
             kwargs["role"] = role
         if "messages" in parameters:

@@ -607,6 +607,24 @@ class ActivityRuntimeMixin:
                 {"capability": capability, "source": action_id, "xp_rule": definition.get("xp_rule"), "requires_agent_review": True},
             )
 
+    @staticmethod
+    def _retail_receipt(action: dict, effects: list[dict], reservations: list[dict]) -> dict:
+        """Recover the purchase fields for already compiled retail variants."""
+        if action.get("verb") != "trade" or len(effects) != 3:
+            return {}
+        delivery, payment, receipt = effects
+        if (delivery.get("type") != "inventory_add" or payment.get("type") != "resource_transfer"
+                or payment.get("quantity") != "reserved" or receipt.get("type") != "public_event"
+                or len(reservations) != 2):
+            return {}
+        cash = next((row for row in reservations if row["scope"] == "agent"
+                     and row["key"] == payment.get("source_item")), None)
+        stock = next((row for row in reservations if row["scope"] == "world"), None)
+        if not cash or not stock or delivery.get("quantity") not in (stock["amount"], f'reserved.{stock["key"]}'):
+            return {}
+        return {"resource_id": stock["key"], "account_id": payment["resource_id"], "item_id": delivery["item"],
+                "currency_id": cash["key"], "paid": cash["amount"], "units": stock["amount"]}
+
     def _apply_success_effects(
         self,
         agent: dict[str, Any],
@@ -709,6 +727,14 @@ class ActivityRuntimeMixin:
                     "action_id": action.get("id"),
                     "parameters": parameters,
                 }
+                state = agent.get("initial_state") or {}
+                if "paid" not in payload and (retail := self._retail_receipt(action, effects, reservations or [])):
+                    payload.update(buyer_id=agent["id"], **retail)
+                if execution_id := state.get("active_bt_instance"):
+                    payload["execution_id"] = execution_id
+                    payload["correlation_id"] = execution_id
+                if state.get("location_id"):
+                    payload.setdefault("location_id", state["location_id"])
                 if errors:
                     return errors
                 summary = str(effect.get("summary") or "").strip()

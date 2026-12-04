@@ -535,7 +535,7 @@ freight:
           - type: public_event
             event: town.gate_maintained
             summary: 旧站交付一件修具，北棚完成三格维修。专项实付料款一百四十五分和工钱一百分。
-            data: {location_id: north_shed, paid: 245, material_cost: 145, wage: 100}
+            data: {location_id: north_shed, paid: 'reserved.toll_cash', material_cost: 145, wage: 100, account_id: toll_cash, project_id: freight_gate}
           interrupt_if: world.gate_status == 0 or world.gate_status > 9
       restore_gate:
         label: 修复北棚通往石湾的货门
@@ -558,7 +558,7 @@ freight:
           - type: public_event
             event: town.construction
             summary: 修复北棚通往石湾的货门已经验收。
-            data: {project: restore_gate, location_id: north_shed}
+            data: {project: restore_gate, location_id: north_shed, project_id: freight_gate}
           interrupt_if: (world.gate_status != 0)
       return_bay_tools:
         label: 把芦岸无法接收的修具送回去

@@ -7,6 +7,14 @@ from typing import Any
 from .formatting import line, plain
 
 
+AGENDA_CLOSURE_POLICY = (
+    "Write the final chapter for one confirmed world issue. Submit propose_story_beat with a new title "
+    "in beat and one or two sentences in summary. The recorded outcome itself completes the chapter. "
+    "Use the language of the receipts. Describe only the place and what the supplied receipts verify. "
+    "Omit the optional audience, fact, goal hint and unlock choices."
+)
+
+
 def recent_history_lines(context: dict[str, Any]) -> list[str]:
     """Recent validated history for the world-level roles."""
 
@@ -103,8 +111,11 @@ def story_lines(context: dict[str, Any]) -> list[str]:
         if source.get("closed_thread"):
             lines.append(f"  completed chapter and actual choice: {plain(source['closed_thread'])}")
         if agenda := source.get("agenda"):
-            lines.append(f"  agenda and verified evidence: {plain(agenda)}")
-            lines.append("  Continue the previous chapter if present. Distinguish the open question, a verified answer, and an expired observation.")
+            if source.get("event_type") == "director.issue.resolved":
+                lines.append(f"  confirmed resolution receipts: {plain(agenda['evidence'])}")
+            else:
+                lines.append(f"  agenda and verified evidence: {plain(agenda)}")
+                lines.append("  Continue the previous chapter if present. Distinguish the open question, a verified answer, and an expired observation.")
         lines.append("  Narrative must not add an unrecorded move, delivery, public reading, or gathering.")
     else:
         lines.append("  no validated source event; return wait")
@@ -115,6 +126,10 @@ def story_lines(context: dict[str, Any]) -> list[str]:
                      "quote quantities only from the validated source above. Today's balances and stock belong to the current scene:")
         for item in current:
             lines.append(f"  - {line(item['label'])} = {line(str(item['value']))}")
+    if source.get("event_type") == "director.issue.resolved":
+        lines.append("  Submit the closing chapter for the confirmed receipts above.")
+        lines.append("</story_state>")
+        return lines
     lines.append("  Choose one configured beat whose evidence is present. If none is listed, propose an emergent beat using only the latest validated event's fact, actor, location, and result; do not add numbers, measurements, causes, or details from an unrelated memory. The beat must carry a concrete next goal or decision and name an exact executable follow-up from the audience when one is shown; do not merely repeat the event summary. Research always uses the existing generic research behavior with a selected source parameter.")
     candidates = context.get("audience_candidates") or []
     lines.append("  <audience_candidates>")

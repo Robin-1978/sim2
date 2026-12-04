@@ -33,7 +33,8 @@ def _render_sections(context: dict[str, Any], task: str) -> str:
     lines = protocol_lines(context)
     lines.extend(world_state_lines(context))
     lines.extend(interaction_lines(context))
-    if role in {"story", "god"}:
+    source = context.get("validated_source") or {}
+    if role == "god" or (role == "story" and source.get("event_type") != "director.issue.resolved"):
         lines.extend(recent_history_lines(context))
         lines.extend(open_question_lines(context))
     lines.extend(world_rule_lines(context))

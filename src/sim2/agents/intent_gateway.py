@@ -187,7 +187,12 @@ class AgentIntentGateway:
             if errors:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True, "message": "; ".join(errors)}
         if intent_type == "wait":
-            return {"status": "wait", "reason": str(data.get("reason") or data.get("message") or "No suitable behavior now.")}
+            result = {"status": "wait", "reason": str(data.get("reason") or data.get("message") or "No suitable behavior now.")}
+            if task_type == "agenda_god" and isinstance(data.get("assessment"), dict):
+                result["assessment"] = data["assessment"]
+                if executor is not None and executor.commit_intent is not None:
+                    return executor.commit_intent(lambda: result)
+            return result
         if intent_type == "submit_world_template":
             if executor is None:
                 return {"status": "rejected", "failed_check": "not_exact_validated_template", "retryable": True,

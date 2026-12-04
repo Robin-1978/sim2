@@ -12,6 +12,15 @@ const behaviorStatus: Record<string, string> = {
   "behavior.started": "开始", "behavior.completed": "完成", "behavior.failed": "未能完成", "behavior.interrupted": "中断",
 };
 
+const godAssessmentLabels: Record<string, string> = {
+  existing_path: "已有可行行动", blocked: "等待条件满足", already_done: "已找到结果回执",
+  unclassified: "核查仍待确认", intervened: "已补充世界内容",
+};
+const expiryLabels: Record<string, string> = {
+  partial_progress: "部分环节有结果", pending_review: "回执仍待复核",
+  no_verified_result: "观察期内没有匹配回执", no_observation: "未设置可核对的结果",
+};
+
 export function WorldWatch({view, showPlace, open}: {
   view: PlayerView; showPlace: (id: string) => void; open: (action: Action) => void;
 }) {
@@ -56,9 +65,20 @@ export function WorldWatch({view, showPlace, open}: {
       {directions.map(item => <article className="watch-direction" key={text(item.id || item.objective)}>
         <small>Director · {text(item.stage) || "当前议题"}</small><h3>{text(item.objective)}</h3>
         {item.origin && <p>缘起 · {text(item.origin)}</p>}
+        {list(item.progress).map(obj).map((step, index) => <p key={index}>
+          {text(step.label)} · {text(step.count)} 笔
+          {obj(step.totals).units ? ` · 合计 ${text(obj(step.totals).units)}` : ""}
+          {obj(step.totals).paid ? ` · 实付 ${text(obj(step.totals).paid)}` : ""}
+          {step.fact && <><br/>{text(step.fact)}</>}
+        </p>)}
+        {list(item.progress).length > 0 && item.status !== "resolved" && list(item.pending).length > 0 &&
+          <p>待核实 · {list(item.pending).map(text).join("、")}</p>}
         {item.status !== "active" && item.evidence && <p>{text(item.evidence)}</p>}
         {item.status !== "completed" && item.choice && <p>{text(item.choice)}</p>}
-        {item.god_status === "wait" && <small>God · 已核查，等待</small>}
+        {item.expiry_reason && expiryLabels[text(item.expiry_reason)] && <p>{expiryLabels[text(item.expiry_reason)]}</p>}
+        {item.god_assessment && godAssessmentLabels[text(item.god_assessment)] &&
+          <small>God · {godAssessmentLabels[text(item.god_assessment)]}</small>}
+        {item.god_status === "wait" && !item.god_assessment && <small>God · 等待后续证据</small>}
         {item.god_event_id && receiptTitle(item.god_event_id) &&
           <a href={`#world-event-${text(item.god_event_id)}`}>God · {receiptTitle(item.god_event_id)}</a>}
         {item.place_id && <button className="watch-map" onClick={() => showPlace(text(item.place_id))}>

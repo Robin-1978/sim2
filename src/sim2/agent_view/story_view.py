@@ -62,25 +62,37 @@ class StoryViewMixin:
         story_state = self.store.repositories.metadata.get("story_state", {}) or {}
         recent_events = self.events_repo.recent_events(limit=80)
         source_event = self._story_source_event(recent_events, source_event_id, story_root)
-        story_memory_query = self._story_memory_query(source_event, story_state)
-        story_memories = [self._humanize_record(item) for item in role_memory_query(self.store, "story", story_memory_query, limit=6)]
-        validated_source: dict[str, Any] = {}
-        if source_event:
-            validated_source = self._validated_story_source(source_event)
-            # The view reports the source event's actor as ``self.id``; with no source event it keeps the requested id.
-            actor_id = source_event.get("actor_id")
-        audience_events = recent_events
-        if source_event_id and source_event:
-            others = [item for item in recent_events if item["event_id"] != source_event_id]
-            audience_events = [source_event, *others]
-        audience_candidates = self._story_audience_candidates(audience_events)
-        observed_events = {str(item.get("event_type", "")) for item in recent_events}
-        fact_rows = self.store.connection.execute("SELECT fact_key,data_json FROM knowledge_fact ORDER BY id DESC").fetchall()
-        observed_facts = {str(row["fact_key"]) for row in fact_rows}
-        choices = self._story_beat_choices(story_root, story_state, source_event, observed_events, observed_facts, minute)
-        prompt_protocol, platform_rules = self._prompt_sections(role)
-        known_facts = self._story_known_facts(fact_rows)
         source_type = str((source_event or {}).get("event_type") or "")
+        agenda = source_type.startswith("director.issue.") and bool((source_event or {}).get("agenda_id"))
+        closing = source_type == "director.issue.resolved"
+        validated_source = self._validated_story_source(source_event) if source_event else {}
+        if source_event:
+            actor_id = source_event.get("actor_id")
+        if closing:
+            from .director_view import public_evidence
+
+            recent_events = [row for row in self.events_repo.events_by_ids(source_event.get("source_event_ids") or [])
+                             if public_evidence(row)]
+            validated_source.pop("summary", None)
+        story_memory_query = "" if closing else self._story_memory_query(source_event, story_state)
+        story_memories = [] if closing else [
+            self._humanize_record(item) for item in role_memory_query(self.store, "story", story_memory_query, limit=6)]
+        audience_events = recent_events
+        if source_event_id and source_event and not closing:
+            audience_events = [source_event, *(row for row in recent_events if row["event_id"] != source_event_id)]
+        audience_candidates = [] if closing else self._story_audience_candidates(audience_events)
+        fact_rows = [] if closing else self.store.connection.execute(
+            "SELECT fact_key,data_json FROM knowledge_fact ORDER BY id DESC").fetchall()
+        choices = []
+        if not agenda:
+            observed_events = {str(item.get("event_type", "")) for item in recent_events}
+            observed_facts = {str(row["fact_key"]) for row in fact_rows}
+            choices = self._story_beat_choices(story_root, story_state, source_event, observed_events, observed_facts, minute)
+        prompt_protocol, platform_rules = self._prompt_sections(role)
+        if closing:
+            prompt_protocol = ["Use the confirmed receipts to write the issue's closing chapter."]
+            platform_rules = ["The supplied receipts define every quantity and completed action stated in the chapter."]
+        known_facts = self._story_known_facts(fact_rows)
         source_contexts = story_root.get("source_context")
         source_context = source_contexts.get(source_type) if isinstance(source_contexts, dict) else None
         source_context = source_context if isinstance(source_context, dict) else {}
@@ -99,14 +111,14 @@ class StoryViewMixin:
             "nearby_entities": [], "known_facts": [{"fact": fact, "source_type": "world_knowledge", "confidence": 1.0} for fact in known_facts],
             "audience_candidates": audience_candidates,
             "recent_actions": recent_events[:8], "recent_story_events": [item for item in recent_events if str(item.get("event_type", "")).startswith("story.")][:8],
-            "recent_history": self._recent_history_view(16, event_types=context_events),
-            "story_world_state": self._story_world_state(
+            "recent_history": [] if closing else self._recent_history_view(16, event_types=context_events),
+            "story_world_state": [] if closing else self._story_world_state(
                 source_context.get("properties", story_root.get("context_properties")), world,
             ),
-            "active_story_threads": self._active_story_threads(),
-            "season_plan": self.store.repositories.metadata.get("season_plan", {}) or {},
-            "knowledge_gaps": self._knowledge_gap_view(status="active", limit=8),
-            "research_sources": self._research_source_view(limit=12),
+            "active_story_threads": [] if closing else self._active_story_threads(),
+            "season_plan": {} if closing else self.store.repositories.metadata.get("season_plan", {}) or {},
+            "knowledge_gaps": [] if closing else self._knowledge_gap_view(status="active", limit=8),
+            "research_sources": [] if closing else self._research_source_view(limit=12),
             "memories": story_memories,
             "long_term_memories": story_memories,
             "short_term_memories": [],
@@ -114,7 +126,7 @@ class StoryViewMixin:
             "recent_world_changes": [], "recent_agent_outcomes": [], "direct_relationships": [],
             "active_task": {"bt": None, "action": None, "remaining_minutes": 0},
             "executable_behaviors": [], "story_beats": choices[:12],
-            "world_progress_candidates": self._world_progress_candidates(),
+            "world_progress_candidates": [] if closing else self._world_progress_candidates(),
             "active_world_rules": self.rule_compiler.model_view(
                 self._world_rule_labels(),
                 context={"recent_event_types": self._recent_event_types()},

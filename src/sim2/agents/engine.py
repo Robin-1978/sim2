@@ -169,12 +169,20 @@ class AgentEngine:
             agenda_id = events[0].get("agenda_id") if events else None
             issue = (self.platform.store.repositories.metadata.get("director_agenda", {}) or {}).get("issues", {}).get(agenda_id, {})
             if issue:
+                from ..agent_view.tool_registry import tools_for_role
+
+                wait, = tools_for_role("god", {"wait"}, agenda_review=True)
+                context["tools"] = [wait if item["name"] == "wait" else item for item in context["tools"]]
                 trigger_contract = context["evolution_trigger"] = {
                     "id": task_type, "purpose": issue["question"], "condition": issue["obstacle"],
                     "result": "Check existing work, nearby places, access, material and actual funding. "
-                              "Wait with a reason if a usable path exists or conditions are missing. "
-                              "Otherwise propose one smallest executable change. A location needs a traversable connection "
+                              "Use wait with assessment: existing_path names actor_id and an executable behavior_id; "
+                              "blocked names the missing condition and, if applicable, its zero-based wake_observation; "
+                              "already_done cites the exact pending result receipt_id. A known definition alone is insufficient. "
+                              "Propose one executable change for a real gap. A location needs a traversable connection "
                               "and a real use; for paid work bind an existing funded Action to the assignee's behavior.",
+                    "observations": issue["observations"], "progress": issue.get("progress", {}),
+                    "subjects": issue["subjects"],
                     "tools": ["query_world_index", "query_history", "inspect_definition", "propose_definition",
                               "propose_entity", "propose_world_change", "wait"],
                     "require_resident_assignee": True, "max_read_tool_calls": 2, "max_proposals": 1,
@@ -182,6 +190,8 @@ class AgentEngine:
                 context["season_plan"] = {}
         if role == "story" and source_event_id is not None:
             event_ids = [source_event_id]
+            if task_type == "agenda_story" and (context.get("validated_source") or {}).get("event_type") == "director.issue.resolved":
+                trigger_contract = {"tools": ["propose_story_beat"], "max_read_tool_calls": 0}
         if interaction:
             context["interaction"] = dict(interaction)
         interaction_allowlist, session_tools = self._select_session_tools(context, role, task_type, trigger_contract)
@@ -365,6 +375,10 @@ class AgentEngine:
         )
         initial_context = copy.deepcopy(context)
         system_policy = role_policy(self.platform, role)
+        if task_type == "agenda_story" and (context.get("validated_source") or {}).get("event_type") == "director.issue.resolved":
+            from ..prompting.sections_story import AGENDA_CLOSURE_POLICY
+
+            system_policy = AGENDA_CLOSURE_POLICY
         contract = compiled.trigger_contract or {}
         configured_reads = contract.get("max_read_tool_calls")
         read_budget = min(self.max_read_tool_calls, configured_reads) if type(configured_reads) is int else self.max_read_tool_calls
@@ -474,7 +488,9 @@ class AgentEngine:
         request_context = {**session.context, "tools": tools}
         task = session.task
         if final_request:
-            task += "\n  Final available request. Submit the result from the evidence at hand or wait."
+            task += "\n  Final available request. Submit the result from the evidence at hand."
+            if "wait" in call_tools:
+                task += " Use wait if no supported result is available."
         if any(TOOL_DEFINITIONS[name]["kind"] == "read" for name in call_tools):
             task += f"\n  Read limit for this session: {session.read_budget}. Each read in a batch counts."
         stages = self.structural.stages(session)
@@ -490,6 +506,7 @@ class AgentEngine:
             context=prompt,
             messages=messages,
             allowed_tools=call_tools,
+            task_type=session.task_type,
         )
         budget = self.protocol.budget(request)
         # Keep the latest reply and its results intact. A smaller snapshot
@@ -508,7 +525,8 @@ class AgentEngine:
                 request["messages"] = self._messages_for_prompt(messages, prompt)
             else:
                 request = self.protocol.prepare(
-                    role=session.role, system=session.system_policy, context=prompt, messages=messages, allowed_tools=call_tools,
+                    role=session.role, system=session.system_policy, context=prompt, messages=messages,
+                    allowed_tools=call_tools, task_type=session.task_type,
                 )
             budget = self.protocol.budget(request)
         metrics.update(budget)

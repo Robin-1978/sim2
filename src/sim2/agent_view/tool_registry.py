@@ -519,7 +519,18 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         "kind": "intent",
         "parameters": {
             "type": "object",
-            "properties": {"reason": {"type": "string", "maxLength": 240}},
+            "properties": {
+                "reason": {"type": "string", "maxLength": 240},
+                "assessment": {
+                    "type": "object", "required": ["state"], "additionalProperties": False,
+                    "properties": {
+                        "state": {"enum": ["existing_path", "blocked", "already_done"]},
+                        "actor_id": {"type": "string"}, "behavior_id": {"type": "string"},
+                        "receipt_id": {"type": "integer"}, "wake_observation": {"type": "integer", "minimum": 0},
+                        "condition": {"type": "string", "maxLength": 240},
+                    },
+                },
+            },
             "required": [],
             "additionalProperties": False,
         },
@@ -538,7 +549,8 @@ ROLE_TOOLS: dict[str, list[str]] = {
 }
 
 
-def tools_for_role(role: str, allowed_names: list[str] | set[str] | None = None) -> list[dict[str, Any]]:
+def tools_for_role(role: str, allowed_names: list[str] | set[str] | None = None, *,
+                   agenda_review: bool = False) -> list[dict[str, Any]]:
     """Return compact, human-readable descriptions used in AgentView.
 
     A bounded interaction session only needs the tools that can answer that
@@ -550,13 +562,15 @@ def tools_for_role(role: str, allowed_names: list[str] | set[str] | None = None)
     if allowed_names is not None:
         allowed = set(allowed_names)
         names = [name for name in names if name in allowed]
-    return [_tool_for_role(role, name) for name in names]
+    return [_tool_for_role(role, name, agenda_review=agenda_review) for name in names]
 
 
-def _tool_for_role(role: str, name: str) -> dict[str, Any]:
+def _tool_for_role(role: str, name: str, *, agenda_review: bool) -> dict[str, Any]:
     """Return a role-scoped tool view instead of exposing invalid choices."""
 
     definition = copy.deepcopy(TOOL_DEFINITIONS[name])
+    if name == "wait" and not (role == "god" and agenda_review):
+        definition["parameters"]["properties"].pop("assessment", None)
     if name == "preview_behavior" and role == "god":
         definition["purpose"] = "Read one registered world behavior definition by exact name or selector."
         definition["parameters"]["properties"] = {
@@ -587,7 +601,8 @@ def _tool_for_role(role: str, name: str) -> dict[str, Any]:
     return {"name": name, **definition, "input": definition["parameters"]}
 
 
-def tool_schemas_for_role(role: str, allowed_names: list[str] | set[str] | None = None) -> list[dict[str, Any]]:
+def tool_schemas_for_role(role: str, allowed_names: list[str] | set[str] | None = None, *,
+                          agenda_review: bool = False) -> list[dict[str, Any]]:
     """Return OpenAI-compatible function schemas for providers that support them."""
 
     return [
@@ -599,7 +614,7 @@ def tool_schemas_for_role(role: str, allowed_names: list[str] | set[str] | None 
                 "parameters": tool["parameters"],
             },
         }
-        for tool in tools_for_role(role, allowed_names)
+        for tool in tools_for_role(role, allowed_names, agenda_review=agenda_review)
     ]
 
 
