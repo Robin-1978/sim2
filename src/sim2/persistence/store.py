@@ -355,6 +355,12 @@ BT_PLAN_SCHEMA = """CREATE TABLE IF NOT EXISTS bt_plan_snapshot (
 ) WITHOUT ROWID;"""
 SCHEMA += BT_PLAN_SCHEMA
 
+ACTION_DEFINITION_SCHEMA = """CREATE TABLE IF NOT EXISTS action_definition_snapshot (
+  digest TEXT PRIMARY KEY,
+  compressed_json BLOB NOT NULL
+) WITHOUT ROWID;"""
+SCHEMA += ACTION_DEFINITION_SCHEMA
+
 
 def json_dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

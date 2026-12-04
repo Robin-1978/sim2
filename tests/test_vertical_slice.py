@@ -801,9 +801,10 @@ def test_failed_postcondition_rolls_back_effects_and_information_events(tmp_path
         platform.close()
 
 
-def test_outcome_projection_does_not_embed_previous_outcome_history(tmp_path: Path):
+def test_outcome_projection_does_not_embed_previous_outcome_history(tmp_path: Path, caplog):
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     platform = Platform(create_instance(config, "outcome-size-world", tmp_path / "runtime"))
+    caplog.set_level("DEBUG", logger="sim2.activity")
     try:
         grant_research_fact(platform, "qiao_ning", "researched:clean_water:contamination")
         for index in range(2):
@@ -811,12 +812,17 @@ def test_outcome_projection_does_not_embed_previous_outcome_history(tmp_path: Pa
             assert accepted["status"] == "accepted"
             for _ in range(accepted["remaining_minutes"]):
                 platform.step()
-        outcomes = [item for item in platform.store.repositories.events.recent_events(limit=500) if item["event_type"] == "outcome.evaluated" and item.get("actor_id") == "qiao_ning"]
-        assert len(outcomes) >= 2
-        for event in outcomes[:2]:
-            actual = (event.get("actual") or {})
-            assert "last_outcome" not in actual.get("attributes", {})
-        assert len(json.dumps(outcomes[0], ensure_ascii=False)) < 5000
+        events = platform.store.repositories.events.recent_events(limit=500)
+        assert all(event["event_type"] != "outcome.evaluated" for event in events)
+        outcomes = {item["execution_id"]: item for item in events if item["event_type"] == "behavior.completed"}
+        for execution_id in ("outcome-size-0", "outcome-size-1"):
+            receipt = outcomes[execution_id]
+            assert "last_outcome" not in receipt["outcome"]["actual"]["attributes"]
+            bt_row = platform.store.connection.execute(
+                "SELECT data_json FROM bt_instance WHERE execution_id=?", (execution_id,),
+            ).fetchone()
+            assert json.loads(bt_row[0]) == {"parameters": {}, "result_event_id": receipt["event_id"]}
+        assert any(record.name == "sim2.activity" and "before=" in record.message for record in caplog.records)
     finally:
         platform.close()
 
@@ -3399,8 +3405,12 @@ def test_platform_interrupt_updates_bt_and_action_instances(tmp_path: Path):
         state = platform.store.repositories.entities.get_agent("lu_xingzhou")["initial_state"]
         assert state["status"] == "paused"
         remaining_before_resume = state["remaining_minutes"]
-        row = platform.store.connection.execute("SELECT status FROM action_instance WHERE execution_id=? AND status=?", ("interrupt-intent", "paused")).fetchone()
-        assert row is not None
+        row = platform.store.connection.execute(
+            "SELECT data_json FROM action_instance WHERE execution_id=? AND status=?", ("interrupt-intent", "paused"),
+        ).fetchone()
+        assert platform.store.repositories.activity.action_execution_definition(json.loads(row[0]))["id"] == "explore_area"
+        platform.close()
+        platform = Platform(db_path)
         resumed = platform.resume_behavior("lu_xingzhou")
         assert resumed["status"] == "resumed"
         assert platform.store.repositories.entities.get_agent("lu_xingzhou")["initial_state"]["remaining_minutes"] == remaining_before_resume
@@ -3410,6 +3420,16 @@ def test_platform_interrupt_updates_bt_and_action_instances(tmp_path: Path):
         assert cancelled["status"] == "cancelled"
         assert platform.store.repositories.entities.get_agent("lu_xingzhou")["initial_state"]["status"] == "idle"
         assert platform.store.repositories.entities.get_agent("lu_xingzhou")["inventory"]["rations"] == starting_rations
+        row = platform.store.connection.execute(
+            "SELECT data_json FROM action_instance WHERE execution_id=? AND status='cancelled'", ("interrupt-intent",),
+        ).fetchone()
+        assert set(json.loads(row[0])) == {"parameters"}
+        row = platform.store.connection.execute(
+            "SELECT data_json FROM bt_instance WHERE execution_id=?", ("interrupt-intent",),
+        ).fetchone()
+        receipt_id = json.loads(row[0])["result_event_id"]
+        receipt = platform.store.repositories.events.events_by_ids([receipt_id])[0]
+        assert receipt["hard"] is True and receipt["reason"] == "threat confirmed"
     finally:
         platform.close()
 
@@ -3674,7 +3694,11 @@ def test_completed_research_records_fact_and_is_not_offered_again(tmp_path: Path
             outcome, _ = platform.store.repositories.events.behavior_outcome_evidence("su_wu", f"research-novelty-{attempt}")
             assert outcome["event_type"] == "behavior.completed"
             expected = "research_progressed" if attempt == 0 else "research_completed"
-            assert platform.store.repositories.entities.get_agent("su_wu")["initial_state"]["last_outcome"]["result"] == expected
+            state = platform.store.repositories.entities.get_agent("su_wu")["initial_state"]
+            assert "last_outcome" not in state
+            assert state["last_platform_result"]["result_event_id"] == outcome["event_id"]
+            decision = platform.decision_view("su_wu")["last_platform_result"]
+            assert decision["outcome"]["result"] == expected
         facts = platform.store.repositories.memory.list_knowledge_facts("su_wu", limit=20)
         assert any(item["fact_key"] == "researched:old_pact_tablet:origin" for item in facts)
         assert not any(item["ref"] == "behavior:research_source" for item in platform.decision_view("su_wu")["executable_behaviors"])

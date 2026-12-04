@@ -81,9 +81,15 @@ and applicable trade offers without compiling the planning catalog.
 
 ## Outcome and learning
 
-At BT completion the Platform writes `outcome.evaluated` and the terminal BT
-event in the same transaction.  The outcome records expected results, actual
-state, numeric/state delta, failure or interruption reason, and causation IDs.
+At BT completion the Platform writes the terminal behavior event and closes the
+BT instance in the same transaction. The terminal event carries the expected
+results, actual state, state delta and result or failure reason. The closed BT
+instance stores its parameters and the terminal event ID.
+Closed action instances keep their parameters, status and timestamps.
+Running and paused instances keep the progress and resource holds needed to
+resume, using shared immutable snapshots for the admitted rules.
+The `sim2.activity` debug log can record the detailed execution outcome outside
+the world save.
 Execution cursors and the previous outcome are excluded from the projection;
 one result cannot recursively embed the entire prior history.
 Reflection may retain a short experience only when it is new and useful.

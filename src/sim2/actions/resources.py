@@ -148,7 +148,8 @@ class ResourceLedger:
             )
             for row in rows:
                 data = json.loads(row[0])
-                pending = execution_recipe(self.store, data.get("definition_snapshot") or {}, data["parameters"]["recipe_id"])
+                definition = self.store.repositories.activity.action_execution_definition(data)
+                pending = execution_recipe(self.store, definition, data["parameters"]["recipe_id"])
                 for output in (pending or {}).get("outputs") or []:
                     totals[output["item"]] += output["quantity"]
         for output in recipe.get("outputs") or []:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from collections import Counter
 from functools import lru_cache
 from typing import Any
@@ -18,6 +19,8 @@ from ..world.definition_compiler import bind_legacy_inventory_effect, condition_
 from ..world.execution_recipes import execution_recipe, pin_execution_recipe
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 from ..world.stock_location import stock_location_error
+
+_LOGGER = logging.getLogger("sim2.activity")
 
 
 @lru_cache(maxsize=32)
@@ -119,7 +122,11 @@ class ActivityRuntimeMixin:
         state["active_action_definition_version"] = int(action.get("definition_version", action.get("version", 1)) or 1)
         state["active_action_definition"] = copy.deepcopy(action)
         agent["initial_state"] = state
-        self.store.repositories.activity.put_action_instance(action_instance_id, execution_id, agent["id"], action_id, "running", 0, duration, {"parameters": parameters, "target": resolved_target, "reservation": reservation, "no_op": already_at_destination, "definition_version": int(action.get("definition_version", action.get("version", 1)) or 1), "definition_snapshot": copy.deepcopy(action)}, minute, minute)
+        self.store.repositories.activity.put_action_instance(
+            action_instance_id, execution_id, agent["id"], action_id, "running", 0, duration,
+            {"parameters": parameters, "definition_version": state["active_action_definition_version"],
+             "definition_snapshot": action}, minute, minute,
+        )
         self._context.services["events"].append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": duration, "no_op": already_at_destination})
         return True, ""
 
@@ -236,6 +243,7 @@ class ActivityRuntimeMixin:
                 action = info["action"]
                 action_id = item["action_id"]
                 action_instance_id = f"{execution_id}:parallel:{item_index}"
+                definition_version = int(action.get("definition_version", action.get("version", 1)) or 1)
                 active[str(item_index)] = {
                     "action_id": action_id,
                     "parameters": info["parameters"],
@@ -245,10 +253,14 @@ class ActivityRuntimeMixin:
                     "action_instance_id": action_instance_id,
                     "reservation": info.get("reservation", []),
                     "no_op": bool(info.get("no_op")),
-                    "definition_version": int(action.get("definition_version", action.get("version", 1)) or 1),
+                    "definition_version": definition_version,
                     "definition_snapshot": copy.deepcopy(action),
                 }
-                self.store.repositories.activity.put_action_instance(action_instance_id, execution_id, agent["id"], action_id, "running", 0, info["duration"], {"parameters": info["parameters"], "target": info["target"], "reservation": info.get("reservation", []), "parallel_group": group, "no_op": bool(info.get("no_op")), "definition_version": int(action.get("definition_version", action.get("version", 1)) or 1), "definition_snapshot": copy.deepcopy(action)}, minute, minute)
+                self.store.repositories.activity.put_action_instance(
+                    action_instance_id, execution_id, agent["id"], action_id, "running", 0, info["duration"],
+                    {"parameters": info["parameters"], "definition_version": definition_version,
+                     "definition_snapshot": action}, minute, minute,
+                )
                 self._context.services["events"].append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": info["duration"], "parallel_group": group})
             state["active_parallel_actions"] = active
             state["active_action"] = "parallel"
@@ -298,7 +310,7 @@ class ActivityRuntimeMixin:
         state["remaining_minutes"] = max(remaining_values or [0])
         state["action_progress"] = round(min(1 - int(entry["remaining"]) / max(1, int(entry["duration"])) for entry in active.values()), 4) if active else 1.0
         if completed_count == len(active):
-            self._clear_active_action(state)
+            self.clear_active_action(state)
             state["action_progress"] = 1.0
             agent["initial_state"] = state
             self._continue_behavior_after_step(agent, execution_id, behavior_id, actions, index + len(group_items), minute)
@@ -430,7 +442,7 @@ class ActivityRuntimeMixin:
             self.store.repositories.entities.update_agent(agent["id"], agent)
 
     @staticmethod
-    def _clear_active_action(state: dict[str, Any]) -> None:
+    def clear_active_action(state: dict[str, Any]) -> None:
         state.update({
             "active_action": None, "active_action_instance": None, "active_parallel_actions": {},
             "active_action_duration": 0, "active_action_parameters": {}, "active_action_reservation": [],
@@ -448,7 +460,7 @@ class ActivityRuntimeMixin:
             return False
         self._fail_active_actions(agent, minute)
         state = agent["initial_state"]
-        self._clear_active_action(state)
+        self.clear_active_action(state)
         state.update({"active_action_index": fallback, "action_progress": 0.0, "last_action_result": None})
         self.store.repositories.activity.update_bt_instance(
             execution_id, status="executing", current_node=fallback, updated_minute=minute,
@@ -525,7 +537,7 @@ class ActivityRuntimeMixin:
         # Effects may update location, health, inventory or needs; retain that
         # projection before clearing the completed action fields.
         state = dict(agent.get("initial_state") or {})
-        self._clear_active_action(state)
+        self.clear_active_action(state)
         state["active_action_index"] = index + 1
         state["action_progress"] = 1.0
         agent["initial_state"] = state
@@ -1557,12 +1569,12 @@ class ActivityRuntimeMixin:
         self.resources.release(agent, reservations)
         for action_id in action_ids:
             row = self.store.connection.execute(
-                "SELECT elapsed_minutes,remaining_minutes,data_json FROM action_instance WHERE action_instance_id=?", (action_id,),
+                "SELECT elapsed_minutes,remaining_minutes FROM action_instance WHERE action_instance_id=?", (action_id,),
             ).fetchone()
             if row is not None:
                 self.store.repositories.activity.update_action_instance(
                     action_id, status="failed", elapsed_minutes=row["elapsed_minutes"],
-                    remaining_minutes=row["remaining_minutes"], data=json.loads(row["data_json"]), updated_minute=minute,
+                    remaining_minutes=row["remaining_minutes"], updated_minute=minute,
                 )
 
     def _finish_behavior(self, agent: dict[str, Any], execution_id: str, behavior_id: str, status: str, result: str, minute: int) -> None:
@@ -1737,29 +1749,24 @@ class ActivityRuntimeMixin:
         state.pop("active_resource_take", None)
         state["active_bt_instance"] = None
         state["active_behavior_id"] = None
-        self._clear_active_action(state)
-        state["last_platform_result"] = {"status": status, "behavior_ref": f"behavior:{behavior_id}", "result": result, "outcome": outcome}
-        state["last_outcome"] = outcome
-        bt_data["outcome"] = outcome
-        bt_data["result"] = result
-        self.store.repositories.activity.update_bt_instance(execution_id, status=status, current_node=int(state.get("active_action_index", 0)), data=bt_data, updated_minute=minute)
-        self._context.services["events"].append(
-            "outcome.evaluated",
-            agent["id"],
-            minute,
-            {
-                "execution_id": execution_id,
-                "behavior_id": behavior_id,
-                "status": status,
-                "expected": outcome.get("expected", {}),
-                "actual": outcome.get("actual", {}),
-                "delta": outcome.get("delta", {}),
-                "result": result,
-                "causation_id": execution_id,
-                "correlation_id": execution_id,
-            },
+        self.clear_active_action(state)
+        behavior_event_id = self._context.services["events"].append(
+            f"behavior.{status}", agent["id"], minute,
+            {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome},
         )
-        behavior_event_id = self._context.services["events"].append(f"behavior.{status}", agent["id"], minute, {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome})
+        state.pop("last_outcome", None)
+        state["last_platform_result"] = {
+            "status": status, "behavior_ref": f"behavior:{behavior_id}", "result": result,
+            "result_event_id": behavior_event_id,
+        }
+        self.store.repositories.activity.finish_bt_instance(
+            execution_id, status=status, current_node=int(state.get("active_action_index", 0)),
+            data=bt_data, result_event_id=behavior_event_id, updated_minute=minute,
+        )
+        _LOGGER.debug(
+            "Behavior execution %s for %s at minute %d: before=%s outcome=%s",
+            execution_id, agent["id"], minute, before, outcome,
+        )
         if str(behavior_id) in blocked_behaviors:
             blocked_behaviors[str(behavior_id)]["failed_event_id"] = behavior_event_id
         agent["initial_state"] = state

@@ -335,40 +335,45 @@ class BehaviorExecutionService(PlatformService):
             }
             action_instance_id = state.get("active_action_instance")
             if action_instance_id:
-                action_row = self.store.connection.execute("SELECT elapsed_minutes,remaining_minutes,data_json FROM action_instance WHERE action_instance_id=?", (action_instance_id,)).fetchone()
+                action_row = self.store.connection.execute("SELECT elapsed_minutes,remaining_minutes FROM action_instance WHERE action_instance_id=?", (action_instance_id,)).fetchone()
                 if action_row is not None:
                     self.store.repositories.activity.update_action_instance(
                         action_instance_id,
                         status="cancelled" if hard else "paused",
                         elapsed_minutes=action_row["elapsed_minutes"],
                         remaining_minutes=action_row["remaining_minutes"],
-                        data=json.loads(action_row["data_json"]),
                         updated_minute=minute,
                     )
             for entry in (state.get("active_parallel_actions") or {}).values():
-                action_row = self.store.connection.execute("SELECT elapsed_minutes,remaining_minutes,data_json FROM action_instance WHERE action_instance_id=?", (entry.get("action_instance_id"),)).fetchone()
+                action_row = self.store.connection.execute("SELECT elapsed_minutes,remaining_minutes FROM action_instance WHERE action_instance_id=?", (entry.get("action_instance_id"),)).fetchone()
                 if action_row is not None and action_row["remaining_minutes"] > 0:
-                    self.store.repositories.activity.update_action_instance(entry["action_instance_id"], status="cancelled" if hard else "paused", elapsed_minutes=action_row["elapsed_minutes"], remaining_minutes=action_row["remaining_minutes"], data=json.loads(action_row["data_json"]), updated_minute=minute)
+                    self.store.repositories.activity.update_action_instance(entry["action_instance_id"], status="cancelled" if hard else "paused", elapsed_minutes=action_row["elapsed_minutes"], remaining_minutes=action_row["remaining_minutes"], updated_minute=minute)
             state["status"] = "idle" if hard else "paused"
-            state["last_platform_result"] = {"status": status, "reason": reason, "outcome": outcome}
-            state["last_outcome"] = outcome
             if hard:
                 state["active_bt_instance"] = None
                 state["active_behavior_id"] = None
-                state["active_action"] = None
-                state["active_action_instance"] = None
-                state["active_action_reservation"] = []
-                state["active_parallel_actions"] = {}
-                state["remaining_minutes"] = 0
+                self._context.services["activity"].clear_active_action(state)
                 state.pop("active_resource_withdrawal", None)
                 state.pop("active_resource_authorization", None)
                 state.pop("active_resource_take", None)
+            event_id = self._context.services["events"].append(
+                "behavior.interrupted", actor_id, minute,
+                {"execution_id": execution_id, "reason": reason, "hard": hard, "outcome": outcome},
+            )
+            state.pop("last_outcome", None)
+            state["last_platform_result"] = {"status": status, "reason": reason, "result_event_id": event_id}
             agent["initial_state"] = state
             self.store.repositories.entities.update_agent(actor_id, agent)
-            bt_data["outcome"] = outcome
-            bt_data["result"] = reason
-            self.store.repositories.activity.update_bt_instance(execution_id, status=status, current_node=int(state.get("active_action_index", 0)), data=bt_data, updated_minute=minute)
-            self._context.services["events"].append("behavior.interrupted", actor_id, minute, {"execution_id": execution_id, "reason": reason, "hard": hard, "outcome": outcome})
+            current_node = int(state.get("active_action_index", 0))
+            if hard:
+                self.store.repositories.activity.finish_bt_instance(
+                    execution_id, status=status, current_node=current_node,
+                    data=bt_data, result_event_id=event_id, updated_minute=minute,
+                )
+            else:
+                self.store.repositories.activity.update_bt_instance(
+                    execution_id, status=status, current_node=current_node, updated_minute=minute,
+                )
         return {"status": status, "execution_id": execution_id, "reason": reason}
 
     def resume_behavior(self, actor_id: str) -> dict[str, Any]:

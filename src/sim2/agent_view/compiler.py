@@ -64,6 +64,15 @@ class AgentViewCompiler(
         self.memory = MemoryService(store)
         self.perception = PerceptionService(store)
 
+    def _last_platform_result(self, agent_id: str, state: dict[str, Any]) -> dict[str, Any] | None:
+        result = state.get("last_platform_result")
+        event_id = (result or {}).get("result_event_id")
+        if type(event_id) is int:
+            receipts = self.events_repo.events_by_ids([event_id])
+            if receipts and receipts[0]["actor_id"] == agent_id and "outcome" in receipts[0]:
+                return {**result, "outcome": receipts[0]["outcome"]}
+        return result
+
     def _new_rule_compiler(self) -> RuleCompiler:
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         aliases = {}
@@ -401,7 +410,7 @@ class AgentViewCompiler(
             "decision_constraints": decision_constraints if role == "agent_decision" else [],
             "decision_briefs": self._decision_briefs(agent_id, rules, agent) if role == "agent_decision" else [],
             "last_platform_result": self._with_behavior_choice(
-                self._humanize_record(state.get("last_platform_result")), bt_defs
+                self._humanize_record(self._last_platform_result(agent_id, state)), bt_defs
             ),
             "tools": self._role_tools(role),
         }

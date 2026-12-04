@@ -175,7 +175,7 @@ def _add_serve_command(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "--log-level",
         choices=("debug", "info", "warning", "error"),
         default="warning",
-        help="HTTP request log level; 4xx/5xx responses are logged at warning (default: warning)",
+        help="server log level; debug includes behavior execution details (default: warning)",
     )
 
     play = sub.add_parser("play", help="restart the web client for this runtime root and open it in a browser")
@@ -192,7 +192,7 @@ def _add_serve_command(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "--log-level",
         choices=("debug", "info", "warning", "error"),
         default="warning",
-        help="HTTP request log level (default: warning)",
+        help="server log level; debug includes behavior execution details (default: warning)",
     )
 
 
@@ -207,7 +207,7 @@ def _add_instance_commands(sub: argparse._SubParsersAction[argparse.ArgumentPars
     snapshot = sub.add_parser("snapshot", help="copy a consistent SQLite snapshot")
     snapshot.add_argument("--db", type=Path, required=True)
     snapshot.add_argument("--destination", type=Path, required=True)
-    compact = sub.add_parser("compact-save", help="deduplicate snapshots and shrink a closed world save")
+    compact = sub.add_parser("compact-save", help="deduplicate execution data and shrink a closed world save")
     compact.add_argument("--db", type=Path, required=True)
     restore = sub.add_parser("restore", help="restore a SQLite snapshot")
     restore.add_argument("--db", type=Path, required=True)

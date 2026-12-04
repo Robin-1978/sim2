@@ -162,7 +162,7 @@ System Prompt 定义身份、职责和不变量；Function Schema 使用简短�
 
 ### Platform 与验证
 
-所有 Agent 输出封装成 `IntentEnvelope`，状态为 `received`、`validated`、`accepted`、`executing`、`committed` 或 `rejected`。Platform 提供只读的 `preview_intent`、`check_preconditions` 和 `estimate_cost`。新 BT 经过节点、循环、深度、时长、函数白名单、资源、副作用和权限验证后才能注册；God Agent 创建实体也必须经过 Schema、引用、位置、容量、因果和可见性验证。行为结束时同时写入 `outcome.evaluated` 与终态事件；反思的 observed/confirmed/failed 经验必须引用真实事件，promised/inferred 会保留为较弱主张。
+所有 Agent 输出封装成 `IntentEnvelope`，状态为 `received`、`validated`、`accepted`、`executing`、`committed` 或 `rejected`。Platform 提供只读的 `preview_intent`、`check_preconditions` 和 `estimate_cost`。新 BT 经过节点、循环、深度、时长、函数白名单、资源、副作用和权限验证后才能注册；God Agent 创建实体也必须经过 Schema、引用、位置、容量、因果和可见性验证。行为结束时写入终态事件，执行实例保存对应的事件 ID。反思的 observed/confirmed/failed 经验必须引用真实事件，promised/inferred 会保留为较弱主张。
 
 ## 验证与验收
 

@@ -972,11 +972,7 @@ class BehaviorIntentService(PlatformService):
                 })
                 submission.agent["initial_state"] = state
                 self.store.repositories.entities.update_agent(intent.actor_id, submission.agent)
-                self.store.repositories.activity.update_bt_instance(
-                    intent.intent_id, status="completed", current_node=0,
-                    data={"domain_result": domain}, updated_minute=minute,
-                )
-                self._context.services["events"].append(
+                event_id = self._context.services["events"].append(
                     "behavior.completed",
                     intent.actor_id,
                     minute,
@@ -986,6 +982,11 @@ class BehaviorIntentService(PlatformService):
                         "result": "authorization_completed",
                         "domain_result": domain,
                     },
+                )
+                self.store.repositories.activity.finish_bt_instance(
+                    intent.intent_id, status="completed", current_node=0,
+                    data={"parameters": submission.runtime_parameters}, result_event_id=event_id,
+                    updated_minute=minute,
                 )
                 result = {
                     "status": "accepted",
@@ -1186,6 +1187,7 @@ class BehaviorIntentService(PlatformService):
         state["remaining_minutes"] = submission.remaining_minutes
         state["active_action_index"] = 0
         state.pop("last_action_result", None)
+        state.pop("last_outcome", None)
         state["active_parameters"] = {**submission.runtime_parameters, **intent.target}
         state["last_platform_result"] = {"status": "accepted", "behavior_ref": intent.behavior_ref}
         submission.agent["initial_state"] = state
