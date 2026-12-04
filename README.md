@@ -82,6 +82,10 @@ for an instance outside that root. The terminal prints the URL, active database
 and a local Operator token. Add `--log-level info` to log every HTTP request;
 4xx/5xx responses are logged even at the default `warning` level.
 
+The Web V2 preview is served at `/v2/` and `/v2/admin.html`. Release wheels
+include the preview assets. For a source checkout, build them using the
+[frontend instructions](frontend/README.md).
+
 Run the autonomous Platform runtime after configuring providers in `~/.sim2/llm.json`:
 
 ```bash

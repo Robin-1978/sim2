@@ -27,6 +27,10 @@ def main() -> None:
         source = root / "source"
         with ZipFile(archive) as bundle:
             bundle.extractall(source)
+        frontend = source / "frontend"
+        if (frontend / "package-lock.json").is_file():
+            subprocess.run(["npm", "ci"], cwd=frontend, check=True)
+            subprocess.run(["npm", "run", "build"], cwd=frontend, check=True)
         wheels = root / "wheels"
         subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "-w", str(wheels), "."], cwd=source, check=True)
         (wheel,) = wheels.glob("*.whl")
@@ -35,6 +39,10 @@ def main() -> None:
             actual = {name for name in built.namelist() if name.startswith("worlds/") and not name.endswith("/")}
             if actual != expected:
                 raise ValueError(f"World package mismatch: missing {sorted(expected-actual)}, extra {sorted(actual-expected)}")
+            generated_web = source / "src" / "sim2" / "web" / "v2"
+            for asset in generated_web.rglob("*"):
+                if asset.is_file() and built.read(asset.relative_to(source / "src").as_posix()) != asset.read_bytes():
+                    raise ValueError(f"Changed web asset: {asset.relative_to(generated_web)}")
             for path in expected:
                 if built.read(path) != (source / path).read_bytes():
                     raise ValueError(f"Changed package file: {path}")

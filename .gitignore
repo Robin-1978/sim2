@@ -11,3 +11,5 @@ dist/
 .sim2/
 artifacts/
 *.egg-info/
+/frontend/node_modules/
+/src/sim2/web/v2/

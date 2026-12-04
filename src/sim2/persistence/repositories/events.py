@@ -73,6 +73,19 @@ class EventsRepository:
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"],
                  "world_minute": row["world_minute"]} for row in rows]
 
+    def player_actor_receipts(self, actors: tuple[str, ...], event_types: tuple[str, ...], player_id: str) -> list[dict[str, Any]]:
+        """Latest published changes by selected actors, filtered for this reader before limiting."""
+        rows = self.store.connection.execute(
+            "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
+            f"WHERE actor_id IN ({','.join('?' for _ in actors)}) "
+            f"AND event_type IN ({','.join('?' for _ in event_types)}) "
+            f"AND (({UNRESTRICTED_AUDIENCE} AND COALESCE(json_extract(data_json,'$.visibility'),'public')='public') "
+            "OR EXISTS (SELECT 1 FROM json_each(data_json,'$.audience') WHERE value=?)) "
+            "ORDER BY event_id DESC LIMIT 3", (*actors, *event_types, player_id),
+        )
+        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"],
+                 "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
+
     def pending_interactions(self, *, limit: int = 100, after: int = 0) -> list[dict[str, Any]]:
         cursor = int(self.store.repositories.metadata.get("interaction_event_cursor", 0) or 0)
         rows = self.store.connection.execute(

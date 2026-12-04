@@ -16,7 +16,7 @@ from .action_guide import build_action_guide
 from .authoring import AuthoringService
 from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
-from .scene_life import city_watch, player_return_visits, player_pursuits, portrait_url, scene_opportunities, scene_people, street_scene
+from .scene_life import WATCH_EVENT_TYPES, city_watch, player_return_visits, player_pursuits, portrait_url, scene_opportunities, scene_people, street_scene
 from .timeline import build_timeline, chronicle_event_types
 
 
@@ -787,7 +787,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "street_scene": street_view,
         "action_guide": action_guide,
         "holding_reports": reports,
-        "city_watch": city_watch(platform, agent, world_properties, ui_settings, nodes),
+        "city_watch": city_watch(platform, agent, world_properties, ui_settings, nodes, participants),
         "resident_count": resident_count,
         "alert_thresholds": alert_thresholds,
         "routes": routes,
@@ -1047,7 +1047,7 @@ class ControlService:
             public_types = chronicle_event_types(store)
             event_types = public_types
             if public_types is not None and player_ids:
-                event_types = (*public_types, "artwork.ready", "dialogue.completed", "story.beat.activated", "story.beat.completed", "story.ending",
+                event_types = (*public_types, *WATCH_EVENT_TYPES, "artwork.ready", "dialogue.completed", "story.beat.activated", "story.beat.completed", "story.ending",
                                "trade.offer_created", "trade.countered", "trade.completed", "trade.rejected")
             timeline = build_timeline(store, limit=limit, after_event_id=after, latest=latest,
                                       event_types=event_types, player_ids=player_ids)

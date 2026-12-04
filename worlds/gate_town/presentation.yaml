@@ -100,6 +100,7 @@ setting:
       gate_shop_plot: assets/shop-interior.webp
       north_shed: assets/north-shed.webp
       south_inn: assets/south-inn.webp
+      old_workshop: assets/old-workshop.webp
     opening_choices:
       location: gate_square
       intro: 陆弦在摊边压了三张便条。
@@ -1336,6 +1337,7 @@ setting:
     - satiety
     - hydration
     result_labels:
+      sponsor_thermal_trial: 试烧费已托管，唐真完工后结算。
       charter_unpaid: 这次拨款未生效，预留款已退回镇账。
       plant_herb_bed: 田埂上种下了一床母药，许芥可以接着照管
       gather_wild_herbs: 两把带根的野药已经放进行囊
@@ -2275,6 +2277,11 @@ setting:
     - town.wild_goods_sold
     - town.game_cooked
     - town.opening
+    - town.pump_lesson_booked
+    - town.pump_lesson_endorsed
+    - town.pump_lesson_deferred
+    - town.pump_lesson_qualified
+    - town.pump_lesson_refunded
     - town.opening_closed
     - town.food_delivered
     - town.ore_delivered
@@ -2304,6 +2311,8 @@ setting:
         active: 镇上的新议题
         observing: 已有人试用
         completed: 上次完成的议案
+      event_actions:
+        town.pump_lesson_booked: 'behavior:ask_pump_lesson_first'
       districts:
       - water_court
       - river_kitchen
@@ -2322,9 +2331,15 @@ setting:
         when: world.inn_open == 1 and world.guest_deposits < 2
         text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。
       - place: 北棚货场
+        location_id: north_shed
         when: world.gate_status == 0
         text: 旧货门待修，去石湾请走陆路。
       events:
+        town.pump_lesson_booked: 苏陶已托学费，等唐真腾工台
+        town.pump_lesson_endorsed: 唐真答应先兑现苏陶的旧约
+        town.pump_lesson_deferred: 苏陶的练习改期
+        town.pump_lesson_qualified: 苏陶学会独立检查净水
+        town.pump_lesson_refunded: 苏陶取回学费
         town.herb_bed_planted: 田埂多了一排药根
         town.herb_bed_harvested: 许芥剪过一茬药叶
         town.fenghe_supper_answered: 冯禾收到夜班饭的答复

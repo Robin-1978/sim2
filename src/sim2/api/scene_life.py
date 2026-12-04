@@ -233,17 +233,51 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
     return len(residents), people
 
 
+ROLE_RECEIPT_TYPES = {
+    "god": ("entity.created", "behavior.registered", "definition.registered", "world.change.route",
+            "world.change.rule", "world.change.event", "world.change.relationship",
+            "world.change.faction", "world.change.world_property"),
+    "story": ("story.beat.activated", "story.ending"),
+}
+
+WATCH_EVENT_TYPES = frozenset((*ROLE_RECEIPT_TYPES["god"], *ROLE_RECEIPT_TYPES["story"],
+                               "director.plan.started", "director.plan.completed"))
+
+
+def _role_receipts(repo: Any, player_id: str) -> list[dict[str, Any]]:
+    receipts = []
+    for role, event_types in ROLE_RECEIPT_TYPES.items():
+        for event in repo.events.player_actor_receipts((role,), event_types, player_id):
+            title = event.get("title") or event.get("name") or event.get("summary")
+            if title:
+                receipts.append({"id": event["event_id"], "role": role, "minute": event["world_minute"],
+                                 "event_type": event["event_type"], "source_id": event.get("source_event_id"),
+                                 "place_id": event.get("entity_id") if event.get("entity_type") == "location" else None,
+                                 "title": str(title)[:160], "summary": str(event.get("summary") or "")[:240]})
+    return sorted(receipts, key=lambda item: item["id"], reverse=True)
+
+
 def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui: dict[str, Any],
-               visible_locations: dict[str, Any]) -> dict[str, Any]:
+               visible_locations: dict[str, Any], participants: list[dict[str, Any]]) -> dict[str, Any]:
     config = ui.get("city_watch") or {}
-    if not config:
-        return {}
+    origin = (player.get("initial_state") or {}).get("location_id")
+
+    def place_link(place_id: str | None) -> dict[str, Any]:
+        if place_id not in visible_locations:
+            return {}
+        return {
+            "place_id": place_id,
+            "place": visible_locations[place_id]["name"],
+            "next_location_id": _next_visit_stop(visible_locations, origin, place_id) if place_id != origin else None,
+        }
+
     signals = [
-        {"place": signal["place"], "text": signal["text"]}
+        {"place": signal["place"], "text": signal["text"], **place_link(signal.get("location_id"))}
         for signal in (config.get("signals") or [])
         if platform.conditions.evaluate(str(signal["when"]), agent=player, world=world)
     ]
     types = config.get("events") or {}
+    event_actions = config.get("event_actions") or {}
     repo = platform.store.repositories
     district_ids = config.get("districts")
     districts = {
@@ -269,7 +303,8 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
             after_event_id=0, limit=5, latest=True, event_types=tuple(types),
         ):
             audience = event.get("audience") or []
-            if audience and player["id"] not in audience:
+            if (event.get("visibility") not in {None, "public"}
+                    or audience and player["id"] not in audience and "player" not in audience):
                 continue
             label = str(event.get("title") or types[event["event_type"]])
             summary = str(event.get("summary") or label)
@@ -277,6 +312,8 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
                 "id": event["event_id"], "minute": event["world_minute"], "title": label, "event_type": event["event_type"],
                 "actor_id": event.get("actor_id"),
                 "summary": summary[:180], "actor": _person_name(repo, event.get("buyer_id") or event.get("actor_id")),
+                "action_ref": event_actions.get(event["event_type"]),
+                **place_link(event.get("location_id")),
             })
     report = None
     presentation = ui.get("decision_report") or {}
@@ -284,7 +321,19 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
         events = presentation.get("event_types") or []
         if events:
             report = next(iter(repo.events.recent_events_by_types(events, limit=1)), None)
+    names = {person["id"]: person["name"] for person in participants if person.get("type") == "agent"}
+    decisions = []
+    if names:
+        recent = repo.events.player_actor_receipts(tuple(names), ("behavior.started", "behavior.completed",
+                                                                   "behavior.failed", "behavior.interrupted"), player["id"])
+        for event in recent:
+            behavior = repo.entities.behavior_definition(event.get("behavior_id")) or {}
+            title = behavior.get("agent_label") or behavior.get("summary") or behavior.get("description")
+            if title:
+                decisions.append({"id": event["event_id"], "minute": event["world_minute"], "actor": names[event["actor_id"]],
+                                  "status": event["event_type"], "title": title, "summary": str(event.get("result") or "")[:180]})
     return {
+        "decisions": decisions, "role_receipts": _role_receipts(repo, player["id"]),
         "signals": signals[:4], "milestones": list(reversed(milestones)),
         "districts": [district for district in districts.values() if district["count"]],
         "report": {"summary": str(report.get("summary") or "")[:180]} if report else None,
@@ -301,20 +350,27 @@ def _public_direction(repo: Any, player_id: str, visible_locations: dict[str, An
     mainline = plan.get("mainline") or {}
     if not mainline.get("objective") or not mainline.get("source_event_id"):
         return None
-    evidence_id = plan.get("outcome_event_id") or mainline["source_event_id"]
-    evidence = repo.events.events_by_ids([evidence_id])
-    if not evidence:
-        return None
-    receipt = evidence[0]
-    audience = receipt.get("audience") or []
-    if audience and player_id not in audience and "player" not in audience:
-        return None
     stage = "completed" if plan.get("status") == "completed" else "observing" if plan.get("first_use_event_id") else "active"
+    evidence_id = plan.get("outcome_event_id") if stage == "completed" else plan.get("first_use_event_id")
+    receipts = {event["event_id"]: event for event in repo.events.events_by_ids(
+        [event_id for event_id in (mainline["source_event_id"], evidence_id) if event_id]
+    )}
+    source = receipts.get(mainline["source_event_id"])
+    receipt = receipts.get(evidence_id) if evidence_id else source
+    for event in (source, receipt):
+        if not event:
+            return None
+        audience = event.get("audience") or []
+        if (event.get("visibility") not in {None, "public"}
+                or audience and player_id not in audience and "player" not in audience):
+            return None
     return {
         "stage": labels.get(stage, ""),
+        "status": stage,
         "objective": str(mainline["objective"])[:240],
         "choice": str(mainline.get("player_choice") or "")[:320],
         "evidence": str(receipt.get("summary") or "")[:180],
+        "origin": str(source.get("summary") or "")[:180],
         "actor": _person_name(repo, receipt.get("buyer_id") or receipt.get("actor_id")),
         "place": visible_locations.get(receipt.get("location_id"), {}).get("name", ""),
     }

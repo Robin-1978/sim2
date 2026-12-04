@@ -2107,3 +2107,17 @@ def test_consumables_share_one_action_and_keep_item_specific_effects_and_time(to
         assert after["inventory"].get(item, 0) == before["inventory"][item] - 1
         # Minute effects can drain a need slightly during the action.
         assert after[section][stat] >= min(100, before[section][stat] + gain) - 2
+
+
+def test_world_watch_shows_local_behavior_and_respects_story_audience(town):
+    store = town.platform.store
+    events = store.repositories.events
+    actor = "accountant_zhengluo"
+    with store.transaction():
+        decision = events.append_event("behavior.started", actor, 0, {"behavior_id": "start_freight"})
+        public = events.append_event("story.beat.activated", "story", 0, {"title": "集市开张", "audience": [PLAYER]})
+        for _ in range(4):
+            events.append_event("story.beat.activated", "story", 0, {"title": "仅居民可见", "audience": [actor]})
+    watch = town.player_view(PLAYER)["city_watch"]
+    assert any(row["id"] == decision and row["actor"] == "郑洛" and row["title"] for row in watch["decisions"])
+    assert [row["id"] for row in watch["role_receipts"] if row["role"] == "story"] == [public]
