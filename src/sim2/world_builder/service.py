@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import tempfile
@@ -11,11 +12,13 @@ from typing import Any
 import yaml
 
 from ..agents.protocol import ProviderProtocol, readable_model_response
+from ..agents.session import latest_exchange_size, trim_conversation_messages
 from ..agents.tool_protocol import append_tool_results, parse_tool_batch
 from ..agent_view.tool_registry import validate_tool_arguments
 from ..bootstrap.service import create_instance, validate_world_template, write_world_package_from_template
 from ..intents.models import BehaviorIntent
 from ..platform.runtime import Platform
+from ..model_usage import provider_cached_tokens
 
 
 @dataclass(frozen=True)
@@ -36,25 +39,36 @@ class WorldBuilderError(RuntimeError):
 class TemplateValidation:
     """Session-scoped proof that the submitted template passed runtime validation."""
 
-    def __init__(self) -> None:
+    def __init__(self, opening_check: dict[str, str] | None = None) -> None:
+        self.opening_check = dict(opening_check) if opening_check is not None else None
         self.validated_digest = ""
+        self.template: dict[str, Any] | None = None
 
     @staticmethod
     def _digest(template: dict[str, Any]) -> str:
         encoded = json.dumps(template, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
-    def validate(self, template: dict[str, Any]) -> dict[str, Any]:
-        errors = smoke_test_world_template(template)
+    def validate(self, template: dict[str, Any], opening_check: dict[str, str] | None = None) -> dict[str, Any]:
+        if opening_check is not None and self.opening_check is None:
+            if isinstance(opening_check.get("property"), str) and opening_check.get("direction") in ("increase", "decrease"):
+                self.opening_check = dict(opening_check)
+        errors = smoke_test_world_template(template, opening_check=self.opening_check or opening_check)
+        if any("actor.state.status" in error for error in errors):
+            errors.append("Platform owns actor.state.status. Remove custom workflow status predicates; order work in a sequence or use a declared workflow attribute.")
         self.validated_digest = "" if errors else self._digest(template)
+        self.template = None if errors else copy.deepcopy(template)
         return {
+            **({"digest": self.validated_digest} if not errors else {}),
             "status": "ok", "valid": not errors, "errors": errors[:40],
             "message": "Correct every error and validate the complete revised template again." if errors else
-                       "Template is valid and its initial behaviors completed in a temporary SQLite instance; submit this exact template.",
+                       "Template is valid and its initial behaviors completed in a temporary SQLite instance; submit its digest.",
         }
 
-    def submit(self, template: dict[str, Any]) -> dict[str, Any]:
-        if not self.validated_digest or self._digest(template) != self.validated_digest:
+    def submit(self, template: dict[str, Any] | None, digest: str | None = None) -> dict[str, Any]:
+        if (self.template is None or (template is None and digest is None)
+                or (digest is not None and self.validated_digest != digest)
+                or (template is not None and self._digest(template) != self.validated_digest)):
             return {"status": "rejected", "failed_check": "not_exact_validated_template", "retryable": True,
                     "message": "Validate this exact template before submitting it."}
         return {"status": "accepted", "valid": True}
@@ -73,7 +87,7 @@ class WorldBuilderService:
         data = yaml.safe_load(resource.read_text(encoding="utf-8")) or {}
         return str(data.get("system") or ""), [str(item) for item in (data.get("requirements") or [])]
 
-    def build(self, brief: str) -> WorldBuildDraft:
+    def build(self, brief: str, *, opening_check: dict[str, str] | None = None) -> WorldBuildDraft:
         brief = str(brief or "").strip()
         if not brief:
             raise ValueError("A non-empty world brief is required.")
@@ -85,19 +99,34 @@ class WorldBuilderService:
                 "content": "World brief:\n" + brief + "\n\nCreation requirements:\n" + "\n".join(f"- {item}" for item in requirements),
             },
         ]
+        if opening_check is not None:
+            messages[1]["content"] += "\nOpening routine acceptance: " + json.dumps(opening_check, ensure_ascii=False)
         protocol = ProviderProtocol(self.provider)
-        validation = TemplateValidation()
+        validation = TemplateValidation(opening_check)
         transcript: list[dict[str, Any]] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
 
         for iteration in range(1, self.max_iterations + 1):
-            reply = protocol.complete(
+            request = protocol.prepare(
                 role="world_builder", system=system, context=messages[1]["content"],
                 allowed_tools=["validate_world_template", "submit_world_template"], messages=messages,
             )
+            budget = protocol.budget(request)
+            if budget["request_total_tokens_est"] > budget["context_window_tokens"] and "messages" in request:
+                messages = trim_conversation_messages(messages, max_tail=latest_exchange_size(messages))
+                request["messages"] = messages
+                budget = protocol.budget(request)
+            if budget["request_total_tokens_est"] > budget["context_window_tokens"]:
+                raise WorldBuilderError("WorldBuilder brief, tools and latest validation exceed the model context window.",
+                                        transcript=transcript, usage=usage_total)
+            reply = protocol.complete_prepared(request)
             response, usage = reply.payload, reply.usage
-            for key in usage_total:
+            for key in ("prompt_tokens", "completion_tokens"):
                 usage_total[key] += int(usage.get(key, 0) or 0)
+            cached = provider_cached_tokens(usage)
+            if cached is not None:
+                usage_total["cached_tokens"] += cached
+                usage_total["cache_measured_input_tokens"] = usage_total.get("cache_measured_input_tokens", 0) + int(usage.get("prompt_tokens") or 0)
             transcript.append({"step": "model", "response": readable_model_response(response), "usage": usage})
             try:
                 calls = parse_tool_batch(response, exchange=iteration)
@@ -121,11 +150,11 @@ class WorldBuilderService:
                 elif errors := validate_tool_arguments(name, arguments):
                     result = {"status": "rejected", "failed_check": "tool_arguments", "errors": errors}
                 elif name == "validate_world_template":
-                    result = validation.validate(arguments["template"])
+                    result = validation.validate(arguments["template"], arguments.get("opening_check"))
                 else:
-                    result = validation.submit(arguments["template"])
+                    result = validation.submit(arguments.get("template"), arguments.get("digest"))
                     if result["status"] == "accepted":
-                        submitted = arguments["template"]
+                        submitted = validation.template
                 transcript.append({"step": "tool", "name": name, "result": result})
                 exchanges.append((name, native_call, result))
             append_tool_results(messages, response, exchanges, assistant_context=reply.assistant_context)
@@ -137,12 +166,19 @@ class WorldBuilderService:
             usage=usage_total,
         )
 
-def smoke_test_world_template(template: dict[str, Any]) -> list[str]:
+def smoke_test_world_template(template: dict[str, Any], *, opening_check: dict[str, str] | None = None) -> list[str]:
     """Execute one initial behavior per Agent in a disposable SQLite world."""
 
     structural = validate_world_template(template)
     if not structural["valid"]:
         return list(structural["errors"])
+    if opening_check is not None:
+        key = opening_check.get("property")
+        properties = template["world"]["properties"]
+        if not isinstance(key, str) or type(properties.get(key)) not in (int, float):
+            return [f"Set template.world.properties.{key} directly to its numeric initial value, for example 0."]
+        if opening_check.get("direction") not in ("increase", "decrease"):
+            return ["opening_check direction must be increase or decrease"]
     errors: list[str] = []
     try:
         with tempfile.TemporaryDirectory(prefix="sim2-world-smoke-") as directory:
@@ -151,6 +187,7 @@ def smoke_test_world_template(template: dict[str, Any]) -> list[str]:
             db_path = create_instance(package, "smoke", root / "runtime")
             platform = Platform(db_path)
             try:
+                initial = platform.store.repositories.metadata.world_properties()
                 for agent in platform.store.repositories.entities.list_agents():
                     actor_id = str(agent["id"])
                     view = platform.view.build_decision_view(actor_id, include_diagnostics=True)
@@ -188,10 +225,26 @@ def smoke_test_world_template(template: dict[str, Any]) -> list[str]:
                         continue
                     for _ in range(max(1, int(started.get("remaining_minutes", 1) or 1))):
                         platform.step()
-                    outcomes = platform.store.repositories.events.recent_outcomes_for_actor(actor_id, limit=1)
-                    if not outcomes or outcomes[0].get("event_type") != "behavior.completed":
-                        result = outcomes[0].get("result") if outcomes else "no outcome was recorded"
-                        errors.append(f"runtime smoke: agent {actor_id} behavior did not complete: {result}")
+                    outcome, _ = platform.store.repositories.events.behavior_outcome_evidence(actor_id, started["execution_id"])
+                    if not outcome or outcome.get("event_type") != "behavior.completed":
+                        result = outcome.get("result") if outcome else "no outcome was recorded"
+                        started_actions = platform.store.repositories.events.recent_events_by_types(
+                            ["action.started"], actor_id=actor_id, limit=1,
+                            payload_fields={"execution_id": started["execution_id"]},
+                        )
+                        detail = ""
+                        if started_actions:
+                            action_id = started_actions[0].get("action_id")
+                            action = next((item for item in template["actions"] if item["id"] == action_id), {})
+                            detail = f"; last action={action_id}, failure condition={action.get('failure', {}).get('condition')}"
+                        errors.append(f"runtime smoke: agent {actor_id} behavior did not complete: {result}{detail}")
+                if opening_check is not None:
+                    key = opening_check["property"]
+                    direction = opening_check["direction"]
+                    before = initial[key]
+                    after = platform.store.repositories.metadata.world_properties().get(key)
+                    if type(after) not in (int, float) or (after - before) * (1 if direction == "increase" else -1) <= 0:
+                        errors.append(f"opening routine must {direction} {key}; observed {before} -> {after}")
             finally:
                 platform.close()
     except Exception as exc:

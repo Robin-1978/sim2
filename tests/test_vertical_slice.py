@@ -2913,7 +2913,7 @@ def test_machine_success_condition_is_evaluated_after_action_progress(tmp_path: 
         result = platform.submit_behavior(BehaviorIntent("su_wu", "behavior:readiness_check_behavior", {}, {}, "Check readiness.", 0.8, "success-condition"))
         assert result["status"] == "accepted"
         platform.step()
-        outcome = platform.store.repositories.entities.get_agent("su_wu")["initial_state"]["last_platform_result"]
+        outcome = platform.decision_view("su_wu")["last_platform_result"]
         assert outcome["status"] == "failed"
         assert "success condition failed" in outcome["outcome"]["result"]
     finally:

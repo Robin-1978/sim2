@@ -420,3 +420,22 @@ def test_cache_rate_uses_only_prompt_tokens_with_a_reported_hit_count(platform):
     assert stats["provider_cache_prompt_tokens"] == 300
     assert stats["cached_tokens"] == 90
     assert stats["provider_cache_hit_rate"] == 0.3
+
+
+def test_builder_drops_old_exchanges_before_exceeding_window():
+    class TightBuilder(Provider):
+        def completion_budget(self, *, system, context, tools, messages):
+            return {"request_total_tokens_est": len(messages), "context_window_tokens": 4}
+
+    provider = TightBuilder([
+        {"tool": "submit_world_template", "digest": "first"},
+        {"tool": "submit_world_template", "digest": "second"},
+        {"tool": "submit_world_template", "digest": "third"},
+    ])
+    with pytest.raises(WorldBuilderError, match="iteration limit"):
+        WorldBuilderService(provider, max_iterations=3).build("A small tide station")
+    messages = provider.requests[-1][0]
+    assert "A small tide station" in messages[1]["content"]
+    assert '"second"' in messages[2]["content"]
+    assert "not_exact_validated_template" in messages[3]["content"]
+    assert all('"first"' not in m["content"] for m in messages)

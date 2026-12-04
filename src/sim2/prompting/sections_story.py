@@ -119,9 +119,11 @@ def story_lines(context: dict[str, Any]) -> list[str]:
             lines.append(f"    - exact character name: {item.get('name')}; {item.get('reason', 'recent validated participant')}")
             choices = item.get("executable_behaviors") or []
             if choices:
-                lines.append("      executable follow-ups:")
+                lines.append("      Executable follow-ups. Copy the choice value into unlock_choices:")
                 for choice in choices[:6]:
-                    lines.append(f"        - {choice.get('choice')}: {choice.get('purpose') or 'configured behavior'}")
+                    lines.append(f"        - choice: {choice['choice']}")
+                    if choice.get("purpose"):
+                        lines.append(f"          purpose: {line(choice['purpose'])}")
                     options = choice.get("parameter_options") or {}
                     if options.get("source_id"):
                         lines.append("          research sources: " + "; ".join(str(option.get("name")) for option in options["source_id"][:8]))

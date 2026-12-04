@@ -175,6 +175,7 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
     social = platform._services["social"]
     actions = {item["id"]: item for item in repo.entities.get_definitions("action_def")}
     labels = ui.get("resident_actions") or {}
+    requires_model = (rules.get("decision_policy") or {}).get("resident_requires_model", False)
     residents = []
     for item in entities:
         if item.get("type") in _LIVING_TYPES and item["id"] != player["id"]:
@@ -205,6 +206,8 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
                 label = f"正在前往{nodes[destination]['name']}"
         can_talk = player_available and social._available_for_instant_interaction(actor, actions)
         controller = controller_mode(actor)
+        if requires_model and controller == "llm" and not active:
+            label = "等待模型决策"
         has_topics = controller == "bt" or (conversations.get("llm_offline_topics") and actor_id in profiles)
         profile = resident_conversation(rules, actor_id) if has_topics else {}
         request = (profiles.get(actor_id) or {}).get("personal_request") or {}
@@ -331,7 +334,8 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
             title = behavior.get("agent_label") or behavior.get("summary") or behavior.get("description")
             if title:
                 decisions.append({"id": event["event_id"], "minute": event["world_minute"], "actor": names[event["actor_id"]],
-                                  "status": event["event_type"], "title": title, "summary": str(event.get("result") or "")[:180]})
+                                  "status": event["event_type"], "title": title, "summary": str(event.get("result") or "")[:180],
+                                  "source": (event.get("decision") or {}).get("source")})
     return {
         "decisions": decisions, "role_receipts": _role_receipts(repo, player["id"]),
         "signals": signals[:4], "milestones": list(reversed(milestones)),

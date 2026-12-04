@@ -746,3 +746,18 @@ def test_skyfall_settles_one_hold_once_or_refunds_everything(tmp_path, second_ef
         assert repo.entities.get_entity("wood")["initial_state"]["quantity"] == before + (4 if succeeds else 0)
         assert repo.metadata.world_properties()["supply_spare_plates"] == (4 if succeeds else 0)
         assert [e["units"] for e in repo.events.recent_events_by_types(["order.filled"])] == ([4] if succeeds else [])
+
+
+def test_story_wake_on_completion_uses_the_actual_execution_receipt(tmp_path):
+    with closing(Platform(create_instance(WORLD, "completion-wake", tmp_path))) as platform:
+        repo = platform.store.repositories
+        bt = next(item for item in repo.entities.get_definitions("bt_def") if item["id"] == RESCUE)
+        with platform.store.transaction():
+            bt["outcome_events"] = [{"event_type": "behavior.completed", "summary": "Scout rescued.", "wake": ["story"]}]
+            repo.entities.put_definition("bt_def", RESCUE, bt)
+        execution = start_rescue(platform)
+        for _ in range(6):
+            platform.step()
+        event, = repo.events.recent_events_by_types(["behavior.completed"], actor_id="hero")
+        assert event["execution_id"] == execution and event["story_source"]
+        assert repo.entities.get_agent("hero")["initial_state"]["last_platform_result"]["result_event_id"] == event["event_id"]

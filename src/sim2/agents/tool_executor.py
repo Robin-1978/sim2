@@ -44,6 +44,7 @@ class AgentToolExecutor:
         self.task_type = task_type
         self.context = context
         self.commit_intent = commit_intent
+        self.model_call_id: int | None = None
         self.raw_intent_result: dict[str, Any] | None = None
         self._template_validation = None
         self.allowed = set(ROLE_TOOLS.get(role, []))
@@ -316,8 +317,8 @@ class AgentToolExecutor:
         public = {key: value for key, value in (behavior or {}).items() if key != "ref"}
         return {"status": "ok", "behavior": public, "target": target or {}}
 
-    def _validate_world_template(self, template: dict[str, Any]) -> dict[str, Any]:
-        return self.template_validation().validate(template)
+    def _validate_world_template(self, template: dict[str, Any], opening_check: dict[str, str] | None = None) -> dict[str, Any]:
+        return self.template_validation().validate(template, opening_check)
 
     def template_validation(self):
         from ..world_builder.service import TemplateValidation
@@ -326,8 +327,9 @@ class AgentToolExecutor:
             self._template_validation = TemplateValidation()
         return self._template_validation
 
-    def submit_template(self, template: dict[str, Any]) -> dict[str, Any]:
-        result = self.template_validation().submit(template)
+    def submit_template(self, template: dict[str, Any] | None, digest: str | None = None) -> dict[str, Any]:
+        validation = self.template_validation()
+        result = validation.submit(template, digest)
         if result["status"] != "accepted":
             return result
-        return self.platform.submit_world_template(self.actor_id, template)
+        return self.platform.submit_world_template(self.actor_id, validation.template)

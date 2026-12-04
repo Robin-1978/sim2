@@ -61,7 +61,7 @@ class AgentEngine:
         self.audit = AgentAudit(platform)
         self.protocol = ProviderProtocol(provider)
         self.structural = StructuralContract(platform)
-        self.intent_gateway = AgentIntentGateway(platform)
+        self.intent_gateway = AgentIntentGateway(platform, model_selected=True)
 
     def run(
         self,
@@ -407,13 +407,16 @@ class AgentEngine:
         readable_response = self._readable_model_response(response)
         session.last_response = readable_response
         session.transcript.append({"step": "llm", "response": readable_response})
-        self.audit.record(session.actor_id, session.role, session.task_type, iteration, prompt, readable_response, "response", usage=self._last_usage, context_metrics=metrics)
+        session.executor.model_call_id = self.audit.record(
+            session.actor_id, session.role, session.task_type, iteration, prompt, readable_response,
+            "response", usage=self._last_usage, context_metrics=metrics,
+        )
         try:
             calls = parse_tool_batch(response, exchange=iteration)
         except (TypeError, ValueError) as exc:
             session.last_result = {"status": "rejected", "failed_check": "tool_arguments", "message": str(exc)}
             session.context["last_platform_result"] = session.last_result
-            session.transcript.append({"step": "tool_error", "error": str(exc)})
+            session.transcript.append({"step": "tool_error", "error": str(exc), "result": session.last_result})
             return None
         if not calls:
             return self._submit_intent(session, iteration, response)
@@ -543,6 +546,7 @@ class AgentEngine:
                 "failed_check": "budget_exhausted",
                 "retryable": True,
                 "message": "Tool-call budget exhausted before a valid proposal.",
+                "last_failed_check": "tool_budget",
             }
             session.last_result = result
             session.context["last_platform_result"] = result
@@ -688,6 +692,11 @@ class AgentEngine:
                 "retryable": True,
                 "message": "The ReAct session reached its iteration limit before a valid final Intent.",
             }
+            for step in reversed(session.transcript):
+                result = step.get("result") or {}
+                if result.get("status") == "rejected" and result.get("failed_check"):
+                    last_result["last_failed_check"] = result["failed_check"]
+                    break
         return session.finish(self.structural.unfinished(session, last_result), iterations=int(iteration_limit or self.max_iterations))
 
     def _visible_actor_name(self, actor_id: Any) -> str:

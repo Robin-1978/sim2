@@ -15,7 +15,7 @@ import pytest
 
 from sim2.bootstrap.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.prompting.renderer import render_context, render_context_with_metrics
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
 UNLIMITED = 10**7
@@ -301,3 +301,30 @@ def test_agent_turn_records_context_budget_metrics(tmp_path: Path):
         assert rows[0]["context_metrics_json"]
     finally:
         platform.close()
+
+
+def test_story_followup_choice_is_copyable_without_its_purpose():
+    choice = "在旧站打两件修具"
+    purpose = "在旧站修具台完成：在旧站打两件修具"
+    prompt = render_context({
+        "role": "story",
+        "audience_candidates": [{
+            "name": "唐真",
+            "executable_behaviors": [{"choice": choice, "purpose": purpose}],
+        }],
+    }, "Continue the story.")
+    assert "Copy the choice value into unlock_choices" in prompt
+    assert f"- choice: {choice}\n          purpose: {purpose}" in prompt
+
+
+
+@pytest.mark.parametrize(("role", "fields", "required"), [
+    ("agent_decision", {"self": {"name": "Mira"}}, {"self", "state_attributes", "needs_and_state"}),
+    ("agent_reflection", {"memories": [{"summary": "A witnessed result"}]}, {"knowledge_and_memory"}),
+    ("story", {"validated_source": {"summary": "A witnessed result"}, "audience_candidates": [{"name": "Mira"}]},
+     {"validated_source", "audience_candidates"}),
+])
+def test_live_role_context_preserves_the_evidence_needed_to_act(role, fields, required):
+    _, metrics = render_context_with_metrics({"role": role, **fields}, TASK, max_chars=9000, protect_required=True)
+    assert required <= set(metrics["required_sections"])
+    assert not metrics["omitted_required"]

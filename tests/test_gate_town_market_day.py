@@ -203,9 +203,14 @@ def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
     tasks = [t for t in town.platform.ready_evolution_tasks() if t["role"] == "agent_decision"]
     assert [(t["actor_id"], t["source_event_id"]) for t in tasks] == [(host, event["event_id"])]
 
+    host_name = store.repositories.entities.get_agent(host)["name"]
+
     class Buyer:
         calls = 0
+
         def complete_json(self, *, system, context):
+            if self.calls or f"<self>\n  name: {host_name}\n" not in context:
+                return {"intent_type": "wait", "reason": "等待下一次供货。"}
             self.calls += 1
             return {"intent_type": "select_behavior", "behavior_ref": "behavior:change_supper_supplier",
                     "reason": "两次没买到饭，到河滩拿现货。"}
@@ -214,7 +219,11 @@ def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
     with closing(ControlService(store.db_path)) as reopened:
         runner = SimulationRunner(reopened.platform, {"agent_decision": buyer}, resolve_interactions=False)
         runner.run(18)
-        assert buyer.calls == 1
+        calls = reopened.platform.store.connection.execute(
+            "SELECT COUNT(*) FROM llm_call WHERE actor_id=? AND task_type=? AND status='response'",
+            (host, "event:town.supply_review"),
+        ).fetchone()[0]
+        assert calls == 1
         events = reopened.platform.store.repositories.events
         sale, = events.recent_events_by_types(["town.supplier_changed"])
         assert sale["actor_id"] == host and sale["paid"] == 70

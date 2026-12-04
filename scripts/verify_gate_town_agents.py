@@ -10,6 +10,8 @@ from sim2.agents.engine import AgentEngine
 from sim2.api.service import ControlService
 from sim2.bootstrap.service import create_instance
 from sim2.llm.gateway import LLMRouter
+from sim2.prompting.renderer import render_context_with_metrics
+from sim2.world.agent_policies import task_text
 from worlds import world_path
 
 
@@ -61,14 +63,34 @@ def trial(root: Path, provider: str) -> dict[str, dict]:
         require(reflection.get("memory_id"), "resident memory")
         memories = repo.events.recent_events_by_types(["memory.experience_recorded"], actor_id=master)
         require(any(item.get("memory_id") == reflection["memory_id"] for item in memories), "persisted memory")
+        previous_calls = platform.store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0]
+        repeated = AgentEngine(platform, router.new_provider_for_name(provider, role="agent_reflection")).run(
+            role="agent_reflection", actor_id=master, task_type="daily_reflection", source_event_id=event,
+        )
+        require(repeated.result.get("status") == "wait" and not repeated.iterations, "repeated reflection")
+        require(platform.store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == previous_calls,
+                "repeated evidence triggered a new model request")
         ask("story", "story", "event:town.thermal_knowledge", event)
         beats = repo.events.recent_events_by_types(["story.beat.activated"])
-        require(any(beat.get("source_event_id") == event for beat in beats), "chapter source")
+        chapter = next((beat for beat in beats if beat.get("source_event_id") == event), None)
+        require(chapter, "chapter source")
+        decision_view = platform.view.build_decision_view(master, role="agent_decision")
+        recalled = next((memory for memory in decision_view["memories"] if memory.get("id") == reflection["memory_id"]), {})
+        prompt, _ = render_context_with_metrics(decision_view, task_text("agent_decision", "agent_plan_selection"),
+                                                protect_required=True)
+        require(recalled.get("summary") and recalled["summary"][:20] in prompt, "experience in next decision")
+        for actor in chapter["audience"]:
+            audience_view = platform.view.build_decision_view(actor, role="agent_decision")
+            require(any(beat.get("beat_id") == chapter["beat_id"] for beat in audience_view["active_story_beats"]),
+                    "chapter missing from audience decision")
+
         rows = platform.store.connection.execute(
             "SELECT role, COUNT(*) AS calls, SUM(prompt_tokens) AS input_tokens, "
-            "SUM(completion_tokens) AS output_tokens FROM llm_call GROUP BY role"
+            "SUM(completion_tokens) AS output_tokens, SUM(cached_tokens) AS cached_tokens, "
+            "SUM(CASE WHEN cached_tokens IS NOT NULL THEN prompt_tokens END) AS measured_input_tokens, "
+            "MAX(iteration) AS max_iteration FROM llm_call GROUP BY role"
         )
-        return {row["role"]: {key: row[key] for key in ("calls", "input_tokens", "output_tokens")} for row in rows}
+        return {row["role"]: {key: row[key] for key in ("calls", "input_tokens", "output_tokens", "cached_tokens", "measured_input_tokens", "max_iteration")} for row in rows}
 
 
 def main() -> int:

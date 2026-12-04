@@ -32,7 +32,7 @@ export function WorldWatch({view, showPlace, open}: {
   const records = [
     ...roleReceipts.map(row => ({row, source: (row.role === "god" ? "God" : "Story") + " · " +
       (row.place_id ? "新地点开放" : changeLabels[text(row.event_type)] || "世界变化")})),
-    ...list(watch.decisions).map(obj).map(row => ({row, source: text(row.actor) + " · " + behaviorStatus[text(row.status)]})),
+    ...list(watch.decisions).map(obj).map(row => ({row, source: text(row.actor) + " · " + (row.source === "llm" ? "LLM 决策" : behaviorStatus[text(row.status)])})),
     ...milestones.map(row => ({row, source: text(row.actor) || "世界见闻"})),
   ].sort((a, b) => Number(b.row.id) - Number(a.row.id));
   return <section className="world-watch" aria-labelledby="watch-title">

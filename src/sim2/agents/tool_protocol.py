@@ -43,29 +43,23 @@ def parse_tool_call(response: dict[str, Any]) -> tuple[str, dict[str, Any]] | No
     if not isinstance(candidate, dict):
         return None
     function = candidate.get("function") if isinstance(candidate.get("function"), dict) else candidate
-    name = (
-        function.get("name")
-        or candidate.get("name")
-        or candidate.get("tool")
-        or (candidate.get("function") if isinstance(candidate.get("function"), str) else None)
+    explicit_tool = function is candidate and isinstance(candidate.get("tool"), str)
+    name = candidate["tool"] if explicit_tool else (
+        function.get("name") or candidate.get("name") or candidate.get("tool") or candidate.get("function")
     )
-    arguments = function.get(
-        "arguments",
-        function.get(
-            "args",
-            candidate.get(
-                "arguments",
-                candidate.get("parameters", candidate.get("params", candidate.get("input", _MISSING))),
-            ),
-        ),
-    )
-    # Some JSON-mode adapters put the arguments beside the tool name rather
-    # than under an argument field. Only use that form when no field is given.
+    envelope = _ENVELOPE_FIELDS - {"name"} if explicit_tool else _ENVELOPE_FIELDS
+    siblings = {key: value for key, value in candidate.items()
+                if key not in envelope and not key.startswith("_")}
+
+    # A flat tool call can have real inputs named "name" and "parameters".
+    # A lone parameters object is the older wrapped-arguments convention.
+    arguments = next((obj[key] for obj in (function, candidate) for key in ("arguments", "args")
+                      if key in obj), _MISSING)
     if arguments is _MISSING:
-        arguments = {
-            key: value for key, value in candidate.items()
-            if key not in _ENVELOPE_FIELDS and not key.startswith("_")
-        }
+        if explicit_tool and siblings and "parameters" in candidate:
+            arguments = {**siblings, "parameters": candidate["parameters"]}
+        else:
+            arguments = next((candidate[key] for key in ("parameters", "params", "input") if key in candidate), siblings)
     if not isinstance(name, str) or not name:
         return None
     if isinstance(arguments, str):

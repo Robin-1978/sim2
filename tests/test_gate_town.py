@@ -520,7 +520,7 @@ def test_audit_keeps_player_exhaustion_separate_from_resident_needs(town):
     ]
 
 
-def test_daily_model_quota_counts_http_retries_and_keeps_player_quota_separate(town, monkeypatch):
+def test_daily_model_quota_tracks_uncapped_residents_and_limits_other_roles(town, monkeypatch):
     store = town.platform.store
     provider = OpenAICompatibleProvider(ProviderConfig(
         "test", "openai_compatible", "https://example.invalid", "test-model",
@@ -537,22 +537,63 @@ def test_daily_model_quota_counts_http_retries_and_keeps_player_quota_separate(t
         provider.complete_json(system="test", context="test")
     assert len(requests) == 3
     assert not model_request_available(store, "god", "god_structural")
-    for _ in range(12):
+    for _ in range(15):
         with model_request(store, "agent_reflection", "daily_reflection"):
             pass
-    assert not model_request_available(store, "agent_decision", "instant:dialogue.completed")
+    assert model_request_available(store, "agent_decision", "agent_plan_selection")
     assert model_request_available(store, "agent_decision", "instant:player_dialogue.completed")
     for _ in range(6):
         with model_request(store, "story", "event:town.shortage"):
             pass
     assert not model_request_available(store, "story", "event:town.shortage")
     assert store.repositories.metadata.get("model_request_usage")["counts"] == {
-        "god": 3, "resident": 12, "story": 4, "emergency": 2,
+        "god": 3, "resident": 15, "story": 4, "emergency": 2,
     }
     with store.transaction():
         store.repositories.metadata.set("world_minute", 1440)
     assert model_request_available(store, "god", "god_structural")
     assert model_request_available(store, "story", "event:town.shortage")
+
+
+def test_gate_town_model_residents_wait_for_provider_and_choose_with_llm(town):
+    platform = town.platform
+    actors = {"town_steward", "innkeeper", "workshop_master", "freight_broker"}
+    events = platform.store.repositories.events
+    stage_inn_actor(town, PLAYER, "water_court")
+    platform.run(1, providers={})
+    started = events.recent_events_by_types(["behavior.started"], limit=100)
+    assert started and actors.isdisjoint(row["actor_id"] for row in started)
+    steward = next(row for row in town.player_view(PLAYER)["nearby_participants"] if row["id"] == "town_steward")
+    assert steward["active_behavior_label"] == "等待模型决策"
+
+    class Provider:
+        calls = 0
+
+        def complete_json(self, **_):
+            self.calls += 1
+            return {"intent_type": "select_behavior", "behavior_ref": "behavior:filter_water"}
+
+    provider = Provider()
+    store = platform.store
+    with store.transaction():
+        rules = store.repositories.metadata.rules()
+        rules["model_request_budget"]["limits"]["resident"] = 0
+        store.repositories.metadata.set("rules", rules)
+    platform.run(1, providers={"agent_decision": provider})
+    assert provider.calls == 0
+    assert not events.recent_events_by_types(["behavior.started"], actor_id="town_steward")
+    with store.transaction():
+        rules["model_request_budget"]["limits"].pop("resident")
+        store.repositories.metadata.set("rules", rules)
+    platform.run(1, providers={"agent_decision": provider})
+    receipt, = events.recent_events_by_types(["behavior.started"], actor_id="town_steward", limit=1)
+    assert receipt["behavior_id"] == "filter_water"
+    assert receipt["decision"]["source"] == "llm"
+    call = platform.store.connection.execute(
+        "SELECT actor_id, status FROM llm_call WHERE call_id=?", (receipt["decision"]["model_call_id"],),
+    ).fetchone()
+    assert tuple(call) == ("town_steward", "response")
+    assert any(row["source"] == "llm" for row in town.player_view(PLAYER)["city_watch"]["decisions"])
 
 
 def test_manual_world_runs_offline_until_a_provider_is_selected(town):
@@ -1933,7 +1974,12 @@ def test_waystation_construction_has_to_be_funded(town):
             visitor = store.repositories.entities.get_agent(resident)
             visitor["initial_state"]["stamina"] = 50
             store.repositories.entities.put_agent(resident, visitor, visitor["name"])
-    platform.run(55, providers={})
+
+    class ShelterDecision:
+        def complete_json(self, **_):
+            return {"intent_type": "select_behavior", "behavior_ref": "behavior:rest_at_public_shelter"}
+
+    platform.run(55, providers={"agent_decision": ShelterDecision()})
     visits = store.repositories.events.recent_events_by_types(["town.waystation_used"], location_id=place)
     assert set(nearby) <= {row["actor_id"] for row in visits}
 

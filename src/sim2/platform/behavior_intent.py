@@ -238,7 +238,10 @@ class BehaviorIntentService(PlatformService):
             self.store.repositories.entities.put_definition("bt_def", "travel", behavior)
         return behavior
 
-    def submit_behavior(self, intent: BehaviorIntent, *, configured_routine: bool = False) -> dict[str, Any]:
+    def submit_behavior(
+        self, intent: BehaviorIntent, *, configured_routine: bool = False, model_selected: bool = False,
+        model_call_id: int | None = None,
+    ) -> dict[str, Any]:
         previous = self.store.repositories.evolution.get_intent(intent.intent_id)
         if previous is not None:
             return previous["result"] or {"status": previous["status"], "intent_id": intent.intent_id}
@@ -247,6 +250,10 @@ class BehaviorIntentService(PlatformService):
         except KeyError:
             return {"status": "rejected", "message": "The actor does not exist.", "failed_check": "actor", "retryable": False}
         submission = self._open_submission(intent, agent)
+        if model_selected:
+            submission.intent_data["decision_source"] = "llm"
+            if model_call_id is not None:
+                submission.intent_data["model_call_id"] = model_call_id
         if configured_routine:
             controller = controller_mode(agent)
             submission.configured_routine = (
@@ -947,7 +954,7 @@ class BehaviorIntentService(PlatformService):
                         "behavior_id": submission.behavior_id,
                         "target": intent.target,
                         "expected": self._expected_outcome(submission),
-                        "decision": {"reason": intent.reason, "confidence": intent.confidence},
+                        "decision": self._decision_receipt(submission),
                     },
                 )
                 domain = self._execute_authorization_operation(submission, operation, service, minute)
@@ -1125,7 +1132,7 @@ class BehaviorIntentService(PlatformService):
                 self.store.repositories.entities.update_agent(intent.actor_id, submission.agent)
             self._context.services["events"].append(
                 "behavior.started", intent.actor_id, submission.world_minute,
-                {"intent_id": intent.intent_id, "behavior_id": submission.behavior_id, "target": intent.target, "expected": expected, "decision": {"reason": intent.reason, "confidence": intent.confidence}},
+                {"intent_id": intent.intent_id, "behavior_id": submission.behavior_id, "target": intent.target, "expected": expected, "decision": self._decision_receipt(submission)},
             )
             result = {
                 "status": "accepted",
@@ -1139,6 +1146,16 @@ class BehaviorIntentService(PlatformService):
             }
             self.store.repositories.evolution.finish_intent(intent.intent_id, "accepted", result)
         return result
+
+    @staticmethod
+    def _decision_receipt(submission: BehaviorSubmission) -> dict[str, Any]:
+        intent = submission.intent
+        decision = {"reason": intent.reason, "confidence": intent.confidence}
+        if source := submission.intent_data.get("decision_source"):
+            decision["source"] = source
+        if call_id := submission.intent_data.get("model_call_id"):
+            decision["model_call_id"] = call_id
+        return decision
 
     @staticmethod
     def _expected_outcome(submission: BehaviorSubmission) -> dict[str, Any]:
@@ -1169,7 +1186,7 @@ class BehaviorIntentService(PlatformService):
                 "recipe_snapshots": recipe_snapshots(self.store, submission.plan, submission.runtime_parameters),
                 "behavior_version": expected["behavior_version"],
                 "expected": expected,
-                "decision": {"reason": intent.reason, "confidence": intent.confidence},
+                "decision": self._decision_receipt(submission),
                 "before": self._context.services["execution"].execution_snapshot(submission.agent),
             },
             submission.world_minute,

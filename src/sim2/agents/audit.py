@@ -24,16 +24,18 @@ class AgentAudit:
         status: str,
         usage: dict[str, Any] | None = None,
         context_metrics: dict[str, Any] | None = None,
-    ) -> None:
+        static_prefix: str | None = None,
+    ) -> int | None:
         try:
             digest = hashlib.sha256(context.encode("utf-8")).hexdigest()
             encoded = json.dumps(response, ensure_ascii=False)
             if len(encoded) > 16_000:
                 response = {"truncated": True, "sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest()}
-            static_prefix = context.split("<world_state>", 1)[0]
+            if static_prefix is None:
+                static_prefix = context.split("<world_state>", 1)[0]
             dynamic_text = context[len(static_prefix):]
             prefix_hash = hashlib.sha256(static_prefix.encode("utf-8")).hexdigest()
-            self.platform.store.repositories.llm.append_llm_call(
+            return self.platform.store.repositories.llm.append_llm_call(
                 actor_id,
                 role,
                 task_type,
@@ -51,5 +53,5 @@ class AgentAudit:
             )
         except Exception:
             # Observability must never turn a valid Intent into a failed turn.
-            return
+            return None
 

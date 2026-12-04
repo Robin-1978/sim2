@@ -468,12 +468,8 @@ class SimulationRunner:
                 # Human-controlled characters act only through player intents;
                 # the autonomous runtime must not spend an LLM turn or overrule them.
                 continue
-            if policy.get("resident_model_wakes_only"):
-                if agent.get("controller_fallback") == "bt":
-                    self._run_bt_only_decision(agent, report, minute)
-                continue
-            if provider is None or self._provider_cooling_down(provider):
-                if agent.get("controller_fallback") == "bt":
+            if policy.get("resident_model_wakes_only") or provider is None or self._provider_cooling_down(provider):
+                if not policy.get("resident_requires_model") and agent.get("controller_fallback") == "bt":
                     self._run_bt_only_decision(agent, report, minute)
                 continue
             agent_id = agent["id"]
@@ -490,7 +486,12 @@ class SimulationRunner:
                     self._failure_seen[agent_id] = event_id
                     self._decision_not_before[agent_id] = minute + 60
                     continue
-            turn = AgentEngine(self.platform, provider).run(role="agent_decision", actor_id=agent_id, task_type="agent_plan_selection")
+            task_type = "agent_plan_selection"
+            if not model_request_available(self.platform.store, "agent_decision", task_type):
+                continue
+            turn = AgentEngine(self.platform, provider, max_iterations=policy.get("resident_session_iterations")).run(
+                role="agent_decision", actor_id=agent_id, task_type=task_type,
+            )
             self._observe_turn(turn, agent_id)
             report.decisions += 1
             self._record_turn(report, turn.result, agent_id)

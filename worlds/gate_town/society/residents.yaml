@@ -1007,8 +1007,7 @@ residents_policy:
   decision_policy:
     prompt_behavior_limit: 8
     max_model_residents: 6
-    resident_model_wakes_only: true
-    resident_sessions_per_day: 4
+    resident_requires_model: true
     resident_session_iterations: 3
     wake_while:
       town.supply_review: contract.inn_supply.misses >= 2 and world.hefeng_deposit == 0 and world.inn_food <= 4
@@ -1027,7 +1026,7 @@ residents_policy:
     - town.construction
     - town.resident_promoted
   model_request_budget:
-    limits: {resident: 12, story: 4, director: 3, god: 3, interaction: 8}
+    limits: {story: 4, director: 3, god: 3, interaction: 8}
     emergency: 2
     emergency_tasks:
     - event:town.shortage

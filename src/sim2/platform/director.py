@@ -511,7 +511,7 @@ class DirectorRuntimeMixin:
         except Exception as exc:
             with store.transaction():
                 metadata.set("director_review", {"status": "provider_error", "minute": minute})
-            audit.record("director", "director", "director_plan", 1, instruction, {"error": str(exc)}, "llm_error")
+            audit.record("director", "director", "director_plan", 1, system + "\n" + instruction, {"error": str(exc)}, "llm_error", static_prefix=system)
             raise
         response = response if isinstance(response, dict) else {}
         usage = response.get("_usage", {})
@@ -522,7 +522,7 @@ class DirectorRuntimeMixin:
             if status == "invalid_response":
                 with store.transaction():
                     metadata.set("director_review", {"status": status, "minute": minute})
-            audit.record("director", "director", "director_plan", 1, system + "\n" + instruction, response, status, usage=usage)
+            audit.record("director", "director", "director_plan", 1, system + "\n" + instruction, response, status, usage=usage, static_prefix=system)
 
         if target == "wait" and gaps:
             watch = set(config.get("replan_on", []))

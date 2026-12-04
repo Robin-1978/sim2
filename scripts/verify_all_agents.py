@@ -1,0 +1,137 @@
+"""Exercise all six Agent roles against observable outcomes in isolated saves.
+
+Run with credentials loaded: python scripts/verify_all_agents.py --provider remote
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from contextlib import closing, nullcontext
+from pathlib import Path
+
+from sim2.behavior.controllers import controller_mode
+from sim2.bootstrap.service import create_instance, create_instance_from_template
+from sim2.llm.gateway import LLMRouter
+from sim2.platform.runtime import Platform
+from sim2.world_builder import WorldBuilderError, WorldBuilderService
+from verify_gate_town_agents import trial
+from worlds import world_path
+
+
+def resident_day(root: Path, provider: str) -> dict:
+    with closing(Platform(create_instance(world_path("gate_town"), "day", root))) as platform:
+        expected = {agent["id"] for agent in platform.store.repositories.entities.list_agents()
+                    if controller_mode(agent) == "llm"}
+        turns = Counter()
+        checks = Counter()
+
+        def observe(turn, actor):
+            turns[(turn.role, actor, turn.result.get("status"))] += 1
+            for step in turn.transcript:
+                result = step.get("result") or {}
+                if result.get("status") == "rejected":
+                    checks[result.get("failed_check", "unknown")] += 1
+
+        report = platform.run(1440, provider_name=provider, turn_observer=observe)
+        rows = platform.store.connection.execute("""
+            SELECT e.actor_id, COUNT(*) AS starts, COUNT(l.call_id) AS linked
+            FROM event_log e LEFT JOIN llm_call l
+                ON l.call_id=json_extract(e.data_json,'$.decision.model_call_id')
+                AND l.actor_id=e.actor_id AND l.role='agent_decision' AND l.status='response'
+            WHERE e.event_type='behavior.started' GROUP BY e.actor_id
+        """)
+        starts = {row["actor_id"]: (row["starts"], row["linked"]) for row in rows if row["actor_id"] in expected}
+        completions = dict(platform.store.connection.execute("""
+            SELECT actor_id, COUNT(*) FROM event_log WHERE event_type='behavior.completed' GROUP BY actor_id
+        """))
+        result = {"usage": platform.store.repositories.llm.llm_cache_metrics(), "minute": report.end_minute, "rejected_turns": report.rejected_turns, "llm_errors": report.llm_errors,
+                  "turns": [{"role": role, "actor": actor, "status": status, "count": n}
+                            for (role, actor, status), n in sorted(turns.items())],
+                  "intermediate_checks": dict(checks), "residents": {
+                      actor: {"starts": starts.get(actor, (0, 0))[0], "linked": starts.get(actor, (0, 0))[1],
+                              "completed": completions.get(actor, 0)} for actor in sorted(expected)}}
+        if (report.end_minute != 1440 or report.rejected_turns or report.llm_errors or not expected
+                or any(not row["completed"] or not row["starts"] or row["starts"] != row["linked"]
+                       for row in result["residents"].values())):
+            raise ValueError(result)
+        return result
+
+
+def world_builder(root: Path, provider: str) -> dict:
+    router = LLMRouter.from_default_config()
+    draft = WorldBuilderService(router.new_provider_for_name(provider, role="world_builder")).build(
+        "设计一个潮汐测量站。测量员从记录室出发，去测台观测后回记录室登记。"
+        "每完成一轮，整数世界属性 observation_count 增加 1。开局就能完成第一轮。",
+        opening_check={"property": "observation_count", "direction": "increase"},
+    )
+    db = create_instance_from_template(draft.template, "station", root)
+    with closing(Platform(db)) as platform:
+        before = platform.store.repositories.metadata.get("world_properties").get("observation_count")
+        if not isinstance(before, (int, float)):
+            raise ValueError("Generated station has no observation_count")
+        report = platform.run(120, provider_name=provider)
+        after = platform.store.repositories.metadata.get("world_properties")["observation_count"]
+        events = platform.store.repositories.events
+        completed = events.recent_events_by_types(["behavior.completed"], limit=1)
+        if after <= before or not completed or report.llm_errors or report.rejected_turns:
+            raise ValueError(f"Generated station did not operate correctly: {before=} {after=} {report.rejected_turns=}")
+        return {"iterations": draft.iterations, "usage": draft.usage, "initial_count": before, "final_count": after,
+                "completed_event": completed[0]["event_id"]}
+
+
+def evolution(root: Path, provider: str) -> dict:
+    cmd = [sys.executable, str(Path(__file__).with_name("verify_dynamic_evolution.py")),
+           "--provider", provider, "--runtime-dir", str(root)]
+    result = json.loads(subprocess.check_output(cmd, text=True))
+    return {key: result[key] for key in ("pool_before", "pool_after", "carried_water_after", "context_audit")}
+
+
+def automatic_growth(root: Path, provider: str) -> dict:
+    cmd = [sys.executable, str(Path(__file__).with_name("verify_automatic_growth.py")),
+           "--provider", provider, "--minutes", "360", "--runtime-dir", str(root)]
+    run = subprocess.run(cmd, text=True, stdout=subprocess.PIPE)
+    if not run.stdout.strip():
+        raise ValueError(f"Automatic growth exited with {run.returncode} and no report")
+    report = json.loads(run.stdout.splitlines()[-1])
+    if run.returncode or report.get("status") != "passed" or report.get("rejected_sessions"):
+        raise ValueError({"flags": report.get("flags"), "rejected_sessions": report.get("rejected_sessions")})
+    return {key: report[key] for key in ("world_minute", "plans_opened", "plans_completed", "structural_units",
+                                          "new_behaviors_executed", "story_beats")}
+
+
+def main() -> int:
+    cases = {"residents": resident_day, "commission": trial, "evolution": evolution, "builder": world_builder,
+             "automatic": automatic_growth}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", default="remote")
+    parser.add_argument("--case", choices=cases)
+    parser.add_argument("--runtime-dir", type=Path, help="Keep independent probe saves for inspection")
+    args = parser.parse_args()
+    failures = 0
+    for name, run in cases.items():
+        if args.case and args.case != name:
+            continue
+        if args.runtime_dir:
+            args.runtime_dir.mkdir(parents=True, exist_ok=True)
+        directory_context = (nullcontext(tempfile.mkdtemp(prefix=f"{name}-", dir=args.runtime_dir))
+                             if args.runtime_dir else tempfile.TemporaryDirectory(prefix=f"sim2-{name}-"))
+        with directory_context as directory:
+            try:
+                result = run(Path(directory), args.provider)
+            except Exception as exc:
+                if isinstance(exc, WorldBuilderError):
+                    checks = [step["result"] for step in exc.transcript if step["step"] == "tool"]
+                    print(json.dumps({"builder_validation": checks, "usage": exc.usage}, ensure_ascii=False))
+                failures += 1
+                print(json.dumps({"case": name, "failed": str(exc)}, ensure_ascii=False), flush=True)
+            else:
+                print(json.dumps({"case": name, "passed": True, "result": result}, ensure_ascii=False), flush=True)
+    return int(failures > 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

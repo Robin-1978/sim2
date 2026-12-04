@@ -35,13 +35,14 @@ contracts:
       on the followup behavior and travel to context.resource_location_id before the stock action.
       If the target cell is already supported and no distinct extension exists, wait.'
   relay_public_use:
+    required_definition_type: action
     tools:
     - query_world_index
     - inspect_definition
     - propose_definition
     - wait
     purpose: Connect the registered social unit to a reachable shift at the relay.
-    result: Give Mira a short activity for the registered unit named in the plan. For a faction,
+    result: Register a short Action and bound behavior for Mira that changes the registered unit named in the plan. An inspection of another object does not record use of this unit. For a faction,
       set entity_id to its exact visible name, state to the field being changed and value to the
       new value in an entity_state_set effect. Assign the followup_behavior to Mira.
       For a bond, bind relationship_delta to the same participants and relation. Wait if

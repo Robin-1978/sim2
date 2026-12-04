@@ -1131,7 +1131,7 @@ export function renderRuntimeStatus() {
     if (quota) {
       const counts = runtime.daily_model_requests;
       quota.classList.toggle("hidden", !counts?.day);
-      quota.textContent = counts?.day ? `今日自动请求 ${counts.automatic}/${counts.automatic_limit} · 玩家主动对话 ${counts.interaction}/${counts.interaction_limit}` : "";
+      quota.textContent = counts?.day ? `今日自动请求 ${counts.automatic}${counts.automatic_limit == null ? "" : `/${counts.automatic_limit}`} · 玩家主动对话 ${counts.interaction}${counts.interaction_limit == null ? "" : `/${counts.interaction_limit}`}` : "";
     }
     renderTask();
   }

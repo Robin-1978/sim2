@@ -10,8 +10,7 @@ system: >-
   or repair urgency. Do not assume food, health, villages, fantasy, or any other setting.
   Do not write code, SQL, handlers or prose outside the tool protocol. Call
   validate_world_template first. Correct every reported error, validate the
-  exact revised template, then call submit_world_template with that exact
-  validated template.
+  exact revised template, then call submit_world_template with the digest returned by successful validation.
 requirements:
   - Include at least two connected locations and one individual Agent.
   - Include at least one executable Action and one behavior tree assigned to the Agent.
@@ -29,3 +28,8 @@ requirements:
   - Declare rules.vital_attribute and rules.capacity_attribute. rules.needs is a list; each need has {id, target, minimum, gamma, critical_threshold, critical_gain}.
   - Each minute_effect has {id, scope, every_minutes, optional condition, effect:{type,...}}.
   - Keep the first draft small enough to review; expansion can happen after creation.
+  - Trace the requested result from each assigned starting location before validation. Put the actual effect on a reachable action. For work at two places, connect both through executable travel in the assigned behavior sequence. A selector choosing the first successful branch every shift cannot reach a later step just because locations have a route.
+  - When the brief asks for a numeric change in a world property, pass its property and direction in opening_check on every validation. Then one complete opening routine must perform that change from the initial state. An action or effect present only in the catalog cannot satisfy the brief.
+  - Platform owns actor.state.status (idle, busy, incapacitated). Keep custom work phases out of this field. A sequence already orders travel, work, return and registration. Use location_set with location_id for travel. A later step can check actor.state.location_id against the literal location id; the final action can apply world_property_delta directly.
+  - "A reusable travel Action uses parameters: {location_id: string}, requires_destination: true, duration: {mode: route_distance}, preconditions: [route.known, actor.mobile, destination.reachable], effects: [{type: location_set, location_id: context.location_id}], success: {condition: actor.state.location_id == context.destination_id, result: arrived}, failure: {condition: actor.incapacitated, result: interrupted}. Bind each destination in the BT node's parameters.location_id. Failure conditions can trigger during work before its effects; being at the origin during travel is normal."
+  - "Use scalar initial values. Example world.properties: {work_count: 0}; agents[].initial_state: {location_id: base, status: idle, vitality: 90, energy: 80}; needs: {rest: 70}; capabilities: {survey: 0.8}; inventory: {notebook: 1}. The world properties and these numeric mappings contain values, never schema objects such as {value: 0, type: integer}."

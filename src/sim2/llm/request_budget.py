@@ -47,16 +47,18 @@ def model_request_available(store: Any, role: str, task: str) -> bool:
     return not policy or _bucket(policy, group, emergency, _day_counts(store)[1]) is not None
 
 
-def model_request_usage(store: Any) -> dict[str, int]:
+def model_request_usage(store: Any) -> dict[str, int | None]:
     policy = (store.repositories.metadata.rules().get("model_request_budget") or {})
     if not policy:
         return {}
     limits = policy["limits"]
     day, counts = _day_counts(store)
     interaction = counts.get("interaction", 0)
-    automatic_limit = sum(limit for role, limit in limits.items() if role != "interaction") + policy.get("emergency", 0)
+    automatic_roles = {"resident", "story", "director", "god"}
+    automatic_limit = (sum(limits[role] for role in automatic_roles) + policy.get("emergency", 0)
+                       if automatic_roles <= limits.keys() else None)
     return {"day": day, "automatic": sum(counts.values()) - interaction, "automatic_limit": automatic_limit,
-            "interaction": interaction, "interaction_limit": limits.get("interaction", 0)}
+            "interaction": interaction, "interaction_limit": limits.get("interaction")}
 
 
 def _charge(store: Any, group: str, emergency: bool) -> None:
@@ -74,7 +76,7 @@ def _charge(store: Any, group: str, emergency: bool) -> None:
 @contextmanager
 def model_request(store: Any, role: str, task: str) -> Iterator[None]:
     policy, group, emergency = _quota(store, role, task)
-    if not policy or group not in policy.get("limits", {}):
+    if not policy:
         yield
         return
     _charge(store, group, emergency)

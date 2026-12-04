@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from sim2.bootstrap.service import create_instance
 from sim2.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
@@ -488,7 +490,10 @@ def test_dynamic_resource_transfer_cannot_mint_more_than_reserved(tmp_path: Path
 
 
 
-def test_resource_transfer_requires_the_actor_at_the_stock_location(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("stock", "expected_error"), [
+    ("cistern_water", "not at the resource location"), ("蓄水屋", "must name the stock"),
+])
+def test_resource_transfer_requires_the_actor_at_the_stock_location(tmp_path: Path, stock: str, expected_error: str) -> None:
     """A carried item cannot be deposited into a stock in another location."""
 
     platform = Platform(create_instance(WORLD, "action-transfer-location", tmp_path / "runtime"))
@@ -525,7 +530,7 @@ def test_resource_transfer_requires_the_actor_at_the_stock_location(tmp_path: Pa
                         "nodes": [{
                             "type": "action",
                             "action_id": "Transfer Without Travel",
-                            "parameters": {"resource_id": "cistern_water", "item_id": "蓄水"},
+                            "parameters": {"resource_id": stock, "item_id": "蓄水"},
                         }],
                         "success_results": ["water transferred"],
                         "failure_results": ["water transfer failed"],
@@ -535,7 +540,7 @@ def test_resource_transfer_requires_the_actor_at_the_stock_location(tmp_path: Pa
         )
         assert result["status"] == "rejected", result
         assert any(
-            "not at the resource location" in str(item) or "travel node" in str(item)
+            expected_error in str(item)
             for item in result.get("errors") or []
         ), result
         assert not any(

@@ -28,7 +28,11 @@ def stock_location_error(
         try:
             entity = repositories.entities.get_entity(resource_id)
         except KeyError:
+            if kind == "resource_transfer":
+                return "resource_transfer target must name an existing resource or material"
             continue
+        if kind == "resource_transfer" and entity.get("entity_type") not in {"resource", "material"}:
+            return f"resource_transfer target {reference} must name the stock, not its location"
         state = entity.get("initial_state")
         state = state if isinstance(state, dict) else {}
         resource_location = str(state.get("location_id") or entity.get("location_id") or "")

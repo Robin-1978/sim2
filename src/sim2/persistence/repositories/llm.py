@@ -5,6 +5,7 @@ import json
 import sqlite3
 from typing import Any
 
+from ...model_usage import provider_cached_tokens
 from ..store import json_dumps
 
 
@@ -35,14 +36,9 @@ class LlmRepository:
         usage = usage or {}
         prompt_tokens = usage.get("prompt_tokens")
         completion_tokens = usage.get("completion_tokens")
-        details = usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
-        cached_tokens = next((value for value in (
-            usage.get("prompt_cache_hit_tokens"), details.get("cached_tokens"), usage.get("cached_tokens"),
-        ) if type(value) is int and value >= 0), None)
+        cached_tokens = provider_cached_tokens(usage)
         if type(prompt_tokens) is not int and cached_tokens is not None and type(usage.get("prompt_cache_miss_tokens")) is int:
             prompt_tokens = cached_tokens + usage["prompt_cache_miss_tokens"]
-        if type(prompt_tokens) is int and cached_tokens is not None and cached_tokens > prompt_tokens:
-            cached_tokens = None
         with self.store._write_lock:
             cur = self.store.connection.execute(
                 "INSERT INTO llm_call(actor_id,role,task_type,iteration,context_hash,response_json,status,world_minute,prompt_tokens,cached_tokens,completion_tokens,static_prefix_hash,static_prefix_chars,dynamic_chars,request_latency_ms,prompt_tokens_est,context_metrics_json) "

@@ -84,6 +84,14 @@ def render_context_with_metrics(
             "executable_behaviors", "access_authority", "denial_memory", "active_execution",
             "outcome_review", "incoming_interaction", "interaction", "story_state", "rule_condition_fields",
         ))
+        if role == "agent_decision" and context.get("self") and not context.get("interaction"):
+            required.update(("self", "state_attributes", "needs_and_state"))
+        if role == "agent_reflection" and context.get("memories"):
+            required.add("knowledge_and_memory")
+        if role == "story" and context.get("validated_source"):
+            required.add("validated_source")
+            if context.get("audience_candidates"):
+                required.add("audience_candidates")
         if context.get("open_trade_offers") and (context.get("interaction") or {}).get("offer_id"):
             required.add("open_trade_offers")
     visible_required = frozenset(required & set(section_sizes(rendered))) if required else frozenset()

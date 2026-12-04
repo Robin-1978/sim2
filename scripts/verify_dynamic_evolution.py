@@ -25,19 +25,9 @@ from sim2.platform.runtime import Platform
 
 
 def _calls(turn: AgentTurn) -> list[dict[str, Any]]:
-    calls: list[dict[str, Any]] = []
-    for item in list((turn.response or {}).get("tool_calls") or []):
-        function = item.get("function") if isinstance(item, dict) else {}
-        if not isinstance(function, dict):
-            continue
-        arguments = function.get("arguments") or {}
-        if isinstance(arguments, str):
-            try:
-                arguments = json.loads(arguments)
-            except json.JSONDecodeError:
-                pass
-        calls.append({"name": function.get("name"), "arguments": arguments})
-    return calls
+    return [{"name": step["name"], "arguments": step["arguments"]}
+            for step in turn.transcript if step.get("step") == "tool"
+            and step["result"].get("status") == "accepted"]
 
 
 def _summary(turn: AgentTurn) -> dict[str, Any]:
@@ -82,6 +72,7 @@ def main() -> int:
         entities.put_entity(pool["id"], pool["entity_type"], pool["name"], {key: value for key, value in pool.items() if key not in {"id", "entity_type", "name"}})
 
         with platform.store.transaction():
+            entities.sync_world_property_from_resource(pool["id"], pool["initial_state"]["quantity"])
             safety_event_id = events.append_event(
                 "resource.safety_low",
                 None,
@@ -90,7 +81,7 @@ def main() -> int:
                     "resource_id": "cistern_water",
                     "quantity": 0,
                     "minimum_reserve": 12,
-                    "summary": "蓄水已耗尽，梅岚携带的蓄水可以补入公共池。",
+                    "summary": "蓄水屋的公共蓄水为 0，安全线为 12。梅岚在三灯广场，随身已有 2 份蓄水。",
                 },
             )
         platform.wakes.configured(safety_event_id, "resource.safety_low", None, 1)
@@ -105,15 +96,11 @@ def main() -> int:
         if god_turn.result.get("status") not in {"accepted", "wait"}:
             raise RuntimeError(f"God evolution failed: {god_turn.result}")
         if god_turn.result.get("status") == "wait":
-            raise RuntimeError("God waited instead of creating a valid carried-resource transfer path")
+            raise RuntimeError(f"God waited before the transfer path existed: {god_turn.result.get('reason')}")
         platform.complete_evolution_task(god_task["task_id"])
         behavior_id = str(god_turn.result.get("bound_behavior_id") or "")
         if not behavior_id:
-            behavior_id = next(
-                str(item["id"])
-                for item in entities.get_definitions("bt_def")
-                if item.get("definition_source") == "god_proposal" and item.get("agent_label")
-            )
+            raise RuntimeError("God proposal was accepted but did not register a bound supply behavior")
         before_pool = float(entities.get_entity("cistern_water")["initial_state"]["quantity"])
         started = platform.submit_behavior(BehaviorIntent(
             "mei_lan",
@@ -130,7 +117,7 @@ def main() -> int:
             platform.step()
         after_pool = float(entities.get_entity("cistern_water")["initial_state"]["quantity"])
         remaining_water = float(entities.get_agent("mei_lan").get("inventory", {}).get("蓄水", 0))
-        if after_pool <= before_pool or remaining_water >= 2:
+        if after_pool <= before_pool or after_pool - before_pool != 2 - remaining_water:
             raise RuntimeError(f"resource transfer did not close the world loop: pool={after_pool}, water={remaining_water}")
 
         story_events = [
@@ -163,17 +150,17 @@ def main() -> int:
         if story_turn.result.get("status") not in {"accepted", "wait"}:
             raise RuntimeError(f"Story continuation failed: {story_turn.result}")
         god_call = next((item for item in _calls(god_turn) if item.get("name") == "propose_definition"), None)
-        god_followup = ((god_call or {}).get("arguments") or {}).get("followup_behavior") or {}
+        god_followup = ((god_call or {}).get("arguments") or god_turn.response or {}).get("followup_behavior") or {}
         god_outcome_events = list((god_followup.get("definition") or {}).get("outcome_events") or []) if isinstance(god_followup, dict) else []
-        story_call = next((item for item in _calls(story_turn) if item.get("name") == "propose_story_beat"), None)
-        story_arguments = (story_call or {}).get("arguments") or {}
+        chapter = next((event for event in events.recent_events_by_types(["story.beat.activated"])
+                        if event.get("source_event_id") == story_event_id), {})
         context_audit = {
             "god_trigger_present": any(
                 str(item.get("event_type") or "") == "resource.safety_low"
                 for item in (god_turn.initial_context.get("triggering_evidence") or [])
             ),
             "god_conservation_contract_present": "resource_transfer" in "\n".join(god_turn.prompt_history),
-            "god_proposal_binds_action_and_behavior": bool(god_call and god_followup),
+            "god_proposal_binds_action_and_behavior": bool(behavior_id and god_followup),
             "god_proposal_declares_story_wake": any(
                 "story" in {str(role) for role in (event.get("wake") or [])}
                 for event in god_outcome_events
@@ -184,10 +171,8 @@ def main() -> int:
                 for item in [story_turn.initial_context.get("last_platform_result") or {}]
             ),
             "story_output_has_grounded_followup": bool(
-                story_arguments.get("fact")
-                and story_arguments.get("summary")
-                and story_arguments.get("goal_hint")
-                and story_arguments.get("audience")
+                story_turn.result.get("status") == "accepted" and chapter.get("fact")
+                and chapter.get("summary") and chapter.get("goal_hint") and chapter.get("audience")
             ),
         }
         if not all(context_audit.values()):

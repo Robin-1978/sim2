@@ -1237,8 +1237,9 @@ class _TemplateChecks:
             floor = policy["minimum_drive_score"]
             if isinstance(floor, bool) or not isinstance(floor, (int, float)) or not 0 <= floor <= 1:
                 errors.append("decision_policy.minimum_drive_score must be between 0 and 1")
-        if "resident_model_wakes_only" in policy and not isinstance(policy["resident_model_wakes_only"], bool):
-            errors.append("decision_policy.resident_model_wakes_only must be a boolean")
+        for field in ("resident_model_wakes_only", "resident_requires_model"):
+            if field in policy and not isinstance(policy[field], bool):
+                errors.append(f"decision_policy.{field} must be a boolean")
         cap = policy.get("max_model_residents")
         if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
             errors.append("decision_policy.max_model_residents must be a positive integer")

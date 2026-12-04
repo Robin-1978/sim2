@@ -82,6 +82,7 @@ class IntentCall:
     context: dict[str, Any] | None
     task_type: str
     source_event_ids: list[int] | None
+    model_call_id: int | None = None
 
 
 class AgentIntentGateway:
@@ -92,8 +93,9 @@ class AgentIntentGateway:
     Platform submission.
     """
 
-    def __init__(self, platform: Platform):
+    def __init__(self, platform: Platform, *, model_selected: bool = False):
         self.platform = platform
+        self.model_selected = model_selected
         self._handlers: dict[str, Callable[[IntentCall], dict[str, Any]]] = {
             "select_behavior": self._select_behavior,
             "send_message": self._send_message,
@@ -190,11 +192,12 @@ class AgentIntentGateway:
             if executor is None:
                 return {"status": "rejected", "failed_check": "not_exact_validated_template", "retryable": True,
                         "message": "Validate and submit the exact template within the same session."}
-            return executor.submit_template(data.get("template"))
+            return executor.submit_template(data.get("template"), data.get("digest"))
         handler = self._handlers.get(intent_type)
         try:
             if handler is not None:
-                call = IntentCall(role, actor_id, data, context, task_type, source_event_ids)
+                model_call_id = executor.model_call_id if self.model_selected and executor is not None else None
+                call = IntentCall(role, actor_id, data, context, task_type, source_event_ids, model_call_id)
                 if executor is not None and executor.commit_intent is not None:
                     return executor.commit_intent(lambda: handler(call))
                 return handler(call)
@@ -229,6 +232,17 @@ class AgentIntentGateway:
     # ------------------------------------------------------ intent resolution
 
     def _resolve_intent_type(self, role: str, data: dict[str, Any], context: dict[str, Any] | None, task_type: str) -> str:
+        # Some JSON providers encode a deliberate wait in the behavior-choice slot.
+        # Preserve a real visible behavior of the same name and typed tool calls.
+        if (
+            role == "agent_decision" and not task_type.startswith("instant:")
+            and data.keys() <= {"choice", "reason"}
+            and str(data.get("choice", "")).strip().casefold() == "wait"
+            and context is not None
+            and "wait" not in (context.get("choice_refs") or {})
+            and not any(choice_key(item.get("choice")) == "wait" for item in context.get("executable_behaviors", []))
+        ):
+            return "wait"
         command = next((data.get(key) for key in ("intent", "decision", "action") if isinstance(data.get(key), str)), "")
         declared = data.get("intent_type") or data.get("kind") or self._shape_intent_type(role, data)
         if not declared and isinstance(command, str) and command:
@@ -381,7 +395,8 @@ class AgentIntentGateway:
             data["observed_world_revision"] = call.context.get("world_revision")
             data["observed_agent_revision"] = call.context.get("agent_revision")
             data.pop("intent_id", None)
-        return self.platform.submit_behavior(BehaviorIntent.from_json(data, actor_id=call.actor_id))
+        intent = BehaviorIntent.from_json(data, actor_id=call.actor_id)
+        return self.platform.submit_behavior(intent, model_selected=self.model_selected, model_call_id=call.model_call_id)
 
     def _send_message(self, call: IntentCall) -> dict[str, Any]:
         data = call.data

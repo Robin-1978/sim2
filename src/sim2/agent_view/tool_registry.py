@@ -489,7 +489,14 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         "kind": "read",
         "parameters": {
             "type": "object",
-            "properties": {"template": {**world_template_schema(), "description": "Complete declarative template. Use human-readable labels; Platform validates every reference."}},
+            "properties": {
+                "template": {**world_template_schema(), "description": "Complete declarative template."},
+                "opening_check": {
+                    "type": "object", "description": "When the brief specifies a numeric world outcome, verify its change during opening execution.",
+                    "properties": {"property": {"type": "string"}, "direction": {"type": "string", "enum": ["increase", "decrease"]}},
+                    "required": ["property", "direction"], "additionalProperties": False,
+                },
+            },
             "required": ["template"],
             "additionalProperties": False,
         },
@@ -499,8 +506,11 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
         "kind": "intent",
         "parameters": {
             "type": "object",
-            "properties": {"template": {**world_template_schema(), "description": "The exact template that already passed validate_world_template."}},
-            "required": ["template"],
+            "properties": {
+                "digest": {"type": "string", "description": "Copy the digest from successful validation."},
+                "template": {"type": "object", "description": "Alternatively repeat the exact validated template."},
+            },
+            "anyOf": [{"required": ["digest"]}, {"required": ["template"]}],
             "additionalProperties": False,
         },
     },

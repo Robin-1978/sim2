@@ -461,3 +461,35 @@ def test_current_instance_validation_and_description_use_its_source_directory(tm
         described = service.authoring_describe()
         assert described["status"] == "passed" and described["source_path"] == str(package)
         assert service.authoring_validate({"path": str(package)})["status"] == "rejected"
+
+
+def test_builder_checks_requested_change_and_accepts_only_current_validation_digest():
+    from sim2.world_builder.service import TemplateValidation
+
+    template = orbital_template()
+    goal = {"property": "reactor_stability", "direction": "increase"}
+    validation = TemplateValidation()
+    proof = validation.validate(template, goal)
+    assert proof["valid"], proof["errors"]
+    assert validation.submit(None, proof["digest"])["status"] == "accepted"
+    assert validation.submit(None, "previous")["status"] == "rejected"
+    assert validation.submit({}, proof["digest"])["status"] == "rejected"
+    stalled = orbital_template()
+    for effect in stalled["actions"][0]["effects"]:
+        if effect["type"] == "world_property_delta":
+            effect["delta"] = 0
+    failure = validation.validate(stalled)
+    assert any("opening routine must increase reactor_stability" in err for err in failure["errors"])
+    assert validation.submit(None, proof["digest"])["status"] == "rejected"
+
+
+def test_builder_reports_nested_provider_cache_usage():
+    class CachedBuilder(BuilderProvider):
+        def complete_json(self, *, system, context, tools=None, messages=None):
+            result = super().complete_json(system=system, context=context, tools=tools, messages=messages)
+            result["_usage"]["prompt_tokens_details"] = {"cached_tokens": 60}
+            return result
+
+    draft = WorldBuilderService(CachedBuilder(orbital_template())).build("An orbital station.")
+    assert draft.usage["cached_tokens"] == 120
+    assert draft.usage["cache_measured_input_tokens"] == 200

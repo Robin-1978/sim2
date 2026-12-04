@@ -371,6 +371,10 @@ def test_llm_director_writes_the_same_plan_and_structural_task(tmp_path: Path) -
         assert provider.calls == 1
         # The Director is a one-call policy chooser, not a ReAct agent.
         assert provider.tools is None
+        prefix = platform.store.connection.execute(
+            "SELECT static_prefix_chars, dynamic_chars FROM llm_call WHERE role='director'"
+        ).fetchone()
+        assert tuple(prefix) == (len(provider.system), len(provider.context) + 1)
         assert "place=" in provider.context and "resource=" in provider.context
         assert len(provider.context) < 500 and len(provider.system) < 100
         assert "entity" not in provider.context.casefold()

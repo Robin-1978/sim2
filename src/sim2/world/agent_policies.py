@@ -80,7 +80,7 @@ PROTOCOLS = {
         "For a civilization.milestone task, do not record progress again unless the milestone's source event itself matches the configured evidence; wait when progress is already complete or evidence does not match.",
         "For entity.created or definition.registered, the content already exists; wait unless new verified evidence requires a distinct executable addition, and never duplicate a definition by default.",
     ],
-    "world_builder": ["Validate the complete template before submitting the exact same object."],
+    "world_builder": ["Validate the complete template, then submit its validation digest."],
 }
 
 
@@ -157,7 +157,10 @@ def task_text(role: str, task_type: str) -> str:
                     "if it repeats known information or needs no response, return wait. Do not start a behavior or advance world time."
                 )
             return f"Task type: {task_type}. Resolve the incoming trade interaction with one accept, counter, reject, or wait. Do not start a behavior or advance world time."
-        return f"Task type: {task_type}. Select the best available behavior for the current goal, or wait if none is appropriate."
+        return (
+            f"Task type: {task_type}. To act, call request_behavior with an exact visible choice. "
+            'To wait, call wait with a reason or return {"intent_type":"wait","reason":"..."}.'
+        )
     if role == "agent_reflection":
         return f"Task type: {task_type}. Review the latest behavior outcome and existing memories. Submit one new durable lesson or evolution proposal only if it improves a future decision; otherwise wait."
     if role == "god":

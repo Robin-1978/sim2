@@ -1635,6 +1635,7 @@ class ActivityRuntimeMixin:
                 self._context.services["events"].append("world.rule.followed", agent["id"], minute, followup)
         if rule_followups:
             outcome["rule_followups"] = rule_followups
+        completion_event_id = None
         if status == "completed":
             for configured in behavior_definition.get("outcome_events", []) or []:
                 if not isinstance(configured, dict):
@@ -1650,7 +1651,7 @@ class ActivityRuntimeMixin:
                     payload["trend"] = True
                 if "story" in {str(item) for item in (configured.get("wake") or [])}:
                     payload["story_source"] = True
-                payload.setdefault("execution_id", execution_id)
+                payload["execution_id"] = execution_id
                 duplicate_event_id = None
                 for existing in self.store.repositories.events.recent_events(limit=32):
                     if (
@@ -1663,6 +1664,8 @@ class ActivityRuntimeMixin:
                         duplicate_event_id = int(existing["event_id"])
                         break
                 event_id = duplicate_event_id or self._context.services["events"].append(event_type, agent["id"], minute, payload)
+                if event_type == "behavior.completed":
+                    completion_event_id = event_id
                 # Publish every validated outcome to configured consumer
                 # policies. The event itself remains the source of truth;
                 # event groups decide whether Story/God receive it directly,
@@ -1750,7 +1753,7 @@ class ActivityRuntimeMixin:
         state["active_bt_instance"] = None
         state["active_behavior_id"] = None
         self.clear_active_action(state)
-        behavior_event_id = self._context.services["events"].append(
+        behavior_event_id = completion_event_id or self._context.services["events"].append(
             f"behavior.{status}", agent["id"], minute,
             {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome},
         )

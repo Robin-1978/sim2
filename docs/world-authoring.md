@@ -321,8 +321,13 @@ WorldBuilder normally uses the provider and budget from
 only for a deliberate one-run override.
 
 `build-world` never edits an existing instance. With `--brief`, WorldBuilder
-must first call `validate_world_template` and then submit the exact validated
-object. Platform rejects changed or invalid submissions. The command writes
+calls `validate_world_template`, runs an opening behavior per resident in SQLite,
+then submits the returned session digest with `submit_world_template`. Clients
+may also submit the exact validated object. Each failed validation invalidates
+the previous digest. For a requested numeric world outcome, pass
+`opening_check: {property: observation_count, direction: increase}` on validation.
+The opening routine must change that property in the declared direction.
+The creation service can also pin this check through `build(brief, opening_check=...)`. The command writes
 human-editable YAML before any optional `--instance-id` bootstrap.
 
 For authors who do not want to maintain the YAML by hand, the World Authoring
@@ -1504,9 +1509,15 @@ its current value from an `inventory_item` multiplied by `inventory_scale`.
 Existing need definitions continue to read the character's stored need.
 
 `resident_model_wakes_only` keeps a configured LLM resident's BT fallback
-running between explicit decisions. `resident_sessions_per_day` limits
-scheduled decisions and reflections per configured calendar day.
-`resident_session_iterations` limits the requests within each scheduled turn.
+running between explicit decisions. Set `resident_requires_model: true` and
+leave `resident_model_wakes_only` unset to let the model select each new
+behavior. An eligible resident waits when the provider or its request budget
+is unavailable. `resident_sessions_per_day` limits scheduled decisions and
+reflections per configured calendar day. `resident_session_iterations` limits
+the model rounds within each decision and scheduled reflection.
+Worlds can omit `rules.model_request_budget.limits.resident` for uncapped
+daily resident requests with usage tracking. The web runtime also accepts a
+per-run call budget and checks it between simulated minutes.
 The authored `resident_controller_set` effect changes the executing
 resident's controller at Action completion and retains the resident's state.
 A configured `max_model_residents` caps these promotions.

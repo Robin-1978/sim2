@@ -1150,3 +1150,11 @@ def test_release_check_exits_unsuccessfully_on_provider_failure(capsys):
     report = json.loads(capsys.readouterr().out)
     assert report["provider_blocked"] and not report["all_quality_checks_passed"]
     assert report_results([{"quality": True, "provider_status": None}]) == 0
+
+
+def test_flat_tool_selector_preserves_named_proposal_and_behavior_parameters():
+    definition = {"definition_type": "action", "name": "Deposit Water", "definition": {"summary": "Deposit"}}
+    assert parse_tool_call({"tool": "propose_definition", **definition}) == ("propose_definition", definition)
+    fields = {"choice": "Study", "parameters": {"source_id": "Archive"}}
+    assert parse_tool_call({"tool": "request_behavior", **fields}) == ("request_behavior", fields)
+    assert parse_tool_call({"tool": "request_behavior", "parameters": fields}) == ("request_behavior", fields)

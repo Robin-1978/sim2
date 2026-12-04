@@ -106,3 +106,60 @@ def test_god_read_budget_hides_read_tools_before_the_final_intent(tmp_path: Path
         assert "propose_entity" in second_tools
     finally:
         platform.close()
+
+
+def test_planning_wait_is_a_terminal_intent_even_with_available_work(tmp_path: Path) -> None:
+    world = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
+    platform = Platform(create_instance(world, "planning-wait", tmp_path))
+    try:
+        actor = "luo_shan"
+        task = "agent_plan_selection"
+        role = "agent_decision"
+        view = platform.view.build_decision_view(actor, role=role)
+        assert view["executable_behaviors"]
+        response = {"choice": " Wait ", "reason": "等商队回来。"}
+        provider = ReadThenChooseProvider("")
+        provider.responses = [response]
+        engine = AgentEngine(platform, provider)
+        turn = engine.run(role=role, actor_id=actor, task_type=task)
+        assert turn.iterations == len(provider.calls) == 1
+        assert turn.result == {"status": "wait", "reason": response["reason"]}
+        assert '{"intent_type":"wait"' in provider.calls[0]["context"]
+
+        submit = engine.intent_gateway.submit
+        assert submit(role, actor, response, context=view, task_type="event:alarm")["status"] == "wait"
+        assert submit(role, actor, response, context=view, task_type="instant:player_dialogue.completed")["status"] == "rejected"
+        assert submit(role, actor, response, context=view, task_type=task,
+                      allowed_tools=["request_behavior"])["failed_check"] == "task_tool"
+        for payload in (
+            {**response, "intent_type": "select_behavior"},
+            {**response, "target": {"name": "旧商路"}},
+            {**response, "choice": "wait and see"},
+        ):
+            assert submit(role, actor, payload, context=view, task_type=task)["failed_check"] == "behavior_choice"
+
+        # The same text can be an actual visible behavior in another world.
+        ref = view["executable_behaviors"][0]["ref"]
+        result = submit(role, actor, response, context={**view, "choice_refs": {"wait": ref}}, task_type=task)
+        assert result["status"] == "accepted"
+    finally:
+        platform.close()
+
+
+def test_final_read_preserves_preceding_behavior_rejection(tmp_path: Path) -> None:
+    world = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
+    platform = Platform(create_instance(world, "invalid-then-read", tmp_path))
+    try:
+        provider = ReadThenChooseProvider("")
+        provider.max_agent_iterations = 2
+        provider.responses = [
+            {"choice": "unknown", "reason": "查一下。"},
+            {"tool_call": {"name": "observe_nearby", "arguments": {"question": "What is visible?"}}},
+        ]
+        turn = AgentEngine(platform, provider).run(
+            role="agent_decision", actor_id="luo_shan", task_type="agent_plan_selection",
+        )
+        assert turn.result["failed_check"] == "budget_exhausted"
+        assert turn.result["last_failed_check"] == "behavior_choice"
+    finally:
+        platform.close()
