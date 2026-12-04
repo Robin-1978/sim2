@@ -582,8 +582,15 @@ class AgentIntentGateway:
         return self.platform.submit_entity_proposal(call.actor_id, proposal)
 
     def _propose_definition(self, call: IntentCall) -> dict[str, Any]:
+        context = call.context or {}
+        contract = context.get("evolution_trigger")
+        if contract and contract.get("bind_registered_relationship"):
+            for event in context.get("triggering_evidence") or []:
+                if event.get("registered_relationship"):
+                    contract = {**contract, "registered_relationship": event["registered_relationship"]}
+                    break
         return self.platform.submit_definition_proposal(
-            call.actor_id, self._proposal(call), contract=(call.context or {}).get("evolution_trigger"),
+            call.actor_id, self._proposal(call), contract=contract,
         )
 
     def _propose_world_change(self, call: IntentCall) -> dict[str, Any]:

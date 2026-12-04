@@ -142,10 +142,15 @@ class EventsRepository:
             metadata.set("interaction_event_cursor", cursor)
             metadata.set("interaction_consumption_version", 1)
 
-    def latest_event_id(self) -> int:
+    def latest_event_id(self, through_minute: int | None = None) -> int:
         """Return the newest committed event id, or zero for an empty log."""
 
-        row = self.store.connection.execute("SELECT MAX(event_id) AS latest FROM event_log").fetchone()
+        if through_minute is None:
+            row = self.store.connection.execute("SELECT MAX(event_id) AS latest FROM event_log").fetchone()
+        else:
+            row = self.store.connection.execute(
+                "SELECT MAX(event_id) AS latest FROM event_log WHERE world_minute<=?", (through_minute,),
+            ).fetchone()
         return int((row["latest"] if row is not None else 0) or 0)
 
     def events_by_ids(self, event_ids: list[int]) -> list[dict[str, Any]]:
@@ -325,6 +330,7 @@ class EventsRepository:
         since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
         payload_fields: dict[str, str | int | float] | None = None, oldest_first: bool = False,
         participant_id: str | None = None,
+        through_minute: int | None = None, public_only: bool = False,
     ) -> list[dict[str, Any]]:
         """Read matching receipts in commit order or reverse commit order."""
 
@@ -336,6 +342,15 @@ class EventsRepository:
         if since_minute is not None:
             clauses.append("world_minute>=?")
             parameters.append(since_minute)
+        if through_minute is not None:
+            clauses.append("world_minute<=?")
+            parameters.append(through_minute)
+        if public_only:
+            clauses.append("""COALESCE(json_extract(data_json,'$.visibility'),'public')='public'
+                AND COALESCE(json_array_length(data_json,'$.audience'),0)=0
+                AND NOT COALESCE(json_extract(data_json,'$.private'),0)
+                AND json_extract(data_json,'$.recipient_id') IS NULL
+                AND json_extract(data_json,'$.target_agent_id') IS NULL""")
         if after_event_id is not None:
             clauses.append("event_id>?")
             parameters.append(after_event_id)
@@ -350,11 +365,15 @@ class EventsRepository:
             clauses.append(clause)
             parameters.extend(people)
         if location_id is not None:
-            clauses.append("json_extract(data_json,'$.location_id')=?")
+            clauses.append("COALESCE(json_extract(data_json,'$.location_id'), json_extract(data_json,'$.outcome.actual.location'))=?")
             parameters.append(location_id)
         for key, value in (payload_fields or {}).items():
-            clauses.append("json_extract(data_json,?)=?")
-            parameters.extend((f"$.{key}", value))
+            if key == "location_id":
+                clauses.append("COALESCE(json_extract(data_json,'$.location_id'), json_extract(data_json,'$.outcome.actual.location'))=?")
+                parameters.append(value)
+            else:
+                clauses.append("json_extract(data_json,?)=?")
+                parameters.extend((f"$.{key}", value))
         if action_ids:
             filters = []
             for ref in action_ids:
@@ -395,6 +414,23 @@ class EventsRepository:
         if row is None:
             return None
         return {**json.loads(row["data_json"]), "event_id": row["event_id"], "world_minute": row["world_minute"]}
+
+    def player_agenda_chapters(self, player_id: str, *, limit: int = 36) -> list[dict[str, Any]]:
+        """Return recent chapters and only the evidence links visible to this player."""
+        rows = self.store.connection.execute(
+            """SELECT event_id,world_minute,data_json FROM event_log
+               WHERE event_type='story.beat.activated' AND json_extract(data_json,'$.agenda_id') IS NOT NULL
+               AND ((COALESCE(json_extract(data_json,'$.visibility'),'public')='public'
+                     AND COALESCE(json_array_length(data_json,'$.audience'),0)=0)
+                    OR EXISTS (SELECT 1 FROM json_each(data_json,'$.audience') WHERE value IN (?,'player')))
+               ORDER BY event_id DESC LIMIT ?""",
+            (player_id, limit),
+        ).fetchall()
+        chapters = [{**json.loads(row["data_json"]), "event_id": row["event_id"], "world_minute": row["world_minute"]}
+                    for row in rows]
+        visible = {chapter["event_id"] for chapter in chapters}
+        return [{**chapter, "previous_chapter_id": chapter.get("previous_chapter_id")
+                 if chapter.get("previous_chapter_id") in visible else None} for chapter in chapters]
 
     def recent_outcomes_for_actor(self, actor_id: str, *, limit: int = 5) -> list[dict[str, Any]]:
         """Return behavior outcomes even when later action events are numerous."""

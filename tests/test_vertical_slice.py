@@ -3359,6 +3359,7 @@ def test_story_rejects_numeric_detail_absent_from_source_event(tmp_path: Path):
         })
         assert result["status"] == "rejected"
         assert result["failed_check"] == "story_unverified_numeric_detail"
+        assert "48" in result["message"]
     finally:
         platform.close()
 

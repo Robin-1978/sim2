@@ -177,6 +177,18 @@ class StoryViewMixin:
         }
         if source_event.get("summary"):
             validated_source["summary"] = self._visible_text(str(source_event["summary"]))
+        if agenda_id := source_event.get("agenda_id"):
+            if str(source_event.get("event_type", "")).startswith("director.issue."):
+                from .director_view import project_event, public_evidence
+
+                rows = self.store.repositories.events.events_by_ids(source_event.get("source_event_ids") or [])
+                state = self.store.repositories.metadata.get("story_state", {}) or {}
+                previous = (state.get("agenda_chapters") or {}).get(agenda_id, {})
+                validated_source["agenda"] = {
+                    "question": source_event.get("question"), "status": source_event.get("status"),
+                    "evidence": [project_event(row) for row in rows if public_evidence(row)],
+                    "previous": previous,
+                }
         source_id = source_event.get("source_id")
         if source_id:
             try:

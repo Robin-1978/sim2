@@ -387,3 +387,47 @@ def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town)
     assert repo.metadata.get("director_review")["status"] == "provider_error"
     assert p.plan_structure_with_provider(model, 960)["status"] == "wait"
     assert len(model.calls) == 3
+
+
+@pytest.mark.parametrize(("strength", "bad", "delta"), [
+    (0.6, {"type": "public_event", "event": "checked_quote"}, 0.2),
+    (1.0, {"type": "relationship_delta", "target_id": "river_kitchen", "relation": "supply_broker", "delta": 0.2}, -0.2),
+    (0.6, {"type": "relationship_delta", "target_id": "south_inn", "relation": "supply_broker", "delta": 0.2}, 0.2),
+])
+def test_social_followup_binds_the_registered_participants_and_produces_a_receipt(town, strength, bad, delta):
+    from sim2.agents.engine import AgentEngine
+
+    platform = town.platform
+    source, target = "bay_broker_wenlu", "river_kitchen"
+    registered = platform.submit_world_change("god", {
+        "change_type": "relationship", "summary": "闻鹭试着替炊坊牵线。",
+        "relationship": {"from": source, "to": target, "type": "supply_broker", "relation_strength": strength},
+        "evaluation_window_minutes": 60,
+    })
+    assert registered["status"] == "accepted"
+    event, = platform.store.repositories.events.recent_events_by_types(["world.change.relationship"], limit=1)
+    name = "核验炊坊委托"
+    effects = iter([
+        bad,
+        {"type": "relationship_delta", "target_id": target, "relation": "supply_broker", "delta": delta},
+    ])
+
+    class Provider:
+        def complete_json(self, *, system, context):
+            assert "registered relationship: from=闻鹭; to=河滩炊坊; type=supply_broker" in context
+            return {"tool": "propose_definition", "name": name, "definition_type": "action",
+                    "definition": {"duration": {"minutes": 1}, "effects": [next(effects)],
+                                   "failure": {"result": "unverified"},
+                                   "success": {"condition": "actor.alive", "result": "verified"}},
+                    "followup_behavior": {"name": "闻鹭核验炊坊委托", "assign_to": ["闻鹭"],
+                                          "definition": {"nodes": [{"type": "action", "action_id": name}]}}}
+
+    turn = AgentEngine(platform, Provider(), max_iterations=2).run(
+        role="god", actor_id="god", task_type="gate_town_social_use", source_event_id=event["event_id"])
+    assert turn.result["status"] == "accepted", turn.result
+    assert any(s.get("result", {}).get("failed_check") == "evolution_contract" for s in turn.transcript)
+    start(town, turn.result["bound_behavior_id"], source)
+    finish(town, source)
+    receipt, = platform.store.repositories.events.recent_events_by_types(["relationship.changed"], actor_id=source, limit=1)
+    assert receipt["target_id"] == target and receipt["relation"] == "supply_broker"
+    assert receipt["actual_delta"] == pytest.approx(delta)

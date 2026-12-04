@@ -17,6 +17,8 @@ export function WorldWatch({view, showPlace, open}: {
 }) {
   const watch = obj(view.city_watch);
   const direction = obj(watch.direction);
+  const agenda = list(watch.directions).map(obj);
+  const directions = agenda.length ? agenda : direction.objective ? [direction] : [];
   const signals = list(watch.signals).map(obj);
   const milestones = list(watch.milestones).map(obj);
   const roleReceipts = list(watch.role_receipts).map(obj);
@@ -35,6 +37,7 @@ export function WorldWatch({view, showPlace, open}: {
     ...list(watch.decisions).map(obj).map(row => ({row, source: text(row.actor) + " · " + (row.source === "llm" ? "LLM 决策" : behaviorStatus[text(row.status)])})),
     ...milestones.map(row => ({row, source: text(row.actor) || "世界见闻"})),
   ].sort((a, b) => Number(b.row.id) - Number(a.row.id));
+  const receiptTitle = (id: unknown) => text(records.find(({row}) => row.id === id)?.row.title);
   return <section className="world-watch" aria-labelledby="watch-title">
     <header><h2 id="watch-title">世界动向</h2><a href="#journal">手记 ↗</a></header>
     <div className="watch-scroll" tabIndex={0} aria-label="世界动向详情">
@@ -50,19 +53,26 @@ export function WorldWatch({view, showPlace, open}: {
           在地图上查看{text(lead.place)}
         </button>}
       </article>}
-      {direction.objective && <article className="watch-direction">
-        <small>Director · {text(direction.stage) || "当前议题"}</small><h3>{text(direction.objective)}</h3>
-        {direction.origin && <p>缘起 · {text(direction.origin)}</p>}
-        {direction.status !== "active" && direction.evidence && <p>
-          {direction.status === "completed" ? "结案" : "进展"} · {text(direction.evidence)}
-        </p>}
-        {direction.status !== "completed" && direction.choice && <p>{text(direction.choice)}</p>}
-      </article>}
-      {records.filter(({row}) => row !== lead).map(({row, source}) => <article className="watch-record" key={text(row.id)}>
+      {directions.map(item => <article className="watch-direction" key={text(item.id || item.objective)}>
+        <small>Director · {text(item.stage) || "当前议题"}</small><h3>{text(item.objective)}</h3>
+        {item.origin && <p>缘起 · {text(item.origin)}</p>}
+        {item.status !== "active" && item.evidence && <p>{text(item.evidence)}</p>}
+        {item.status !== "completed" && item.choice && <p>{text(item.choice)}</p>}
+        {item.god_status === "wait" && <small>God · 已核查，等待</small>}
+        {item.god_event_id && receiptTitle(item.god_event_id) &&
+          <a href={`#world-event-${text(item.god_event_id)}`}>God · {receiptTitle(item.god_event_id)}</a>}
+        {item.place_id && <button className="watch-map" onClick={() => showPlace(text(item.place_id))}>
+          在地图上查看{text(item.place)}
+        </button>}
+      </article>)}
+      {records.filter(({row}) => row !== lead).map(({row, source}) => <article className="watch-record" key={text(row.id)} id={`world-event-${text(row.id)}`}>
         <small>{source} · 第 {text(row.minute)} 分钟</small><h3>{text(row.title)}</h3>
         {row.summary && row.summary !== row.title && !/^[a-z][a-z0-9_]*$/.test(text(row.summary)) && <p>{text(row.summary)}</p>}
         {row.source_id && records.some(item => item.row.id === row.source_id) &&
           <small>承接 · {text(records.find(item => item.row.id === row.source_id)?.row.title)}</small>}
+        {row.previous_chapter_id && receiptTitle(row.previous_chapter_id) && <a href={`#world-event-${text(row.previous_chapter_id)}`}>
+          上一章 · {receiptTitle(row.previous_chapter_id)}
+        </a>}
         {row.place_id && view.map?.nodes?.some(node => node.id === row.place_id) &&
           <button className="watch-map" onClick={() => showPlace(text(row.place_id))}>在地图上查看{text(row.title)}</button>}
       </article>)}

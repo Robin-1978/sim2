@@ -244,7 +244,9 @@ ROLE_RECEIPT_TYPES = {
 }
 
 WATCH_EVENT_TYPES = frozenset((*ROLE_RECEIPT_TYPES["god"], *ROLE_RECEIPT_TYPES["story"],
-                               "director.plan.started", "director.plan.completed"))
+                               "director.plan.started", "director.plan.completed", "director.issue.opened",
+                               "director.issue.resolved", "director.issue.expired", "director.issue.closed",
+                               "director.issue.merged", "director.issue.intervention"))
 
 
 def _role_receipts(repo: Any, player_id: str) -> list[dict[str, Any]]:
@@ -255,7 +257,9 @@ def _role_receipts(repo: Any, player_id: str) -> list[dict[str, Any]]:
             if title:
                 receipts.append({"id": event["event_id"], "role": role, "minute": event["world_minute"],
                                  "event_type": event["event_type"], "source_id": event.get("source_event_id"),
-                                 "place_id": event.get("entity_id") if event.get("entity_type") == "location" else None,
+                                 "place_id": event.get("entity_id") if event.get("entity_type") == "location" else event.get("location_id"),
+                                 "agenda_id": event.get("agenda_id"), "previous_chapter_id": event.get("previous_chapter_id"),
+                                 "evidence_ids": event.get("evidence_ids") or [],
                                  "title": str(title)[:160], "summary": str(event.get("summary") or "")[:240]})
     return sorted(receipts, key=lambda item: item["id"], reverse=True)
 
@@ -336,13 +340,56 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
                 decisions.append({"id": event["event_id"], "minute": event["world_minute"], "actor": names[event["actor_id"]],
                                   "status": event["event_type"], "title": title, "summary": str(event.get("result") or "")[:180],
                                   "source": (event.get("decision") or {}).get("source")})
+    directions = _public_agenda(repo, visible_locations)
     return {
         "decisions": decisions, "role_receipts": _role_receipts(repo, player["id"]),
         "signals": signals[:4], "milestones": list(reversed(milestones)),
         "districts": [district for district in districts.values() if district["count"]],
         "report": {"summary": str(report.get("summary") or "")[:180]} if report else None,
-        "direction": _public_direction(repo, player["id"], visible_locations, config.get("direction") or {}),
+        "directions": directions,
+        "agenda_chapters": _public_agenda_chapters(repo, player["id"], visible_locations),
+        "direction": next(iter(directions), None) or _public_direction(repo, player["id"], visible_locations, config.get("direction") or {}),
     }
+
+
+def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[dict]:
+    from ..agent_view.director_view import public_evidence
+
+    chapters = repo.events.player_agenda_chapters(player_id)
+    ids = sorted({receipt for chapter in chapters for receipt in chapter.get("evidence_ids", [])})
+    receipts = {event["event_id"]: event for event in repo.events.events_by_ids(ids) if public_evidence(event)}
+    fields = ("event_id", "world_minute", "title", "summary", "question", "agenda_id", "agenda_status", "previous_chapter_id")
+    return [{**{key: chapter.get(key) for key in fields}, "evidence": [{
+        "id": event["event_id"], "minute": event["world_minute"],
+        "summary": str(event.get("summary") or event.get("fact") or event.get("result") or event["event_type"])[:240],
+        "place": locations.get(event.get("location_id"), {}).get("name", ""),
+    } for key in chapter.get("evidence_ids", []) if (event := receipts.get(key))]} for chapter in chapters]
+
+
+def _public_agenda(repo: Any, locations: dict) -> list[dict]:
+    from ..agent_view.director_view import public_evidence
+
+    state = repo.metadata.get("director_agenda", {}) or {}
+    issues = [x for x in (state.get("issues") or {}).values() if not x.get("legacy") and x.get("event_id")]
+    issues.sort(key=lambda x: (x["event_id"], x["priority"]), reverse=True)
+    rows = []
+    for issue in issues[:12]:
+        evidence = issue.get("receipt_ids") or issue["evidence_ids"]
+        events = repo.events.events_by_ids(evidence)
+        if len(events) != len(evidence) or not all(public_evidence(event) for event in events):
+            continue
+        place_id = issue.get("location_id")
+        intervention = issue.get("god_result") or {}
+        rows.append({"id": issue["id"], "objective": issue["question"], "status": issue["status"],
+                     "stage": {"resolved": "已有结果", "expired": "观察期结束", "closed": "已结束关注",
+                               "merged": "已并入其他议题", "waiting_god": "待核查",
+                               "waiting_world": "等待当事人的行动"}.get(issue["status"], "观察中"),
+                     "evidence": issue.get("result", ""), "evidence_ids": evidence,
+                     "god_event_id": intervention.get("event_id"),
+                     "god_status": intervention.get("status"),
+                     "place_id": place_id if place_id in locations else None,
+                     "place": locations.get(place_id, {}).get("name", "")})
+    return rows
 
 
 def _public_direction(repo: Any, player_id: str, visible_locations: dict[str, Any], labels: dict[str, str]) -> dict[str, Any] | None:

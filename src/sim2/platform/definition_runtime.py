@@ -4,12 +4,14 @@ import copy
 import json
 import re
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import Any, NamedTuple
 from uuid import uuid4
 
 from ..actions.conditions import ConditionEngine
 from ..actions.effects import EffectPipeline
 from ..evolution.memory import remember_role
+from ..world.bindings import iter_behavior_effects
 from ..world.authorization import ACCESS_DENIAL_REQUIRED
 from ..world.schema import AttributeSchema
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
@@ -285,8 +287,37 @@ class DefinitionRuntimeMixin:
             ):
                 return {"message": "This evolution task requires an outcome_events entry with wake ['story'] on its bound behavior."}
         if constraints:
-            return self._constrained_behavior_error(plan, constraints)
+            if error := self._constrained_behavior_error(plan, constraints):
+                return error
+        if not plan.errors and contract.get("registered_relationship"):
+            return self._registered_relationship_error(plan, contract["registered_relationship"])
         return None
+
+    def _registered_relationship_error(self, plan: DefinitionPlan, relation: dict[str, Any]) -> dict[str, Any] | None:
+        source = self.targets.canonical_id(relation["from"])
+        target = self.targets.canonical_id(relation["to"])
+        actors = {actor_id for actor_id, _ in plan.followup_agents}
+        row = self.store.connection.execute(
+            "SELECT data_json FROM relationship WHERE from_id=? AND to_id=? AND relation_type=?",
+            (source, target, relation["type"]),
+        ).fetchone()
+        if row is None:
+            return {"message": "The registered relationship is no longer present. Review the receipt or wait."}
+        strength = float(json.loads(row["data_json"]).get("relation_strength", 0) or 0)
+        definitions = {plan.definition["id"]: plan.definition}
+        for _, effect in iter_behavior_effects(plan.followup_definition or {}, definitions):
+            if (effect.get("type") or effect.get("op")) != "relationship_delta" or effect.get("relation") != relation["type"]:
+                continue
+            delta = effect.get("delta")
+            if type(delta) not in (int, float) or not isfinite(delta) or max(-1.0, min(1.0, strength + delta)) == strength:
+                continue
+            actor, other = (target, source) if effect.get("direction") == "incoming" else (source, target)
+            if actor in actors and self.targets.canonical_id(effect.get("target_id") or effect.get("target")) == other:
+                return None
+        return {"message": "Bind the new Action and its assigned behavior to a warranted change of this exact relationship. "
+                           "A public event or a delta clipped at the current strength cannot demonstrate use. "
+                           "Wait when no real obligation, delivery or conflict warrants a change.",
+                "registered_relationship": {**relation, "strength": strength}}
 
     @staticmethod
     def _constrained_behavior_error(plan: DefinitionPlan, spec: dict[str, Any]) -> dict[str, Any] | None:

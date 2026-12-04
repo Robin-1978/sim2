@@ -739,6 +739,14 @@ plan as `<season_plan>`; God must fill that cell, and a research source is not a
 substitute. When the target cell count grows above the baseline, or the plan
 expires, the next cadence advances the plan.
 
+A social follow-up contract can set `required_definition_type: action` and
+`bind_registered_relationship: true`. When the trigger records a new relationship,
+God receives its participants, direction, type and recorded strength. The new
+Action and assigned behavior must bind a `relationship_delta` to that same edge.
+Validation uses the current strength to catch changes that would be clipped at
+the limit. A reviewer can wait when the evidence gives no reason for a change.
+The Director still requires a resident's execution receipt to credit actual use.
+
 With `policy: llm`, the ordinary simulation runner asks the separately
 configured `roles.director` provider for the target before the tick. A provider
 error or an invalid answer falls back to the deterministic policy in the same
@@ -1637,3 +1645,42 @@ result, interaction history and God's exact `rule_condition_fields`; background
 sections are compacted first. See
 [Context Management](design/context-management.md) for metrics and memory
 ranking.
+
+### Autonomous Director agenda
+
+Enable autonomous review in a world's evolution configuration.
+
+```yaml
+evolution:
+  roles: {director: true, god: true, story: true}
+  director:
+    policy: llm
+    autonomous_agenda: true
+    cadence: 8h
+    window: 2d
+    agenda_max_active: 8
+```
+
+The model reads public events and their typed receipt fields and proposes open
+questions. The configured world still supplies geography, resources,
+permissions, actions and initial commitments. The agenda does not read
+`director.gaps` as topics. `context_events` can add receipt types to the
+briefing and `replan_on` can select urgent receipts. Multiple issues can
+observe different results concurrently. The world keeps advancing their
+receipts even when a Director provider is unavailable.
+
+An issue can ask God to examine one obstacle. God uses the ordinary proposal
+and scheduling rules. A registration supplies a new option. An issue that
+asks whether residents will use it waits for matching execution evidence.
+Story chapters retain their issue and previous chapter, and a player's or
+resident's response to a chapter has its own receipt.
+
+Existing worlds can retain the authored Director policy. Enabling an agenda
+preserves an in-progress authored season plan and its associated tasks while
+tracking autonomous issues alongside it.
+
+Use `python scripts/verify_director_agenda.py --runtime-dir /tmp/sim2-agenda
+--instance natural --minutes 10080` from a shell configured for the remote
+role providers. The verification entry opens a fresh save, removes authored
+Director gaps before advancing time, and records the public briefing and
+structured response alongside the world's SQLite evidence.

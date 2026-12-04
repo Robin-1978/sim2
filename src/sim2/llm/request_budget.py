@@ -47,6 +47,16 @@ def model_request_available(store: Any, role: str, task: str) -> bool:
     return not policy or _bucket(policy, group, emergency, _day_counts(store)[1]) is not None
 
 
+def model_requests_remaining(store: Any, role: str, task: str) -> int | None:
+    policy, group, emergency = _quota(store, role, task)
+    cap = policy.get("limits", {}).get(group)
+    if cap is None:
+        return None
+    counts = _day_counts(store)[1]
+    ordinary = max(0, cap - counts.get(group, 0))
+    return ordinary + (max(0, policy.get("emergency", 0) - counts.get("emergency", 0)) if emergency else 0)
+
+
 def model_request_usage(store: Any) -> dict[str, int | None]:
     policy = (store.repositories.metadata.rules().get("model_request_budget") or {})
     if not policy:

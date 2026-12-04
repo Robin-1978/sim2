@@ -85,3 +85,24 @@ def test_frontier_probe_is_importable_as_a_module():
     from scripts.verify_frontier_growth import frontier_template
 
     assert frontier_template()["world"]["id"] == "frontier_probe"
+
+
+def test_resident_probe_checks_each_lesson_in_its_authors_next_planning_prompt():
+    from scripts.verify_all_agents import observe_reflection_handoff
+    from sim2.agents.session import AgentTurn
+    from sim2.prompting.formatting import memory_line
+
+    handoffs = []
+    memory = {"id": 11, "summary": "Carry water before the market opens."}
+    reflection = AgentTurn("agent_reflection", "daily_reflection", {}, {"memory_id": 11}, 1)
+    observe_reflection_handoff(handoffs, reflection, "keeper", 2880)
+    plan = AgentTurn("agent_decision", "agent_plan_selection", {}, {}, 1,
+                     initial_context={"memories": [memory]}, prompt_history=[memory_line(memory)])
+    observe_reflection_handoff(handoffs, plan, "smith", 2881)
+    assert handoffs[0]["next_decision_minute"] is None
+    observe_reflection_handoff(handoffs, plan, "keeper", 2900)
+    assert handoffs[0]["in_prompt"] is True
+    observe_reflection_handoff(handoffs, reflection, "keeper", 5760)
+    plan.prompt_history[0] = "The prompt was shortened."
+    observe_reflection_handoff(handoffs, plan, "keeper", 5770)
+    assert [(row["next_decision_minute"], row["in_prompt"]) for row in handoffs] == [(2900, True), (5770, False)]

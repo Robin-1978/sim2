@@ -140,7 +140,7 @@ class StoryRuntimeMixin:
         observed_events.update(story_evidence_event_types(source_event))
         fact_rows = self.store.connection.execute("SELECT fact_key FROM knowledge_fact").fetchall()
         observed_facts = {str(row["fact_key"]) for row in fact_rows}
-        scoped_beats = eligible_story_beats(
+        scoped_beats = [] if (source_event or {}).get("agenda_id") else eligible_story_beats(
             beats,
             state,
             source_event_type=story_evidence_event_types(source_event),
@@ -257,6 +257,10 @@ class StoryRuntimeMixin:
         if not (submission.emergent and source_event):
             return None
         beat = submission.beat
+        if agenda_id := source_event.get("agenda_id"):
+            previous = (submission.state.get("agenda_chapters") or {}).get(agenda_id, {})
+            if previous.get("source_event_id", 0) >= source_event["event_id"]:
+                return {"status": "wait", "reason": "A newer chapter already covers this issue."}
         prior_emergent = list(submission.state.get("emergent_beats", []) or [])
         if (
             any(item.get("source_event_id") == source_event["event_id"] for item in prior_emergent if isinstance(item, dict))
@@ -290,10 +294,20 @@ class StoryRuntimeMixin:
             str(source_event.get(key, ""))
             for key in ("event_type", "summary", "fact", "result", "actor_id", "location")
         )
-        if not set(_NUMBER.findall(narrative)) <= set(_NUMBER.findall(source_text)):
+        if str(source_event.get("event_type", "")).startswith("director.issue."):
+            from ..agent_view.director_view import project_event, public_evidence
+
+            receipts = self.store.repositories.events.events_by_ids(source_event.get("source_event_ids") or [])
+            source_text += " ".join(
+                str(value) for event in receipts if public_evidence(event)
+                for key, value in project_event(event).items() if not key.endswith("_id") and key != "world_minute"
+            )
+        unsupported = sorted(set(_NUMBER.findall(narrative)) - set(_NUMBER.findall(source_text)))
+        if unsupported:
             return self._reject(
                 submission, "story_unverified_numeric_detail",
-                "An emergent beat adds a numeric detail absent from the validated source event. State only the source result or wait for a confirming observation.",
+                f"The validated source event does not support these numbers: {', '.join(unsupported)}. "
+                "Remove them from the narrative or wait for a confirming observation.",
                 True,
             )
         # An emergent beat may not silently invent a later delivery, public
@@ -514,6 +528,8 @@ class StoryRuntimeMixin:
     def _commit_beat(self, submission: _Submission) -> dict[str, Any]:
         beat, beat_id, proposal, state = submission.beat, submission.beat_id, submission.proposal, submission.state
         actor_id, minute, audience = submission.actor_id, submission.minute, submission.audience
+        source_event = submission.source_event or {}
+        agenda_id = source_event.get("agenda_id") if str(source_event.get("event_type", "")).startswith("director.issue.") else None
         with self.store.transaction():
             self.store.repositories.evolution.create_intent(submission.intent_id, actor_id, "propose_story_beat", proposal, minute)
             state[beat_id] = {
@@ -535,12 +551,21 @@ class StoryRuntimeMixin:
                 emergent_beats = list(state.get("emergent_beats", []) or [])
                 emergent_beats.append({key: value for key, value in beat.items() if key != "unlock_choices"})
                 state["emergent_beats"] = emergent_beats[-64:]
+            thread = {}
+            if agenda_id:
+                chapters = state.setdefault("agenda_chapters", {})
+                previous = chapters.get(agenda_id) or {}
+                thread = {"agenda_id": agenda_id, "previous_chapter_id": previous.get("event_id"),
+                          "agenda_status": source_event["status"], "location_id": source_event.get("location_id"),
+                          "evidence_ids": source_event.get("source_event_ids") or [],
+                          "question": source_event.get("question")}
+                state[beat_id].update(thread)
             self.store.repositories.metadata.set("story_state", state)
             for audience_id in audience:
                 self._grant_to_audience_member(submission, audience_id)
-            source_event = submission.source_event
             event_id = self._context.services["events"].publish("story.beat.activated", actor_id, minute, {
                 "beat_id": beat_id,
+                **thread,
                 **({"source_event_id": source_event["event_id"], "source_event_type": source_event["event_type"]}
                    if source_event else {}),
                 "title": str(beat.get("agent_label") or beat.get("summary") or beat_id),
@@ -552,6 +577,10 @@ class StoryRuntimeMixin:
                 "public_event": beat.get("public_event"),
                 "reason": proposal.get("reason", ""),
             }, wake="configured")
+            if agenda_id:
+                chapters[agenda_id] = {"event_id": event_id, "beat_id": beat_id, "source_event_id": source_event["event_id"],
+                                       "summary": beat.get("summary", ""), "question": thread["question"]}
+                self.store.repositories.metadata.set("story_state", state)
             remember_role(self.store, "story", "story_thread", {
                 "summary": str(beat.get("summary") or beat.get("fact") or ""),
                 "beat_id": beat_id,

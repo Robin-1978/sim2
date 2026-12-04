@@ -24,7 +24,9 @@ def validate_observation_stage(stage: Any) -> None:
         raise ValueError("invalid director observation field binding")
 
 
-def observation_receipts(events: Any, observe: dict, source: dict) -> tuple[list[int], bool]:
+def observation_receipts(
+    events: Any, observe: dict, source: dict, *, through_minute: int | None = None, public_only: bool = False,
+) -> tuple[list[int], bool]:
     """Read the earliest ordered receipts for this particular source."""
     cursor = source["event_id"]
     ids = []
@@ -38,7 +40,7 @@ def observation_receipts(events: Any, observe: dict, source: dict) -> tuple[list
         count = stage.get("count", 1)
         receipts = events.recent_events_by_types(
             [stage["event"]], after_event_id=cursor, actor_id=match.pop("actor_id", None),
-            payload_fields=match, limit=count, oldest_first=True,
+            payload_fields=match, limit=count, oldest_first=True, through_minute=through_minute, public_only=public_only,
         )
         ids.extend(row["event_id"] for row in receipts)
         if len(receipts) < count:

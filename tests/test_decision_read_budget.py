@@ -47,6 +47,8 @@ def test_decision_can_read_several_distinct_facts_then_must_choose(tmp_path: Pat
         )
         assert turn.result["status"] == "accepted", turn.result
         assert turn.iterations == 4
+        assert "Read limit for this session: 3" in provider.calls[0]["context"]
+        assert "Read limit for this session:" not in provider.calls[-1]["context"]
         assert "Decision guidance:" in provider.calls[1]["context"]
         final_tools = {item["function"]["name"] for item in provider.calls[-1]["tools"]}
         assert "request_behavior" in final_tools

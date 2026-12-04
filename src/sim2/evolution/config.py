@@ -173,7 +173,7 @@ def _director(value: Any) -> dict[str, Any]:
         raise ValueError("director must be an object")
     if "instruction" in value:
         raise ValueError("put Director instructions in agent_prompt.protocol.director")
-    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "context_relations", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "gaps"})
+    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "policy", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "context_relations", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "gaps", "autonomous_agenda", "agenda_max_active"})
     if unknown:
         raise ValueError("unknown director field(s): " + ", ".join(unknown))
     cadence = duration_minutes(value.get("cadence", "1d"))
@@ -183,6 +183,12 @@ def _director(value: Any) -> dict[str, Any]:
     policy = str(value.get("policy") or "deterministic").strip().casefold()
     if policy not in {"deterministic", "llm"}:
         raise ValueError("director.policy must be deterministic or llm")
+    agenda = value.get("autonomous_agenda", False)
+    agenda_max = value.get("agenda_max_active", 8)
+    if type(agenda) is not bool or agenda and policy != "llm":
+        raise ValueError("director.autonomous_agenda requires policy: llm")
+    if type(agenda_max) is not int or not 2 <= agenda_max <= 12:
+        raise ValueError("director.agenda_max_active must be between 2 and 12")
     narrative_direction = value.get("narrative_direction", False)
     if type(narrative_direction) is not bool or (narrative_direction and policy != "llm"):
         raise ValueError("director.narrative_direction must be a boolean and requires policy: llm when enabled")
@@ -265,6 +271,7 @@ def _director(value: Any) -> dict[str, Any]:
         "window_minutes": window,
         "targets": list(dict.fromkeys(targets)),
         "policy": policy,
+        **({"autonomous_agenda": True, "agenda_max_active": agenda_max} if agenda else {}),
         **({"narrative_direction": True} if narrative_direction else {}),
         **({"replan_on": list(dict.fromkeys(item.strip() for item in replan_on))} if replan_on else {}),
         "max_cell_units": int(max_cell_units),
@@ -435,7 +442,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             raise ValueError("contracts must be an object keyed by task type")
         allowed = {
             "tools", "purpose", "result", "assign_to", "required_definition_type",
-            "require_story_outcome", "require_resident_assignee", "evidence_sources", "continuation", "growth_kind",
+            "require_story_outcome", "require_resident_assignee", "bind_registered_relationship", "evidence_sources", "continuation", "growth_kind",
             "required_content", "stages", "max_proposals", "max_tool_calls", "max_read_tool_calls", "behavior_constraints",
         }
         for task_type, contract in contracts.items():
@@ -452,6 +459,8 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                 raise ValueError(f"contract {task_type}.assign_to must be a list")
             if "require_resident_assignee" in contract and not isinstance(contract["require_resident_assignee"], bool):
                 raise ValueError(f"contract {task_type}.require_resident_assignee must be a boolean")
+            if "bind_registered_relationship" in contract and not isinstance(contract["bind_registered_relationship"], bool):
+                raise ValueError(f"contract {task_type}.bind_registered_relationship must be a boolean")
             if contract.get("required_content") is not None and not isinstance(contract.get("required_content"), dict):
                 raise ValueError(f"contract {task_type}.required_content must be an object")
             if contract.get("behavior_constraints") is not None:

@@ -247,8 +247,27 @@ function Journal({view, session, open}: {view: PlayerView; session: PlayerSessio
       .catch(error => {if (!scope.signal.aborted) setError(error.message);});
     return () => scope.abort();
   }, [session.token, view.revision]);
+  const chapters = list(obj(view.city_watch).agenda_chapters).map(obj);
+  const threads = [...new Set(chapters.map(chapter => text(chapter.agenda_id)))];
   return <section className="panel stack"><h1>手记</h1>
     <ProjectionList title="章节" rows={view.chapter ? [view.chapter] : []} open={open}/>
+    {threads.map(id => {
+      const thread = chapters.filter(chapter => text(chapter.agenda_id) === id);
+      return <section className="stack" key={id}>
+        <h2>{text(thread[0]?.question)}</h2>
+        {[...thread].reverse().map(chapter => <article className="line-item" key={text(chapter.event_id)}
+          id={`chapter-${text(chapter.event_id)}`}>
+          <small>第 {text(chapter.world_minute)} 分钟</small><h3>{text(chapter.title)}</h3>
+          <p>{text(chapter.summary)}</p>
+          <details><summary>事件依据</summary>
+            {list(chapter.evidence).map(obj).map(event => <p key={text(event.id)}>
+              <small>#{text(event.id)} · 第 {text(event.minute)} 分钟 {text(event.place)}</small> {text(event.summary)}
+            </p>)}
+            {chapter.previous_chapter_id && <p>承接第 {text(chapter.previous_chapter_id)} 号章节</p>}
+          </details>
+        </article>)}
+      </section>;
+    })}
     <ProjectionList title="追求与目标" rows={[...(view.pursuits || []), ...(view.goals || [])]} open={open}/>
     {!!view.return_visits?.length && <section className="stack"><h2>值得回访</h2>
       {view.return_visits.map(visit => {

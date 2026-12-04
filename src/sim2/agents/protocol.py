@@ -131,6 +131,8 @@ def normalize_provider_intent(role: str, data: dict[str, Any]) -> dict[str, Any]
     """Normalize harmless provider wrappers without changing intent meaning."""
 
     normalized = dict(data)
+    if normalized.get("status") == "wait" and normalized.keys() <= {"status", "reason"}:
+        normalized["intent_type"] = normalized.pop("status")
     if role != "agent_decision":
         return normalized
     nested = normalized.get("parameters")

@@ -1927,6 +1927,17 @@ class ActivityRuntimeMixin:
                 continue
             if followups and not any(behavior_matches(behavior_id, item) for item in followups):
                 continue
+            if entry.get("agenda_id"):
+                if behavior_event_id not in entry.get("audience_receipts", []):
+                    entry = dict(entry)
+                    entry["audience_receipts"] = [*entry.get("audience_receipts", [])[-15:], behavior_event_id]
+                    state[beat_id] = entry
+                    changed = True
+                    self._context.services["events"].publish("story.beat.responded", actor_id, minute, {
+                        "beat_id": beat_id, "agenda_id": entry["agenda_id"], "behavior_event_id": behavior_event_id,
+                        "audience": audience,
+                    })
+                continue
             entry = dict(entry)
             entry["status"] = "completed"
             entry["completed_minute"] = int(minute)

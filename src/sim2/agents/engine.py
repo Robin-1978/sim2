@@ -8,7 +8,7 @@ from ..agent_view.validator import validate_agent_view
 from ..evolution.config import role_enabled
 from ..evolution.story import select_story_source
 from ..llm.budget import ContextBudgetExceeded
-from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
+from ..llm.request_budget import ModelRequestBudgetExhausted, model_request, model_requests_remaining
 from ..platform.runtime import Platform
 from ..prompting.renderer import render_context_with_metrics
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
@@ -164,6 +164,22 @@ class AgentEngine:
         context["role"] = role
         trigger_contract = self._attach_evolution_trigger(context, task_type, evolution_trigger_id)
         event_ids = self._attach_triggering_evidence(context, source_event_id, source_events)
+        if task_type == "agenda_god" and role == "god":
+            events = self.platform.store.repositories.events.events_by_ids([source_event_id] if source_event_id else [])
+            agenda_id = events[0].get("agenda_id") if events else None
+            issue = (self.platform.store.repositories.metadata.get("director_agenda", {}) or {}).get("issues", {}).get(agenda_id, {})
+            if issue:
+                trigger_contract = context["evolution_trigger"] = {
+                    "id": task_type, "purpose": issue["question"], "condition": issue["obstacle"],
+                    "result": "Check existing work, nearby places, access, material and actual funding. "
+                              "Wait with a reason if a usable path exists or conditions are missing. "
+                              "Otherwise propose one smallest executable change. A location needs a traversable connection "
+                              "and a real use; for paid work bind an existing funded Action to the assignee's behavior.",
+                    "tools": ["query_world_index", "query_history", "inspect_definition", "propose_definition",
+                              "propose_entity", "propose_world_change", "wait"],
+                    "require_resident_assignee": True, "max_read_tool_calls": 2, "max_proposals": 1,
+                }
+                context["season_plan"] = {}
         if role == "story" and source_event_id is not None:
             event_ids = [source_event_id]
         if interaction:
@@ -252,6 +268,17 @@ class AgentEngine:
                     evidence["research_source"] = self._visible_entity_name(item.get("source_id"))
                 if item.get("stage_id"):
                     evidence["research_stage"] = item.get("stage_id")
+                if (context.get("role") == "god" and item.get("relationship_created")
+                        and item.get("event_type") in {"world.change.relationship", "relationship.changed"}):
+                    relation = (item.get("effect") or {}).get("relationship") or {}
+                    source = relation.get("from") or item.get("actor_id")
+                    target = relation.get("to") or item.get("target_id")
+                    kind = relation.get("type") or item.get("relation")
+                    if source and target and kind:
+                        evidence["registered_relationship"] = {
+                            "from": self._visible_entity_name(source), "to": self._visible_entity_name(target),
+                            "type": kind, "strength": relation.get("relation_strength", item.get("relation_strength")),
+                        }
                 context["triggering_evidence"].append(evidence)
             if verified_events:
                 context["last_platform_result"] = verified_events[-1]
@@ -439,11 +466,17 @@ class AgentEngine:
         """Fit the actual provider request before calling the model."""
 
         tools = session.context["tools"]
-        if session.read_tool_calls >= session.read_budget:
+        final_request = (session.task_type in {"agenda_god", "agenda_story"} and
+                         model_requests_remaining(self.platform.store, session.role, session.task_type) == 1)
+        if final_request or session.read_tool_calls >= session.read_budget:
             tools = [tool for tool in tools if TOOL_DEFINITIONS[tool["name"]]["kind"] != "read"]
         call_tools = [tool["name"] for tool in tools]
         request_context = {**session.context, "tools": tools}
         task = session.task
+        if final_request:
+            task += "\n  Final available request. Submit the result from the evidence at hand or wait."
+        if any(TOOL_DEFINITIONS[name]["kind"] == "read" for name in call_tools):
+            task += f"\n  Read limit for this session: {session.read_budget}. Each read in a batch counts."
         stages = self.structural.stages(session)
         if stages and session.stage_index < len(stages):
             stage = stages[session.stage_index] or {}

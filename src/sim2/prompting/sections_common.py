@@ -76,6 +76,8 @@ def interaction_lines(context: dict[str, Any]) -> list[str]:
                 f"  - minute {line(item.get('world_minute'))}; {line(item.get('event_type'))}; "
                 f"actor={line(item.get('actor'))}; {line(item.get('summary'))}"
             )
+            if item.get("registered_relationship"):
+                lines.append(f"    registered relationship: {line(item['registered_relationship'])}")
         lines.append("</triggering_evidence>")
     return lines
 

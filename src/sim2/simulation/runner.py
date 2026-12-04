@@ -83,6 +83,7 @@ class SimulationRunner:
         self.manual_without_model = bool((limits or {}).get("manual_without_model"))
         director = evolution.get("director") if isinstance(evolution, dict) else {}
         self.director_policy = str((director or {}).get("policy") or "deterministic")
+        self.autonomous_agenda = bool((director or {}).get("autonomous_agenda"))
         self.director_cadence_minutes = max(1, int((director or {}).get("cadence_minutes", 60) or 60))
         self._last_director_plan_id = (self.platform.store.repositories.metadata.get("season_plan", {}) or {}).get("plan_id")
         self.max_interaction_rounds = max(1, int(interaction_policy.get("max_rounds", 3) if max_interaction_rounds is None else max_interaction_rounds))
@@ -206,7 +207,8 @@ class SimulationRunner:
                 self._persist_scheduler_state()
             # Give Story a chance to react at the same minute as its evidence.
             # Cooling roles may keep their pending work in opted-in worlds.
-            if any(task.get("role") == "story" for task in self.platform.ready_evolution_tasks()):
+            if any(task.get("role") == "story" and (self.autonomous_agenda or task.get("task_type") != "agenda_story")
+                   for task in self.platform.ready_evolution_tasks()):
                 self._run_due_evolution(report)
                 if require_running and self.platform.status().get("status") != "running":
                     break
@@ -706,6 +708,9 @@ class SimulationRunner:
             plan = self.platform.plan_structure(minute)
         if not isinstance(plan, dict):
             return
+        if "agenda_opened" in plan:
+            report.director_plans += len(plan["agenda_opened"])
+            return
         plan_id = str(plan.get("plan_id") or "")
         if plan_id and plan_id != self._last_director_plan_id:
             self._last_director_plan_id = plan_id
@@ -721,6 +726,16 @@ class SimulationRunner:
         for task in list(self.platform.ready_evolution_tasks()):
             role = task.get("role")
             task_type = str(task.get("task_type", "evolution"))
+            if task_type in {"agenda_god", "agenda_story"} and not self.autonomous_agenda:
+                continue
+            if task_type == "agenda_god":
+                from ..platform.director_agenda import DirectorAgenda
+
+                agenda = DirectorAgenda(self.platform)
+                pending = agenda.state().get("issues", {})
+                if not any(x["status"] == "waiting_god" and x.get("task_id") == task["task_id"] for x in pending.values()):
+                    self.platform.complete_evolution_task(task["task_id"])
+                    continue
             task_plan = task.get("season_plan") or {}
             if role == "god" and task_type == "god_structural" and (task_plan or task.get("event_group")):
                 active_plan = self.platform.store.repositories.metadata.get("season_plan", {}) or {}
@@ -808,6 +823,11 @@ class SimulationRunner:
             if source_event_id is None and source_events:
                 source_event_id = source_events[-1].get("event_id")
             engine_kwargs: dict[str, Any] = {}
+            commit_intent = None
+            if task_type == "agenda_god":
+                from functools import partial
+
+                commit_intent = partial(agenda.commit_god, task["task_id"])
             if resident_task and (iterations := decision_policy.get("resident_session_iterations")):
                 engine_kwargs["max_iterations"] = iterations
             if role == "god" and task_type == "god_structural" and isinstance(structural.get("max_tool_calls"), int):
@@ -821,6 +841,7 @@ class SimulationRunner:
                     source_events=source_events,
                     evolution_task_id=task["task_id"],
                     evolution_trigger_id=task_data.get("trigger_id"),
+                    commit_intent=commit_intent,
                 )
             except Exception:
                 self.platform.retry_evolution_task(task["task_id"], int(task["due_minute"]), "agent session interrupted")
@@ -846,7 +867,13 @@ class SimulationRunner:
             else:
                 completed = turn.result.get("status") in {"accepted", "wait"}
             if completed:
-                self.platform.complete_evolution_task(task["task_id"])
+                if task_type == "agenda_god":
+                    with self.platform.store.transaction():
+                        if turn.result.get("status") == "wait":
+                            agenda.god_finished(task["task_id"], turn.result)
+                        self.platform.complete_evolution_task(task["task_id"])
+                else:
+                    self.platform.complete_evolution_task(task["task_id"])
             else:
                 provider_cooldown = self._provider_cooling_down(provider)
                 if provider_cooldown:

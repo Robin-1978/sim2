@@ -264,3 +264,67 @@ def test_desktop_follows_natural_opening_news_to_the_workshop(tmp_path, browser)
             page.get_by_role("dialog", name="替苏陶开口", exact=False).get_by_role("button", name="确认行动").wait_for()
         finally:
             page.close()
+
+
+def test_desktop_watch_shows_two_agendas_and_reads_the_continuing_chapter(tmp_path, browser):
+    from sim2.platform.director_agenda import DirectorAgenda
+
+    database = create_instance(WORLDS / "gate_town", "parallel-world-watch", tmp_path)
+    with live_server(tmp_path, database) as (server, url):
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            page.goto(url + "/v2/")
+            page.get_by_label("角色名").fill("镇上看客")
+            page.get_by_role("button", name="进入世界", exact=True).click()
+            page.get_by_text("实时同步", exact=True).wait_for()
+            platform = server.control.platform
+            repo = platform.store.repositories
+            with platform.store.transaction():
+                evolution = repo.metadata.get("evolution")
+                director = evolution.get("evolution", evolution)["director"]
+                director.update(autonomous_agenda=True, agenda_max_active=8, cadence_minutes=1)
+                repo.metadata.set("evolution", evolution)
+                repo.metadata.set("world_minute", 1)
+                order = repo.events.append_event("town.thermal_ordered", "innkeeper", 1, {"location_id": "south_inn"})
+                shortage = repo.events.append_event("town.shortage", None, 1, {"location_id": "river_kitchen"})
+                repo.events.append_event("town.public_tea_sale", "innkeeper", 1, {"location_id": "south_inn", "paid": 40})
+
+            class Director:
+                def complete_json(self, **kwargs):
+                    return {"changes": [
+                        {"op": "open", "question": "茶桶会带来新生意吗？", "reason": "驿舍已经下单。",
+                         "evidence_ids": [order], "subjects": ["south_inn"],
+                         "observe": [{"event": "town.public_tea_sale", "label": "茶钱到账",
+                                      "match": {"location_id": "south_inn"}}]},
+                        {"op": "open", "question": "炊坊什么时候能恢复供给？", "reason": "炊坊报告短缺。",
+                         "evidence_ids": [shortage], "subjects": ["river_kitchen"]},
+                    ]}
+
+            first, _ = platform.plan_structure_with_provider(Director(), 1)["agenda_opened"]
+            agenda = DirectorAgenda(platform)
+            result = platform.submit_story_beat("story", {"beat": "等一位茶客", "summary": "驿舍在等愿意付钱的茶客。"},
+                                               source_event_ids=[agenda.state()["issues"][first]["event_id"]])
+            assert result["status"] == "accepted", result
+            watch = page.get_by_role("region", name="世界动向")
+            watch.get_by_role("heading", name="茶桶会带来新生意吗？").wait_for()
+            watch.get_by_role("heading", name="炊坊什么时候能恢复供给？").wait_for()
+            with platform.store.transaction():
+                repo.metadata.set("world_minute", 2)
+                sale = repo.events.append_event("town.public_tea_sale", "innkeeper", 2, {"location_id": "south_inn", "paid": 40})
+            platform.plan_structure(2)
+            class Confirm:
+                def complete_json(self, **kwargs):
+                    return {"changes": [{"op": "resolve", "id": first, "receipt_ids": [sale],
+                                         "version": agenda.state()["issues"][first]["version"],
+                                         "coverage": "complete", "outcome_kind": "payment",
+                                         "reason": "驿舍实收茶钱。"}]}
+            assert platform.plan_structure_with_provider(Confirm(), 2)["status"] == "response"
+            final = platform.submit_story_beat("story", {"beat": "一笔茶钱", "summary": "驿舍已经收到茶钱。"},
+                                              source_event_ids=[agenda.state()["issues"][first]["event_id"]])
+            assert final["status"] == "accepted", final
+            watch.get_by_role("heading", name="一笔茶钱").wait_for()
+            watch.get_by_role("link", name="手记").click()
+            page.get_by_role("heading", name="等一位茶客").wait_for()
+            page.get_by_role("heading", name="一笔茶钱").wait_for()
+        finally:
+            page.close()

@@ -271,6 +271,7 @@ evolution:
         distinct_by: actor_id
     followups:
       place: {after: 4h, for: god, task: gate_town_place_use, max_reviews: 3, observe_after_first_use: 2d}
+      social: {after: 4h, for: god, task: gate_town_social_use}
       rule: {after: 4h, for: god, task: gate_town_rule_use}
     narrative_direction: true
     replan_on:
@@ -378,6 +379,18 @@ evolution:
       purpose: 补小镇实际发生的一处供给、关系、路权或工位缺口。
       result: 只提出能被现有角色使用的地点、关系、规则或动作，资金和物品都来自真实供给。优先直接提交结构提案以留出校正机会。若要新增公共地点，调用 propose_entity，entity_type 为 location，state 含 public:true、safe:true、routes:[确切已知的相邻地点]、route_distances:{该地点:实际的正数分钟}。若要接北棚到石湾的两份矿小车，核对现有订单和道路，地点须接北棚和石湾且两段各比直送短。给出访客实际到达后能检查的用途，勿声明未付款的工资或建好的设施。规则必须通过
         authorization、behavior_constraint 或 deny 等执行效果来改变权限。信号不能扣款、分账或配置资格。钱或实物的变化必须通过已验证的行动。
+        新的试做关系应有能履约的当事人、可执行的差事和符合当前证据的初始强度。一次试做意向尚不能证明双方已经完全信任或完成交易。
+    gate_town_social_use:
+      tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
+      required_definition_type: action
+      bind_registered_relationship: true
+      require_resident_assignee: true
+      max_proposals: 1
+      max_read_tool_calls: 1
+      purpose: 给登记的新关系或组织找到一次能由当事人亲自执行、有实际后果的差事。
+      result: 从登记回执读取当事人、方向、关系类型或组织名。查已有差事，有可用路径就等待。否则提交一项短行动及 followup_behavior，指派给真正履约的居民。
+        关系行动在履约后用 relationship_delta，执行人、target_id、relation 和登记回执一致；组织行动须改变该组织自身的状态。
+        贸易或交割必须有真实库存和对价，有凭据才能改变关系。正向履约只能增强尚未满格的关系；已满格且没有真实违约或争议时直接等待。只在必要时查一次。
     gate_town_place_use:
       tools: [query_history, query_world_index, inspect_definition, propose_definition, wait]
       max_proposals: 2

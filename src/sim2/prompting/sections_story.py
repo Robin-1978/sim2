@@ -102,13 +102,17 @@ def story_lines(context: dict[str, Any]) -> list[str]:
             lines.append(f"  allocations: {plain(source.get('allocation_summary'))}")
         if source.get("closed_thread"):
             lines.append(f"  completed chapter and actual choice: {plain(source['closed_thread'])}")
+        if agenda := source.get("agenda"):
+            lines.append(f"  agenda and verified evidence: {plain(agenda)}")
+            lines.append("  Continue the previous chapter if present. Distinguish the open question, a verified answer, and an expired observation.")
         lines.append("  Narrative must not add an unrecorded move, delivery, public reading, or gathering.")
     else:
         lines.append("  no validated source event; return wait")
     lines.append("</validated_source>")
     lines.append("<story_state>")
     if current := context.get("story_world_state"):
-        lines.append("  Current recorded state takes precedence over the older triggering event:")
+        lines.append("  Use the current state to choose a feasible next step. For claims about what happened, "
+                     "quote quantities only from the validated source above. Today's balances and stock belong to the current scene:")
         for item in current:
             lines.append(f"  - {line(item['label'])} = {line(str(item['value']))}")
     lines.append("  Choose one configured beat whose evidence is present. If none is listed, propose an emergent beat using only the latest validated event's fact, actor, location, and result; do not add numbers, measurements, causes, or details from an unrelated memory. The beat must carry a concrete next goal or decision and name an exact executable follow-up from the audience when one is shown; do not merely repeat the event summary. Research always uses the existing generic research behavior with a selected source parameter.")

@@ -23,6 +23,7 @@ from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
 
 from ..world.growth import build_growth_ledger, growth_count, growth_outcome_event
 from ..world.growth_evidence import match_growth_evidence
+from .director_agenda import DirectorAgenda
 
 
 class DirectorRuntimeMixin:
@@ -390,6 +391,9 @@ class DirectorRuntimeMixin:
         config = self._config()
         if config is None or minute <= 0:
             return None
+        if config.get("autonomous_agenda"):
+            self._finish_legacy_plan(minute, config)
+            return DirectorAgenda(self._context.host).review(provider, minute, config)
         store = self._dependency("store")
         metadata = store.repositories.metadata
         previous = metadata.get("director_review", {}) or {}
@@ -594,6 +598,10 @@ class DirectorRuntimeMixin:
         config = self._config()
         if config is None or minute <= 0:
             return None
+        if config.get("autonomous_agenda"):
+            self._finish_legacy_plan(minute, config)
+            DirectorAgenda(self._context.host).advance(minute, config)
+            return None
         if not self._plan_due(minute, config):
             return None
         counts = self._counts(config)
@@ -611,3 +619,8 @@ class DirectorRuntimeMixin:
         rotate = len(set(counts.values())) <= 1
         target = targets[rotation % len(targets)] if rotate else min(targets, key=lambda cell: (counts.get(cell, 0), targets.index(cell)))
         return self._write_plan(minute, target, counts, rotate=rotate)
+
+    def _finish_legacy_plan(self, minute: int, config: dict[str, Any]) -> None:
+        current = self._dependency("store").repositories.metadata.get("season_plan", {}) or {}
+        if current.get("status") == "active" and self._plan_due(minute, config):
+            self._advance_plan(minute, config, self._counts(config))

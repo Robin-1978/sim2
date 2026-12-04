@@ -11,32 +11,59 @@ import sys
 import tempfile
 from collections import Counter
 from contextlib import closing, nullcontext
+from functools import partial
 from pathlib import Path
 
 from sim2.behavior.controllers import controller_mode
+from sim2.agents.session import AgentTurn
 from sim2.bootstrap.service import create_instance, create_instance_from_template
 from sim2.llm.gateway import LLMRouter
 from sim2.platform.runtime import Platform
+from sim2.prompting.formatting import memory_line
 from sim2.world_builder import WorldBuilderError, WorldBuilderService
-from verify_gate_town_agents import trial
 from worlds import world_path
 
+if __package__:
+    from .audit_gate_town import plan_snapshots
+    from .verify_gate_town_agents import trial
+else:
+    from audit_gate_town import plan_snapshots
+    from verify_gate_town_agents import trial
 
-def resident_day(root: Path, provider: str) -> dict:
+
+def observe_reflection_handoff(handoffs: list[dict], turn: AgentTurn, actor: str, minute: int) -> None:
+    """Check a lesson once, in the first subsequent model-backed planning prompt for its author."""
+    memory_id = turn.result.get("memory_id")
+    if turn.role == "agent_reflection" and memory_id:
+        handoffs.append({"actor": actor, "task": turn.task_type, "memory_id": memory_id,
+                         "written_minute": minute, "next_decision_minute": None, "in_prompt": None})
+    if turn.task_type != "agent_plan_selection" or not turn.prompt_history:
+        return
+    visible = {m["id"]: m for m in turn.initial_context.get("memories", []) if "id" in m}
+    for handoff in handoffs:
+        if handoff["actor"] == actor and handoff["next_decision_minute"] is None:
+            memory = visible.get(handoff["memory_id"])
+            handoff["next_decision_minute"] = minute
+            handoff["in_prompt"] = memory is not None and memory_line(memory) in turn.prompt_history[0]
+
+
+def resident_day(root: Path, provider: str, *, days: int = 1) -> dict:
     with closing(Platform(create_instance(world_path("gate_town"), "day", root))) as platform:
         expected = {agent["id"] for agent in platform.store.repositories.entities.list_agents()
                     if controller_mode(agent) == "llm"}
         turns = Counter()
         checks = Counter()
+        handoffs = []
 
         def observe(turn, actor):
             turns[(turn.role, actor, turn.result.get("status"))] += 1
+            observe_reflection_handoff(handoffs, turn, actor, platform.store.repositories.metadata.world_minute())
             for step in turn.transcript:
                 result = step.get("result") or {}
                 if result.get("status") == "rejected":
                     checks[result.get("failed_check", "unknown")] += 1
 
-        report = platform.run(1440, provider_name=provider, turn_observer=observe)
+        report = platform.run(1440 * days, provider_name=provider, turn_observer=observe)
         rows = platform.store.connection.execute("""
             SELECT e.actor_id, COUNT(*) AS starts, COUNT(l.call_id) AS linked
             FROM event_log e LEFT JOIN llm_call l
@@ -54,7 +81,11 @@ def resident_day(root: Path, provider: str) -> dict:
                   "intermediate_checks": dict(checks), "residents": {
                       actor: {"starts": starts.get(actor, (0, 0))[0], "linked": starts.get(actor, (0, 0))[1],
                               "completed": completions.get(actor, 0)} for actor in sorted(expected)}}
-        if (report.end_minute != 1440 or report.rejected_turns or report.llm_errors or not expected
+        result["reflection_handoffs"] = handoffs
+        result["director_plans"] = {key: plan.get("status") for key, plan in plan_snapshots(platform.store).items()}
+        result["director_errors"] = report.director_errors
+        if (report.end_minute != 1440 * days or report.rejected_turns or report.llm_errors
+                or report.director_errors or not expected or any(h["in_prompt"] is False for h in handoffs)
                 or any(not row["completed"] or not row["starts"] or row["starts"] != row["linked"]
                        for row in result["residents"].values())):
             raise ValueError(result)
@@ -109,8 +140,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", default="remote")
     parser.add_argument("--case", choices=cases)
+    parser.add_argument("--resident-days", type=int, default=1, help="Duration of the unseeded residents case")
     parser.add_argument("--runtime-dir", type=Path, help="Keep independent probe saves for inspection")
     args = parser.parse_args()
+    if args.resident_days < 1:
+        parser.error("--resident-days must be positive")
+    cases["residents"] = partial(resident_day, days=args.resident_days)
     failures = 0
     for name, run in cases.items():
         if args.case and args.case != name:

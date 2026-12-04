@@ -575,8 +575,10 @@ class WorldTickService(PlatformService):
             self.proposal_evaluator.evaluate_due(minute)
             self._context.services["evolution"].emit_evolution_triggers(minute)
             self._context.services["stagnation"].emit_stagnation_signal(minute, agents=agents)
-            if not defer_director:
-                self._context.services["director"].tick(minute)
+            director = self._context.services["director"]
+            config = director._config() if defer_director else None
+            if not defer_director or (config and config.get("autonomous_agenda")):
+                director.tick(minute)
             self._context.services["evolution"].emit_due_evolution_tasks(minute)
         return {
             "status": "advanced",

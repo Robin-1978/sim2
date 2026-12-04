@@ -113,3 +113,19 @@ def test_fresh_context_replaces_the_first_user_snapshot_without_touching_tool_ta
     assert updated[1]["content"] == "<world_state>fresh</world_state>"
     assert updated[3]["content"] == "tool result"
     assert messages[1]["content"] == "<world_state>stale</world_state>"
+
+
+def test_explicit_wait_status_respects_role_and_task_tool_permissions(tmp_path):
+    from contextlib import closing
+    from sim2.agents.intent_gateway import AgentIntentGateway
+    from sim2.bootstrap.service import create_instance
+    from sim2.platform.runtime import Platform
+    from worlds import world_path
+
+    response = {"status": "wait", "reason": "已有履约路径，等待实际交割。"}
+    with closing(Platform(create_instance(world_path("three_lanterns_town"), "wait", tmp_path))) as platform:
+        gateway = AgentIntentGateway(platform)
+        assert gateway.submit("god", "god", response, allowed_tools=["wait"]) == response
+        assert gateway.submit("god", "god", response, allowed_tools=["propose_definition"])["failed_check"] == "task_tool"
+    mixed = {**response, "definition_type": "action"}
+    assert normalize_provider_intent("god", mixed) == mixed
