@@ -20,6 +20,10 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
 
     if any(not positive(raw.get(key)) for key in ("cadence", "growth_every", "opening_cash")):
         errors.append("frontier cadence, growth_every and opening_cash must be positive integers")
+    discovery = raw.get("discovery_review")
+    if discovery is not None and (not isinstance(discovery, dict) or not all(
+            positive(discovery.get(field)) for field in ("max_deferrals_with_evidence", "min_surveys"))):
+        errors.append("frontier discovery_review requires positive max_deferrals_with_evidence and min_surveys")
     packing = raw.get("packing")
     if packing is not None and (not isinstance(packing, dict) or any(
             not positive(packing.get(key)) for key in ("base", "bag_bonus", "perk_bonus"))):

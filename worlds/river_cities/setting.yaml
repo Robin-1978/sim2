@@ -16,6 +16,7 @@ ui:
 frontier:
   cadence: 20
   growth_every: 6
+  discovery_review: {max_deferrals_with_evidence: 2, min_surveys: 2}
   biome_order: [salt, high, mist, reed]
   subspecies: [长脊, 暮鸣, 碎纹, 霜背, 岩翅, 星斑]
   home: riverbank

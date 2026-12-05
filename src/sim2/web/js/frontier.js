@@ -20,8 +20,14 @@ function add(parent, tag, text, className = "") {
 function button(parent, label, callback, primary = false) {
   const node = add(parent, "button", label, primary ? "frontier-primary" : "");
   node.type = "button";
-  node.disabled = Boolean(session?.pending);
   node.addEventListener("click", callback);
+  return node;
+}
+
+function worldButton(parent, label, callback, primary = false) {
+  const node = button(parent, label, callback, primary);
+  node.dataset.frontierCommand = "";
+  node.disabled = Boolean(session?.pending);
   return node;
 }
 
@@ -31,7 +37,7 @@ function issue(action, target = "", quantity = 1) {
   current.pending = true;
   current.error = "";
   current.report.textContent = "正在结算…";
-  current.root.querySelectorAll("button, input").forEach(node => { node.disabled = true; });
+  current.root.querySelectorAll("[data-frontier-command]").forEach(node => { node.disabled = true; });
   void write(current.path, { action, target, quantity, revision: current.view.revision, mode: current.mode }).then(view => {
     if (current !== session) return;
     const rescued = Boolean(current.view.actor.fight && !view.actor.fight && !view.actor.region);
@@ -96,7 +102,7 @@ function issue(action, target = "", quantity = 1) {
 }
 
 function command(parent, label, action, target = "", primary = false) {
-  return button(parent, label, () => issue(action, target), primary);
+  return worldButton(parent, label, () => issue(action, target), primary);
 }
 
 function title(item) {
@@ -122,7 +128,8 @@ function quantity(parent, label, max, action, target) {
   input.setAttribute("aria-label", `${label}数量`);
   const submit = add(form, "button", label);
   submit.type = "submit";
-  submit.disabled = max <= 0;
+  submit.dataset.frontierCommand = "";
+  submit.disabled = max <= 0 || session.pending;
   form.addEventListener("submit", event => {
     event.preventDefault();
     issue(action, target, Number(input.value));
@@ -219,7 +226,7 @@ function renderOpeningOrder(panel, view) {
   add(card, "p", `${offer.buyer_name}现在收 ${offer.count} 份${title(offer.item)}，每份 ${offer.price} 金。`);
   const amount = Math.min(offer.count, offer.held);
   if (amount) {
-    button(card, `交 ${amount} 份 · 收 ${amount * offer.price} 金`,
+    worldButton(card, `交 ${amount} 份 · 收 ${amount * offer.price} 金`,
       () => issue("sell", `${offer.buyer}/${offer.item}`, amount), true);
   } else {
     button(card, "看镇门外的足迹", () => selectMap(offer.region), true);
@@ -244,7 +251,7 @@ function prepareWeapon(card, view, item, region) {
   if (p.gear === item) {
     const place = view.regions[region];
     const ready = place.town === p.town && (p.stock.ration || 0) + (p.stock.jerky || 0) >= place.cost;
-    button(card, `前往${place.name} · ${place.travel_turns} 班 · ${place.cost ? `${place.cost} 份口粮` : "免口粮"}`,
+    (ready ? worldButton : button)(card, `前往${place.name} · ${place.travel_turns} 班 · ${place.cost ? `${place.cost} 份口粮` : "免口粮"}`,
       () => ready ? issue("travel", region) : selectMap(region), true);
     return true;
   }
@@ -278,7 +285,7 @@ function renderOpeningFollowup(panel, view) {
       const [vendor, shop] = offer;
       const [stock, price] = shop.offers[key];
       const quantity = Math.min(units, stock, Math.floor(p.cash / price), p.capacity - occupied(p));
-      if (quantity) button(craft, `买${title(key)} × ${quantity} · ${price * quantity} 金`,
+      if (quantity) worldButton(craft, `买${title(key)} × ${quantity} · ${price * quantity} 金`,
         () => issue("buy", `${vendor}/${key}`, quantity));
     }
     if (!Object.keys(missing).length) {
@@ -312,7 +319,7 @@ function renderOpeningFollowup(panel, view) {
         const [price, count] = stand.quotes[key];
         const quantity = Math.min(held, count, Math.ceil(shortfall / price));
         const use = recipe.inputs[key] ? "（锻造材料）" : "";
-        button(buy, `卖${title(key)} × ${quantity} · 收 ${quantity * price} 金${use}`, () => issue("sell", `${vendor}/${key}`, quantity));
+        worldButton(buy, `卖${title(key)} × ${quantity} · 收 ${quantity * price} 金${use}`, () => issue("sell", `${vendor}/${key}`, quantity));
       }
     }
   } else {
@@ -354,12 +361,31 @@ function localExpedition(view) {
     ["open", "accepted"].includes(row.status));
 }
 
-function openRecipe(item) {
-  openPanel("town");
+function openRecipe(item, maker = null) {
+  session.tab = "town";
+  session.shop = null;
   session.craftOnly = true;
-  session.recipe = item;
-  session.resident = session.view.recipes[item].maker;
+  session.recipe = item || null;
+  session.resident = maker;
+  session.body.scrollTop = 0;
   render();
+}
+
+function townRecipes(view, maker = null) {
+  return Object.entries(view.recipes).filter(([, recipe]) =>
+    view.shops[recipe.maker]?.town === view.actor.town && (!maker || recipe.maker === maker));
+}
+
+function craftIndex(panel, view, maker = null) {
+  const recipes = townRecipes(view, maker).sort(([a], [b]) => title(a).localeCompare(title(b), "zh"));
+  if (!recipes.length) return;
+  const row = add(panel, "div", "", "frontier-actions");
+  const select = add(row, "select");
+  select.setAttribute("aria-label", "查找制作图样");
+  add(select, "option", "全部图样").value = "";
+  for (const [item, recipe] of recipes) add(select, "option", `${title(item)} × ${recipe.yield}`).value = item;
+  select.value = recipes.some(([item]) => item === session.recipe) ? session.recipe : "";
+  select.addEventListener("change", () => openRecipe(select.value, maker));
 }
 
 function renderExpedition(panel, view, siteKey = null) {
@@ -444,13 +470,13 @@ function renderExpedition(panel, view, siteKey = null) {
         const [vendor, shop] = offer;
         const [count, price] = shop.offers.ration;
         const units = Math.min(shortage, count, Math.floor(p.cash / price), p.capacity - occupied(p));
-        if (units) button(card, `向${shop.name}买 ${units} 份干粮 · ${units * price} 金`, () => issue("buy", `${vendor}/ration`, units));
+        if (units) worldButton(card, `向${shop.name}买 ${units} 份干粮 · ${units * price} 金`, () => issue("buy", `${vendor}/ration`, units));
       }
       if (shortage > 0) {
         const town = view.towns[p.town];
         const price = view.supplies.ration.price;
         const units = Math.min(shortage, town.stock.ration || 0, Math.floor(p.cash / price), p.capacity - occupied(p));
-        if (units) button(card, `向镇库买 ${units} 份干粮 · ${units * price} 金`, () => issue("expedition_buy", row.id, units));
+        if (units) worldButton(card, `向镇库买 ${units} 份干粮 · ${units * price} 金`, () => issue("expedition_buy", row.id, units));
         if (view.shops[view.recipes.ration?.maker]?.town === p.town) button(card, "用粮袋做干粮", () => openRecipe("ration"));
       }
       button(card, `去${site.name}的路棚`, () => selectMap(row.target), shortage <= 0);
@@ -475,7 +501,7 @@ function renderExpedition(panel, view, siteKey = null) {
         const [vendor, shop] = offer;
         const [stock, price] = shop.offers.ration;
         const count = Math.min(needFood, stock, Math.floor(p.cash / price), p.capacity - occupied(p));
-        if (count) button(card, `向${shop.name}买 ${count} 份出行干粮 · ${count * price} 金`, () => issue("buy", `${vendor}/ration`, count));
+        if (count) worldButton(card, `向${shop.name}买 ${count} 份出行干粮 · ${count * price} 金`, () => issue("buy", `${vendor}/ration`, count));
       }
       button(card, `去${site.name}找猎物`, () => selectMap(row.target), needFood <= 0);
     }
@@ -501,11 +527,12 @@ function renderLocalChart(panel, view) {
   add(card, "p", `${sponsor}替镇库托管 ${chart.reward} 金 · 第 ${chart.due} 班截止`);
   add(card, "p", `实地勘察后回镇交图，通行最多缩短 ${chart.chart} 班。近路对所有旅人开放。`);
   if (chart.status === "open") {
-    const accept = command(card, "接下绘图委托", "commission_accept", chart.id, true);
-    if (view.commissions.some(brief => brief.status === "accepted" && brief.assignee === state.playerId && brief.lane === chart.lane)) {
-      accept.disabled = true;
+    const blocked = chart.acceptance?.blocked;
+    if (blocked) {
+      add(card, "p", blocked);
+    } else if (view.commissions.some(brief => brief.status === "accepted" && brief.assignee === state.playerId && brief.lane === chart.lane)) {
       add(card, "p", "已有在办的勘察或狩猎委托。");
-    }
+    } else command(card, "接下绘图委托", "commission_accept", chart.id, true);
   } else if (chart.assignee === state.playerId) {
     if (chart.progress >= chart.quantity) command(card, `交路图 · 领 ${chart.reward} 金`, "commission_claim", chart.id, true);
     else button(card, `去${site.name}绘图`, () => selectMap(chart.target), true);
@@ -593,7 +620,7 @@ function renderExplore(panel, view) {
   renderSettlement(panel, view, key);
   renderConstruction(panel, view, key);
   renderCurrentWork(panel, view);
-  const local_jobs = view.commissions.filter(brief => brief.town === p.town && brief.status === "open");
+  const local_jobs = view.commissions.filter(brief => brief.town === p.town && brief.status === "open" && !brief.acceptance?.blocked);
   button(panel, local_jobs.length ? `市集 · ${local_jobs.length} 份待接委托` : "去市集问这班的差事",
     () => {session.tab = "board"; session.body.scrollTop = 0; render();});
   const starters = Object.entries(view.regions).filter(([, r]) => r.town === p.town);
@@ -607,7 +634,7 @@ function renderExplore(panel, view) {
   if (!(p.stock.ration || p.stock.jerky) && p.last_forage !== view.turn) command(row, "找一份应急口粮", "forage");
   if (p.last_job !== view.turn && town.cash >= 2) command(row, "替镇上搬货 · 得 2 金", "job");
   command(row, "休整一班", "wait");
-  button(row, "交给居民 · 6 班", () => issue("watch", "", 6));
+  worldButton(row, "交给居民 · 6 班", () => issue("watch", "", 6));
 }
 
 function renderBoard(panel, view) {
@@ -633,7 +660,8 @@ function renderBoard(panel, view) {
   const briefs = view.commissions.filter(brief => brief.kind !== "expedition" && ((brief.status === "open" && brief.town === p.town)
     || (brief.assignee === state.playerId && (brief.status === "accepted" || brief.town === p.town))));
   const ranking = {accepted:0, open:1, completed:2, expired:3, released:3};
-  briefs.sort((a, b) => ranking[a.status] - ranking[b.status] || a.due - b.due);
+  briefs.sort((a, b) => ranking[a.status] - ranking[b.status] ||
+    Number(Boolean(a.acceptance?.blocked)) - Number(Boolean(b.acceptance?.blocked)) || a.due - b.due);
   for (const brief of briefs) {
     const card = add(panel, "section", "", "frontier-card");
     card.classList.add("frontier-commission");
@@ -649,7 +677,14 @@ function renderBoard(panel, view) {
     add(card, "p", `${briefActions[brief.kind]} · ${brief.label}${brief.kind === "build" ? " · " + goods(brief.extra) : ""}`);
     if (brief.status === "accepted" && brief.kind !== "build") add(card, "p", `履约记录 ${brief.progress}/${brief.quantity}`);
     const actions = add(card, "div", "", "frontier-actions");
-    if (!p.region && brief.status === "open") command(actions, "承接", "commission_accept", brief.id, true);
+    if (!p.region && brief.status === "open") {
+      const blocked = brief.acceptance?.blocked;
+      if (blocked) add(card, "small", blocked);
+      else {
+        if (brief.acceptance?.earliest_turn > view.turn) add(card, "small", `最快第 ${brief.acceptance.earliest_turn} 班交付`);
+        command(actions, "承接", "commission_accept", brief.id, true);
+      }
+    }
     if (brief.status === "accepted") {
       const target = view.regions[brief.target];
       if (target) button(actions, `在地图定位${target.name}`, () => selectMap(brief.target));
@@ -670,7 +705,15 @@ function renderBoard(panel, view) {
         const claim = command(actions, brief.kind === "build" ? "付料开工" : "验收领款", "commission_claim", brief.id, ready);
         claim.disabled ||= !ready;
         command(actions, "放弃委托", "commission_release", brief.id);
-        if (missingGoods) add(card, "small", `交付还需 ${missingGoods}`);
+        if (missingGoods) {
+          add(card, "small", `交付还需 ${missingGoods}`);
+          for (const [item, count] of Object.entries(missing)) {
+            const recipe = view.recipes[item];
+            if (count > 0 && recipe && view.shops[recipe.maker]?.town === p.town) {
+              button(actions, `查看${title(item)}图样`, () => openRecipe(item));
+            }
+          }
+        }
         else if (!ready) add(card, "small", `取得记录后回镇验收 · ${briefActions[brief.kind]}`);
       }
     }
@@ -690,7 +733,7 @@ function renderFreight(panel, view) {
     add(card, "p", result[row.status]);
     if (row.consignment && row.operator === state.playerId && row.status === "transit") {
       const turns = Math.min(6, row.due - view.turn);
-      if (turns > 0) button(card, `等候托运签收 · 推进 ${turns} 班`, () => issue("watch", "", turns));
+      if (turns > 0) worldButton(card, `等候托运签收 · 推进 ${turns} 班`, () => issue("watch", "", turns));
     }
   }
   const offers = view.routes.filter(route => route.origin === p.town);
@@ -752,6 +795,9 @@ function renderShops(panel, view) {
   const selectedShop = view.shops[session.shop];
   add(panel, "h2", selectedShop?.town === p.town ? selectedShop.name + "的柜台" : "商铺");
   if (p.region) { add(panel, "p", "先带货回镇。"); command(panel, "返回镇上", "return"); return; }
+  if (!selectedShop || selectedShop.town !== p.town || Object.values(view.recipes).some(recipe => recipe.maker === session.shop)) {
+    craftIndex(panel, view);
+  }
   if (selectedShop?.town === p.town) button(panel, "看本镇全部商铺", () => { session.shop = null; render(); });
   if (view.consignments?.length) {
     const card = add(panel, "section", "", "frontier-card");
@@ -778,12 +824,19 @@ function renderShops(panel, view) {
     for (const [item, [price, max]] of Object.entries(shop.quotes)) {
       const row = add(card, "div", "", "frontier-row");
       add(row, "span", `收 ${title(item)} · ${price} 金/件 · 余量 ${max}`);
-      quantity(row, "出售", Math.min(max, p.stock[item] || 0), "sell", `${key}/${item}`);
+      const count = Math.min(max, p.stock[item] || 0);
+      quantity(row, "出售", count, "sell", `${key}/${item}`);
+      if (count > 1) worldButton(row, `卖 ${count} 件 · 收 ${price * count} 金`, () => issue("sell", `${key}/${item}`, count));
     }
     for (const [item, [max, price]] of Object.entries(shop.offers)) {
       const row = add(card, "div", "", "frontier-row");
       add(row, "span", `售 ${title(item)} · ${price} 金/件 · ${max} 件`);
-      quantity(row, "购买", Math.min(max, Math.floor(p.cash / price), p.capacity - occupied(p)), "buy", `${key}/${item}`);
+      const count = Math.min(max, Math.floor(p.cash / price), p.capacity - occupied(p));
+      quantity(row, "购买", count, "buy", `${key}/${item}`);
+      if (item === "ration") {
+        const units = Math.min(count, 3 - (p.stock.ration || 0) - (p.stock.jerky || 0));
+        if (units > 1) worldButton(row, `买 ${units} 份${title(item)} · ${units * price} 金`, () => issue("buy", `${key}/${item}`, units));
+      }
       const spec = view.gear[item] || view.supplies[item];
       if (view.gear[item]) gearCard(card, spec, view.gear[p.gear]);
       else if (spec.description) add(card, "p", spec.description);
@@ -802,9 +855,14 @@ function renderShops(panel, view) {
   const num = add(form, "input");
   num.type = "number"; num.min = 1; num.max = 99; num.value = 1;
   num.setAttribute("aria-label", "求购数量");
-  add(form, "button", "发布求购").type = "submit";
+  const post = add(form, "button", "发布求购");
+  post.type = "submit";
   const supply = add(form, "button", "三期供货");
   supply.type = "submit"; supply.value = "supply";
+  for (const control of [post, supply]) {
+    control.dataset.frontierCommand = "";
+    control.disabled = session.pending;
+  }
   form.addEventListener("submit", event => {
     event.preventDefault();
     issue(event.submitter.value === "supply" ? "supply" : "post", select.value, Number(num.value));
@@ -1010,7 +1068,7 @@ function renderRoad(panel, view, road, detail = false) {
     if (seller) {
       const [id, shop] = seller;
       const price = grainNeeded * shop.offers.grain[1];
-      const control = button(board, `向${shop.name}买 ${grainNeeded} 袋驻守粮 · ${price} 金`,
+      const control = worldButton(board, `向${shop.name}买 ${grainNeeded} 袋驻守粮 · ${price} 金`,
         () => issue("buy", `${id}/grain`, grainNeeded));
       control.disabled ||= p.cash < price || p.capacity - occupied(p) < grainNeeded;
     }
@@ -1025,7 +1083,7 @@ function renderRoad(panel, view, road, detail = false) {
   if (active) {
     add(board, "p", `你的货车在途 · ${active.item_name} × ${active.quantity} · 第 ${active.due} 班签收`);
     const time = Math.min(6, active.due - view.turn);
-    if (time > 1) button(board, `等候货车 · 推进 ${time} 班`, () => issue("watch", "", time));
+    if (time > 1) worldButton(board, `等候货车 · 推进 ${time} 班`, () => issue("watch", "", time));
   }
   if (!quotes.length) renderMarketAvailability(board, view, road);
   for (const route of quotes) renderFreightOffer(board, view, route);
@@ -1078,6 +1136,8 @@ function renderTown(panel, view) {
   add(panel, "h2", town.name);
   add(panel, "p", `${town.households}/${town.homes} 户 · ${town.stock.grain} 粮 · 镇库 ${town.cash} 金 · 第 ${view.season + 1} 季`);
   if (p.region) { command(panel, "返回镇上", "return"); return; }
+  const maker = session.craftOnly ? session.resident : null;
+  craftIndex(panel, view, maker);
   if (!session.craftOnly) renderConstruction(panel, view, p.town);
   if (!session.craftOnly) renderSettlement(panel, view, p.town);
   if (!session.craftOnly && view.road_charters.some(road => road.local)) {
@@ -1106,14 +1166,12 @@ function renderTown(panel, view) {
       add(quote, "strong", `${offer.neighbor} · ${offer.name}`);
       add(quote, "p", `你付 ${goods(offer.goods) || "无工料"}、${offer.fee} 金 · 对方付 ${offer.return_fee} 金 · ${offer.duration} 班开放`);
       const node = command(trade, "提出条款", "treaty_offer", offer.id);
-      node.disabled = !offer.payable || p.cash < offer.fee ||
+      node.disabled ||= !offer.payable || p.cash < offer.fee ||
         Object.entries(offer.goods).some(([item, n]) => (p.stock[item] || 0) < n);
     }
   }
   add(panel, "h3", session.craftOnly ? "工坊图样" : "委托制作");
-  const recipes = Object.entries(view.recipes).filter(([item, recipe]) =>
-    view.shops[recipe.maker]?.town === p.town && (!session.craftOnly || recipe.maker === session.resident) &&
-    (!session.recipe || session.recipe === item));
+  const recipes = townRecipes(view, maker).filter(([item]) => !session.recipe || session.recipe === item);
   if (session.craftOnly) recipes.sort(([a], [b]) => (view.gear[a]?.grade || 9) - (view.gear[b]?.grade || 9));
   for (const [item, recipe] of recipes) {
     const card = add(panel, "section", "", "frontier-card");
@@ -1134,7 +1192,7 @@ function renderTown(panel, view) {
           const [vendor, shop] = offer;
           const [inStock, price] = shop.offers[key];
           const count = Math.min(inStock, required - (p.stock[key] || 0), Math.floor(p.cash / price), p.capacity - occupied(p));
-          if (count) button(card, `买${title(key)} × ${count} · ${count * price} 金`, () => issue("buy", `${vendor}/${key}`, count));
+          if (count) worldButton(card, `买${title(key)} × ${count} · ${count * price} 金`, () => issue("buy", `${vendor}/${key}`, count));
         }
       }
       const sources = Object.entries(view.regions).filter(([, region]) => missing.some(([key]) =>
@@ -1154,7 +1212,12 @@ function renderJournal(panel, view) {
   const status = add(panel, "section", "", "frontier-review");
   add(status, "h3", `下次 Director 研判 · 第 ${review.next_review} 班`);
   add(status, "p", `待研判的勘察线索 ${review.surveys} 条。若线索不足，会先继续观察。`);
-  if (review.agenda) add(status, "p", review.agenda.text);
+  if (review.agenda) add(status, "p", review.agenda.motive || review.agenda.text);
+  if (review.discovery?.must_open) {
+    add(status, "p", "已有实地勘察和猎获，下一轮将从可通行的新猎场方向中选一个。");
+  } else if (review.discovery?.consecutive_deferrals && !review.discovery.ready) {
+    add(status, "p", "到有猎获记录的猎场做一次实地勘察，可以补齐开辟新路的依据。");
+  }
   const local = view.towns[view.actor.town];
   if (local.frontier_plan) add(status, "p", local.frontier_plan.text);
   if (local.expedition_review > view.turn) add(status, "p", `${local.name}后续议题 · 第 ${local.expedition_review} 班起复核`);
@@ -1311,7 +1374,7 @@ function renderTownActions(actions, view) {
   const expedition = localExpedition(view);
   if (offer?.held) {
     const amount = Math.min(offer.count, offer.held);
-    button(actions, `交给${offer.buyer_name} · 收 ${amount * offer.price} 金`, () => {
+    worldButton(actions, `交给${offer.buyer_name} · 收 ${amount * offer.price} 金`, () => {
       session.resident = null;
       issue("sell", `${offer.buyer}/${offer.item}`, amount);
     }, true);
@@ -1328,7 +1391,19 @@ function renderTownActions(actions, view) {
   } else if (target?.town === view.actor.town && availableTrail(view, target)) {
     command(actions, `出镇循迹 · ${target.name} · ${target.travel_turns} 班`, "travel", offer.region, true);
   } else {
-    button(actions, "去市集接委托", () => openPanel("board"), true);
+    const actor = view.actor;
+    const current = view.gear[actor.gear];
+    const upgrade = Object.entries(view.gear).filter(([key, gear]) => actor.stock[key] > 0 && key !== actor.gear
+      && ((gear.grade || 1) > (current.grade || 1) || gear.damage > current.damage
+          || (gear.probe_damage || 1) > (current.probe_damage || 1)))
+      .sort(([, a], [, b]) => (b.grade || 1) - (a.grade || 1))[0];
+    const latest = view.frontier_review.latest;
+    if (upgrade) command(actions, `装备${title(upgrade[0])}`, "equip", upgrade[0], true);
+    else if (latest && !actor.journal[`${latest.region}/victory`] && !actor.journal[`${latest.region}/observed`]) {
+      button(actions, `查看新猎场 · ${view.regions[latest.region].name}`, () => selectMap(latest.region), true);
+    } else if (view.frontier_review.discovery?.must_open) {
+      button(actions, "查看下一轮开路研判", () => openPanel("journal"), true);
+    } else button(actions, "去市集接委托", () => openPanel("board"), true);
   }
 }
 
@@ -1452,7 +1527,7 @@ function renderFieldMarkers(current, region) {
   if (!availableTrail(current.view, region) || !Object.keys(region.trails).length) return;
   const paths = [["", "近岸泥印"], ...Object.entries(region.trails).map(([id, spec]) => [id, spec.trail_name])];
   for (const [index, [id, label]] of paths.entries()) {
-    const tile = button(current.markers, label, () => issue("hunt", id), index === 0);
+    const tile = worldButton(current.markers, label, () => issue("hunt", id), index === 0);
     tile.classList.add("frontier-trail-marker");
     tile.style.left = `${index ? 69 : 30}%`;
     tile.style.top = `${index ? 46 : 69}%`;
@@ -1501,11 +1576,21 @@ function render() {
     render();
   });
   toggle.setAttribute("aria-pressed", String(usingAgent));
+  for (const text of [`第 ${view.turn} 班`, `等级 ${p.level}`]) add(current.hud, "span", text);
+  if (!p.fight) {
+    add(current.hud, "span", `生命 ${p.health}/6`);
+    const recovery = 6 - p.health;
+    if (recovery > 0) {
+      if (p.region) command(current.hud, "回镇休整", "return", "", true);
+      else worldButton(current.hud, `休整回血 · ${recovery} 班回满`, () => issue("watch", "", recovery), true);
+    }
+  }
   const resources = p.fight ? [`武器 ${title(p.gear)} · 耐久 ${p.durability}`]
-    : [`生命 ${p.health}/6`, `金币 ${p.cash}`, `口粮 ${(p.stock.ration || 0) + (p.stock.jerky || 0)}`,
+    : [`金币 ${p.cash}`, `口粮 ${(p.stock.ration || 0) + (p.stock.jerky || 0)}`,
       `行囊 ${occupied(p)}/${p.capacity}`];
-  for (const text of [`第 ${view.turn} 班`, `等级 ${p.level}`, ...resources]) add(current.hud, "span", text);
-  current.report.textContent = current.error ? "" : (p.last_move || view.history.at(-1)?.text || "");
+  for (const text of resources) add(current.hud, "span", text);
+  current.report.textContent = current.pending ? "正在结算，可先查看行囊或世界动向。" :
+    current.error ? "" : (p.last_move || view.history.at(-1)?.text || "");
   current.breadcrumb.textContent = p.fight ? "交战中" : p.region ? "探索中" : view.towns[p.town].name;
   renderScene(current);
   renderWorldPulse(current);

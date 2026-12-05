@@ -579,6 +579,43 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
         thread.join(timeout=5)
 
 
+def test_web_hud_rest_is_available_from_any_town_tab(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "河湾猎人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.actor.update(health=3, cash=0)
+        start = game.command("travel", "reed", game.revision)["turn"]
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 河湾猎人").click()
+                zone = page.locator("#frontier-game")
+                hud = zone.locator(".frontier-hud")
+                hud.get_by_role("button", name="Agent 自动").click()
+                hud.get_by_text("生命 3/6", exact=True).wait_for()
+                hud.get_by_role("button", name="回镇休整", exact=True).click()
+                zone.get_by_role("button", name="装备与行囊", exact=True).click()
+                hud.get_by_role("button", name="休整回血 · 3 班回满", exact=True).click()
+                hud.get_by_text("生命 6/6", exact=True).wait_for()
+                hud.get_by_text("金币 0", exact=True).wait_for()
+                hud.get_by_text(f"第 {start + 3} 班", exact=True).wait_for()
+                assert not hud.get_by_role("button", name="休整回血", exact=False).count()
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
 @pytest.mark.parametrize("plan", ["blade", "bell"])
 def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
     from shutil import which
@@ -1950,3 +1987,173 @@ def test_hunter_gear_quote_uses_cash_after_provisions(village):
     assert actor["stock"]["ration"] == 3
     assert actor["cash"] < game.data["gear"]["bell"]["price"]
     assert frontier_cash(game.data) == before
+
+
+def test_expiring_survey_cannot_be_accepted_if_travel_takes_until_deadline(village):
+    from sim2.platform.frontier import commissions
+
+    game = Frontier(village.platform, "hero")
+    assert commissions.publish(game, "riverbank", "exploration")
+    row = commissions.work_board(game)[0]
+    row.update(target="reed", kind="survey", due=game.data["turn"] + 1)
+    player_row = game.view()["commissions"][0]
+    assert player_row["acceptance"]["earliest_turn"] == row["due"] + 1
+    assert "届时委托已截止" in player_row["acceptance"]["blocked"]
+    before = frontier_cash(game.data)
+    with pytest.raises(FrontierConflict, match="届时委托已截止"):
+        game.command("commission_accept", row["id"], game.revision)
+    assert row["status"] == "open" and frontier_cash(game.data) == before
+    row["due"] += 2
+    taken = game.command("commission_accept", row["id"], game.revision)
+    assert taken["commissions"][0]["status"] == "accepted"
+    cmd(village, "travel", "reed")
+    cmd(village, "field_survey")
+    cmd(village, "return")
+    paid = cmd(village, "commission_claim", row["id"])
+    assert paid["commissions"][0]["status"] == "completed"
+
+
+def test_director_sees_proven_hunt_and_survey_after_two_deferrals(village):
+    import json
+
+    from sim2.platform.frontier.world import develop
+
+    class Director:
+        def complete_json(self, *, system, context):
+            request = json.loads(context)
+            facts = request["facts"]
+            review = facts["discovery_review"]
+            assert review["sites"]["mist"]["player_survey"] == 1
+            assert review["sites"]["mist"]["victory"] == 1
+            assert review["consecutive_deferrals"] == 2
+            assert review["must_open"] and "observe" not in facts["options"]
+            return {"choice": "high", "text": "雾井已完成勘察和猎获，沿高地拓展。"}
+
+    game = Frontier(village.platform, "hero", {"director": Director()})
+    game.data.update(turn=18, prospects=3)
+    game.data["history"].extend([
+        {"id": 1, "kind": "player_survey", "role": "", "actor": "hero", "region": "mist", "turn": 5, "text": "勘察"},
+        {"id": 2, "kind": "victory", "role": "", "actor": "hero", "region": "mist", "turn": 5, "text": "猎获"},
+        {"id": 3, "kind": "agenda", "role": "director", "actor": "steward", "turn": 6, "text": "延后"},
+        {"id": 4, "kind": "agenda", "role": "director", "actor": "steward", "turn": 12, "text": "延后"},
+    ])
+    develop(game)
+    assert game.data["regions"]["wild-1"]["biome"] == "high"
+    assert game.data["prospects"] == 2
+    assert {"director", "god", "story"} <= {event["role"] for event in game.events}
+
+
+def test_independent_shop_decisions_overlap_then_apply_in_stable_order(village):
+    import json
+    from threading import Barrier
+
+    from sim2.platform.frontier.world import run_market
+
+    class Resident:
+        def __init__(self):
+            self.both = Barrier(2, timeout=2)
+
+        def complete_json(self, *, system, context):
+            resident = json.loads(context)
+            assert resident["task"] == "production"
+            self.both.wait()
+            return {"choice": {"cook": "ration", "smith": "plank"}[resident["resident_profile"]["id"]]}
+
+    game = Frontier(village.platform, providers={"agent_decision": Resident()})
+    cook, smith = game.data["shops"]["cook"], game.data["shops"]["smith"]
+    cook["stock"]["ration"] = 0
+    smith["stock"].update(log=2, plank=0)
+    cash = frontier_cash(game.data)
+    run_market(game)
+    assert [row[0] for row in game.audit] == ["cook", "smith"]
+    assert [row[-2] for row in game.audit] == ["ok", "ok"]
+    assert cook["stock"]["ration"] == 2 and smith["stock"]["plank"] == 6
+    assert frontier_cash(game.data) == cash
+
+
+def test_web_wood_recipe_and_navigation_during_settlement(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "河湾猎人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.actor["stock"]["log"] = 2
+        game.command("talk", "smith", game.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                waiting = []
+                page.route("**/api/v1/player/*/frontier",
+                           lambda route: waiting.append(route) if route.request.method == "POST" else route.continue_())
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 河湾猎人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="商铺", exact=True).click()
+                zone.get_by_role("combobox", name="查找制作图样").select_option("plank")
+                zone.get_by_text("木板 × 6 · 原木 × 2 · 工钱 4 金", exact=True).wait_for()
+                craft = zone.get_by_role("button", name="委托制作", exact=True)
+                craft.click()
+                assert craft.is_disabled()
+                zone.get_by_role("button", name="装备与行囊", exact=True).click()
+                zone.get_by_text("原木 × 2", exact=True).wait_for()
+                zone.get_by_text("正在结算，可先查看行囊或世界动向。", exact=True).wait_for()
+                assert len(waiting) == 1
+                waiting.pop().continue_()
+                zone.get_by_text("木板 × 6", exact=True).wait_for()
+                zone.get_by_text("金币 4", exact=True).wait_for()
+                assert zone.get_by_text("原木 × 2", exact=True).count() == 0
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_web_town_recipe_picker_stays_after_selection_and_craft(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "河湾猎人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.actor["stock"]["log"] = 4
+        game.command("talk", "smith", game.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 河湾猎人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="营地与城镇", exact=True).click()
+                picker = zone.get_by_role("combobox", name="查找制作图样")
+                picker.select_option("plank")
+                assert picker.input_value(timeout=1500) == "plank"
+                craft = zone.get_by_role("button", name="委托制作", exact=True)
+                for cash in (4, 0):
+                    craft.click()
+                    zone.get_by_text(f"金币 {cash}", exact=True).wait_for()
+                    assert picker.input_value() == "plank"
+                picker.select_option("ration")
+                assert picker.input_value() == "ration"
+                zone.get_by_text("干粮 × 2 · 粮袋 × 2 · 工钱 1 金", exact=True).wait_for()
+                picker.select_option("")
+                assert picker.input_value() == ""
+                assert craft.count() > 1
+    finally:
+        server.close()
+        thread.join(timeout=5)

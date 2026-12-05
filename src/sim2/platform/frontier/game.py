@@ -194,7 +194,7 @@ class Frontier:
                 "residents": self.residents_view(), "packing": self.cfg.get("packing", {}),
                 "frontier_review": self.review_view(), "opening_order": self.opening_order(inbound),
                 "opening_followup": self.opening_followup(),
-                "commissions": commissions.work_board(self), "routes": routes,
+                "commissions": commissions.player_board(self, routes), "routes": routes,
                 "consignments": freight.consignments(self, self.player) if not p["region"] and not p.get("travel") else [],
                 "shipments": freight.shipments(self), "agreements": diplomacy.agreements(self),
                 "treaty_options": diplomacy.options(self, p["town"]),
@@ -216,12 +216,14 @@ class Frontier:
         issue[field] = issue.get(field, 0) + 1
 
     def review_view(self) -> dict:
+        from .world import discovery_evidence
+
         d = self.data
         cadence = self.cfg["growth_every"]
         latest = next((row for row in reversed(d["issues"]) if row.get("region") in d["regions"]), None)
         agenda = next((row for row in reversed(d["history"]) if row["kind"] == "agenda"), None)
         return {"next_review": (d["turn"] // cadence + 1) * cadence, "surveys": d["prospects"],
-                "latest": latest, "agenda": agenda}
+                "latest": latest, "agenda": agenda, "discovery": discovery_evidence(self)}
 
     def travel_turns(self, region: dict) -> int:
         protected = self.data["towns"][region["town"]]["guard"] > self.data["turn"]
@@ -613,5 +615,6 @@ class Frontier:
                 p["opening_sale"] = sold + quantity
                 p["opening_receipt"] = {"goods": {item: quantity}, "amount": quantity * price,
                                         "buyer": self.people[vendor]["name"]}
-        self.emit("trade", f'你{"卖出" if action == "sell" else "买入"}{self.describe({item: quantity})}，实付 {quantity * price} 金。',
+        verb, settlement = ("卖出", "实收") if action == "sell" else ("买入", "实付")
+        self.emit("trade", f'你{verb}{self.describe({item: quantity})}，{settlement} {quantity * price} 金。',
                   goods={item: quantity}, amount=quantity * price, vendor=vendor)

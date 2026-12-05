@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from typing import Any, Callable
 
 from ...llm.request_budget import model_request
@@ -124,6 +126,34 @@ def choose(game, role: str, actor: str, task: str, options: list[str], facts: di
     fallback = on_failure or next((value for value in ("wait", "defer", "observe", "rest", "hold", "decline", "reserve")
                                    if value in options), options[0])
     return fallback, ""
+
+
+def choose_production(game, jobs: list[tuple[str, list[str], dict]]) -> list[str]:
+    provider = game.providers.get("agent_decision")
+    config = getattr(provider, "config", None)
+    sessioned = config and (getattr(config, "session_header", None) or "opencode.ai" in getattr(config, "base_url", ""))
+    if (len(jobs) < 2 or not provider or sessioned or game.store.connection.in_transaction
+            or (game.repo.metadata.get("rules", {}) or {}).get("model_request_budget")):
+        return [choose(game, "agent_decision", actor, "production", options, facts)[0]
+                for actor, options, facts in jobs]
+
+    def decide(job):
+        # The two shops have independent stocks and working cash. Inspect the same
+        # world snapshot, then publish events in the usual shop order.
+        snapshot = copy(game)
+        snapshot.audit, snapshot.events = [], []
+        actor, options, facts = job
+        choice, _ = choose(snapshot, "agent_decision", actor, "production", options, facts)
+        return choice, snapshot.audit, snapshot.events
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(decide, jobs))
+    choices = []
+    for choice, audit, events in results:
+        game.audit.extend(audit)
+        game.events.extend(events)
+        choices.append(choice)
+    return choices
 
 
 def reflect(game) -> None:

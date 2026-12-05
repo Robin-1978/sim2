@@ -15,6 +15,56 @@ def owner(game, row: dict) -> dict:
     return game.data["shops"][row["sponsor"]] if row["account"] == "shop" else game.data["towns"][row["town"]]
 
 
+def work_time(game, row: dict, quotes: dict) -> tuple[int, str]:
+    kind, target = row["kind"], row["target"]
+    if kind in {"survey", "hunt"}:
+        site = game.data["regions"].get(target)
+        if site is None or site["town"] != row["town"]:
+            return 0, "目标已离开本镇辖区。"
+        return game.travel_turns(site) + int(kind == "survey"), ""
+    if kind == "craft":
+        recipe = game.data["recipes"].get(target)
+        return (1, "") if recipe else (0, "工坊已没有对应图样。")
+    if kind == "freight":
+        route = quotes.get(target)
+        return (route["turns"], "") if route else (0, "目前没有这趟货运的可成交报价。")
+    return 0, ""
+
+
+def acceptance(game, row: dict, quotes: dict) -> dict:
+    turns, reason = work_time(game, row, quotes)
+    if not reason and row["kind"] == "build":
+        # A missing material is harmless with time to procure it. In the last available
+        # shift, require either the material, affordable local stock or a same-turn source.
+        missing = {item: count - stock(game.actor, item) for item, count in row["extra"].items()
+                   if stock(game.actor, item) < count}
+        purchase_cost = 0
+        for item, count in missing.items():
+            available = sum(stock(shop, item) for shop in game.data["shops"].values() if shop["town"] == row["town"])
+            if available >= count:
+                purchase_cost += game.cfg["supplies"][item]["price"] * count
+                continue
+            recipe = game.data["recipes"].get(item)
+            turns += (count + recipe["yield"] - 1) // recipe["yield"] if recipe else 2
+        if purchase_cost > game.actor["cash"]:
+            turns += 1
+    earliest = game.data["turn"] + turns
+    if not reason and row["kind"] == "survey":
+        last = game.actor.get("surveys", {}).get(row["target"])
+        if last is not None:
+            earliest = max(earliest, last + 4)
+    if not reason and earliest >= row["due"]:
+        reason = f'最快第 {earliest} 班才能办理，届时委托已截止。'
+    return {"earliest_turn": earliest, "blocked": reason}
+
+
+def player_board(game, routes: list[dict]) -> list[dict]:
+    quotes = {route["id"]: route for route in routes}
+    return [{**row, "acceptance": acceptance(game, row, quotes)}
+            if row["status"] == "open" and row["kind"] != "expedition" and row["town"] == game.actor["town"] else row
+            for row in work_board(game)]
+
+
 def opportunities(game, town: str, lane: str) -> tuple[str, str, list[dict]]:
     d, cfg = game.data, game.cfg
     roles, town_account = cfg["roles"], d["towns"][town]
@@ -88,6 +138,12 @@ def publish(game, town: str, lane: str) -> bool:
     choices = {key: spec for key, spec in choices.items() if (spec["kind"], spec["target"]) not in completed}
     if not choices:
         return False
+    from .freight import routes
+
+    quotes = {route["id"]: route for route in routes(game)} if lane == "trade" else {}
+    for spec in choices.values():
+        turns, _ = work_time(game, {**spec, "town": town}, quotes)
+        spec["min_lead"] = turns + 1
 
     def validate(answer: dict) -> dict | None:
         opportunity = answer.get("opportunity", answer.get("choice"))
@@ -97,7 +153,8 @@ def publish(game, town: str, lane: str) -> bool:
             return None
         spec = choices[opportunity]
         reward = within(answer.get("reward"), spec["low"], spec["high"], spec["low"])
-        lead_time = within(answer.get("lead_time"), 4, 10, 7)
+        minimum = max(4, spec["min_lead"])
+        lead_time = within(answer.get("lead_time"), minimum, max(10, minimum), max(minimum, 7))
         return {"opportunity": opportunity, "reward": reward, "lead_time": lead_time,
                 "title": short_text(answer.get("title"), 32), "reason": short_text(answer.get("reason"))}
 
@@ -113,7 +170,7 @@ def publish(game, town: str, lane: str) -> bool:
             choice = request_decision(game, "agent_decision", sponsor, "repair_commission",
                                       {**facts, "repair": "请使用列出的机会键和指定 JSON 字段"}, validate)
     else:
-        choice = {"opportunity": first, "reward": choices[first]["low"], "lead_time": 7}
+        choice = {"opportunity": first, "reward": choices[first]["low"], "lead_time": max(7, choices[first]["min_lead"])}
     if not choice or choice["opportunity"] == "wait":
         return False
     selected = choices[choice["opportunity"]]
@@ -212,6 +269,11 @@ def access(game, action: str, target: str) -> None:
         need(row["status"] == "open", "这张单已有承接者。")
         need(not any(r["status"] == "accepted" and r["assignee"] == game.player and r["lane"] == row["lane"]
                      for r in work_board(game)), "这一事业已有在办委托。")
+        from .freight import routes
+
+        quotes = {route["id"]: route for route in routes(game, game.player)} if row["kind"] == "freight" else {}
+        timing = acceptance(game, row, quotes)
+        need(not timing["blocked"], timing["blocked"])
         row.update(status="accepted", assignee=game.player)
         game.emit("commission_accept", f'你接下「{row["title"]}」，在第 {row["due"]} 班以前回镇验收。',
                   commission=row["id"])

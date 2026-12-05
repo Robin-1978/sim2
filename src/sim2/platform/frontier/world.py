@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import charters, combat, commissions, construction, diplomacy, expeditions, freight, roadworks, settlements
-from .decisions import choose, merchant_resident, name_of, reflect, request_decision, short_text
+from .decisions import choose, choose_production, merchant_resident, name_of, reflect, request_decision, short_text
 from .economy import can_make, expire, give, make, move, need, pay, stock, take, trade
 from .progression import add_sample_demand, configure_region, improve_gear
 
@@ -280,6 +280,7 @@ def run_market(game) -> None:
             units = min(4 - stock(cook, "grain"), stock(farm, "grain"), cook["cash"])
             if units:
                 trade(cook, farm, "grain", units, 1, sell=False)
+    jobs = []
     for actor, shop in [(cook_id, cook), (smith_id, smith)]:
         # One paid work shift per resident. Keep stock below locally useful quantities.
         options = [key for key, rec in d["recipes"].items()
@@ -289,10 +290,11 @@ def run_market(game) -> None:
             continue
         options.sort(key=lambda key: (key not in d["gear"], d["gear"].get(key, {}).get("made", 0), stock(shop, key), key))
         options = options[:12]
-        choice, _ = choose(game, "agent_decision", actor, "production", options + ["wait"],
-                           {"cash": shop["cash"], "inventory": shop["stock"], "recipes": {
-                               key: d["recipes"][key] for key in options}})
+        jobs.append((actor, options + ["wait"], {"cash": shop["cash"], "inventory": shop["stock"],
+                                               "recipes": {key: d["recipes"][key] for key in options}}))
+    for (actor, _, _), choice in zip(jobs, choose_production(game, jobs)):
         if choice != "wait":
+            shop = d["shops"][actor]
             recipe = d["recipes"][choice]
             make(shop, town, choice, recipe, c["supplies"], d["turn"])
             game.mark_frontier_use(item=choice)
@@ -452,6 +454,34 @@ def procure_town_stock(game, key: str, town: dict) -> None:
                   actor=town["leader"], town=key, paid=units * price, goods={item: units})
 
 
+def discovery_evidence(game) -> dict:
+    data = game.data
+    last_opening = data["issues"][-1]["opened"] if data["issues"] else -1
+    trail = [row for row in (*data["history"], *game.events)
+             if row["turn"] > last_opening and row.get("region") in data["regions"]]
+    signals = {}
+    for row in trail:
+        kind = row["kind"]
+        if kind not in {"victory", "observed", "player_survey", "npc_survey", "charted_route", "commission_complete"}:
+            continue
+        key = row["region"]
+        counts = signals.setdefault(key, {"name": data["regions"][key]["name"], "visits": data["regions"][key].get("visits", 0)})
+        counts[kind] = counts.get(kind, 0) + 1
+    deferred = 0
+    for row in reversed(data["history"]):
+        if row["kind"] != "agenda":
+            continue
+        if row.get("region"):
+            break
+        deferred += 1
+    policy = game.cfg.get("discovery_review", {})
+    ready = bool(policy and data["prospects"] >= policy["min_surveys"] and any(
+        (site.get("player_survey") or site.get("npc_survey") or site.get("charted_route") or site.get("commission_complete"))
+        and (site.get("victory") or site.get("observed")) for site in signals.values()))
+    return {"sites": dict(list(signals.items())[-6:]), "consecutive_deferrals": deferred, "ready": ready,
+            "must_open": ready and deferred >= policy["max_deferrals_with_evidence"]}
+
+
 def develop(game) -> None:
     d, c = game.data, game.cfg
     steward, smith_id = c["roles"]["steward"], c["roles"]["smith"]
@@ -463,7 +493,8 @@ def develop(game) -> None:
         d["prospects"] = 1
         game.emit("survey", "退水后的河滩露出一条可以踏勘的支路。")
     d["dry_survey"] = int(not d["prospects"])
-    evidence = {"surveys": d["prospects"], "regions": len(d["regions"]),
+    review = discovery_evidence(game)
+    evidence = {"surveys": d["prospects"], "regions": len(d["regions"]), "discovery_review": review,
                 "usage": {key: r["capacity"] - r["population"] for key, r in list(d["regions"].items())[-6:]},
                 "towns": {key: {"food": stock(row, "grain"), "people": row["households"]} for key, row in d["towns"].items()},
                 "workshop": d["shops"][smith_id]["stock"],
@@ -475,10 +506,10 @@ def develop(game) -> None:
                 "road_charters": [{"road": charters.roads(game)[row["road"]]["name"],
                                    "status": row["status"], "trips": row["holder"]["trips"]}
                                   for row in charters.terms(game)[-5:] if row["road"] in charters.roads(game)]}
-    valid = options if d["prospects"] else ["observe"]
+    valid = ["observe"] if not d["prospects"] else options[:-1] if review["must_open"] else options
     agenda, motive = choose(game, "director", steward, "regional_agenda", valid, evidence)
     if agenda == "observe":
-        game.emit("agenda", "边界勘察与沿线补给仍在复查。", actor=steward, role="director")
+        game.emit("agenda", "边界勘察与沿线补给仍在复查。", actor=steward, role="director", motive=motive)
         return
     d["prospects"] -= 1
     number = d["growth"] + 1
