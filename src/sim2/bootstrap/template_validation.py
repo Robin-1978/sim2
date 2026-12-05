@@ -313,6 +313,10 @@ class _TemplateChecks:
 
     def check_locations(self) -> None:
         errors = self.errors
+        if isinstance(self.world, dict) and "scheduled_transport" in self.world:
+            from ..world.transport_config import transport_errors
+
+            errors.extend(transport_errors(self.world["scheduled_transport"], self.location_ids, self.agent_ids))
         ui = self.world.get("ui") if isinstance(self.world, dict) else None
         if isinstance(ui, dict) and "portrait_style" in ui:
             style = ui["portrait_style"]

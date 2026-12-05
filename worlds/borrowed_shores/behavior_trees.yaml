@@ -1,0 +1,6 @@
+behavior_trees:
+- id: travel
+  kind: base
+  description: 沿港内已知路线步行。
+  estimated_minutes: 5
+  binding: {action_id: travel_to}

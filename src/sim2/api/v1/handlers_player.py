@@ -44,6 +44,19 @@ def player_view(ctx: RequestContext) -> dict[str, Any] | JsonResponse:
     return JsonResponse(200, view)
 
 
+def transport_view(ctx: RequestContext) -> dict[str, Any]:
+    return ctx.server.service_call("transport_view", _player(ctx))
+
+
+def transport_command(ctx: RequestContext) -> dict[str, Any]:
+    from ...platform.scheduled_transport import TransportConflict
+
+    try:
+        return ctx.server.transport_command(_player(ctx), ctx.body)
+    except TransportConflict as exc:
+        raise ApiError(409, "transport_conflict", str(exc)) from exc
+
+
 def player_actions(ctx: RequestContext) -> dict[str, Any]:
     player_id = _player(ctx)
     body = {**ctx.body, "player_id": player_id}

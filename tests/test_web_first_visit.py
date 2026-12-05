@@ -1798,3 +1798,222 @@ def test_gate_town_first_day_runs_from_the_shop_scene(tmp_path, browser):
         line = authored_reply(service.platform.store, service.platform.conditions,
                               repo.entities.get_agent("host_hefeng"), "buying", speaker_id="hero")
         assert "两份饭都进了南巷的柜" in line
+
+
+def test_scheduled_transport_drag_and_sign_a_shore_then_reload(tmp_path, browser):
+    db = create_instance(WORLDS / "borrowed_shores", "shores-browser", tmp_path)
+    with closing(ControlService(db)) as service:
+        assert service.enter_player("hero", "linekeeper", "小桥")["status"] == "accepted"
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 小桥").first.click()
+            board = page.locator("#transport-game")
+            pw.expect(board.get_by_text("两岸亮灯", exact=True)).to_be_visible()
+            pw.expect(board.get_by_role("button", name="先给医棚送药")).to_be_visible()
+            pw.expect(board.get_by_role("button", name="先给船坞送木")).to_be_visible()
+            board.get_by_role("button", name="本潮先不排桥").click()
+            pw.expect(board.get_by_text("确认跳过排桥？", exact=False)).to_be_visible()
+            board.get_by_role("button", name="返回安排").click()
+            pw.expect(board.get_by_text("17:40", exact=True)).to_be_visible()
+            canvas = board.locator("canvas")
+            pw.expect(canvas).to_be_visible()
+            box = canvas.bounding_box()
+            assert box is not None
+            page.wait_for_timeout(350)
+            page.mouse.move(box["x"] + box["width"] * .28, box["y"] + box["height"] * .52)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] * .74, box["y"] + box["height"] * .66, steps=14)
+            page.mouse.up()
+            pw.expect(board.locator(".transport-plan")).to_contain_text("医棚")
+            pw.expect(board.locator(".transport-plan")).to_contain_text("桥木 × 4")
+            board.get_by_role("button", name="确认送药箱去医棚").click()
+            pw.expect(board.get_by_text("17:45", exact=True)).to_be_visible()
+            board.get_by_role("button", name="把灯油随药送去医棚").click()
+            pw.expect(board.get_by_text("17:50", exact=True)).to_be_visible()
+            for action, expected in (("涨潮，主班出发", "18:00"), ("看货物到岸", "18:08"), ("收桥并结算", "18:20")):
+                board.get_by_role("button", name=f"{action} · {expected}", exact=True).click()
+                pw.expect(board.locator(".transport-header").get_by_text(expected, exact=True).first).to_be_visible()
+            board.get_by_role("button", name="潮册").click()
+            pw.expect(board.locator(".transport-receipt > p").filter(has_text="医棚实际签收 3 份药箱。")).to_be_visible()
+            page.reload()
+            pw.expect(board.get_by_text("18:20", exact=True)).to_be_visible()
+            pw.expect(board.get_by_text("药箱 3 / 桥木 0", exact=True)).to_be_visible()
+            assert not errors
+        finally:
+            page.close()
+
+
+def test_scheduled_transport_guides_a_first_time_player_through_the_split(tmp_path, browser):
+    db = create_instance(WORLDS / "borrowed_shores", "shores-guided", tmp_path)
+    with closing(ControlService(db)) as service:
+        assert service.enter_player("hero", "linekeeper", "阿潮")["status"] == "accepted"
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 阿潮").first.click()
+            board = page.locator("#transport-game")
+            panel = board.locator(".transport-panel")
+
+            def click(name):
+                board.get_by_role("button", name=name).click()
+
+            click("问池鹭能否用小舟带药")
+            pw.expect(panel.get_by_text("池鹭回复", exact=False)).to_be_visible()
+            click("先给船坞送木")
+            pw.expect(panel.locator(".transport-plan")).to_contain_text("药箱 × 3")
+            click("确认送桥木去船坞")
+            pw.expect(panel.get_by_text("赶在涨潮前去旧梯", exact=False)).to_be_visible()
+            click("去旧梯 · 5 分钟")
+            pw.expect(panel.get_by_text("用掉 1 罐灯油", exact=False)).to_be_visible()
+            click("验锚、点灯并押第二签")
+            click("涨潮，主班出发 · 18:00")
+            click("看货物到岸 · 18:08")
+            pw.expect(panel.get_by_text("小舟到了", exact=False)).to_be_visible()
+            click("跳过当前机会")
+            pw.expect(board.get_by_text("再推进就会错过这箱药", exact=False)).to_be_visible()
+            click("返回安排")
+            click("接箱并交给阿扉")
+            pw.expect(panel.get_by_text("现在搭池鹭的小舟回货台", exact=False)).to_be_visible()
+            click("乘空船回货台")
+            click("收桥并结算 · 18:20")
+            pw.expect(panel.get_by_text("今晚送到了什么")).to_be_visible()
+            pw.expect(panel.get_by_text("药箱 1 / 桥木 4", exact=True)).to_be_visible()
+            pw.expect(panel.get_by_text("药箱 × 2", exact=True)).to_be_visible()
+            click("进入下一夜")
+            pw.expect(panel.get_by_text("旧梯归谁用", exact=True)).to_be_visible()
+            click("请港务评议开放公共泊位")
+            pw.expect(panel.get_by_text("Director · 港务议题", exact=True)).to_be_visible()
+            pw.expect(panel.get_by_text("God · 港区变更", exact=True)).to_be_visible()
+            click("验收公共泊位")
+            click("请池鹭和连苇试跑公共泊位")
+            click("本潮先不排桥")
+            click("确认继续")
+            click("看货物到岸 · 18:08")
+            pw.expect(panel.get_by_text("居民已在公共泊位实际签收一箱药", exact=True)).to_be_visible()
+            click("收桥并结算 · 18:20")
+            pw.expect(panel.get_by_text("Story · 今夜续章", exact=True)).to_be_visible()
+        finally:
+            page.close()
+
+
+def test_season_campaign_watch_fund_review_chronicle_then_resume(tmp_path, browser):
+    db = create_instance(WORLDS / "borrowed_shores", "shores-season-browser", tmp_path)
+    with closing(ControlService(db)) as service:
+        service.enter_player("hero", "linekeeper", "阿潮")
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 阿潮").first.click()
+            board = page.locator("#transport-game")
+            board.get_by_role("button", name="进入战役 · 群港如何过冬").click()
+            pw.expect(board.get_by_role("heading", name="群港如何过冬")).to_be_visible()
+            pw.expect(board.get_by_role("button", name="本潮行动")).to_have_attribute("aria-current", "page")
+            pw.expect(board.locator(".campaign-current-plan")).to_contain_text("本潮尚未安排")
+            board.get_by_role("button", name="我的事业").click()
+            board.get_by_role("button", name="促成港约").click()
+            board.get_by_role("button", name="推进一潮").click()
+            report = board.get_by_role("region", name="潮后回报")
+            pw.expect(report).to_contain_text("第 1 季 · 第 1 潮回报")
+            pw.expect(report).to_contain_text("主港作坊少了1份桥材")
+            board.get_by_role("button", name="世界变迁").click()
+            board.get_by_role("button", name="出资 14 分").click()
+            chosen = board.get_by_role("button", name="出资 14 分", exact=True)
+            pw.expect(chosen).to_have_attribute("aria-pressed", "true")
+            pw.expect(chosen).to_contain_text("已安排")
+            pw.expect(board.locator(".campaign-current-plan").get_by_text("获批后支付 14 分")).to_be_in_viewport(ratio=1)
+            board.get_by_role("button", name="本潮行动").click()
+            pw.expect(board.locator(".campaign-current-plan")).to_contain_text("资助提案 · 议定应急公渡轮值")
+            page.reload()
+            pw.expect(board.locator(".campaign-current-plan")).to_contain_text("资助提案 · 议定应急公渡轮值")
+            board.get_by_role("button", name="推进一潮").click()
+            pw.expect(report).to_contain_text("周转金 32 → 18 分")
+            pw.expect(report).to_contain_text("池鹭承办")
+            board.get_by_role("button", name="低岸 · 新启用 · 制度 · 议定应急公渡轮值").click()
+            pw.expect(board.get_by_role("button", name="世界变迁")).to_have_attribute("aria-current", "page")
+            pw.expect(board.locator('[data-project="common"]')).to_contain_text("已经生效")
+            board.get_by_role("button", name="本潮行动").click()
+            pw.expect(board.get_by_role("button", name="本潮行动")).to_have_attribute("aria-current", "page")
+            pw.expect(board.locator(".campaign-current-plan")).to_contain_text("本潮尚未安排")
+            board.get_by_role("button", name="查看本潮回执").click()
+            pw.expect(board.get_by_role("heading", name="本潮回执")).to_be_visible()
+            pw.expect(board.locator(".transport-receipt").filter(has_text="池鹭承办")).to_be_visible()
+            pw.expect(board.locator(".transport-receipt").filter(has_text="第 1 季 · 1 潮")).to_have_count(0)
+            board.get_by_role("button", name="收起", exact=True).click()
+            board.get_by_role("button", name="世界变迁").click()
+            pw.expect(board.locator(".transport-panel")).to_contain_text("已经生效")
+            board.get_by_role("button", name="交给居民至季末").click()
+            pw.expect(report).to_contain_text("第 1 季 · 第 8 潮回报")
+            pw.expect(report).to_contain_text("浮市凭往季实绩开市")
+            pw.expect(board.get_by_role("button", name="浮市 新开市")).to_be_visible()
+            board.get_by_role("button", name="我的事业").click()
+            pw.expect(board.locator(".transport-panel")).to_contain_text("达成 · 净额")
+            board.get_by_role("button", name="潮册").click()
+            pw.expect(board.locator(".transport-receipt").first).to_contain_text("浮市凭往季实绩开市")
+            pw.expect(board.locator(".transport-receipt").filter(has_text="第1季收束").first).to_contain_text("促成港约达成")
+            page.reload()
+            pw.expect(board.locator(".transport-header")).to_contain_text("第 2 季")
+            pw.expect(report).to_contain_text("促成港约达成")
+            board.get_by_role("button", name="返回七夜序章").click()
+            pw.expect(board.get_by_role("button", name="先给医棚送药")).to_be_visible()
+            assert not errors
+        finally:
+            page.close()
+
+
+def test_campaign_phaser_replays_committed_voyage_and_opens_its_receipt(tmp_path, browser):
+    db = create_instance(WORLDS / "borrowed_shores", "shores-map-browser", tmp_path)
+    with closing(ControlService(db)) as service:
+        service.enter_player("hero", "linekeeper", "小桥")
+    with server_url(tmp_path, db) as url:
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 小桥").first.click()
+            board = page.locator("#transport-game")
+            board.get_by_role("button", name="进入战役 · 群港如何过冬").click()
+            stage = board.locator(".transport-canvas")
+            canvas = stage.locator("canvas")
+            pw.expect(canvas).to_be_visible()
+            pw.expect(stage).to_have_attribute("data-voyage", "docked")
+            board.get_by_role("button", name="低岸 药箱", exact=True).click()
+            pw.expect(board.get_by_role("heading", name="低岸", exact=True)).to_be_visible()
+            board.get_by_role("button", name="雇人带班 · 工钱 11").first.click()
+            pw.expect(board.get_by_role("button", name="回放航次")).to_have_count(0)
+            board.get_by_role("button", name="推进一潮").click()
+            pw.expect(board.get_by_role("button", name="低岸 刚到货")).to_be_visible()
+            pw.expect(board.get_by_role("region", name="潮后回报")).to_contain_text("周转金 32 → 42 分")
+            pw.expect(stage).to_have_attribute("data-voyage", "docked")
+            replay = board.get_by_role("button", name="回放航次")
+            replay.click()
+            pw.expect(stage).to_have_attribute("data-voyage", "replaying")
+            pw.expect(stage).to_have_attribute("data-voyage", "docked")
+
+            # The final ship sits just offshore at 94% of the authored clinic route.
+            box = canvas.bounding_box()
+            assert box is not None
+            page.mouse.click(box["x"] + 0.582 * box["width"], box["y"] + 0.665 * box["height"])
+            pw.expect(board.get_by_role("heading", name="本潮回执")).to_be_visible()
+            receipt = board.locator(".transport-receipt")
+            pw.expect(receipt).to_have_count(1)
+            pw.expect(receipt).to_contain_text("低岸医棚签收2份药箱")
+            pw.expect(board.locator(".transport-footer")).to_contain_text("42 分")
+
+            page.emulate_media(reduced_motion="reduce")
+            replay.click()
+            pw.expect(stage).to_have_attribute("data-voyage", "docked")
+            page.reload()
+            pw.expect(stage).to_have_attribute("data-voyage", "docked")
+            pw.expect(board.get_by_role("button", name="低岸 刚到货")).to_be_visible()
+            assert not errors
+        finally:
+            page.close()

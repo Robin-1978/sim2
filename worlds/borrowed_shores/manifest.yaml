@@ -1,0 +1,33 @@
+world_id: borrowed_shores
+name: 借岸七夜
+order: 17
+time_unit: minute
+start_world_minute: 0
+random_seed: 7419
+format_version: 2
+content_version: borrowed-shores-0.2.3
+config_version: borrowed-shores-0.2.3
+upgrade_from: [borrowed-shores-0.1.0, borrowed-shores-0.1.1, borrowed-shores-0.1.2, borrowed-shores-0.2.0, borrowed-shores-0.2.1, borrowed-shores-0.2.2]
+sources:
+- setting.yaml
+- locations.yaml
+- agents.yaml
+- player_template.yaml
+- attributes.yaml
+- rules.yaml
+- actions.yaml
+- behavior_trees.yaml
+files:
+- assets/harbor.webp
+- assets/keeper.webp
+- assets/pilot.webp
+- assets/owner.webp
+- assets/receiver.webp
+- assets/apprentice.webp
+- assets/relief.webp
+- assets/bridge.webp
+- assets/boat.webp
+- assets/medicine.webp
+- assets/timber.webp
+- assets/oil.webp
+- assets/lamp.webp

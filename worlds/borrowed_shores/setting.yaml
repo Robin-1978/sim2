@@ -1,0 +1,452 @@
+name: 借岸七夜
+premise: 十八点前，把一座浮桥排给两岸之一。小舟愿不愿来，要等池鹭开口。
+genre: 港口社会模拟
+locale: zh-CN
+ui:
+  tagline: 同一座桥，两岸都在等。
+  entry_action: 走进灯塔货台
+  cover_art: assets/harbor.webp
+  portrait_art:
+    keeper: assets/keeper.webp
+    pilot: assets/pilot.webp
+    owner: assets/owner.webp
+    receiver: assets/receiver.webp
+    apprentice: assets/apprentice.webp
+    relief: assets/relief.webp
+  feature_art:
+    bridge: assets/bridge.webp
+    boat: assets/boat.webp
+    medicine: assets/medicine.webp
+    timber: assets/timber.webp
+    oil: assets/oil.webp
+    lamp: assets/lamp.webp
+scheduled_transport:
+  labels:
+    header: 今夜潮图
+    clock: 世界时刻
+    window: 涨潮锁桥
+    journal: 潮册
+    close: 收起
+    planning: 预案
+    accepted: 已签班次
+    result: 收班结果
+    signs: 引缆签
+    stock: 灯塔货台
+    routes: 选择浮桥朝向
+    no_route: 浮桥待命
+    drag: 拖动浮桥到泊位比较班次
+    session: 居民响应
+    offline: 本地演练
+    remote: 远程 Agent
+    wait: 敲潮铃
+    advance_night: 进入下一夜
+    summary: 七夜航图
+    home: 世界大厅
+    no_records: 潮册还没有回执
+    busy: 等对方答复…
+    missing: 暂时需要
+    equipment: 公用物资
+    preview: 预览
+    unserved: 留在货台
+    delivered: 已签收
+    commit: 签发
+    model_error: 远程 Agent 暂未答复，世界时间仍停在这里。
+    open: 已通行
+    promised: 已承诺
+    failed: 未履约
+    fulfilled: 已履约
+    route: 航路
+    both: 往返
+    one_way: 只走单程
+    refuse: 拒绝
+    placed: 设施待验
+    not_open: 待验收
+    outcome_autonomous: 港里已经有人能自己谈妥并走完一班。
+    outcome_pending: 还有岸在等一笔确认或交货。潮册保留每张欠单。
+    cancelled: 已改约
+  commands:
+    council_clinic: 把本夜公用灯油留给医棚
+    council_berth: 请港务评议开放公共泊位
+    council_dispatch: 请池鹭和连苇试跑公共泊位
+    ask_pilot: 问池鹭能否用小舟带药
+    ask_relief: 请燕伯代收浮桥
+    ask_apprentice: 请连苇去旧梯接箱
+    commit: 押一签，签发浮桥
+    walk: 去旧梯 · 5 分钟
+    prepare: 验锚、点灯并押第二签
+    receive: 接箱并交给阿扉
+    return: 乘空船回货台
+    oil: 把灯油随药送去医棚
+    advance: 敲潮铃
+    review: 请港务评议公共泊位
+    inspect: 验收公共泊位
+    followup: 问老桑能否改期
+    repair: 请老桑安排修桥
+    maintenance: 安排一班保养
+    next: 进入下一夜
+    autonomy: 敲交班铃，请温秧自行排一班
+    second: 请燕伯领下一班
+    reschedule: 请求改班
+    cancel: 请求撤回主班
+  places:
+    quay:
+      name: 灯塔货台
+      description: 三只药箱与一捆桥木等在货台。绞盘旁是今晚唯一一座浮桥。
+      point:
+      - 18
+      - 48
+    yard:
+      name: 船坞
+      description: 信号杆悬着一枚裂开的旧桥销。
+      point:
+      - 75
+      - 23
+    clinic:
+      name: 医棚
+      description: 白棚下有短铃和一盏诊灯。
+      point:
+      - 76
+      - 62
+    steps:
+      name: 旧梯
+      description: 石阶随涨潮没入海里。旧梯的灯钩还空着。
+      point:
+      - 34
+      - 85
+    berth:
+      name: 公共交接栈桥
+      description: 木桩和栈板构成一处可共同使用的交接点。
+      point:
+      - 42
+      - 91
+  people:
+    keeper:
+      name: 温秧
+      job: 桥管人
+      goal: 签发前要知道谁负责收桥。
+      place: quay
+      point:
+      - 20
+      - 38
+    pilot:
+      name: 池鹭
+      job: 划手
+      goal: 愿走熟悉的避风岸。上次的空船让她格外看重接货人。
+      place: quay
+      point:
+      - 31
+      - 49
+    owner:
+      name: 老桑
+      job: 船坞领班
+      goal: 桥木必须整捆到仓。错过晨班要重新排工位。
+      place: yard
+      point:
+      - 84
+      - 18
+    receiver:
+      name: 阿扉
+      job: 药师
+      goal: 一箱能配应急药，三箱能备齐次晨用量。
+      place: clinic
+      point:
+      - 84
+      - 57
+    apprentice:
+      name: 连苇
+      job: 医棚学徒
+      goal: 守梯会占用她的夜诊时段。
+      place: clinic
+      point:
+      - 88
+      - 68
+    relief:
+      name: 燕伯
+      job: 老渡工
+      goal: 懂验梯也会收桥，今晚只能答应一份值守。
+      place: quay
+      point:
+      - 11
+      - 44
+  roles:
+    keeper: keeper
+    pilot: pilot
+    owner: owner
+    receiver: receiver
+    apprentice: apprentice
+    relief: relief
+  origin: quay
+  landing: steps
+  berth: berth
+  bridge_point:
+  - 25
+  - 52
+  boat_point:
+  - 28
+  - 59
+  cargo:
+    medicine:
+      label: 药箱
+      destination: clinic
+      units: 3
+      load: 1
+    timber:
+      label: 桥木
+      destination: yard
+      units: 4
+      load: 4
+  supplies:
+    oil: 灯油
+    sign: 引缆签
+  initial_oil: 1
+  bridge_capacity: 4
+  time:
+    start: 1060
+    lock: 1080
+    land: 1088
+    return: 1092
+    back: 1096
+    close: 1100
+    action: 5
+  nights:
+  - title: 两岸亮灯
+    brief: 18:00 浮桥只能接一岸。灯油也只够一处。
+    medicine: 0
+    timber: 0
+    oil: 0
+  - title: 旧梯归谁用
+    brief: 带着昨夜的签收单补货。用过的小舟路开始有人想接手。
+    medicine: 0
+    timber: 0
+    oil: 1
+  - title: 换手
+    brief: 今夜你留守货台。请另一个人接药或收桥。
+    medicine: 2
+    timber: 4
+    oil: 1
+  - title: 雾潮
+    brief: 雾中小舟只靠亮灯的泊位。先给谁留油？
+    medicine: 2
+    timber: 0
+    oil: 1
+  - title: 保养
+    brief: 常用的木板得停一班检查。已验通的公共泊位能分担一箱。
+    medicine: 0
+    timber: 4
+    oil: 1
+  - title: 连潮
+    brief: 两班的收尾挨得过近，找一位同伴约好交接。
+    medicine: 2
+    timber: 0
+    oil: 1
+  - title: 交铃
+    brief: 你只能担保一班。请温秧自行排班，看看还有谁上船。
+    medicine: 2
+    timber: 4
+    oil: 1
+  messages:
+    opened: 两岸都在等今夜的班。先拖浮桥看看哪边会留下。
+    signed: 签发浮桥班，{place}获准本潮靠桥。
+    pilot: 池鹭回复：{choice}。旧梯须亮灯，靠岸时有人接货。
+    relief: 燕伯答复：{choice}。
+    apprentice: 连苇答复：{choice}。
+    walk: 退潮的石阶还露在水面上，你到了旧梯。
+    prepare: 旧梯验过锚环并点亮引航灯。公用灯油耗尽。
+    oil: 医棚的灯油随主班封存，签收药箱后才能开灯。
+    land: 小舟抵达交接点，船上有一箱药。
+    delivery: '{place}实际签收 {units} 份{cargo}。'
+    return: 小舟卸货后载你返回货台。
+    close: 这一潮收班。留在货台的货仍可补送。
+    review: 港务评议公开交接点。
+    build: 已在旧梯旁立桩，等人验收后才能使用。
+    inspect: 公共泊位的锚位和交接许可均已验过。
+    request: 有人询问能否用公共泊位交货。港务要核查接货许可。
+    repair: 船坞领取木料并登记维修验收。
+    maintenance: 燕伯完成靠岸设施的保养。
+    followup: 老桑对木料延期的答复：{choice}。
+    autonomy: 温秧自行安排一班并负责收桥。
+    next: 又一个傍晚。昨夜的欠单和签收凭据还在。
+    reflection: 居民复盘了这班留下的凭据。
+    story: 这笔交割已经入册。
+    second: 燕伯签发副班，{place}获准第二窗口靠桥。
+    pending_repair: 老桑把修桥留给明晨复核。
+    retire: 温秧还没有排出可接手的班次。
+    rescheduled: 桥管人与原收货人同意改班。原班预留已解除。
+    cancelled: 主班已解除。原货留在货台，本人担保签已经退还。
+    inaccessible: 现有承诺已锁定，等下一次潮窗可再申请。
+  boat_cargo: medicine
+  repair_cargo: timber
+  repair_quantity: 4
+  extra_slot_night: 6
+  restricted_walk_night: 3
+  upkeep_night: 5
+  council:
+    night: 2
+    title: 灯油给夜诊，还是把旧梯变成公用泊位？
+    brief: 港务台今晚只批一份公用灯油。拨给医棚，签收的药就能用在灯下夜诊。拨给旧梯，池鹭和连苇可以试跑，验收后的泊位会留给之后的船班。
+    goals:
+      clinic: 今晚用已签收的药和这份灯油开夜诊。
+      berth: 今晚验收泊位，并让两位居民自己交接一箱药。
+    progress:
+      clinic_pending: 等待至少一箱药实际签收
+      clinic_lit: 医棚已点灯，夜诊开门
+      berth_pending: 已拨油，等待验收锚位与许可
+      berth_open: 已验收，等待居民试跑
+      berth_dispatch: 船手与接货人已答应，等本潮靠泊
+      berth_used: 居民已在公共泊位实际签收一箱药
+
+    clinic: 阿扉同意留灯。医棚一旦有签收过的药箱，今晚便能点亮诊灯。
+    lit: 阿扉点亮夜诊灯。货架上已有实际签收的药。
+    review: 港务台收到旧梯交接申请。请核对昨夜的签收或滞留记录，再决定是否设立公共泊位。
+    reserve: 公共泊位分到一罐灯油。验过锚和许可后，可以请居民试跑。
+    dispatch: 池鹭承诺划船，连苇承诺接药。这一班由两人交接，你还可以去安排浮桥。
+    declined: 试跑的船手或接货人暂缓签字。浮桥和已经验收的泊位仍可用。
+    deferred: 这次评议决定再看一潮。油仍留在公用货架，可拨给医棚。
+  guidance:
+    start_title: 先决定浮桥接哪一岸
+    start_body: 18:00 涨潮后只能接一岸。点下面任一走法看看谁会收到货、谁还得等。比较方案不走时间。
+    choices:
+      medicine:
+        title: 先给医棚送药
+        effect: 把药送到医棚，灯油还能随船送去开夜诊。船坞今晚等不到这班木料。
+      timber:
+        title: 先给船坞送木
+        effect: 老桑收到木料就能安排修桥。医棚得等下一班，或另找池鹭送一箱。
+    compare: 比较另一岸
+    optional: 其他安排
+    pilot: "想两岸都照顾一点？先问池鹭能不能用小舟送一箱。"
+    sign: "确认后用 5 分钟排好这班。浮桥在涨潮时发运，货台收桥的人要在 18:20 到位。"
+    actions:
+      oil: "药已经排上班，接下来可以把唯一一罐灯油送给医棚。阿扉收到药之后就能点灯。"
+      walk: "池鹭愿意出船。赶在涨潮前去旧梯，走路 5 分钟，验梯点灯再用 5 分钟。"
+      prepare: "用掉 1 罐灯油给小舟引路，再留一枚签承诺接货。"
+      receive: "小舟到了。先接过这一箱药，阿扉才算真正收到货。"
+      return: "药已交到阿扉手里。现在搭池鹭的小舟回货台，还赶得上收桥。"
+      ask_apprentice: "你可以请连苇接箱，自己留在货台收桥。她得为此让出夜诊班。"
+      ask_relief: "单程小舟送你过去后无法载你回航。先问燕伯是否愿意替你收桥。"
+      review: "这条小舟路已有一次交割。现在可以请港务评议能否开放给其他人。"
+      council_dispatch: "连苇会接箱，池鹭负责划船。看他们能不能自己完成一次交接。"
+      inspect: "新泊位已经立桩。验收后，代班的人才可以从那里接货。"
+      repair: "木料已经到仓。请老桑确认要不要安排修桥，后续可多出一班。"
+      autonomy: "把这一班的排程交给温秧，看她自己选择哪一岸。"
+    stages:
+      idle: 等到
+      lock: 涨潮，主班出发
+      land: 看货物到岸
+      second: 看副班到岸
+      close: 收桥并结算
+    warnings:
+      unplanned: "确认跳过排桥？浮桥这潮不出发，未送的货留在货台。"
+      receive: "再推进就会错过这箱药。要留在这里接货，还是继续收班？"
+      return: "再推进就会错过回货台的小舟。要先搭船，还是留在这一岸？"
+    summary: 今晚送到了什么
+    end: 读七夜结局
+  campaign:
+    title: 群港如何过冬
+    brief: 冬潮将封住外海。医棚的定班约正在招人；你可以押船竞价，也可以领工资、替学徒担保，把这一潮交给居民。
+    tide_minutes: 60
+    opening_slots: 1
+    season_length: 8
+    winter_turns: 2
+    opening_cash: 32
+    wage: 9
+    fee: 4
+    hire_cost: 11
+    stake: 8
+    charter_term: 3
+    ports:
+      estuary: {name: 河口仓镇, point: [23, 44], dock: [26, 48]}
+      home: {name: 灯塔主港, point: [73, 37], dock: [68, 44]}
+      low: {name: 低岸, point: [64, 74], dock: [60, 69]}
+      fair: {name: 浮市, point: [40, 20], dock: [44, 26], opens_after: 1, requires_deliveries: 5}
+    markets:
+      clinic: {title: 低岸医棚, cargo: 药箱, buyer: receiver, seller: owner, origin: estuary, destination: low, price: 8, freight: 25, demand: 2,
+        cargo_sprite: medicine, map_via: [44, 53], map_detour: [48, 44]}
+      workshop: {title: 主港作坊, cargo: 桥材, buyer: owner, seller: keeper, origin: low, destination: home, price: 7, freight: 21, demand: 1,
+        cargo_sprite: timber, map_via: [58, 51], map_detour: [48, 48]}
+      market: {title: 浮市布行, cargo: 染布, buyer: keeper, seller: apprentice, origin: home, destination: fair, price: 12, freight: 28, demand: 1,
+        map_via: [54, 40], map_detour: [56, 54]}
+    crews: [pilot, relief]
+    residents: [keeper, pilot, owner, receiver, apprentice, relief]
+    civic_fund: keeper
+    household_cash: 120
+    paths:
+      company: 建立船行
+      service: 留下一条公渡
+      charter: 促成港约
+    path_goals:
+      company: 净收入为正、客户续约，并由雇员完成交割。
+      service: 资助公渡或为它担保，在两个封航窗口换人交割，留下维护款。
+      charter: 为公共泊位协议出资，取得当地授权，让第三方实际依约靠岸。
+    projects:
+      apprenticeship:
+        question: 谁能接下老师傅的班？
+        proposal: 设带薪见习席
+        activity: 独立代班
+        participant: apprentice
+        sponsor: owner
+        domain: 技艺
+        port: estuary
+        signal: deliveries
+        threshold: 2
+        cost: 12
+        effect: crew
+      common:
+        question: 冬潮只剩一班时，谁有优先权？
+        proposal: 议定应急公渡轮值
+        activity: 依约留位
+        participant: pilot
+        sponsor: keeper
+        domain: 制度
+        port: low
+        signal: shortages
+        threshold: 1
+        cost: 14
+        effect: reserve
+      cooperative:
+        question: 作坊能靠自己的收入养活下一班人吗？
+        proposal: 成立合伙工坊并试用新制法
+        activity: 合作备货
+        participant: owner
+        sponsor: relief
+        domain: 产业
+        port: home
+        signal: deliveries
+        threshold: 4
+        cost: 15
+        effect: production
+      commons:
+        question: 吃过亏的人愿意把经验教给邻里吗？
+        proposal: 开设居民轮讲的灯下夜学
+        activity: 轮值授课
+        participant: receiver
+        sponsor: apprentice
+        domain: 文化
+        port: low
+        signal: lessons
+        threshold: 1
+        cost: 10
+        effect: teach
+      stewardship:
+        question: 如何让低岸药滩在冬后重新长出药苗？
+        proposal: 签订轮采与补植约
+        activity: 轮值补植
+        participant: receiver
+        sponsor: keeper
+        domain: 生态
+        port: low
+        signal: depletion
+        threshold: 1
+        cost: 13
+        effect: restore
+    ambitions:
+      apprentice:
+        - {title: 连苇想把学徒们带上讲台, proposal: 连苇开办学徒轮讲席, capability: commons, lessons: 2, shifts: 1}
+        - {title: 学徒们愿意自己养护药滩吗？, proposal: 让轮讲班认养药滩, capability: stewardship, lessons: 3, shifts: 2}
+      pilot:
+        - {title: 池鹭想让临工也有固定班, proposal: 由船工自己轮值公渡, capability: common, lessons: 1, shifts: 4}
+    habitats:
+      clinic: {name: 低岸药滩, initial: 7, capacity: 9, regrowth: 1, winter_regrowth: 0, restoration: 2}
+      workshop: {name: 河口林场, initial: 8, capacity: 12, regrowth: 1, winter_regrowth: 0, restoration: 1}
+    public_market: clinic
+    workshop_market: workshop

@@ -1,0 +1,45 @@
+locations:
+- id: quay
+  name: 灯塔货台
+  description: 三只药箱与一捆桥木等在货台。绞盘旁是今晚唯一一座浮桥。
+  public: true
+  safe: true
+  map_position:
+    x: 18
+    y: 48
+  routes:
+  - steps
+  - clinic
+  - yard
+- id: yard
+  name: 船坞
+  description: 信号杆悬着一枚裂开的旧桥销。
+  public: true
+  safe: true
+  map_position:
+    x: 75
+    y: 23
+  routes:
+  - quay
+- id: clinic
+  name: 医棚
+  description: 白棚下有短铃和一盏诊灯。
+  public: true
+  safe: true
+  map_position:
+    x: 76
+    y: 62
+  routes:
+  - quay
+  - steps
+- id: steps
+  name: 旧梯
+  description: 石阶随涨潮没入海里。旧梯的灯钩还空着。
+  public: true
+  safe: true
+  map_position:
+    x: 34
+    y: 85
+  routes:
+  - quay
+  - clinic

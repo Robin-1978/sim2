@@ -71,6 +71,10 @@ class SimulationRunner:
     def __init__(self, platform: Platform, providers: dict[str, Any], *, wait_cooldown_minutes: int = 30, llm_error_cooldown_minutes: int = 60, max_interaction_rounds: int | None = None, interaction_cooldown_minutes: int | None = None, interaction_thread_window_minutes: int | None = None, turn_observer: Callable[[AgentTurn, str], None] | None = None, resolve_interactions: bool = True):
         self.platform = platform
         self.resolve_interactions = bool(resolve_interactions)
+        setting = self.platform.store.repositories.metadata.get("setting", {}) or {}
+        self.campaign_cadence = setting.get("scheduled_transport", {}).get("campaign", {}).get("tide_minutes", 0)
+        # Seasonal turns have their own triggers and do not require evolution tasks.
+        self.campaign_providers = dict(providers) if self.campaign_cadence else {}
         interaction_policy = (self.platform.store.repositories.metadata.get("rules", {}) or {}).get("interaction_policy", {}) or {}
         self.wait_cooldown_minutes = max(1, int(wait_cooldown_minutes))
         self.llm_error_cooldown_minutes = max(1, int(llm_error_cooldown_minutes))
@@ -212,12 +216,16 @@ class SimulationRunner:
                 self._run_due_evolution(report)
                 if require_running and self.platform.status().get("status") != "running":
                     break
+            if self.campaign_cadence and offset == 0 and not self._run_campaign(report, start):
+                break
             use_director_provider = director_provider is not None and not self._provider_cooling_down(director_provider)
             if use_director_provider and offset == 0:
                 # Recover a boundary interrupted after the minute committed.
                 self._plan_next_structure(report, director_provider, start)
             defer_director = use_director_provider or (self.manual_without_model and self.director_policy == "llm")
             tick = self.platform.step(defer_director=True) if defer_director else self.platform.step()
+            if self.campaign_cadence and not self._run_campaign(report, tick["to_minute"]):
+                break
             if use_director_provider:
                 self._plan_next_structure(report, director_provider, tick["to_minute"])
             if not self._run_instant_interactions(report):
@@ -240,6 +248,21 @@ class SimulationRunner:
         report.degeneration_flags = self._degeneration_flags(report)
         self._persist_scheduler_state()
         return report
+
+    def _run_campaign(self, report: SimulationReport, minute: int) -> bool:
+        from ..platform.scheduled_transport import TransportConflict, run_campaign_tide
+
+        try:
+            counts = run_campaign_tide(self.platform, self.campaign_providers, minute, self.campaign_cadence)
+        except TransportConflict:
+            report.stop_reason = "campaign_tide_pending"
+            return False
+        report.decisions += counts.get("agent_decision", 0)
+        report.reflections += counts.get("agent_reflection", 0)
+        report.god_sessions += counts.get("god", 0)
+        report.story_sessions += counts.get("story", 0)
+        report.director_plans += counts.get("agendas", 0)
+        return True
 
     def resolve_pending_interactions(self) -> SimulationReport:
         """Drain pending dialogue/trade micro-turns without advancing time."""

@@ -764,6 +764,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "last_event_id": platform.store.repositories.events.latest_event_id(),
         "server_minute": int(platform.store.repositories.metadata.get("world_minute", 0) or 0),
         "world_id": map_view.get("world_id"),
+        "scheduled_transport": bool(setting.get("scheduled_transport")),
         "world_time": decision.get("world_time"),
         "player": player_projection,
         "inventory": inventory,
@@ -1006,6 +1007,19 @@ class ControlService:
                     self._view_cache.pop(next(iter(self._view_cache)))
                 self._view_cache[key] = view
         return view
+
+    def transport_view(self, player_id: str) -> dict[str, Any]:
+        from ..platform.scheduled_transport import ScheduledTransport
+
+        with self.platform.store.read_transaction():
+            return ScheduledTransport(self.platform, player_id).view()
+
+    def transport_command(self, player_id: str, body: dict, providers: dict) -> dict[str, Any]:
+        from ..platform.scheduled_transport import ScheduledTransport
+
+        return ScheduledTransport(self.platform, player_id, providers).command(
+            body["action"], body.get("target", ""), body["revision"],
+        )
 
     def player_act(self, body: dict[str, Any]) -> dict[str, Any]:
         player_id = str(body.get("player_id") or "").strip()

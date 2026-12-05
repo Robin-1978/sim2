@@ -375,6 +375,15 @@ class ControlHTTPServer(ThreadingHTTPServer):
             operation = getattr(service, method)
             return operation(*args, **kwargs)
 
+    def transport_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        with self._control_lock:
+            runtime = self._runtime_or_error()
+            mode = body.get("mode", "offline")
+            providers = runtime._providers_for(mode)
+            if mode != "offline" and not providers:
+                raise ValueError("没有配置可用的远程 Agent。")
+            return self.service_call("transport_command", player_id, body, providers)
+
     def status_payload(self) -> dict[str, Any]:
         with self._control_lock:
             if self.control is None or self.database_path is None:

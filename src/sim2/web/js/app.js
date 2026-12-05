@@ -1,3 +1,4 @@
+import { refreshTransport } from "./transport.js";
 import { renderFirstShopSale } from "./render_neighborhood.js";
 import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, providerPreferenceKey, refreshAll, renderRuntimeStatus, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
 import { unlockFromOwnerLink } from "./api.js";
@@ -20,6 +21,7 @@ import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals,
 export function renderViewChanges(previous = null) {
     const view = state.view;
     if (!view) return;
+    if (refreshTransport(view, previous)) return;
     const differences = new Map();
     const changed = (...fields) => !previous || fields.some(field => {
       if (!differences.has(field)) {
