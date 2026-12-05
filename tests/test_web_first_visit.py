@@ -1712,6 +1712,8 @@ def test_gate_town_first_day_runs_from_the_shop_scene(tmp_path, browser):
             pw.expect(counter).to_contain_text("货架温饭3 份")
             pw.expect(counter).to_contain_text("随身钱0 分")
             pw.expect(counter).to_contain_text("采购时会一次买两份")
+            counter.get_by_text("灶台", exact=True).click()
+            pw.expect(counter.get_by_role("button", name="在店里开灶备饭", exact=False)).to_contain_text("腾出六份空间")
             counter.get_by_role("button", name="在柜边等客", exact=False).click()
             pw.expect(counter.get_by_text("第一笔生意做成了")).to_be_visible(timeout=35000)
             pw.expect(counter).to_contain_text("何风 · 买走 2 份温饭 · 钱柜实收 80 分")

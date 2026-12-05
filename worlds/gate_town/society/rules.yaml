@@ -511,6 +511,9 @@ progression:
     world.plot_shift_slot == 1: 店里的备货班还在忙，等工钱和库存结算后再操作。
     world.plot_checkout == 1: 有一位客人正在结账，等这一笔完成后再操作。
     world.plot_has_workbench == 1: 要先保留两格加工工台。
+    world.plot_meals + world.plot_medicine + 6 <= world.plot_capacity: 这一炉做六份饭。先卖掉或收回一些柜上现货，腾出六份空间。
+    world.plot_meals + world.plot_medicine + 4 <= world.plot_capacity: 小锅做四份饭。柜台要先空出四份空间。
+    world.plot_meals + world.plot_medicine + 3 <= world.plot_capacity: 一批有三份疗剂。柜台要先空出三份空间。
     world.plot_stage == 2: 需要先登记长期使用权，再开始施工。
     world.plot_key == 1: 这块地已有使用人，等短租柜交还后再登记。
     actor.state.hunting >= 2: 猎技至少要 2。每次完成一次芦团兽狩猎会练到 1 点猎技。
