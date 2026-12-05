@@ -1681,3 +1681,76 @@ def test_player_dialogue_ignores_late_failure_and_target_only_action_can_submit(
             assert page.evaluate("window.messageChoice")["parameters"] == {"message": "明天见"}
         finally:
             page.close()
+
+
+def test_gate_town_first_day_runs_from_the_shop_scene(tmp_path, browser):
+    from test_gate_town import stage_inn_actor
+
+    database = create_instance(WORLDS / "gate_town", "first-shop-day", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "铺主")["status"] == "accepted"
+        stage_inn_actor(service, "hero", "gate_shop_plot", {"coin": 0}, rested=True)
+        stage_inn_actor(service, "host_hefeng", "gate_shop_plot", rested=True)
+        with service.platform.store.transaction():
+            service.platform.store.repositories.metadata.set("world_minute", 140)
+            tick = service.platform._services["tick"]
+            for key, value in {
+                "plot_owner": "hero", "plot_name": "灯下饭铺", "plot_stage": 3, "plot_capacity": 6,
+                "plot_has_workbench": 1, "plot_meals": 3, "plot_funds": 0, "inn_food": 4,
+            }.items():
+                tick.set_world_property(key, value)
+
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 铺主").first.click()
+            counter = page.get_by_role("region", name="灯下饭铺")
+            pw.expect(counter.get_by_text("等第一位客人")).to_be_visible()
+            pw.expect(counter).to_contain_text("货架温饭3 份")
+            pw.expect(counter).to_contain_text("随身钱0 分")
+            pw.expect(counter).to_contain_text("采购时会一次买两份")
+            counter.get_by_role("button", name="在柜边等客", exact=False).click()
+            pw.expect(counter.get_by_text("第一笔生意做成了")).to_be_visible(timeout=35000)
+            pw.expect(counter).to_contain_text("何风 · 买走 2 份温饭 · 钱柜实收 80 分")
+            pw.expect(counter).to_contain_text("货架温饭1 份")
+            pw.expect(counter).to_contain_text("还剩最后一份饭")
+
+            counter.get_by_text("钱柜", exact=True).click()
+            counter.get_by_role("button", name="从钱柜提取货款", exact=False).click()
+            field = page.get_by_role("dialog").get_by_role("spinbutton")
+            field.fill("80")
+            field.press("Enter")
+            pw.expect(counter).to_contain_text("随身钱80 分", timeout=25000)
+            pw.expect(counter).to_contain_text("钱柜实收0 分")
+            pw.expect(counter).to_contain_text("何风 · 买走 2 份温饭 · 钱柜实收 80 分")
+
+            page.locator("#scene-stations").get_by_role("button", name="柜台", exact=True).click()
+            counter.get_by_role("button", name="从柜台取回温饭", exact=False).click()
+            field.press("Enter")
+            pw.expect(counter).to_contain_text("货架温饭0 份", timeout=25000)
+            nav = page.get_by_role("navigation", name="游戏画面")
+            for label, entry in (("角色", "#character-shop-sale"), ("纪事", "#journal-shop-sale")):
+                nav.get_by_role("button", name=label, exact=True).click()
+                pw.expect(page.locator(entry)).to_contain_text("何风 · 买走 2 份温饭 · 钱柜实收 80 分")
+            assert not errors
+        finally:
+            page.close()
+
+    with closing(ControlService(database)) as service:
+        repo = service.platform.store.repositories
+        receipt, = repo.events.recent_events_by_types(["town.counter_order_paid"])
+        assert (receipt["buyer_id"], receipt["units"], receipt["paid"]) == ("host_hefeng", 2, 80)
+        assert repo.metadata.world_properties()["plot_funds"] == 0
+        assert repo.entities.get_agent("hero")["inventory"]["coin"] == 80
+        with service.platform.store.transaction():
+            repo.metadata.set("world_minute", 1440)
+        visit, = service.player_view("hero")["return_visits"]
+        assert visit["event_id"] == receipt["event_id"]
+        assert visit["resident_id"] == "host_hefeng"
+        from sim2.platform.resident_conversations import authored_reply
+        line = authored_reply(service.platform.store, service.platform.conditions,
+                              repo.entities.get_agent("host_hefeng"), "buying", speaker_id="hero")
+        assert "两份饭都进了南巷的柜" in line

@@ -603,7 +603,7 @@ export async function submitAction(action, extra = {}, button = null) {
     if (!state.playerId || state.busy) return;
     state.busy = true;
     const label = action.choice || action.name || "行动";
-    const fromOpportunity = Boolean(button?.closest("#opportunity-panel, #neighborhood"));
+    const fromOpportunity = Boolean(button?.closest("#opportunity-panel, #neighborhood, #scene-counter"));
     const screen = $("game").dataset.screen;
     const inlineFeedback = state.view?.pursuits?.length && (fromOpportunity || screen === "handbook");
     await withPending(button, async () => {

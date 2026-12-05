@@ -309,6 +309,7 @@ resident_dialogue:
             - when: contract.inn_supply.last_visit >= 0 and contract.inn_supply.misses > 0
               text: 我来问过两份，柜上能卖的不够。下次我得想好怎么保住南巷的晚饭。
             - when: contract.inn_supply.last_supplier == 'plot'
+              speaker_receipt: {type: town.counter_order_paid, actor: resident, speaker_field: seller_id}
               text: 上一趟你铺里的两份饭都进了南巷的柜，我结清了。缺饭时我愿再来问你。
             - when: contract.inn_supply.last_supplier == 'river'
               text: 上一回我去河滩买了现饭。便宜十分，也省得晚归的人饿着。你这边有货，我还会来问。

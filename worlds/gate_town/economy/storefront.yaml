@@ -348,7 +348,7 @@ storefront:
           - type: public_event
             event: town.counter_order_paid
             summary: 两份订饭归南巷，南巷押下的八十分转进铺面钱柜。
-            data: {location_id: gate_shop_plot, buyer_id: contract.inn_supply.counter_buyer, paid: reserved.hefeng_deposit,
+            data: {location_id: gate_shop_plot, buyer_id: contract.inn_supply.counter_buyer, seller_id: world.plot_owner, paid: reserved.hefeng_deposit,
               units: reserved.plot_meals, item_id: meal, resource_id: plot_meals, account_id: plot_funds, currency_id: coin}
           interrupt_if: world.inn_food > 10
       fit_plot_shelves:
@@ -824,7 +824,7 @@ storefront:
           - type: public_event
             event: town.counter_order_paid
             summary: position.inn_supply_duty.holder_name带两份温饭回南巷，八十分已进铺面钱柜。
-            data: {location_id: gate_shop_plot, buyer_id: actor.id, paid: reserved.inn_cash, units: reserved.plot_meals,
+            data: {location_id: gate_shop_plot, buyer_id: actor.id, seller_id: world.plot_owner, paid: reserved.inn_cash, units: reserved.plot_meals,
               item_id: meal, resource_id: plot_meals, account_id: plot_funds, currency_id: coin}
           interrupt_if: world.inn_food > 4
       trial_gate_plot:

@@ -7,7 +7,7 @@
   <title>sim2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2310181c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%23c6a06b'/%3E%3Cpath d='M32 8Q34 30 52 32Q34 34 32 56Q30 34 12 32Q30 30 32 8Z' fill='%23f1d6a7'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/app.css?v=40">
-  <link rel="stylesheet" href="/player.css?v=3">
+  <link rel="stylesheet" href="/player.css?v=4">
 </head>
 <body>
   <a class="skip-link" href="#game">跳到主要画面</a>
@@ -85,6 +85,7 @@
           <div><h2 id="carried-title">随身行囊</h2><span id="player-loadout" class="character-loadout">—</span></div>
           <button id="player-details" class="text-button" type="button" aria-haspopup="dialog">物品与能力</button>
         </div>
+        <div id="character-shop-sale" class="counter-sale hidden"></div>
         <div id="carried-items" class="inventory-grid"></div>
       </section>
       <section id="facility-panel" class="panel facility-panel hidden" aria-label="公共设施">
@@ -188,6 +189,7 @@
             </details>
           </div>
         </section>
+        <section id="scene-counter" class="scene-counter hidden" aria-labelledby="scene-counter-title"></section>
         <section id="neighborhood" class="neighborhood hidden" aria-label="铺面与集市"></section>
         <div class="scene-footer">
           <section id="scene-moments" class="scene-moments hidden" aria-label="刚才这里发生的事"></section>
@@ -323,6 +325,7 @@
           <button class="segment" data-tab="trade" type="button">交易</button>
         </div>
         <div id="tab-feed" class="tab-body active">
+          <aside id="journal-shop-sale" class="counter-sale hidden"></aside>
           <section id="journal-stories" class="journal-visits journal-stories hidden" aria-labelledby="journal-stories-title">
             <h2 id="journal-stories-title" tabindex="-1">故事线</h2>
             <div id="journal-story-list"></div>
@@ -655,6 +658,6 @@
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <!-- bump ?v= whenever app.js/app.css changes so stale tabs refetch -->
-  <script type="module" src="/app.js?v=40"></script>
+  <script type="module" src="/app.js?v=41"></script>
 </body>
 </html>

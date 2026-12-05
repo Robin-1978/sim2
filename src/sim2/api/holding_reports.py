@@ -111,6 +111,8 @@ def holding_reports(
             receipts.append({
                 "event_id": event["event_id"], "minute": event["world_minute"], "actor": actor, "label": spec["label"],
                 "amount": -amount if spec.get("expense") else amount,
+                **({"sale": True, "units": event.get("units"), "item": event.get("item_id")}
+                   if spec.get("sale") else {}),
             })
             if len(receipts) == 4:
                 break
@@ -124,6 +126,28 @@ def holding_reports(
                 done = platform.conditions.evaluate(step["when"], agent=player, world=world, context=clock)
             milestones.append({"label": step["label"], "done": done, "next": step.get("next", "")})
         reports[plot["id"]] = {"notes": notes[:3], "receipts": receipts, "milestones": milestones}
+        if counter := plot.get("scene_counter"):
+            sale_types = [kind for kind, spec in ledger.items() if spec.get("sale")]
+            first = repositories.events.recent_events_by_types(
+                sale_types, location_id=plot["location"], since_minute=since, public_only=True,
+                oldest_first=True, limit=1,
+            )
+            if first:
+                sale = first[0]
+                buyer = sale.get("buyer_id") or sale.get("actor_id")
+                try:
+                    buyer_name = repositories.entities.get_entity(buyer)["name"] if buyer else ""
+                except KeyError:
+                    buyer_name = ""
+                reports[plot["id"]]["first_sale"] = {
+                    "event_id": sale["event_id"], "minute": sale["world_minute"], "amount": sale[ledger[sale["event_type"]]["amount"]],
+                    "actor": buyer_name,
+                    "units": sale.get("units"), "item": sale.get("item_id"),
+                }
+            reports[plot["id"]]["counter_notes"] = [
+                note["text"] for note in counter.get("notes", [])
+                if platform.conditions.evaluate(note["when"], agent=player, world=world, context=clock)
+            ]
         if plot.get("stations") and generic_player_travel_enabled(platform.store):
             origin = player["initial_state"]["location_id"]
             reports[plot["id"]]["return_travel"] = market_travel(

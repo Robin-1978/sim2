@@ -111,6 +111,11 @@ setting:
       - {ref: 'behavior:start_freight', label: 给石湾运一车矿, text: 付 160 分装矿，验收后收 260 分。}
       - {ref: 'behavior:open_inn', label: 接两张旅床预订, text: 付 180 分备床备餐，住客入住后结算。}
     return_visits:
+    - event: town.counter_order_paid
+      resident: host_hefeng
+      player_field: seller_id
+      location: south_inn
+      text: 何风从你店里买过两份饭。去南巷驿舍，可以问他接下来打算在哪儿订饭。
     - event: town.plot_sale
       resident: orderly_fenghe
       player_field: seller_id
@@ -1499,8 +1504,33 @@ setting:
           2: 待施工
           3: 饭铺营业
           4: 药铺营业
+        scene_counter:
+          stages: [3]
+          title: 自家的饭铺
+          metrics:
+          - {label: 货架温饭, property: plot_meals, suffix: ' 份'}
+          - {label: 货架疗剂, property: plot_medicine, suffix: ' 份'}
+          - {label: 钱柜实收, property: plot_funds, suffix: ' 分'}
+          - {label: 随身钱, item: coin, suffix: ' 分'}
+          sales: plot_customers
+          groups:
+          - label: 货架
+            actions: [stock_plot_meal_amount, collect_plot_meal_amount, stock_plot_medicine_amount, collect_plot_medicine_amount]
+          - label: 钱柜
+            actions: [draw_plot_amount, fund_plot_amount]
+          - label: 灶台
+            actions: [make_plot_meal, make_plot_meal_small]
+          primary: [wait_for_plot_customer, fill_counter_pledge]
+          notes:
+          - {when: world.hefeng_deposit > 0, text: 南巷已托款。凑齐两份可售的温饭后可以交货。}
+          - {when: "world.inn_food > 4 and world.hefeng_deposit == 0", text: 南巷驿舍目前有足够的饭。街坊有需要时仍可以买一份。}
+          - {when: "world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash < 80", text: 南巷缺饭，但驿舍的钱柜还凑不齐 80 分。你可以等街坊零买。}
+          - {when: "world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash >= 80 and world.plot_meals < world.plot_meal_floor + 2", text: 南巷缺饭，每单两份共 80 分。柜上可售温饭不足两份时，可以继续零卖，或先补货。}
+          - {when: "world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash >= 80 and world.plot_meals >= world.plot_meal_floor + 2", text: 南巷缺饭。驿舍在 08:00–18:00 采购时会一次买两份，货款 80 分进钱柜。是否来客取决于镇上的安排。}
+          - {when: "world.plot_meals == 1", text: 还剩最后一份饭。可以留在柜上等街坊来买，也可以收回行囊。}
         stations:
         - label: 柜台
+          counter_drawer: 货架
           art_point:
           - 88
           - 42
@@ -1511,6 +1541,7 @@ setting:
           - return_counter_pledge
           - draw_plot_funds
         - label: 灶台与工台
+          counter_drawer: 灶台
           art_point:
           - 44
           - 44
@@ -1747,13 +1778,16 @@ setting:
           ledger:
             town.supper_served:
               label: 共食桌饭钱
+              sale: true
               amount: paid
             town.counter_order_paid:
               label: 南巷两份饭
+              sale: true
               amount: paid
               buyer: buyer_id
             town.plot_sale:
               label: 柜台实际成交
+              sale: true
               amount: paid
             town.plot_funded:
               label: 存入钱柜

@@ -1,3 +1,4 @@
+import { renderFirstShopSale } from "./render_neighborhood.js";
 import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, providerPreferenceKey, refreshAll, renderRuntimeStatus, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
 import { unlockFromOwnerLink } from "./api.js";
 import { armSoundOnGesture, renderSoundButton, toggleSound } from "./audio.js";
@@ -33,6 +34,7 @@ export function renderViewChanges(previous = null) {
     if (changed("ui", "world_properties", "holding_reports", "city_watch", "actions", "unavailable_actions",
                 "inventory", "active_task", "street_scene", "action_guide")) {
       renderVenture();
+      renderFirstShopSale(view);
       if (!previous || screen === "holdings" || changed("ui")) renderHoldings();
     }
     if (changed("location", "world_time", "world_properties", "nearby_entities", "nearby_participants", "street_scene", "city_watch",

@@ -30,7 +30,7 @@ function quantityLimit(spec, view) {
 }
 
 
-function actionList(specs, view, active, useSpec = false) {
+export function actionList(specs, view, active, useSpec = false) {
     const list = el("div", "holding-actions");
     const props = view.world_properties || {};
     for (const spec of specs || []) {
@@ -42,7 +42,7 @@ function actionList(specs, view, active, useSpec = false) {
         const action = (view.actions || []).find((row) => row.ref === ref);
         const limit = spec.quantity ? quantityLimit(spec.quantity, view) : null;
         const unavailable = (view.unavailable_actions || []).find((row) => row.ref === ref);
-        const hint = unavailable?.reasons?.[0];
+        const hint = unavailable?.reasons?.[0] || spec.unavailable;
         const button = el("button", "holding-choice");
         button.type = "button";
         button.disabled = Boolean(!action || state.busy || state.advancing || active || limit === 0);

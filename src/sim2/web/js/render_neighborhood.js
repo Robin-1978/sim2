@@ -1,5 +1,6 @@
 import { beginAction, parseMinutes } from "./actions.js";
-import { $, el, formatMinute, resolveWorldTemplate, state } from "./core.js";
+import { actionList } from "./render_holdings.js";
+import { $, el, formatMinute, formatWorldProperty, itemLabel, resolveWorldTemplate, state } from "./core.js";
 
 function actionButton(action, label) {
   const button = el("button", "button ghost", label);
@@ -110,8 +111,84 @@ function gatheringBoard(fair, view, opened) {
   return board;
 }
 
+function saleText(sale, currency) {
+  const goods = sale.units && sale.item ? `买走 ${sale.units} 份${itemLabel(sale.item)}` : sale.label;
+  return [sale.actor, goods, `钱柜实收 ${sale.amount} ${currency}`].filter(Boolean).join(" · ");
+}
+
+export function renderFirstShopSale(view) {
+  const sale = Object.values(view.holding_reports || {}).find(report => report.first_sale)?.first_sale;
+  for (const id of ["character-shop-sale", "journal-shop-sale"]) {
+    const root = $(id);
+    root.replaceChildren();
+    root.classList.toggle("hidden", !sale);
+    if (sale) root.append(el("h4", "", "铺面的第一笔生意"),
+      el("p", "", saleText(sale, view.ui.holdings.currency_unit)),
+      el("small", "", `${formatMinute(sale.minute)} · #${sale.event_id}`));
+  }
+}
+
+function renderCounter(view) {
+  const root = $("scene-counter");
+  const detailsOpen = new Set([...root.querySelectorAll("details[open]")].map(row => row.dataset.drawer));
+  const plot = view.ui?.holdings?.plots?.find(plot => plot.scene_counter && plot.location === view.location.id
+    && plot.scene_counter.stages.includes(view.world_properties[plot.opened]) && view.holding_reports?.[plot.id]);
+  root.replaceChildren();
+  root.classList.toggle("hidden", !plot);
+  root.parentElement.classList.toggle("has-scene-counter", Boolean(plot));
+  if (!plot) return;
+
+  const counter = plot.scene_counter;
+  const report = view.holding_reports[plot.id];
+  const props = view.world_properties;
+  const task = view.active_task || {};
+  const active = Boolean(task.action || task.bt);
+  const title = el("h3", "", props[plot.name_property] || counter.title);
+  title.id = "scene-counter-title";
+  root.append(title);
+  const metrics = el("dl", "counter-metrics");
+  for (const spec of counter.metrics) {
+    const value = (spec.item ? view.inventory?.[spec.item] : props[spec.property]) ?? 0;
+    const entry = el("div");
+    entry.append(el("dt", "", spec.label), el("dd", "", formatWorldProperty(value, spec) + spec.suffix));
+    metrics.append(entry);
+  }
+  root.append(metrics);
+  const status = el("section", "counter-sale");
+  const latest = report.receipts.find(row => row.sale);
+  const sale = latest || report.first_sale;
+  const sales = props[counter.sales] || 0;
+  if (sale) {
+    const heading = sales === 1 ? "第一笔生意做成了" : latest ? "最近成交" : "首次成交";
+    status.append(el("h4", "", heading));
+  } else {
+    status.append(el("h4", "", sales ? `已经成交 ${sales} 笔` : "等第一位客人"));
+  }
+  if (sale) {
+    status.append(el("p", "", saleText(sale, view.ui.holdings.currency_unit)));
+    status.append(el("small", "", formatMinute(sale.minute)));
+  }
+  root.append(status);
+  for (const text of report.counter_notes || []) root.append(el("p", "counter-note", resolveWorldTemplate(text, view)));
+  const specs = refs => refs.map(id => {
+    const quantity = view.ui.holdings.quantities?.[id];
+    return quantity ? {id, label: quantity.label, quantity} : plot.actions.find(row => row.id === id);
+  }).filter(Boolean);
+  root.append(actionList(specs(counter.primary), view, active, true));
+  const stations = el("div", "counter-stations");
+  for (const group of counter.groups) {
+    const list = actionList(specs(group.actions), view, active, true);
+    if (!list.childElementCount) continue;
+    const section = drawer(group.label, "counter-" + group.label, detailsOpen);
+    section.append(list);
+    stations.append(section);
+  }
+  root.append(stations);
+}
+
 export function renderNeighborhood() {
   const view = state.view;
+  renderCounter(view);
   const panel = $("neighborhood");
   const focusedId = panel.contains(document.activeElement) ? document.activeElement.id : "";
   const opened = new Set(Array.from(panel.querySelectorAll("details[open]"), row => row.dataset.drawer));
@@ -154,7 +231,9 @@ export function renderSceneStations(holding, fair, locationId) {
     if (button.dataset.station === focused) button.focus({preventScroll: true});
   }
   for (const station of holding?.stations || []) {
-    addStation(station.label, holding.id + "-" + station.label, station.art_point);
+    const counterDrawer = station.counter_drawer && $("station-counter-" + station.counter_drawer);
+    const target = counterDrawer ? counterDrawer.dataset.drawer : holding.id + "-" + station.label;
+    addStation(station.label, target, station.art_point);
   }
   if (fair?.location === locationId && fair.status === "open") {
     for (const stall of fair.stalls) addStation(stall.label, "gathering", stall.art_point, stall.ref);
