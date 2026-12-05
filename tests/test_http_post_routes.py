@@ -212,6 +212,14 @@ class FakeServer:
     def step_runtime(self):
         return {"status": "accepted", "to_minute": 8, "runtime": {"state": "paused", "running": False}}
 
+    def frontier_command(self, player_id, body):
+        self.calls.append(("frontier_command", player_id, body["action"], body["revision"]))
+        return {"status": "ok"}
+
+    def transport_command(self, player_id, body):
+        self.calls.append(("transport_command", player_id, body["action"], body["revision"]))
+        return {"status": "ok"}
+
     def service_call(self, method, *args, **kwargs):
         self.calls.append(("service", method, args, kwargs))
         if self.fail_with is not None:
@@ -595,6 +603,8 @@ def test_every_declared_route_dispatches_through_the_middleware(route):
     bodies = {
         "session": {"role": "observer"},
         "enter_player": {"player_id": "hero"},
+        "frontier": {"action": "wait", "revision": 3},
+        "transport": {"action": "wait", "revision": 3},
         "trade_offer": {"recipient_id": "luo_id"},
         "dialogue": {"listener_id": "luo_id", "message": "hello"},
         "operator_dialogue": {"speaker_id": "god", "listener_id": "mira_id", "message": "hello"},
@@ -605,3 +615,5 @@ def test_every_declared_route_dispatches_through_the_middleware(route):
     body = bodies.get(route.request_model or "", {})
     result = _call(router, route.method, path, token=token, body=body)
     assert isinstance(result, (JsonResponse, RawResponse, StreamResponse)), route.name
+    if route.request_model in {"frontier", "transport"}:
+        assert (f"{route.request_model}_command", "mira_id", "wait", 3) in server.calls

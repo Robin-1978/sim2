@@ -15,6 +15,7 @@ from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
+from sim2.bootstrap.package import compile_package
 from sim2.bootstrap.service import create_instance, validate_config
 from sim2.intents.models import BehaviorIntent
 from sim2.llm.config import ProviderConfig
@@ -1006,7 +1007,9 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
     assert len(actors) == 26
     assert {row["routine_bt_id"] for row in actors.values()} == {"resident_routine"}
     catalog = store.repositories.entities.behavior_catalog()
-    assert len(catalog.templates) == 9 and len(catalog.entries) == 276
+    package = compile_package(WORLD)
+    assert set(catalog.templates) == {item["id"] for item in package.template["bt_templates"]}
+    assert set(catalog.entries) == {item["id"] for item in package.runtime.behaviors if "bt" in item}
     assert all("nodes" not in entry for entry in catalog.entries.values())
     assert catalog.entries["buy_water"]["bt"] == "common.go_and_act"
     for agent in ("freight_broker", "town_steward", "workshop_master", PLAYER):

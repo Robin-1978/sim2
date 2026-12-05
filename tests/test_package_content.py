@@ -824,7 +824,9 @@ def test_domain_workbench_round_trips_source_assets_and_semantics(tmp_path):
     opened = service.open_package(world_path("gate_town"), trusted=True)
     assert opened["status"] == "passed", opened["errors"]
     manifest = yaml.safe_load(opened["package_files"]["manifest.yaml"])
-    artwork = opened["template"]["world"]["artwork"]
+    scene_artwork = opened["template"]["world"]["artwork"]
+    assert not set(scene_artwork).intersection(opened["package_assets"])
+    artwork = {**scene_artwork, **opened["package_assets"]}
     assert set(artwork) == set(manifest["files"])
     edited = {"package_files": opened["package_files"], "artwork": artwork}
     plan = service.plan(edited, source_path=opened["source_path"])

@@ -2,6 +2,8 @@ name: 借岸七夜
 premise: 十八点前，把一座浮桥排给两岸之一。小舟愿不愿来，要等池鹭开口。
 genre: 港口社会模拟
 locale: zh-CN
+ui_text:
+  travel_choice: "前往 {name}"
 ui:
   tagline: 同一座桥，两岸都在等。
   entry_action: 走进灯塔货台
