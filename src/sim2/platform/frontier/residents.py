@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .economy import quote, stock
-from .world import choose
+from .economy import stock
+from .freight import reserved_stock, shelf_quote
+from .decisions import choose
 
 if TYPE_CHECKING:
     from .game import Frontier
@@ -33,9 +34,10 @@ def public_topics(game: Frontier, resident: str, view: dict) -> dict:
     topics = {}
     if service in {"market", "maker"}:
         shop = data["shops"][resident]
+        inbound = reserved_stock(game)
         quotes = {}
         for item in shop["demand"]:
-            price, count = quote(shop, item, cfg["supplies"])
+            price, count = shelf_quote(game, resident, item, inbound)
             if count:
                 quotes[item] = (price, count)
         if quotes:
@@ -68,7 +70,7 @@ def public_topics(game: Frontier, resident: str, view: dict) -> dict:
                                "action": "route", "target": spot}
     if view["recent"]:
         topics["recent"] = {"text": view["recent"]["text"]}
-    if service == "town" or not topics:
+    if service == "town" or resident == town["leader"] or not topics:
         topics["town"] = {"text": f'镇里住着 {town["households"]} 户，人手够不够要看这季的安排。仓里有 {stock(town, "grain")} 份粮。',
                           "action": "town"}
     return topics

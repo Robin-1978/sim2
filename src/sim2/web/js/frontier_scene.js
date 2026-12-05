@@ -3,6 +3,7 @@ import { loadPhaser } from "./transport_scene.js";
 const W = 1000;
 const H = 670;
 const tones = { reed:0xc0b17a, mist:0x9cb7b7, salt:0xdab185, high:0xc3b5c0 };
+const roadTints = {open:0xb5a37a, active:0xe3b976, guarded:0xbcd39d, contested:0xe5a078};
 
 function polygon(g, tone, points, alpha = 1) {
   g.fillStyle(tone, alpha).fillPoints(points.map(([x, y]) => ({x, y})), true);
@@ -174,6 +175,28 @@ function drawBeast(g, fight) {
   }
 }
 
+function drawTrailhead(g, flora) {
+  g.fillStyle(0x273d32).fillRect(0,0,W,H);
+  g.fillStyle(0x758054,.65).fillEllipse(540,363,967,451);
+  g.fillStyle(0x487370).fillEllipse(32,526,620,224);
+  g.lineStyle(3,0x96ab84,.54).strokeEllipse(32,526,620,224);
+  for (const {x,y,size,tint} of flora) {
+    if (x < 278 && y > 420 && y < 590) continue;
+    g.lineStyle(1,tint,.54).lineBetween(x,y,x-4,y-size);
+  }
+  const near = [[494,646],[430,552],[335,510],[293,452],[291,415]];
+  const far = [[494,646],[535,545],[587,444],[653,379],[700,330]];
+  for (const [points, tone] of [[near,0xcaba87],[far,0xdfac75]]) {
+    const path = points.map(([x,y]) => ({x,y}));
+    g.lineStyle(13,0x25362d,.76).strokePoints(path);
+    g.lineStyle(3,tone,.79).strokePoints(path);
+    for (const [x,y] of points.slice(1)) {
+      g.fillStyle(tone,.71).fillEllipse(x-9,y+4,6,12).fillEllipse(x+4,y-4,6,12);
+    }
+  }
+  g.lineStyle(1,0xd3ba82,.48).strokeRect(12,12,W-24,H-24);
+}
+
 export async function createFrontierScene(host, read) {
   const Phaser = await loadPhaser();
   if (!host.isConnected) return null;
@@ -193,9 +216,22 @@ export async function createFrontierScene(host, read) {
         });
         landscape(ground, Phaser, flora);
         paint = () => {
-          const {towns, regions, actor} = read();
+          const {towns, regions, actor, shipments, turn, road_charters, roadworks} = read();
           const nodes = {...towns,...regions};
           landmarks.clear();
+          const site = regions[actor.region];
+          if (!actor.fight && site && Object.keys(site.trails).length) {
+            drawTrailhead(landmarks, flora);
+            return;
+          }
+          for (const road of road_charters) {
+            const [a, b] = road.towns.map(key => towns[key].point);
+            const endpoints = [a[0] * W, a[1] * H, b[0] * W, b[1] * H];
+            const maintained = roadworks?.[road.id]?.active;
+            landmarks.lineStyle(9, 0x24342a, .82).lineBetween(...endpoints);
+            landmarks.lineStyle(road.status === "open" && !maintained ? 2 : 4,
+              maintained && road.status === "open" ? 0xdfc696 : roadTints[road.status], .82).lineBetween(...endpoints);
+          }
           for (const region of Object.values(regions)) {
             const origin = nodes[region.parent] || towns[region.town];
             landmarks.lineStyle(1.4,0xe5c68d,.72)
@@ -203,6 +239,16 @@ export async function createFrontierScene(host, read) {
           }
           for (const [key,node] of Object.entries(nodes)) {
             drawSite(landmarks,node,Boolean(towns[key]),key === (actor.region || actor.town));
+          }
+          for (const cargo of shipments.filter(row => row.status === "transit")) {
+            const origin = towns[cargo.origin].point, destination = towns[cargo.destination].point;
+            const p = .12 + .76 * (1 - (cargo.due - turn) / cargo.turns);
+            const x = W * (origin[0] + (destination[0] - origin[0]) * p);
+            const y = H * (origin[1] + (destination[1] - origin[1]) * p);
+            const tint = cargo.guarded ? 0xbdcc92 : 0xf3c77c;
+            landmarks.lineStyle(2, tint, .62).lineBetween(origin[0]*W,origin[1]*H,destination[0]*W,destination[1]*H);
+            landmarks.fillStyle(0x1b2923).fillCircle(x,y,13);
+            landmarks.fillStyle(tint).fillRect(x-7,y-4,14,7).fillCircle(x-4,y+5,3).fillCircle(x+5,y+5,3);
           }
           if (actor.fight) drawBeast(landmarks,actor.fight);
         };

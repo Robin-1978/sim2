@@ -14,6 +14,48 @@ frontier:
   opening_cash: 8
   packing: {base: 24, bag_bonus: 6, perk_bonus: 4}
   opening_gear: staff
+  freight: {capacity: 6, fee: 1, turns: 3, premium: 2}
+  regional:
+    bond: 4
+    duration: 12
+    grain: 1
+    patrol_span: 3
+    standing: 2
+    challenge_delay: 2
+    hearing: 4
+    renew_window: 3
+    share: 1
+    council_every: 2
+    npc_reserve: 8
+    roadworks: {trip_interval: 3, units: 3, wage: 2, duration: 9}
+    settlements:
+      capital: 8
+      lot: 3
+      stock_limit: 8
+      dividend: 3
+      imports: {grain: 4, stone: 3, plank: 3}
+      specialties:
+        reed: [log, stone, grain]
+        mist: [log, grain, stone]
+        salt: [grain, stone, log]
+        high: [stone, log, grain]
+    roads:
+      hearth-ridge: {name: 粮岭关道, towns: [hearth, ridge]}
+      riverbank-hearth: {name: 南堤商道, towns: [riverbank, hearth]}
+      riverbank-ridge: {name: 听岩旧道, towns: [riverbank, ridge]}
+    civic_stock:
+      hearth:
+        - {shop: hearth, item: stone, target: 8, lot: 3, purpose: 翻修居所}
+      ridge:
+        - {shop: ridge, item: grain, target: 36, lot: 4, purpose: 本季口粮}
+  treaties:
+    joint_guard: {name: 合同守路, duration: 7, fee: 2, goods: {grain: 2}, return_fee: 2, return_goods: {}}
+    relief: {name: 粮援换通行, duration: 6, fee: 0, goods: {grain: 5}, return_fee: 1, return_goods: {}}
+  cuisine:
+    ward: {herb: 香苔, dish: 苔香肉汤, heal: 3, ward: 2, description: 始发前食用，下一场抵挡两点。}
+    focus: {herb: 晨露茶叶, dish: 晨露炙肉, heal: 2, echo_bonus: 1, description: 下一场首次回响增一点伤害。}
+    recovery: {herb: 山姜, dish: 姜汤炖肉, heal: 5, description: 立即回复五点生命。}
+  opening_order: {town: riverbank, buyer: cook, item: meat, quantity: 2, region: reed, purpose: 给阿禾的晚锅带两块鲜肉}
   roles: {hunter: field_hunter, scout: scout, cook: cook, smith: smith, steward: steward, hearth_leader: hearth_leader, ridge_leader: ridge_leader}
   supplies:
     ration: {name: 干粮, price: 2}
@@ -23,6 +65,7 @@ frontier:
     meat: {name: 鲜肉, price: 3, spoil: 2}
     hide: {name: 软皮, price: 2}
     dye: {name: 染纹, price: 5, rarity: 精良}
+    reed_tusk: {name: 芦脊尖牙, price: 5, rarity: 精良}
     pearl: {name: 雾露珠, price: 6, rarity: 精良}
     amber: {name: 凝光琥珀, price: 9, rarity: 稀有}
     plume: {name: 逆风冠羽, price: 12, rarity: 珍稀}
@@ -48,7 +91,7 @@ frontier:
     ridge: {name: 石岭, leader: ridge_leader, point: [0.47, 0.22], treasury: 42, households: 11, homes: 12, grain: 29, build: {log: 2, plank: 2, stone: 8}}
   market:
     cook: {town: riverbank, cash: 18, stock: {ration: 6, grain: 8}, demand: {meat: 6, grain: 6, honey: 2, plume: 1}}
-    smith: {town: riverbank, cash: 22, stock: {bell: 1, plank: 4, stone: 3}, demand: {hide: 4, powder: 4, film: 3, shell: 3, fiber: 3, log: 4, pearl: 2, amber: 2, mirror: 2, essence: 2}}
+    smith: {town: riverbank, cash: 22, stock: {bell: 1, plank: 4, stone: 3}, demand: {hide: 4, powder: 4, film: 3, shell: 3, fiber: 3, log: 4, pearl: 2, amber: 2, mirror: 2, essence: 2, reed_tusk: 2}}
     hearth: {town: hearth, cash: 30, stock: {grain: 15, ration: 10, salt: 4}, demand: {stone: 6, honey: 4, meat: 4}}
     ridge: {town: ridge, cash: 37, stock: {stone: 12, log: 8}, demand: {grain: 8, plank: 6, mirror: 3, crown: 2, dye: 2}}
   gear:
@@ -94,6 +137,15 @@ frontier:
       drops: {meat: 2, hide: 1}
       bonus_loot: [{item: dye, percent: 20}]
       forage: log
+      trails:
+        heavy:
+          trail_name: 倒伏芦苇
+          description: 宽蹄印碾倒了整片芦苇。猎物会先冲撞，侧闪后有一拍空当。
+          beast: 芦脊老兽
+          hp_delta: 3
+          xp_delta: 6
+          pattern: [rush, exposed, curl]
+          drops: {meat: 3, hide: 2, reed_tusk: 1}
     mist:
       name: 雾井
       names: [镜苇泽, 白雾屿, 露镜潭, 空响谷]
@@ -144,7 +196,7 @@ frontier:
     tracker: {name: 捕影, description: 可直接命中换位中的猎物。}
     steady: {name: 稳息, description: 调息可以多回复一点专注。}
   projects:
-    outpost: {name: 发起独立聚落, inputs: {plank: 4, stone: 2}, cost: 6, description: 前哨有了野仓后，出资接纳两户，形成可往返的独立新镇。}
+    outpost: {name: 发起独立聚落, inputs: {plank: 4, stone: 2}, cost: 14, min_households: 8, min_grain: 24, description: 前哨有了野仓后迁入两户，出资开市并接通母镇商路。}
     canal: {name: 修渠, inputs: {log: 6}, cost: 4, description: 每次收获提高，驻地可接纳更多人。}
     homes: {name: 扩建居所, inputs: {plank: 4, stone: 2}, cost: 4, description: 为两户新住民腾出位置。}
     warehouse: {name: 建前哨野仓, inputs: {plank: 6, stone: 2, ration: 2}, cost: 4, description: 建在选定猎场，后续往返少耗一份口粮。}

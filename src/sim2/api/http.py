@@ -377,9 +377,18 @@ class ControlHTTPServer(ThreadingHTTPServer):
 
     def frontier_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:
         with self._control_lock:
-            providers = self._runtime_or_error()._providers_for(body["mode"])
-            if body["mode"] != "offline" and not providers:
-                raise ValueError("没有配置可用的远程 Agent。")
+            runtime = self._runtime_or_error()
+            mode = body.get("mode", "auto")
+            if mode == "auto":
+                try:
+                    providers = runtime._providers_for("remote")
+                except (FileNotFoundError, KeyError, ValueError):
+                    providers = runtime._providers_for(None)
+            else:
+                providers = runtime._providers_for(mode)
+            if mode != "offline" and not providers:
+                from ..platform.frontier.economy import FrontierConflict
+                raise FrontierConflict("没有可用的 NPC Agent 配置。可在界面明确切到离线演练。")
             return self.service_call("frontier_command", player_id, body, providers)
 
     def transport_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:

@@ -329,6 +329,7 @@ class TransportRequestV1(WireModel):
 
 
 class FrontierRequestV1(TransportRequestV1):
+    mode: Literal["auto", "offline", "remote"] = "auto"
     quantity: int = Field(default=1, ge=1, le=99)
 
 

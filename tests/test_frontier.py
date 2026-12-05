@@ -133,6 +133,7 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
                 page.get_by_role("button", name="继续 河湾猎人").click()
                 page.locator(".frontier-canvas canvas").wait_for()
                 zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
                 zone.get_by_text("行囊 1/24", exact=True).wait_for()
                 people = zone.get_by_role("complementary", name="镇上的人")
                 assert people.get_by_role("button").count() == 5
@@ -163,6 +164,7 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
                 trade.get_by_role("button", name="出售").click()
                 zone.get_by_text("金币 14", exact=True).wait_for()
                 page.reload()
+                zone.get_by_role("button", name="Agent 自动").click()
                 zone.get_by_text("金币 14", exact=True).wait_for()
                 zone.get_by_role("button", name="世界动向", exact=True).click()
                 zone.get_by_text("下次 Director 研判 · 第 6 班", exact=True).wait_for()
@@ -172,6 +174,12 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
                 zone.get_by_text("God 已开放", exact=False).wait_for()
                 zone.get_by_role("button", name="在地图查看新猎场").click()
                 zone.get_by_text("背灯蜗 · 等级", exact=False).wait_for()
+                zone.get_by_role("button", name="芦荡", exact=True).click()
+                zone.get_by_role("button", name="循迹出发", exact=False).click()
+                zone.get_by_role("button", name="倒伏芦苇", exact=True).click()
+                zone.get_by_role("heading", name="芦脊老兽", exact=False).wait_for()
+                zone.get_by_role("button", name="侧闪冲撞", exact=False).click()
+                zone.get_by_text("你侧闪避开了冲撞。猎物下一拍露出空当。", exact=True).first.wait_for()
                 assert not errors
     finally:
         server.close()
@@ -357,3 +365,860 @@ def test_third_region_defeat_rescues_hunter_with_unequipped_weapon(village, move
     recovered = cmd(village, "recover")
     assert recovered["actor"]["stock"]["film"] == 1
     assert recovered["ground"] is None
+
+
+def test_first_hunt_offers_distinct_trails_and_pays_for_the_actual_catch(village):
+    view = village.frontier_view("hero")
+    assert view["opening_order"]["count"] * view["opening_order"]["price"] == 6
+    cmd(village, "travel", "reed")
+    with pytest.raises(FrontierConflict, match="没有这条足迹"):
+        cmd(village, "hunt", "missing")
+    view = cmd(village, "hunt", "heavy")
+    assert view["actor"]["fight"]["hp"] == 7
+    assert view["actor"]["fight"]["stance"] == "rush"
+    view = cmd(village, "move", "sidestep")
+    assert view["actor"]["health"] == 6
+    assert view["actor"]["fight"]["focus"] == 2
+    assert view["actor"]["fight"]["stance"] == "exposed"
+    for action in ("echo", "probe", "rest", "echo", "probe", "probe"):
+        view = cmd(village, "move", action)
+    assert view["actor"]["fight"] is None
+    assert view["actor"]["health"] == 5
+    assert view["actor"]["stock"]["meat"] == 3
+    assert view["actor"]["stock"]["reed_tusk"] == 1
+    assert view["actor"]["xp"] == 14
+    with pytest.raises(FrontierConflict, match="足迹"):
+        cmd(village, "hunt")
+    cmd(village, "return")
+    view = cmd(village, "sell", "cook/meat", 2)
+    assert view["actor"]["cash"] == 14
+    assert view["opening_order"] is None
+    assert cmd(village, "sell", "smith/reed_tusk")["actor"]["cash"] == 19
+
+
+def test_resident_commission_reserves_pays_and_refunds(village):
+    from sim2.platform.frontier.game import Frontier
+
+    town_cash = Frontier(village.platform).data["towns"]["riverbank"]["cash"]
+    view = cmd(village, "commission_ask", "exploration")
+    brief = view["commissions"][-1]
+    assert brief["kind"] == "survey" and brief["reward"] == 2
+    assert view["towns"]["riverbank"]["cash"] == town_cash - 2
+    cmd(village, "commission_accept", brief["id"])
+    with pytest.raises(FrontierConflict, match="实际回执"):
+        cmd(village, "commission_claim", brief["id"])
+    cmd(village, "travel", brief["target"])
+    cmd(village, "field_survey")
+    cmd(village, "return")
+    result = cmd(village, "commission_claim", brief["id"])
+    assert result["actor"]["cash"] == 10
+    assert result["actor"]["reputation"] == {"riverbank": 1}
+    assert result["commissions"][-1]["status"] == "completed"
+    with pytest.raises(FrontierConflict):
+        cmd(village, "commission_claim", brief["id"])
+    treasury_before_second = result["towns"]["riverbank"]["cash"]
+    result = cmd(village, "commission_ask", "exploration")
+    second = result["commissions"][-1]
+    cmd(village, "commission_accept", second["id"])
+    result = cmd(village, "commission_release", second["id"])
+    assert result["commissions"][-1]["status"] == "released"
+    assert result["actor"]["cash"] == 10
+    assert result["towns"]["riverbank"]["cash"] == treasury_before_second
+
+
+def prepare_actor_stock(village, goods: dict, *, cash: int | None = None):
+    store = village.platform.store
+    with store.transaction():
+        state = store.repositories.metadata.get(Frontier.key)
+        actor = state["actors"]["hero"]
+        actor["stock"].update(goods)
+        if cash is not None:
+            actor["cash"] = cash
+        store.repositories.metadata.set(Frontier.key, state)
+
+
+def test_craftsman_contract_requires_a_real_craft_and_transfer(village):
+    view = cmd(village, "commission_ask", "craft")
+    brief = view["commissions"][-1]
+    recipe = view["recipes"][brief["target"]]
+    prepare_actor_stock(village, recipe["inputs"], cash=20)
+    cmd(village, "commission_accept", brief["id"])
+    with pytest.raises(FrontierConflict, match="实际回执"):
+        cmd(village, "commission_claim", brief["id"])
+    result = cmd(village, "craft", brief["target"])
+    assert result["actor"]["stock"][brief["target"]] == recipe["yield"]
+    result = cmd(village, "commission_claim", brief["id"])
+    assert result["actor"]["stock"][brief["target"]] == recipe["yield"] - 1
+    assert result["actor"]["cash"] == 20 - recipe["wage"] + brief["reward"]
+    assert result["commissions"][-1]["status"] == "completed"
+
+
+def test_agent_town_contract_converts_actual_supplies_to_a_building(village):
+    view = cmd(village, "commission_ask", "civic")
+    brief = view["commissions"][-1]
+    prepare_actor_stock(village, brief["extra"])
+    cmd(village, "commission_accept", brief["id"])
+    result = cmd(village, "commission_claim", brief["id"])
+    assert result["towns"]["riverbank"]["canal"]
+    assert result["actor"]["stock"]["log"] == 0
+    assert result["actor"]["cash"] == 8 + brief["reward"]
+    assert result["commissions"][-1]["status"] == "completed"
+
+
+def test_caravan_escrow_and_delivery_move_goods_and_money(village):
+    opening = cmd(village, "town", "hearth")
+    route = next(row for row in opening["routes"] if row["id"] == "hearth/ridge/grain")
+    departure = cmd(village, "freight_dispatch", route["id"], 3)
+    shipment = departure["shipments"][-1]
+    assert shipment["status"] == "transit" and shipment["stock"] == {"grain": 3}
+    assert shipment["cash"] == route["bid"] * 3
+    assert departure["shops"]["ridge"]["cash"] == opening["shops"]["ridge"]["cash"] - shipment["cash"]
+    assert departure["actor"]["cash"] == 8 - 3 * route["cost"] - route["fee"]
+    with pytest.raises(FrontierConflict, match="路上"):
+        cmd(village, "freight_dispatch", route["id"], 1)
+    result = cmd(village, "watch", quantity=route["turns"])
+    assert result["shipments"][-1]["status"] == "delivered"
+    assert result["shops"]["ridge"]["offers"]["grain"][0] == 3
+    assert result["actor"]["cash"] == 8 + 3 * (route["bid"] - route["cost"]) - route["fee"]
+    assert result["shipments"][-1]["cash"] == 0
+
+
+def test_guard_treaty_changes_routes_and_tracks_its_use(village):
+    cmd(village, "town", "hearth")
+    prepare_actor_stock(village, {"grain": 5})
+    signed = cmd(village, "treaty_offer", "joint_guard/ridge")
+    assert signed["agreements"][-1]["status"] == "active"
+    assert signed["actor"]["cash"] == 6 and signed["actor"]["stock"]["grain"] == 3
+    quote = next(row for row in signed["routes"] if row["id"] == "hearth/ridge/grain")
+    assert quote["guarded"] and quote["turns"] == 2
+    cmd(village, "freight_dispatch", quote["id"], 2)
+    result = cmd(village, "watch", quantity=quote["turns"])
+    assert result["agreements"][-1]["shipments"] == 1
+    result = cmd(village, "watch", quantity=5)
+    assert result["agreements"][-1]["status"] == "fulfilled"
+
+
+def test_new_ground_yields_a_real_cooking_ingredient_and_meal(village):
+    cmd(village, "watch", quantity=6)
+    view = cmd(village, "travel", "wild-1")
+    ingredient = view["regions"]["wild-1"]["aroma"]
+    view = cmd(village, "gather_aroma")
+    assert view["actor"]["stock"][ingredient] == 1
+    with pytest.raises(FrontierConflict, match="没长出来"):
+        cmd(village, "gather_aroma")
+    cmd(village, "return")
+    prepare_actor_stock(village, {"meat": 1})
+    result = cmd(village, "craft", "dish-1")
+    assert result["actor"]["stock"]["dish-1"] == 2
+    assert result["actor"]["stock"][ingredient] == 0
+    food = result["supplies"]["dish-1"]
+    consumed = cmd(village, "eat", "dish-1")["actor"]
+    assert consumed["stock"]["dish-1"] == 1
+    assert consumed["meal"] == {key: food[key] for key in ("ward", "echo_bonus") if key in food}
+
+
+def test_frontier_http_uses_agents_without_a_manual_opt_in(tmp_path):
+    import json
+    from urllib.request import Request, urlopen
+
+    calls = []
+    class Provider:
+        def complete_json(self, *, system, context):
+            turn = json.loads(context)
+            assert "recent_public_actions" in turn
+            facts = turn["facts"]
+            key = next(iter(facts["opportunities"]))
+            return {"opportunity": key, "reward": facts["opportunities"][key]["high"],
+                    "lead_time": 7, "title": "盐风足迹", "reason": "我要确认镇外的路况。"}
+
+    def providers(mode):
+        calls.append(mode)
+        return {"agent_decision": Provider()}
+
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path, runtime_provider_factory=providers)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "旅人")["status"] == "accepted"
+        token = server.issue_session("player", player_id="hero")
+        request = Request(f"http://127.0.0.1:{server.server_port}/api/v1/player/hero/frontier",
+                          data=json.dumps({"action": "commission_ask", "target": "exploration", "revision": 0}).encode(),
+                          headers={"Content-Type": "application/json", "X-Sim2-Session": token}, method="POST")
+        with urlopen(request, timeout=5) as response:
+            result = json.load(response)
+        assert calls == ["remote"]
+        assert result["commissions"][0]["source"] == "agent"
+        assert result["commissions"][0]["title"] == "盐风足迹"
+        assert result["commissions"][0]["reward"] == 4
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_agent_hunter_can_choose_and_fulfill_real_commission(village):
+    import json
+    from sim2.platform.frontier.world import run_hunter
+
+    view = cmd(village, "commission_ask", "exploration")
+    brief_id = view["commissions"][-1]["id"]
+    class Planner:
+        def complete_json(self, *, system, context):
+            facts = json.loads(context)["facts"]
+            choice = f"commission/{brief_id}"
+            assert choice in facts["options"] and facts["commissions"][choice]["reward"] == 2
+            return {"choice": choice}
+
+    game = Frontier(village.platform, providers={"agent_decision": Planner()})
+    run_hunter(game)
+    brief = game.data["commissions"][-1]
+    assert brief["assignee"] == "field_hunter"
+    assert brief["status"] == "completed"
+    assert game.data["actors"]["field_hunter"]["reputation"] == {"riverbank": 1}
+    assert [row["kind"] for row in game.events] == ["commission_accept", "npc_survey", "commission_complete"]
+    assert game.events[-1]["amount"] == 2
+
+
+def test_spoiled_freight_refunds_buyer_without_minting_coins(village):
+    from sim2.platform.frontier.economy import give
+
+    opening = cmd(village, "talk", "cook")
+    store = village.platform.store
+    with store.transaction():
+        state = store.repositories.metadata.get(Frontier.key)
+        give(state["shops"]["cook"], {"meat": 2},
+             Frontier(village.platform).cfg["supplies"], state["turn"])
+        store.repositories.metadata.set(Frontier.key, state)
+    before = opening["shops"]["hearth"]["cash"]
+    departed = cmd(village, "freight_dispatch", "cook/hearth/meat", 2)
+    assert departed["actor"]["cash"] == 0
+    assert departed["shops"]["hearth"]["cash"] == before - 10
+    result = cmd(village, "watch", quantity=3)
+    assert result["actor"]["cash"] == 0
+    assert result["shops"]["hearth"]["cash"] == before
+    assert result["shipments"][-1]["status"] == "spoiled"
+    assert result["shipments"][-1]["net"] == -8
+
+
+def road(view, key="hearth-ridge"):
+    return next(row for row in view["road_charters"] if row["id"] == key)
+
+
+def frontier_cash(data):
+    accounts = [account for key in ("actors", "shops", "towns") for account in data[key].values()]
+    for trip in data.get("shipments", []):
+        accounts.extend([trip, trip.get("guard_escrow", {"cash": 0})])
+    for term in data.get("charters", []):
+        accounts.append(term["holder"])
+        if term["challenger"]:
+            accounts.append(term["challenger"])
+    for order in data.get("roadwork_orders", {}).values():
+        accounts.extend([order, order["wages"]])
+    accounts.extend({"cash": row["reward"] + row["reserve"]} for row in data.get("commissions", [])
+                    if row["status"] in {"open", "accepted"})
+    return sum(account["cash"] for account in accounts)
+
+
+def test_road_stewardship_pays_for_delivered_cargo_and_renews_in_place(village):
+    from sim2.platform.frontier import freight
+
+    view = cmd(village, "town", "hearth")
+    with pytest.raises(FrontierConflict, match="完成一趟货运"):
+        cmd(village, "charter_claim", "hearth-ridge")
+    start_cash = frontier_cash(Frontier(village.platform, "hero").data)
+    cmd(village, "freight_dispatch", "hearth/ridge/grain", 2)
+    qualified = cmd(village, "watch", quantity=3)
+    assert road(qualified)["road_traffic"] == 1
+    claimed = cmd(village, "charter_claim", "hearth-ridge")
+    term = road(claimed)["term"]
+    assert term["holder"]["cash"] == 4
+    assert claimed["actor"]["cash"] == qualified["actor"]["cash"] - 4
+    cmd(village, "buy", "hearth/grain")
+    patrolled = cmd(village, "charter_patrol", "hearth-ridge")
+    assert patrolled["actor"]["stock"]["grain"] == 0
+    assert road(patrolled)["status"] == "guarded"
+    with pytest.raises(FrontierConflict, match="换防"):
+        cmd(village, "charter_patrol", "hearth-ridge")
+    own = next(row for row in patrolled["routes"] if row["id"] == "hearth/ridge/grain")
+    assert (own["turns"], own["fee"], own["guard_fee"]) == (2, 1, 0)
+    cmd(village, "freight_dispatch", own["id"], 2)
+
+    game = Frontier(village.platform, "hero")
+    freight.dispatch(game, "ridge", "town", "ridge/hearth/stone", 2)
+    trip = game.data["shipments"][-1]
+    assert trip["guard_escrow"]["cash"] == 1
+    assert trip["fee"] == 2 and trip["due"] == 6
+    still_in_transit = game.command("wait", "", game.revision)
+    assert road(still_in_transit)["player_service"]["income"] == 0
+    delivered = cmd(village, "wait")
+    assert road(delivered)["player_service"]["income"] == 1
+    assert road(delivered)["term"]["holder"]["trips"] == 1
+    assert delivered["actor"]["cash"] == still_in_transit["actor"]["cash"] + 7
+    assert [trip["guard_escrow"]["cash"] for trip in delivered["shipments"]] == [0, 0, 0]
+    assert road(delivered)["road_traffic"] == 3
+    with pytest.raises(FrontierConflict, match="第 13 班"):
+        cmd(village, "charter_renew", "hearth-ridge")
+    cmd(village, "watch", quantity=6)
+    cmd(village, "wait")
+    cmd(village, "charter_renew", "hearth-ridge")
+    renewed = cmd(village, "watch", quantity=3)
+    assert road(renewed)["latest"]["status"] == "fulfilled"
+    assert road(renewed)["term"]["id"] != term["id"]
+    assert road(renewed)["term"]["holder"]["cash"] == 4
+    assert road(renewed)["term"]["holder"]["trips"] == 0
+    assert road(renewed)["player_service"] == {"fulfilled": 1, "income": 1}
+    assert frontier_cash(Frontier(village.platform, "hero").data) == start_cash
+
+
+def test_rival_agent_challenges_patrols_and_wins_with_an_actual_delivery(village):
+    import json
+
+    from sim2.platform.frontier import charters, freight
+
+    class Rival:
+        def complete_json(self, *, system, context):
+            decision = json.loads(context)
+            facts = decision["facts"]
+            options = facts.get("options", [])
+            if decision["task"] == "manage_road_charter" and decision["actor"] == "岑岳":
+                for action in ("challenge/hearth-ridge", "patrol/hearth-ridge"):
+                    if action in options:
+                        return {"choice": action, "text": "我要用石料车证明石岭能稳住关道。"}
+            if decision["task"] == "dispatch_freight" and "ridge/hearth/stone" in options:
+                assert "hearth-ridge" in facts["charter_delivery_deadlines"]
+                return {"choice": "ridge/hearth/stone"}
+            return {"choice": next((option for option in ("wait", "rest", "observe") if option in options), options[0])}
+
+    cmd(village, "town", "hearth")
+    cmd(village, "freight_dispatch", "hearth/ridge/grain", 2)
+    first = Frontier(village.platform, "hero")
+    freight.dispatch(first, "ridge", "town", "ridge/hearth/stone", 2)
+    first.command("watch", "", first.revision, 3)
+    funded = cmd(village, "charter_claim", "hearth-ridge")
+    assert funded["turn"] == 4
+    with pytest.raises(FrontierConflict, match="第 6 班"):
+        charters.enact(Frontier(village.platform, "hero"), "challenge", "hearth-ridge", "town:ridge", "ridge")
+    start_cash = frontier_cash(Frontier(village.platform, "hero").data)
+    game = Frontier(village.platform, "hero", {"agent_decision": Rival()})
+    contested = game.command("watch", "", game.revision, 2)
+    assert road(contested)["status"] == "contested"
+    assert road(contested)["challenger_name"] == "石岭镇库"
+    assert road(contested)["term"]["evidence"]["due"] == 10
+    assert next(row for row in contested["shipments"] if row["status"] == "transit")["charter"] == road(funded)["term"]["id"]
+    game = Frontier(village.platform, "hero", {"agent_decision": Rival()})
+    resolved = game.command("watch", "", game.revision, 4)
+    assert road(resolved)["holder_name"] == "石岭镇库"
+    assert road(resolved)["latest"]["verdict"]["scores"] == {"holder": 0, "challenger": 3}
+    assert road(resolved)["latest"]["holder"]["cash"] == 0
+    assert road(resolved)["term"]["holder"]["cash"] == 4
+    assert resolved["actor"]["cash"] == funded["actor"]["cash"] + 4
+    verdict = next(row for row in resolved["history"] if row["kind"] == "charter_verdict")
+    story = next(row for row in resolved["history"] if row["kind"] == "road_chronicle")
+    assert verdict["road"] == "hearth-ridge" and verdict["id"] in story["source_event_ids"]
+    assert frontier_cash(game.data) == start_cash
+
+
+def test_road_charter_forfeits_bond_when_no_service_is_delivered(village):
+    from sim2.platform.frontier import charters
+
+    cmd(village, "town", "hearth")
+    cmd(village, "freight_dispatch", "hearth/ridge/grain", 2)
+    cmd(village, "watch", quantity=3)
+    view = cmd(village, "charter_claim", "hearth-ridge")
+    game = Frontier(village.platform, "hero")
+    game.data["turn"] = road(view)["term"]["until"]
+    before = {town: game.data["towns"][town]["cash"] for town in ("hearth", "ridge")}
+    start_cash = frontier_cash(game.data)
+    charters.advance(game)
+    closed = road(game.view())
+    assert closed["status"] == "open" and closed["latest"]["status"] == "defaulted"
+    assert closed["latest"]["holder"]["cash"] == 0
+    assert {town: game.data["towns"][town]["cash"] for town in before} == {town: cash + 2 for town, cash in before.items()}
+    assert frontier_cash(game.data) == start_cash
+
+
+def test_web_road_claim_starts_with_a_delivered_shipment(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "巡路人")["status"] == "accepted"
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 巡路人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                marker = zone.locator(".frontier-road-marker").filter(has_text="粮岭关道")
+                marker.click()
+                card = zone.locator(".frontier-road-card")
+                card.get_by_role("button", name="前往禾浦 · 1 班").click()
+                claim = card.get_by_role("button", name="申请商路旗印", exact=False)
+                claim.wait_for()
+                assert claim.is_disabled()
+                freight = card.locator(".frontier-row").filter(has_text="粮袋 → 石岭")
+                freight.get_by_role("spinbutton").fill("2")
+                freight.get_by_text("先付 4 金 · 足额签收后净得 2 金", exact=True).wait_for()
+                freight.get_by_role("button", name="安排货车").click()
+                card.get_by_text("你的货车在途", exact=False).wait_for()
+                for _ in range(3):
+                    card.get_by_role("button", name="推进一班").click()
+                card.get_by_text("禾浦 ↔ 石岭 · 累计交割 1 趟", exact=True).wait_for()
+                claim.click()
+                card.get_by_text("巡路人持旗", exact=False).wait_for()
+                card.get_by_role("button", name="袋驻守粮", exact=False).click()
+                card.get_by_role("button", name="派驻 3 班 · 用 1 粮").click()
+                card.get_by_text("有驻守", exact=True).wait_for()
+                assert marker.get_attribute("data-status") == "guarded"
+                assert "2 班" in freight.inner_text()
+                assert not errors
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_hearing_excludes_old_wagons_and_uses_neutral_agent_only_on_a_tie(village):
+    import json
+
+    from sim2.platform.frontier import charters, freight
+
+    votes = []
+
+    class Council:
+        def complete_json(self, *, system, context):
+            decision = json.loads(context)
+            facts = decision["facts"]
+            if decision["task"] == "arbitrate_road_charter":
+                votes.append((decision["actor"], facts["scores"], facts["evidence"]))
+                return {"choice": "challenger", "text": "石岭接续驻守，已有车队可继续承运。"}
+            options = facts.get("options", [])
+            return {"choice": next((value for value in ("wait", "rest", "observe") if value in options), options[0])} if options else {}
+
+    cmd(village, "town", "hearth")
+    cmd(village, "buy", "hearth/grain")
+    cmd(village, "freight_dispatch", "hearth/ridge/grain", 2)
+    first = Frontier(village.platform, "hero")
+    freight.dispatch(first, "ridge", "town", "ridge/hearth/stone", 1)
+    first.command("watch", "", first.revision, 3)
+    claimed = cmd(village, "charter_claim", "hearth-ridge")
+    cmd(village, "freight_dispatch", "hearth/ridge/grain", 1)
+    old = Frontier(village.platform, "hero")
+    freight.dispatch(old, "ridge", "town", "ridge/hearth/stone", 1)
+    old.command("watch", "", old.revision, 2)
+    appeal = Frontier(village.platform, "hero")
+    charters.enact(appeal, "challenge", "hearth-ridge", "town:ridge", "ridge")
+    charters.enact(appeal, "patrol", "hearth-ridge", "town:ridge", "ridge")
+    settled = appeal.command("charter_patrol", "hearth-ridge", appeal.revision)
+    assert settled["turn"] == 6
+    view = cmd(village, "wait")
+    state = road(view)["term"]
+    assert state["holder"]["trips"] == state["challenger"]["trips"] == 1
+    assert state["evidence"]["holder"]["trips"] == state["evidence"]["challenger"]["trips"] == 0
+    cmd(village, "freight_dispatch", "hearth/ridge/grain", 2)
+    hearing = Frontier(village.platform, "hero", {"agent_decision": Council()})
+    freight.dispatch(hearing, "ridge", "town", "ridge/hearth/stone", 2)
+    result = hearing.command("watch", "", hearing.revision, 3)
+    assert votes == [("徐垣", {"holder": 3, "challenger": 3},
+                      {"holder": {"patrols": 1, "trips": 1}, "challenger": {"patrols": 1, "trips": 1}})]
+    assert road(result)["latest"]["id"] == road(claimed)["term"]["id"]
+    assert road(result)["holder_name"] == "石岭镇库"
+    assert road(result)["latest"]["verdict"]["reason"] == "石岭接续驻守，已有车队可继续承运。"
+
+
+def test_seasonal_town_orders_move_real_stock_and_reopen_road_quotes(village):
+    from sim2.platform.frontier import freight
+
+    cmd(village, "town", "ridge")
+    start = Frontier(village.platform, "hero")
+    cash = frontier_cash(start.data)
+    freight.dispatch(start, "ridge", "town", "ridge/hearth/stone", 4)
+    initial = start.command("watch", "", start.revision, 6)
+    assert initial["turn"] == 7 and initial["shops"]["hearth"]["offers"]["stone"][0] == 4
+    assert not any(row["id"] == "ridge/hearth/stone" for row in initial["routes"])
+    purchased = cmd(village, "watch", quantity=2)
+    order = next(row for row in purchased["history"] if row["kind"] == "public_order" and row.get("town") == "hearth")
+    assert order["paid"] == 6 and order["goods"] == {"stone": 3}
+    assert purchased["towns"]["hearth"]["stock"]["stone"] == 5
+    assert purchased["shops"]["hearth"]["offers"]["stone"][0] == 1
+    assert any(row["id"] == "ridge/hearth/stone" for row in purchased["routes"])
+    assert frontier_cash(Frontier(village.platform, "hero").data) == cash
+
+
+def test_guard_fee_returns_to_carrier_for_a_spoiled_shipment(village):
+    from sim2.platform.frontier import freight
+    from sim2.platform.frontier.economy import give
+
+    game = Frontier(village.platform, "hero")
+    game.actor["reputation"] = {"riverbank": 2}
+    give(game.actor, {"grain": 1}, game.cfg["supplies"], 0)
+    give(game.data["shops"]["cook"], {"meat": 2}, game.cfg["supplies"], 0)
+    game.command("charter_claim", "riverbank-hearth", game.revision)
+    cmd(village, "charter_patrol", "riverbank-hearth")
+    onward = Frontier(village.platform, "hero")
+    cash = frontier_cash(onward.data)
+    town_payment = onward.data["towns"]["riverbank"]["cash"]
+    freight.dispatch(onward, "riverbank", "town", "cook/hearth/meat", 2)
+    assert onward.data["shipments"][-1]["guard_escrow"]["cash"] == 1
+    assert onward.data["towns"]["riverbank"]["cash"] == town_payment - 8
+    onward.data["turn"] = onward.data["shipments"][-1]["due"]
+    freight.advance(onward)
+    view = onward.view()
+    assert view["shipments"][-1]["status"] == "spoiled"
+    assert view["shipments"][-1]["fee_refund"] == 1
+    assert view["shipments"][-1]["net"] == -7
+    assert view["towns"]["riverbank"]["cash"] == town_payment - 7
+    assert road(view, "riverbank-hearth")["player_service"]["income"] == 0
+    assert frontier_cash(onward.data) == cash
+
+
+def test_frontier_settlement_buys_exports_and_attracts_households(village):
+    cmd(village, "wait")
+    prepare_actor_stock(village, {"plank": 14, "stone": 6, "ration": 2}, cash=36)
+    cash = frontier_cash(Frontier(village.platform, "hero").data)
+    cmd(village, "project", "warehouse/reed")
+    opened = cmd(village, "project", "outpost/reed")
+    district = opened["settlements"]["camp-reed"]
+    market = district["market"]
+    assert district["buyer_budget"] == 8
+    assert opened["towns"]["camp-reed"]["cash"] == 6
+    assert district["leader"] != opened["residents"]["scout"]["name"]
+    assert opened["residents"][market]["town"] == "camp-reed"
+    assert district["imports"] == district["exports"] == 0
+    assert road(opened, district["road"])["towns"] == ["riverbank", "camp-reed"]
+    assert not any(row["destination"] == "camp-reed" and row["origin"] != "riverbank" for row in opened["routes"])
+
+    sent = cmd(village, "freight_dispatch", f"cook/{market}/grain", 2)
+    assert sent["settlements"]["camp-reed"]["imports"] == 0
+    issued = cmd(village, "watch", quantity=6)
+    assert issued["turn"] == 9
+    assert issued["settlements"]["camp-reed"]["imports"] == 1
+    assert issued["settlements"]["camp-reed"]["produced"] == 3
+    assert issued["shops"][market]["offers"]["log"][0] == 3
+    cmd(village, "town", "camp-reed")
+    cmd(village, "talk", market)
+    cmd(village, "freight_dispatch", f"{market}/smith/log", 2)
+    cmd(village, "project", "homes")
+    linked = cmd(village, "watch", quantity=3)
+    linked_district = linked["settlements"]["camp-reed"]
+    assert linked_district["exports"] == 1 and linked_district["linked"] == 13
+    assert linked["shops"]["smith"]["offers"]["log"][0] >= 2
+    story = next(event for event in linked["history"] if event["kind"] == "settlement_chronicle")
+    sources = [event for event in linked["history"] if event["id"] in story["source_event_ids"]]
+    assert {event["kind"] for event in sources} >= {"settlement_linked", "freight_arrived", "settlement_market"}
+
+    grown = cmd(village, "watch", quantity=4)
+    assert grown["turn"] == 18
+    assert grown["towns"]["camp-reed"]["households"] == 3
+    assert grown["towns"]["riverbank"]["households"] == 9
+    assert grown["settlements"]["camp-reed"]["leader"] == district["leader"]
+    assert frontier_cash(Frontier(village.platform, "hero").data) == cash
+
+
+def test_legacy_settlement_gets_a_real_market_once(village):
+    from sim2.platform.frontier.world import build, found
+
+    old = Frontier(village.platform, "hero")
+    assert old.actor["cash"] == 8
+    old.cfg["regional"].pop("settlements")
+    old.cfg["projects"]["outpost"]["cost"] = 6
+    town = old.data["towns"]["riverbank"]
+    town["stock"].update(plank=10, stone=4, ration=2)
+    build(old, town, town, "warehouse", "reed", "scout")
+    found(old, town, town, "reed", "scout")
+    assert old.data["towns"]["camp-reed"]["cash"] == 6
+    with old.store.transaction():
+        old.store.repositories.metadata.set(Frontier.key, old.data)
+    cash = frontier_cash(old.data)
+    linked = cmd(village, "wait")
+    view = linked["settlements"]["camp-reed"]
+    assert view["buyer_budget"] == 3
+    assert linked["towns"]["camp-reed"]["households"] == 2
+    assert linked["towns"]["camp-reed"]["cash"] == 3
+    assert road(linked, view["road"])["towns"] == ["riverbank", "camp-reed"]
+    second = cmd(village, "wait")
+    assert second["settlements"]["camp-reed"] == view
+    assert frontier_cash(Frontier(village.platform, "hero").data) == cash
+
+
+def test_director_delegates_and_god_repairs_the_charter_market_proposal(village):
+    import json
+
+    from sim2.platform.frontier.world import build, improve_frontier
+
+    calls = []
+
+    class Authors:
+        def complete_json(self, *, system, context):
+            decision = json.loads(context)
+            facts = decision["facts"]
+            task = decision["task"]
+            calls.append(task)
+            if task == "settlement_agenda":
+                assert facts["opportunities"]["outpost/reed"]["available_cash"] >= 14
+                return {"choice": "outpost/reed"}
+            if task == "settlement_investment":
+                assert facts["town"] == "河湾"
+                return {"choice": "approve"}
+            if task == "settlement_market":
+                return {"item": "unsupported", "name": "阮桃"}
+            assert task == "settlement_market_repair"
+            assert list(facts["specialties"]) == ["log"]
+            return {"item": "log", "resident": "阮桃", "road": "白苇驿道"}
+
+    provider = Authors()
+    game = Frontier(village.platform, "hero", {role: provider for role in ("director", "god", "agent_decision")})
+    town = game.data["towns"]["riverbank"]
+    town["stock"].update(plank=10, stone=4, ration=2)
+    build(game, town, town, "warehouse", "reed", "scout")
+    improve_frontier(game)
+    view = game.view()
+    assert calls == ["settlement_agenda", "settlement_investment", "settlement_market", "settlement_market_repair"]
+    assert [row[-2] for row in game.audit] == ["ok", "ok", "invalid", "ok"]
+    assert view["settlements"]["camp-reed"]["leader"] == "阮桃"
+    assert road(view, "road-camp-reed")["name"] == "白苇驿道"
+    assert any(event["kind"] == "settlement_agenda" and event["role"] == "director" for event in game.events)
+
+
+def test_road_steward_can_renew_from_client_escorts_without_selling(village):
+    from sim2.platform.frontier import freight
+
+    cmd(village, "town", "hearth")
+    prepare_actor_stock(village, {"grain": 1})
+    first = Frontier(village.platform, "hero")
+    first.actor["reputation"] = {"hearth": 2}
+    view = first.command("charter_claim", "hearth-ridge", first.revision)
+    cmd(village, "charter_patrol", "hearth-ridge")
+    game = Frontier(village.platform, "hero")
+    cash = frontier_cash(game.data)
+    freight.dispatch(game, "hearth", "town", "hearth/ridge/grain", 2)
+    freight.dispatch(game, "ridge", "town", "ridge/hearth/stone", 2)
+    delivered = game.command("watch", "", game.revision, 2)
+    assert road(delivered)["term"]["holder"]["trips"] == 0
+    assert road(delivered)["term"]["holder"]["escorted"] == 2
+    assert road(delivered)["player_service"]["income"] == 2
+    cmd(village, "watch", quantity=6)
+    cmd(village, "wait")
+    renewed = cmd(village, "charter_renew", "hearth-ridge")
+    assert road(renewed)["term"]["id"] == road(view)["term"]["id"]
+    assert road(renewed)["term"]["renew"]
+    assert frontier_cash(Frontier(village.platform, "hero").data) == cash
+
+
+def test_web_settlement_enters_map_and_shows_its_first_real_delivery(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "营地出资人")["status"] == "accepted"
+        staged = Frontier(server.control.platform, "hero")
+        staged.actor["cash"] = 30
+        staged.actor["stock"].update(plank=10, stone=4, ration=2)
+        staged.command("project", "warehouse/reed", staged.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 营地出资人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="营地与城镇").click()
+                project = zone.locator(".frontier-card").filter(has_text="发起独立聚落")
+                project.get_by_role("button", name="芦荡", exact=True).click()
+                zone.locator(".frontier-road-marker").filter(has_text="芦荡商路").click()
+                card = zone.locator(".frontier-road-card")
+                offer = card.locator(".frontier-row").filter(has_text="粮袋 → 芦荡营")
+                offer.get_by_role("spinbutton").fill("2")
+                offer.get_by_role("button", name="安排货车").click()
+                card.get_by_text("你的货车在途", exact=False).wait_for()
+                for _ in range(3):
+                    card.get_by_role("button", name="推进一班").click()
+                card.get_by_text("河湾 ↔ 芦荡营 · 累计交割 1 趟", exact=True).wait_for()
+                card.get_by_role("button", name="前往芦荡营 · 1 班").click()
+                zone.get_by_role("button", name="芦荡营", exact=True).click()
+                district = zone.locator(".frontier-settlement")
+                district.get_by_text("进口 1 趟", exact=True).wait_for()
+                district.get_by_text("出口 0 趟", exact=True).wait_for()
+                district.get_by_role("button", name="到市集买卖").click()
+                zone.get_by_text("芦荡营执事的柜台", exact=True).wait_for()
+                assert not errors
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_new_town_keeps_food_before_spending_grain_on_a_treaty(village):
+    from sim2.platform.frontier import diplomacy
+    from sim2.platform.frontier.world import build, found, settle_towns
+
+    game = Frontier(village.platform, "hero")
+    parent = game.data["towns"]["riverbank"]
+    parent["stock"].update(plank=10, stone=4, ration=2)
+    build(game, parent, parent, "warehouse", "reed", "scout")
+    found(game, parent, parent, "reed", "scout")
+    town = game.data["towns"]["camp-reed"]
+    assert {row["other"] for row in diplomacy.options(game, "camp-reed")} == {"riverbank"}
+    with pytest.raises(FrontierConflict, match="本季口粮"):
+        diplomacy.negotiate(game, "camp-reed", town["leader"], town, "joint_guard/riverbank")
+    assert town["stock"]["grain"] == 6 and town["cash"] == 6
+    town["stock"]["grain"] = 10
+    diplomacy.negotiate(game, "camp-reed", town["leader"], town, "joint_guard/riverbank")
+    assert town["stock"]["grain"] == 8
+    assert town["labor"] == ["guard"]
+    settle_towns(game)
+    assert town["stock"]["grain"] == 7
+    assert game.data["shops"][town["settlement"]["market"]]["stock"]["log"] == 3
+
+
+def prepare_route_procurement(service):
+    from sim2.platform.frontier.world import build, found
+
+    game = Frontier(service.platform, "hero")
+    player = game.actor
+    player["cash"] = 24
+    town = game.data["towns"]["riverbank"]
+    town["cash"] = 50
+    town["stock"].update(plank=10, stone=4, ration=2)
+    build(game, town, town, "warehouse", "reed", "scout")
+    found(game, town, town, "reed", "scout")
+    town["stock"]["log"] = 0
+    district = game.data["towns"]["camp-reed"]["settlement"]
+    game.data["shops"][district["market"]]["stock"]["log"] = 4
+    game.data["road_receipts"] = {district["road"]: {"actor:hero": 3}}
+    return game, district
+
+
+def test_funded_roadwork_order_is_a_real_freight_job(village):
+    from sim2.platform.frontier import roadworks
+
+    game, district = prepare_route_procurement(village)
+    road_id = district["road"]
+    cash = frontier_cash(game.data)
+    roadworks.season(game)
+    order = game.data["roadwork_orders"][road_id]
+    assert order["cash"] == 15 and order["wages"]["cash"] == 2 and order["status"] == "open"
+    paid = game.command("town", "camp-reed", game.revision)
+    assert paid["roadworks"][road_id]["active"] is False
+    quote, = [row for row in paid["routes"] if row.get("work_order")]
+    assert quote["origin"] == "camp-reed" and quote["bid"] == 5 and quote["min_units"] == 3
+    with pytest.raises(FrontierConflict, match="货量"):
+        cmd(village, "freight_dispatch", quote["id"], 2)
+    with pytest.raises(FrontierConflict, match="已.*修路运单"):
+        cmd(village, "repair_road", road_id)
+    sent = cmd(village, "freight_dispatch", quote["id"], 3)
+    assert sent["roadworks"][road_id]["order"]["status"] == "transit"
+    assert sent["roadworks"][road_id]["active"] is False
+    assert sent["shops"][district["market"]]["cash"] == paid["shops"][district["market"]]["cash"] + 9
+    assert not any(row.get("work_order") for row in sent["routes"])
+    finished = cmd(village, "watch", quantity=quote["turns"])
+    assert finished["roadworks"][road_id]["order"] is None
+    assert finished["roadworks"][road_id]["active"]
+    assert finished["roadworks"][road_id]["remaining"] == 3
+    assert finished["shipments"][-1]["net"] == 4
+    assert finished["actor"]["cash"] == paid["actor"]["cash"] + 4
+    assert any(row["kind"] == "road_repaired" and row["goods"] == {"log": 3} for row in finished["history"])
+    assert all(row["maintained"] and row["turns"] == 2 for row in finished["routes"] if row["road"] == road_id)
+    assert frontier_cash(Frontier(village.platform, "hero").data) == cash
+
+
+def test_expired_roadwork_order_refunds_both_escrows(village):
+    from sim2.platform.frontier import roadworks
+
+    game, district = prepare_route_procurement(village)
+    road_id = district["road"]
+    town = game.data["towns"]["riverbank"]
+    absent = town["cash"]
+    cash = frontier_cash(game.data)
+    roadworks.season(game)
+    assert town["cash"] == absent - 17
+    game.data["turn"] = roadworks.orders(game)[road_id]["due"]
+    assert not any(row.get("work_order") for row in game.view()["routes"])
+    roadworks.expire(game)
+    assert not roadworks.orders(game)
+    assert not roadworks.active(game, road_id)
+    assert town["cash"] == absent
+    assert game.events[-1]["kind"] == "roadwork_expired"
+    assert frontier_cash(game.data) == cash
+
+
+def test_cargo_forecast_scores_mixed_batches_and_counter_reservations(village):
+    from sim2.platform.frontier.economy import give
+
+    game = Frontier(village.platform, "hero")
+    game.actor["cash"] = 20
+    meat = game.data["shops"]["cook"]
+    give(meat, {"meat": 1}, game.cfg["supplies"], 0)
+    give(meat, {"meat": 2}, game.cfg["supplies"], 3)
+    route_id = "cook/hearth/meat"
+    selection = next(row for row in game.view()["routes"] if row["id"] == route_id)
+    assert selection["forecast"] == [0, 0, 1, 2]
+    game.command("freight_dispatch", route_id, game.revision, 3)
+    at_counter = cmd(village, "town", "hearth")
+    assert at_counter["shops"]["hearth"]["quotes"]["meat"] == (3, 1)
+    prepare_actor_stock(village, {"meat": 2})
+    with pytest.raises(FrontierConflict, match="余额或需求"):
+        cmd(village, "sell", "hearth/meat", 2)
+    arrived = cmd(village, "watch", quantity=2)
+    trip = arrived["shipments"][-1]
+    assert trip["delivered"] == 2 and trip["net"] == -1
+    assert arrived["shops"]["hearth"]["quotes"]["meat"] == (3, 2)
+
+
+def test_web_public_works_show_whole_load_deadline_and_wait_action(tmp_path):
+    from shutil import which
+
+    from sim2.platform.frontier import roadworks
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "承运人")["status"] == "accepted"
+        game, _ = prepare_route_procurement(server.control)
+        roadworks.season(game)
+        game.command("town", "camp-reed", game.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 承运人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.locator(".frontier-road-marker").filter(has_text="芦荡商路").click()
+                card = zone.locator(".frontier-road-card")
+                offer = card.locator(".frontier-row").filter(has_text="修路采购")
+                assert offer.get_by_role("spinbutton").input_value() == "3"
+                offer.get_by_text("整车交付 3 件 · 第 9 班截止", exact=True).wait_for()
+                offer.get_by_text("先付 11 金 · 足额签收后净得 4 金", exact=True).wait_for()
+                offer.get_by_role("button", name="安排货车").click()
+                card.get_by_role("button", name="等候货车 · 推进 3 班").click()
+                card.get_by_text("道路已修整 · 第 13 班到期 · 货车快一班", exact=True).wait_for()
+                assert not errors
+    finally:
+        server.close()
+        thread.join(timeout=5)

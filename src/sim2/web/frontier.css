@@ -53,10 +53,36 @@
 .frontier-hud span { background:linear-gradient(135deg,#354335,#25362b); border-radius:4px; font-variant-numeric:tabular-nums; }
 .frontier-panel { box-shadow:0 12px 34px #101c145c; }
 .frontier-tabs { gap:6px; padding:10px 12px; background:#18271f; border-radius:9px 9px 0 0; }
-.frontier-tabs button { background:transparent; border-color:transparent; border-bottom-color:#465848; }
+.frontier-tabs button { background:transparent; border-color:transparent; border-bottom-color:#465848; padding-inline:8px; }
 .frontier-tabs button[aria-pressed=true] { background:#2f4233; color:var(--amber); box-shadow:inset 0 -2px var(--amber); }
 .frontier-game .frontier-marker { background:#17281fef; border-color:#a69260; border-radius:3px; padding:4px 10px; box-shadow:0 3px 9px #14221a99; font-weight:600; }
 .frontier-game .frontier-marker[aria-pressed=true] { color:#251c0d; background:var(--amber); border-color:#ffdea3; }
+.frontier-game .frontier-road-marker { --route:#bcaa87; position:absolute; z-index:1; translate:-50% -50%; white-space:nowrap;
+  color:var(--route); background:#1c2a22f5; border:1px solid var(--route); padding:2px 7px; font-size:.78rem; }
+.frontier-road-marker::before { content:""; display:inline-block; margin-inline-end:5px; width:5px; height:5px;
+  background:currentColor; rotate:45deg; vertical-align:middle; }
+.frontier-game .frontier-road-marker[data-status="guarded"],.frontier-road-card[data-status="guarded"] { --route:#c5daa7; }
+.frontier-game .frontier-road-marker[data-status="contested"],.frontier-road-card[data-status="contested"] { --route:#f0ae89; }
+.frontier-game .frontier-road-marker[aria-pressed="true"] { background:var(--route); color:#25271a; }
+.frontier-road-card { --route:#d9bb84; margin:10px 0 14px; padding:12px; background:#28372b;
+  border:1px solid #646c52; border-inline-start:3px solid var(--route); border-radius:5px; }
+.frontier-road-seal { color:var(--route); border:1px solid var(--route); border-radius:4px;
+  flex:none; font-size:.75rem; padding:2px 5px; }
+.frontier-road-hearing { background:#41362b; border:1px solid #907154; padding:8px; margin:8px 0; }
+.frontier-road-hearing p { margin:3px 0; }
+.frontier-road-action { margin:5px 0 10px; }
+.frontier-road-action small { display:block; margin-top:4px; color:var(--muted); }
+.frontier-road-action button:disabled { cursor:default; }
+.frontier-freight-preview { color:var(--amber); }
+.frontier-freight-preview[data-loss="true"] { color:#efae82; }
+.frontier-freight-deadline { color:#d2caac; display:block; }
+.frontier-roadworks { border-inline-start:2px solid #a1b084; padding:0 8px; margin:8px 0; }
+.frontier-roadworks p,.frontier-market-reasons { font-size:.87rem; }
+.frontier-settlement { margin:10px 0 16px; padding:12px; background:#283a2f;
+  border:1px solid #627661; border-inline-start:3px solid #a9bb90; border-radius:5px; }
+.frontier-settlement-stats { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.frontier-settlement-stats span { background:#1e2c24; border:1px solid #5d705b; color:#d2ddbd;
+  font-size:.82rem; padding:3px 6px; border-radius:3px; }
 .frontier-map > .frontier-review-link { position:absolute; left:24px; bottom:23px; z-index:3; color:var(--amber); background:#1a2b21f5; border:1px solid #ad9360; }
 .frontier-compass { position:absolute; right:30px; top:24px; width:26px; height:26px; display:grid; place-items:center; border:1px solid #b6a378; color:#f3d79b; font:bold .85rem "Noto Serif SC",serif; rotate:45deg; border-radius:3px; pointer-events:none; }
 .frontier-map[data-encounter=true] .frontier-compass { opacity:.32; }
@@ -83,3 +109,20 @@ body:has(.has-frontier:not(.hidden)) > .hud > .hud-clock { display:none; }
 .frontier-meter progress::-moz-progress-bar { background:var(--fill); }
 body:has(.has-frontier:not(.hidden)) > .hud > .hud-status { grid-column:-2; }
 .frontier-game .frontier-error { border-inline-start:2px solid #dfa076; padding:9px 10px; background:#3b2c24; color:#ffdbbd; }
+.frontier-opening-order {
+  margin:12px 0; padding:12px 14px; border:1px solid #8a754a;
+  border-radius:7px; background:#3c3829;
+}
+.frontier-opening-order p { margin-top:8px; }
+.frontier-trail-choice {
+  margin:9px 0; padding:11px 13px; border:1px solid #586552;
+  border-radius:7px; background:#26382e;
+}
+.frontier-trail-choice strong { color:var(--amber); }
+.frontier-game .frontier-trail-marker {
+  position:absolute; translate:-50% -50%; white-space:nowrap; color:#f3dfac; border-color:#d5ad68;
+  background:#1b2d26; box-shadow:0 3px 14px #051711a6;
+}
+.frontier-work-choices { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+.frontier-work-choices > div { background:#283a30; border:1px solid #566753; border-radius:6px; padding:8px; }
+.frontier-work-choices small { display:block; color:var(--muted); padding:4px 0 0 4px; }

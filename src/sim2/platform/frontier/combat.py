@@ -3,17 +3,9 @@ from __future__ import annotations
 
 from random import Random
 
-PHASES = {
-    "curl": ("缩团", "伤害减二；本拍不攻击", 0),
-    "strike": ("舒展", "露出弱点；反击造成一点伤害", 1),
-    "rest": ("歇息", "本拍不攻击", 0),
-    "exposed": ("显形", "可以直接命中", 0),
-    "veil": ("雾隐", "通常只受一点伤害；反击一点", 1),
-    "lantern": ("亮灯", "反击一点；重击可能引来残影", 1),
-    "shell": ("闭壳", "伤害减二；可以收集灯蜜", 0),
-    "shift": ("闪跃", "通常打不中；可以观察落点", 1),
-}
-MOVES = {"probe": "试探", "echo": "回响", "rest": "调息", "observe": "观察", "flee": "撤回路标"}
+from ...dsl.frontier import PHASES
+
+MOVES = {"probe": "试探", "echo": "回响", "rest": "调息", "observe": "观察", "sidestep": "侧闪冲撞", "flee": "撤回路标"}
 
 
 def begin(region_id: str, region: dict, actor: dict) -> dict:
@@ -38,6 +30,8 @@ def moves(region: dict, fight: dict, echo_cost: int = 2) -> list[str]:
     allowed = ["probe", "rest", "flee"]
     if fight["focus"] >= echo_cost:
         allowed.insert(1, "echo")
+    if phase(region, fight) == "rush" and fight["focus"] > 0:
+        allowed.insert(0, "sidestep")
     if not fight["observed"] and region.get("observe", {}).get("phase") == phase(region, fight):
         allowed.insert(-1, "observe")
     return allowed
@@ -61,6 +55,9 @@ def step(region: dict, gear: dict, condition: int, fight: dict, action: str) -> 
             fight["revealed"] = fight["beat"] + gear.get("reveal_turns", 1)
         if stance == "lantern" and damage >= 3:
             fight["shadow"] = True
+    elif action == "sidestep":
+        fight["focus"] -= 1
+        counter = 0
     elif action == "rest":
         fight["focus"] = min(3, fight["focus"] + 2 + int(trait == "steady"))
         counter = max(0, counter - 1)
@@ -91,6 +88,8 @@ def step(region: dict, gear: dict, condition: int, fight: dict, action: str) -> 
         return "down", "你倒下了，被送回镇门。"
     if action == "flee":
         return "flee", f"离开遭遇，承受 {counter} 点伤害。"
+    if action == "sidestep":
+        return "", "你侧闪避开了冲撞。猎物下一拍露出空当。"
     return "", f"造成 {damage} 点伤害，承受 {counter} 点。"
 
 

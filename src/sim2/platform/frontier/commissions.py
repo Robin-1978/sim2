@@ -1,0 +1,214 @@
+"""Resident-authored work, budget reservations, proof, and settlement."""
+from __future__ import annotations
+
+import re
+
+from .decisions import name_of, request_decision, short_text
+from .economy import move, need, stock
+
+
+def work_board(game) -> list[dict]:
+    return game.data.setdefault("commissions", [])
+
+
+def owner(game, row: dict) -> dict:
+    return game.data["shops"][row["sponsor"]] if row["account"] == "shop" else game.data["towns"][row["town"]]
+
+
+def opportunities(game, town: str, lane: str) -> tuple[str, str, list[dict]]:
+    d, cfg = game.data, game.cfg
+    roles, town_account = cfg["roles"], d["towns"][town]
+    local = {key: site for key, site in d["regions"].items() if site["town"] == town}
+    if lane == "exploration":
+        scout = roles["scout"] if game.resident_town(roles["scout"]) == town else town_account["leader"]
+        return scout, "town", [
+            {"kind": kind, "target": key, "quantity": 1, "low": amount, "high": amount + 2,
+             "label": site["name"], "extra": {}}
+            for key, site in list(local.items())[-6:] for kind, amount in (("survey", 2), ("hunt", 4))
+            if kind == "survey" or site["population"]]
+    if lane in {"craft", "food"}:
+        maker = roles["smith" if lane == "craft" else "cook"]
+        if d["shops"][maker]["town"] != town:
+            return maker, "shop", []
+        items = (key for key, recipe in d["recipes"].items()
+                 if recipe["maker"] == maker and not stock(d["shops"][maker], key))
+        offers = []
+        for key in items:
+            spec = d["gear"].get(key) or cfg["supplies"][key]
+            price = spec["price"]
+            if price > 0 and price <= d["shops"][maker]["cash"]:
+                offers.append({"kind": "craft", "target": key, "quantity": 1, "low": price,
+                               "high": price + 1, "label": spec["name"], "extra": {}})
+        return maker, "shop", offers[:12]
+    if lane == "trade":
+        from .freight import routes
+        offers = [{"kind": "freight", "target": route["id"], "quantity": 1,
+                   "low": 2, "high": 4, "label": f'{route["item_name"]}送往{route["destination_name"]}', "extra": {}}
+                  for route in routes(game) if route["origin"] == town and not route["perishable"]][:8]
+        return town_account["leader"], "town", offers
+    if lane in {"civic", "defense"}:
+        projects = ["canal", "homes"] if lane == "civic" else ["guard"]
+        options = []
+        for key in projects:
+            spec = cfg["projects"][key]
+            if (key == "canal" and town_account["canal"]) or (key == "guard" and town_account["guard"] > d["turn"]):
+                continue
+            material_value = sum(cfg["supplies"][item]["price"] * count for item, count in spec["inputs"].items())
+            options.append({"kind": "build", "target": key, "quantity": 1, "low": material_value + 3,
+                            "high": material_value + 7, "label": spec["name"], "extra": spec["inputs"],
+                            "construction": spec["cost"]})
+        return town_account["leader"], "town", options
+    return town_account["leader"], "town", []
+
+
+def within(value, low: int, high: int, default: int) -> int:
+    if isinstance(value, str):
+        number = re.fullmatch(r"([0-9]{1,3})\s*[金班]?", value.strip())
+        value = int(number[1]) if number else None
+    return max(low, min(value, high)) if type(value) is int else default
+
+
+def publish(game, town: str, lane: str) -> bool:
+    d = game.data
+    active = [row for row in work_board(game) if row["status"] in {"open", "accepted"}]
+    if len(active) >= 8 or any(row["town"] == town and row["lane"] == lane for row in active):
+        return False
+    sponsor, account, choices = opportunities(game, town, lane)
+    if not choices:
+        return False
+    payer = owner(game, {"account": account, "sponsor": sponsor, "town": town})
+    choices = [row for row in choices if row["low"] + row.get("construction", 0) <= payer["cash"]]
+    if not choices:
+        return False
+    choices = {f'{spec["kind"]}/{spec["target"]}': {
+        **spec, "high": min(spec["high"], payer["cash"] - spec.get("construction", 0))
+    } for spec in choices}
+    completed = {(row["kind"], row["target"]) for row in work_board(game) if row["kind"] == "survey"
+                 and row["town"] == town and row["status"] == "completed" and row["due"] > d["turn"]}
+    choices = {key: spec for key, spec in choices.items() if (spec["kind"], spec["target"]) not in completed}
+    if not choices:
+        return False
+
+    def validate(answer: dict) -> dict | None:
+        opportunity = answer.get("opportunity", answer.get("choice"))
+        if opportunity == "wait":
+            return {"opportunity": "wait"}
+        if not isinstance(opportunity, str) or opportunity not in choices:
+            return None
+        spec = choices[opportunity]
+        reward = within(answer.get("reward"), spec["low"], spec["high"], spec["low"])
+        lead_time = within(answer.get("lead_time"), 4, 10, 7)
+        return {"opportunity": opportunity, "reward": reward, "lead_time": lead_time,
+                "title": short_text(answer.get("title"), 32), "reason": short_text(answer.get("reason"))}
+
+    first = next(iter(choices))
+    if game.providers.get("agent_decision"):
+        candidate = {"opportunity": first, "reward": choices[first]["low"], "lead_time": 7,
+                     "title": choices[first]["label"], "reason": "用一句话写为什么需要这件事"}
+        facts = {"lane": lane, "town": d["towns"][town]["name"], "available_cash": payer["cash"],
+                 "opportunity_keys": [*choices, "wait"], "opportunities": choices, "stock": payer["stock"],
+                 "response_example": candidate}
+        choice = request_decision(game, "agent_decision", sponsor, "publish_commission", facts, validate)
+        if choice is None and game.audit and game.audit[-1][-2] == "invalid":
+            choice = request_decision(game, "agent_decision", sponsor, "repair_commission",
+                                      {**facts, "repair": "请使用列出的机会键和指定 JSON 字段"}, validate)
+    else:
+        choice = {"opportunity": first, "reward": choices[first]["low"], "lead_time": 7}
+    if not choice or choice["opportunity"] == "wait":
+        return False
+    selected = choices[choice["opportunity"]]
+    reserved = selected.get("construction", 0)
+    payer["cash"] -= choice["reward"] + reserved
+    seq = d["commission_seq"] = d.get("commission_seq", 0) + 1
+    row = {**selected, "id": f"brief-{seq}", "sponsor": sponsor, "account": account, "town": town, "lane": lane,
+           "title": choice.get("title") or selected["label"], "reason": choice.get("reason") or "",
+           "reward": choice["reward"], "reserve": reserved, "due": d["turn"] + choice["lead_time"],
+           "status": "open", "progress": 0, "source": "agent" if game.providers.get("agent_decision") else "local"}
+    work_board(game).append(row)
+    game.emit("commission", f'{name_of(game, sponsor)}托管 {row["reward"]} 金，发布「{row["title"]}」。',
+              actor=sponsor, role="agent_decision", commission=row["id"])
+    return True
+
+
+def schedule(game) -> None:
+    d, c = game.data, game.cfg
+    for row in work_board(game):
+        if row["status"] in {"open", "accepted"} and row["due"] <= d["turn"]:
+            close(game, row, "expired")
+    d["commissions"] = [row for row in work_board(game) if row["due"] + 18 >= d["turn"] or
+                        row["status"] in {"open", "accepted"}]
+    if game.providers.get("agent_decision") and d["turn"] % 3 == 0:
+        lanes = ("exploration", "craft", "trade", "civic", "food", "defense")
+        cursor = (d["turn"] // 3 - 1) % len(lanes)
+        local_markets = [key for key, town in d["towns"].items() if town.get("settlement")]
+        town = c["home"]
+        lane = lanes[cursor]
+        if local_markets and d["turn"] % 6 == 0:
+            round_no, index = divmod(d["turn"] // 6 - 1, len(local_markets))
+            town = local_markets[index]
+            local_lanes = ("exploration", "trade", "civic", "defense")
+            lane = local_lanes[round_no % len(local_lanes)]
+        publish(game, town, lane)
+
+
+def close(game, row: dict, status: str) -> None:
+    owner(game, row)["cash"] += row["reward"] + row["reserve"]
+    row["reserve"] = 0
+    row["status"] = status
+    game.emit("commission_" + status, f'「{row["title"]}」结束，款项已退回发布者。',
+              actor=row["sponsor"], commission=row["id"])
+
+
+def record(game, actor: str, kind: str, target: str, count: int = 1) -> None:
+    for row in work_board(game):
+        if row["status"] == "accepted" and row.get("assignee") == actor and (row["kind"], row["target"]) == (kind, target):
+            row["progress"] = min(row["quantity"], row["progress"] + count)
+            break
+
+
+def access(game, action: str, target: str) -> None:
+    game.town_only()
+    player = game.actor
+    if action == "commission_ask":
+        need(target in {"exploration", "craft", "food", "trade", "civic", "defense"}, "没有这个委托方向。")
+        if not publish(game, player["town"], target):
+            game.emit("commission_wait", "本镇的发布者这班没有符合预算的新差事。", actor=game.player)
+        return
+    row = next((row for row in work_board(game) if row["id"] == target), None)
+    need(row and row["town"] == player["town"] and row["due"] > game.data["turn"], "这张委托不能在这里办理。")
+    if action == "commission_accept":
+        need(row["status"] == "open", "这张单已有承接者。")
+        need(not any(r["status"] == "accepted" and r["assignee"] == game.player and r["lane"] == row["lane"]
+                     for r in work_board(game)), "这一事业已有在办委托。")
+        row.update(status="accepted", assignee=game.player)
+        game.emit("commission_accept", f'你接下「{row["title"]}」，在第 {row["due"]} 班以前回镇验收。',
+                  commission=row["id"])
+        return
+    need(row["status"] == "accepted" and row["assignee"] == game.player, "这张单没有由你承接。")
+    if action == "commission_release":
+        close(game, row, "released")
+        return
+    settle(game, row, game.player, player)
+
+
+def settle(game, row: dict, actor: str, recipient: dict) -> None:
+    payer = owner(game, row)
+    if row["kind"] == "build":
+        from .world import build
+        town = game.data["towns"][row["town"]]
+        need(all(stock(recipient, key) >= units for key, units in row["extra"].items()), "工程工料还没集齐。")
+        for key, units in row["extra"].items():
+            move(recipient, town, key, units)
+        town["cash"] += row["reserve"]
+        build(game, town, town, row["target"], "", actor)
+        row["reserve"] = 0
+    else:
+        need(row["progress"] >= row["quantity"], "还缺这份委托的实际回执。")
+        if row["kind"] == "craft":
+            move(recipient, payer, row["target"], row["quantity"])
+    row["status"] = "completed"
+    recipient["cash"] += row["reward"]
+    reputation = recipient.setdefault("reputation", {})
+    reputation[row["town"]] = reputation.get(row["town"], 0) + 1
+    game.emit("commission_complete", f'{name_of(game, actor)}完成「{row["title"]}」，实际收到 {row["reward"]} 金。',
+              actor=actor, commission=row["id"], amount=row["reward"], region=row["target"] if row["kind"] in {"survey", "hunt"} else "")

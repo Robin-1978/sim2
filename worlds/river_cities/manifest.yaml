@@ -5,7 +5,7 @@ time_unit: minute
 start_world_minute: 0
 random_seed: 63021
 format_version: 2
-content_version: river-cities-0.1.5
-config_version: river-cities-0.1.5
-upgrade_from: [river-cities-0.1.0, river-cities-0.1.1, river-cities-0.1.2, river-cities-0.1.3, river-cities-0.1.4]
+content_version: river-cities-0.4.1
+config_version: river-cities-0.4.1
+upgrade_from: [river-cities-0.1.0, river-cities-0.1.1, river-cities-0.1.2, river-cities-0.1.3, river-cities-0.1.4, river-cities-0.1.5, river-cities-0.1.6, river-cities-0.2.0, river-cities-0.3.0, river-cities-0.3.1, river-cities-0.4.0]
 sources: [setting.yaml, locations.yaml, agents.yaml, player_template.yaml, attributes.yaml, rules.yaml, actions.yaml, behavior_trees.yaml]

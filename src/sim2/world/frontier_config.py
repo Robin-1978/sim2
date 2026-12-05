@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..platform.frontier.combat import PHASES
+from ..dsl.frontier import PHASES
 
 
 def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str]:
@@ -71,6 +71,98 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
                 or not all(positive(row.get(field)) for field in ("hp", "capacity", "xp"))
                 or not count_map(row.get("drops"), supplies) or not row.get("drops") or not row.get("names")):
             errors.append(f"frontier biome {key} has invalid behavior or rewards")
+        trails = row.get("trails", {})
+        if not isinstance(trails, dict) or any(not isinstance(trail, dict)
+                or not all(isinstance(trail.get(field), str) and trail[field] for field in ("beast", "trail_name", "description"))
+                or not all(positive(trail.get(field)) for field in ("hp_delta", "xp_delta"))
+                or not count_map(trail.get("drops"), supplies) or not trail["drops"]
+                or not isinstance(trail.get("pattern"), list) or not trail["pattern"]
+                or any(not isinstance(phase, str) or phase not in PHASES for phase in trail["pattern"])
+                for trail in trails.values()):
+            errors.append(f"frontier biome {key} has invalid trail definitions")
+    freight = raw.get("freight")
+    if freight is not None and (not isinstance(freight, dict)
+            or not all(positive(freight.get(key)) for key in ("capacity", "fee", "turns", "premium"))
+            or not 2 <= freight["turns"] <= 8 or freight["capacity"] > 24):
+        errors.append("frontier freight needs positive capacity, fee, turns and premium, with a usable travel duration")
+    regional = raw.get("regional")
+    if regional is not None:
+        terms = ("bond", "duration", "grain", "patrol_span", "standing", "challenge_delay", "hearing",
+                 "renew_window", "share", "council_every", "npc_reserve")
+        if (not freight or not isinstance(freight, dict) or not positive(freight.get("fee"))
+                or not isinstance(regional, dict) or not all(positive(regional.get(key)) for key in terms)
+                or not 2 <= regional["patrol_span"] <= regional["duration"]
+                or regional["duration"] < regional["challenge_delay"] + regional["hearing"]
+                or regional["hearing"] <= regional["renew_window"] or regional["share"] > freight["fee"]
+                or "grain" not in supplies or raw["supplies"]["grain"].get("spoil")):
+            errors.append("frontier regional terms need freight, durable grain, bounded shares and usable hearing windows")
+        else:
+            roads = regional.get("roads")
+            pairs = set()
+            if isinstance(roads, dict) and roads:
+                for key, road in roads.items():
+                    ends = road.get("towns") if isinstance(road, dict) else None
+                    if (not isinstance(key, str) or not key or "/" in key or not isinstance(ends, list)
+                            or len(ends) != 2 or any(not isinstance(town, str) or town not in towns for town in ends)
+                            or ends[0] == ends[1] or not isinstance(road.get("name"), str) or not road["name"]
+                            or frozenset(ends) in pairs):
+                        errors.append(f"frontier road {key} must name a unique pair of configured towns")
+                    else:
+                        pairs.add(frozenset(ends))
+            else:
+                errors.append("frontier regional terms need at least one road")
+            settlements = regional.get("settlements")
+            roadworks = regional.get("roadworks")
+            if roadworks is not None and (not settlements or not isinstance(roadworks, dict)
+                    or not all(positive(roadworks.get(key)) for key in ("trip_interval", "units", "wage", "duration"))
+                    or not positive(freight.get("capacity")) or roadworks["units"] > freight["capacity"]
+                    or not positive(freight.get("turns")) or roadworks["duration"] < freight["turns"]):
+                errors.append("frontier roadworks need settlements and positive traffic, material, wage and duration terms")
+            if settlements is not None:
+                outpost = raw["projects"].get("outpost", {})
+                budget = outpost.get("cost", 0)
+                if (not isinstance(settlements, dict)
+                        or not all(positive(settlements.get(key)) for key in ("capital", "lot", "stock_limit", "dividend"))
+                        or not positive(budget) or settlements["capital"] >= budget
+                        or not all(positive(outpost.get(key)) for key in ("min_households", "min_grain"))
+                        or settlements["lot"] > settlements["stock_limit"]
+                        or not count_map(settlements.get("imports"), supplies) or not settlements["imports"]):
+                    errors.append("frontier settlement markets need funded capital, bounded production and known imports")
+                else:
+                    profiles = settlements.get("specialties")
+                    if (not isinstance(profiles, dict) or set(profiles) != biomes or any(
+                            not isinstance(items, list) or not items or any(
+                                not isinstance(item, str) or item not in supplies or raw["supplies"][item].get("spoil")
+                                for item in items) for items in profiles.values())):
+                        errors.append("frontier settlement specialties need durable native goods for every biome")
+            civic_stock = regional.get("civic_stock", {})
+            if not isinstance(civic_stock, dict) or any(town not in towns or not isinstance(orders, list) or any(
+                    not isinstance(order, dict) or not isinstance(order.get("shop"), str)
+                    or order["shop"] not in raw["market"] or raw["market"][order["shop"]].get("town") != town
+                    or not isinstance(order.get("item"), str) or order["item"] not in supplies
+                    or not isinstance(order.get("purpose"), str) or not order["purpose"]
+                    or not positive(order.get("target")) or not positive(order.get("lot"))
+                    for order in orders) for town, orders in civic_stock.items()):
+                errors.append("frontier civic stock needs local markets, known supplies and bounded purchase lots")
+    treaties = raw.get("treaties", {})
+    if not isinstance(treaties, dict) or any(not isinstance(row, dict) or not row.get("name")
+            or not positive(row.get("duration"))
+            or any(type(row.get(field)) is not int or row[field] < 0 for field in ("fee", "return_fee"))
+            or any(not count_map(row.get(field), supplies) for field in ("goods", "return_goods"))
+            for row in treaties.values()):
+        errors.append("frontier treaties need valid durations, paired prices and goods")
+    cuisine = raw.get("cuisine", {})
+    if not isinstance(cuisine, dict) or any(not isinstance(row, dict)
+            or not all(isinstance(row.get(field), str) and row[field] for field in ("herb", "dish", "description"))
+            or not positive(row.get("heal"))
+            for row in cuisine.values()):
+        errors.append("frontier cuisine needs named ingredients, foods and positive recovery")
+    hook = raw.get("opening_order")
+    if hook is not None:
+        if (not isinstance(hook, dict) or hook.get("town") not in towns or hook.get("buyer") not in raw["market"]
+                or hook.get("item") not in supplies or hook.get("region") not in raw["initial_regions"]
+                or not positive(hook.get("quantity")) or not hook.get("purpose")):
+            errors.append("frontier opening_order must name a town, buyer, item, quantity, region and purpose")
     for key, row in raw["initial_regions"].items():
         if row.get("biome") not in biomes or row.get("town") not in towns or not positive(row.get("cost")):
             errors.append(f"frontier region {key} has invalid biome, town or travel cost")
