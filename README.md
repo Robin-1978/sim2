@@ -25,11 +25,13 @@ it opens the game on an available port and prints the actual URL. Use
 `--port` to require a particular port.
 On a first run there is no instance yet, so the page shows the world templates;
 creating one from the page is enough. Use `sim2 play --no-browser` on a
-headless machine. The launcher prints the URL and a local operator token. Starting it again with the same
-`--runtime-root` closes the previous play server and waits for its save to
-close before reopening. On Linux with `ss` and pidfd support, play can also
-stop a same-user `sim2 serve` or older `sim2 play` listening on the requested
-address before opening the save. Separate runtime roots can run on separate ports.
+headless machine. The launcher prints the URL and a local operator token.
+Starting it again with the same `--runtime-root` closes the previous play
+server and waits for SQLite to close the save. On Linux with `ss` and pidfd
+support, this also closes the same user's play servers on other ports and
+runtime roots. Pass `--keep-other-worlds` to run independent previews
+together. On the requested port, play can replace a same-user `sim2 serve`
+listener.
 
 The same things are available from the CLI:
 
