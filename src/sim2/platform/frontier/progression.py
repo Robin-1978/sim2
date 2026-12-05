@@ -40,8 +40,12 @@ def encounter_profile(region: dict, rank: int) -> dict:
     pattern = list(region["pattern"])
     while pattern.count("rush") < (2 if rank >= 6 else 1):
         pattern.append("rush")
-    pattern = [beat for stance in pattern for beat in (("rush", "exposed") if stance == "rush" else (stance,))]
-    return {"hp": region["hp"] + rank * 2, "pattern": pattern, "rush_damage": 2 + min(3, (rank + 1) // 2),
+    sequence = []
+    for index, stance in enumerate(pattern):
+        sequence.append(stance)
+        if stance == "rush" and pattern[(index + 1) % len(pattern)] != "exposed":
+            sequence.append("exposed")
+    return {"hp": region["hp"] + rank * 2, "pattern": sequence, "rush_damage": 2 + min(3, (rank + 1) // 2),
             "hunt_rank": rank}
 
 

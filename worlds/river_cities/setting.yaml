@@ -79,6 +79,14 @@ frontier:
     threshold: 12
     steps_per_band: 8
     rank_reward: {item: essence, base: 2, ranks_per_unit: 2, limit: 4}
+  hunt_variants:
+    name_suffixes: [北坡, 东缘, 旧道, 深处, 风口, 回湾, 断崖]
+    challenges:
+      charge: {phase: rush, name: 蓄力冲锋, hint: 保留一点专注用来侧闪。冲撞过后会有一拍显形。}
+      shell: {phase: shell, name: 缚地护壳, hint: 闭壳能挡两点伤害。破壳回响可穿透，否则等显形再打。}
+      mist: {phase: veil, name: 沉雾伏击, hint: 雾里普通攻击最多一点伤害。用揭雾回响，或趁这一拍准备。}
+      leap: {phase: shift, name: 断崖闪跃, hint: 闪跃时很难命中。带捕影武器，或等它落地后再出手。}
+      shadow: {phase: lantern, name: 残影诱击, hint: 亮灯时重击会引来残影。先试探清掉残影，也可以等显形再用回响。}
   regional:
     bond: 4
     duration: 12

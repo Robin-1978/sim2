@@ -469,3 +469,9 @@ Director 的开路研判读取同一猎场的实际勘察、猎获或观察、�
 高地背景由内建 ImageGen 生成。使用的提示词如下。
 
 > Stylized concept art for the independent browser game River Cities: Mist Hunters. Create a new reusable raster landscape backdrop for any highland hunting ground, wide 3:2 frame. Paint a wind-scoured upland of fractured dark slate and sparse straw grass, with a faint weathered trail climbing along the left edge and an exposed stone shelf overlooking distant blue-grey ridges and a mist-filled river valley. Match the game's hand-painted painterly realism through muted olive and deep teal shadows, grey-violet slate, warm parchment light, textured brushwork and soft aerial perspective. Late-afternoon overcast with a break of subdued sunlight. Keep the center and lower foreground as a readable open shelf for the combat silhouette and game overlays. Low visual noise across that foreground, richer rock and grass detail at the sides. Give the highland a different silhouette from the wetland, ravine and salt-flat backgrounds. No creatures, people, structures, camp props, lettering, logos, interface elements, frame or border.
+
+## 三十、同类猎场的战斗差异
+
+Director 选择开辟的地貌。首个同类地点介绍该生态的基础招式。后续地点的 God 提案可以选择一种当地较少出现的战斗挑战。冲锋要留专注侧闪，沉雾适合揭雾回响，闪跃适合捕影，护壳适合破壳，残影可以用试探解除。挑战紧接一拍显形，未携带对应武器的玩家也可以通过读招取胜。地图和交战读招都显示该地的提示。旧猎场与已在进行的战斗保留原有招式。
+
+地点名称按正文查重，忽略空格、标点和编号。提案重名时采用同类地貌的可用名称，并保留通过验收的战斗方案和料理方向。各地仍按地貌选用插画。

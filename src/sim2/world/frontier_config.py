@@ -170,6 +170,19 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
                 or not all(positive(reward.get(field)) for field in ("base", "ranks_per_unit", "limit"))
                 or reward["base"] > reward["limit"]):
             errors.append("frontier hunt rank rewards need a known supply and positive, bounded quantities")
+    variants = raw.get("hunt_variants")
+    if variants is not None:
+        suffixes = variants.get("name_suffixes") if isinstance(variants, dict) else None
+        challenges = variants.get("challenges") if isinstance(variants, dict) else None
+        if (not isinstance(suffixes, list) or not suffixes or any(not isinstance(s, str) or not s.strip() for s in suffixes)
+                or not isinstance(challenges, dict) or not challenges or any(
+                    not isinstance(spec, dict) or not isinstance(spec.get("phase"), str)
+                    or spec["phase"] not in PHASES or spec["phase"] == "exposed"
+                    or any(not isinstance(spec.get(field), str) or not spec[field].strip() for field in ("name", "hint"))
+                    for spec in challenges.values())):
+            errors.append("frontier hunt variants need name suffixes and named challenges with legal encounter phases")
+        elif len({spec["phase"] for spec in challenges.values()}) != len(challenges):
+            errors.append("frontier hunt challenges must change the encounter in distinct ways")
     regional = raw.get("regional")
     if regional is not None:
         terms = ("bond", "duration", "grain", "patrol_span", "standing", "challenge_delay", "hearing",

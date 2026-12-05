@@ -403,6 +403,52 @@ def test_frontier_director_can_deliberately_wait_even_with_more_than_one_survey(
     assert not village.frontier_view("hero")["issues"]
 
 
+def test_new_hunts_avoid_duplicate_names_and_require_different_combat_counters(village):
+    import json
+
+    from sim2.platform.frontier import combat
+    from sim2.platform.frontier.habitats import label_key
+    from sim2.platform.frontier.world import develop
+
+    class Director:
+        def complete_json(self, *, system, context):
+            return {"choice": "reed"}
+
+    class God:
+        def complete_json(self, *, system, context):
+            request = json.loads(context)
+            facts = request["facts"]
+            if request["task"] == "form_new_region":
+                challenge = next(key for key in ("mist", "charge", "shell") if key in facts["challenges"])
+                return {"name": "芦 荡·99", "pattern": facts["base_pattern"], "challenge": challenge, "extra_hp": 0}
+            return {"choice": facts["options"][0]}
+
+    game = Frontier(village.platform, "hero", {"director": Director(), "god": God()})
+    for biome in ("salt", "high"):
+        game.data["regions"][f"existing-{biome}"] = game.region({"biome": biome, "town": "riverbank", "cost": 2})
+    game.data.update(growth=2, prospects=3)
+    for turn in (18, 24, 30):
+        game.data["turn"] = turn
+        develop(game)
+    region_names = [label_key(site["name"]) for site in game.data["regions"].values()]
+    assert len(set(region_names)) == len(region_names)
+    mist, charge, shell = (game.hunting_ground(f"wild-{number}") for number in (3, 4, 5))
+    assert [site["challenge"]["id"] for site in (mist, charge, shell)] == ["mist", "charge", "shell"]
+    assert game.hunting_ground("reed")["pattern"] == ["curl", "strike", "rest"]
+
+    for site, weapon, phase in ((mist, "bell", "veil"), (shell, "shale_maul", "shell")):
+        for item, expected_damage in (("staff", 1), (weapon, 3)):
+            fight = combat.begin("new-hunt", site, game.actor)
+            fight["beat"] = site["pattern"].index(phase)
+            combat.step(site, game.data["gear"][item], 8, fight, "echo")
+            assert site["hp"] - fight["hp"] == expected_damage
+    fight = combat.begin("new-hunt", charge, game.actor)
+    fight["beat"] = charge["pattern"].index("rush")
+    assert "sidestep" in combat.moves(charge, fight)
+    combat.step(charge, game.data["gear"]["staff"], 8, fight, "sidestep")
+    assert fight["health"] == 6 and combat.phase(charge, fight) == "exposed"
+
+
 def test_frontier_god_cannot_choose_a_counter_without_a_matching_foe_phase(village):
     import json
 

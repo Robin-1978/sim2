@@ -24,6 +24,9 @@ def phase(region: dict, fight: dict) -> str:
 def hint(region: dict, stance: str) -> str:
     if stance == "rush" and "rush_damage" in region:
         return f'冲撞造成 {region["rush_damage"]} 点伤害。保留一点专注侧闪，下一拍再出手。'
+    challenge = region.get("challenge")
+    if challenge and challenge["phase"] == stance:
+        return challenge["hint"]
     return PHASES[stance][1]
 
 

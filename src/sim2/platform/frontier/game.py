@@ -123,7 +123,7 @@ class Frontier:
         region = self.data["regions"][key]
         if trail:
             spec = self.cfg["biomes"][region["biome"]]["trails"][trail]
-            region = {**region, **spec, "hp": region["hp"] + spec.get("hp_delta", 0),
+            region = {**region, **spec, "challenge": None, "hp": region["hp"] + spec.get("hp_delta", 0),
                       "xp": region["xp"] + spec.get("xp_delta", 0)}
         rank = hunt_rank(self.cfg, key)
         profile = fight.get("encounter_profile", {}) if fight is not None else encounter_profile(region, rank)

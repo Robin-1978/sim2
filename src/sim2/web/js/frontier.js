@@ -664,6 +664,9 @@ function renderExplore(panel, view) {
     add(panel, "p", region.description);
     const food = region.cost ? `${region.cost} 份口粮` : "免口粮";
     add(panel, "p", `${region.beast} · 等级 ${region.level} · 活跃 ${region.population}/${region.capacity}`);
+    if (region.challenge) {
+      add(panel, "p", `${region.challenge.name} · ${region.challenge.hint}`, "frontier-chart-trace");
+    }
     if (region.hunt_rank) {
       add(panel, "p", `深境 ${region.hunt_rank} 阶 · ${region.hp} 生命 · ${region.pattern.filter(phase => phase === "rush").length} 次冲撞/轮，每次 ${region.rush_damage} 伤害`);
     }

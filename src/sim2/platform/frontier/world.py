@@ -1,8 +1,8 @@
 """Run the regional economy and turn discoveries into usable geography and craft."""
 from __future__ import annotations
 
-from . import basic_stock, charters, combat, commissions, construction, diplomacy, expeditions, freight, recycling, roadworks, settlements
-from .decisions import choose, choose_production, merchant_resident, name_of, reflect, request_decision, short_text
+from . import basic_stock, charters, combat, commissions, construction, diplomacy, expeditions, freight, habitats, recycling, roadworks, settlements
+from .decisions import choose, choose_production, merchant_resident, name_of, reflect
 from .economy import can_make, expire, give, make, move, need, pay, stock, take, trade
 from .progression import add_sample_demand, configure_region, improve_gear
 
@@ -570,7 +570,7 @@ def develop(game) -> None:
         return
     d["prospects"] -= 1
     number = d["growth"] + 1
-    content = habitat_proposal(game, agenda, number, motive, evidence)
+    content = habitats.propose(game, agenda, number, motive, evidence)
     d["growth"] = number
     name = f'{content["name"]} · {number}'
     key = f"wild-{number}"
@@ -590,6 +590,9 @@ def develop(game) -> None:
             r["pattern"] = r["pattern"][1:] + r["pattern"][:1]
     if content.get("pattern"):
         r["pattern"] = content["pattern"]
+    if challenge := content.get("challenge"):
+        r["challenge"] = challenge
+        r["pattern"] = [*r["pattern"], challenge["phase"], "exposed"]
     r["hp"] += min(9, (number - 1) // 2) + content.get("extra_hp", 0)
     r["xp"] += number
     d["regions"][key] = r
@@ -598,8 +601,10 @@ def develop(game) -> None:
     d["issues"].append(issue)
     game.emit("agenda", f'根据勘察回报，{name_of(game, steward)}把{name}列入沿线发展议程。',
               actor=steward, role="director", **issue)
-    game.emit("region", f'新猎场{name}已通行，可由{d["towns"][town]["name"]}出发。',
-              actor=steward, role="god", **issue)
+    report = f'新猎场{name}已通行，可由{d["towns"][town]["name"]}出发。'
+    if challenge:
+        report += f'现场发现「{challenge["name"]}」。{challenge["hint"]}'
+    game.emit("region", report, actor=steward, role="god", **issue)
     research(game, r, number, key)
     if c.get("cuisine"):
         issue["dish"] = develop_cuisine(game, r, key, number, content.get("cuisine"))
@@ -610,36 +615,6 @@ def develop(game) -> None:
     line = (f'向导的勘察让{name}出现在{d["towns"][town]["name"]}的路图上。往返需准备 {game.cost(r)} 份口粮。'
             if focus == "traveler" else f'{name}留下了{r["beast"]}的活动迹象。{r["description"]}')
     game.emit("chronicle", line, actor=steward, role="story", region=key, focus=focus)
-
-
-def habitat_proposal(game, biome: str, number: int, motive: str, facts: dict) -> dict:
-    profile = game.cfg["biomes"][biome]
-    fallback = {"name": profile["names"][(number - 1) % len(profile["names"])]}
-    a = game.cfg["roles"]["steward"]
-    pattern_fields = set(profile["pattern"]) | {"rest", "strike"}
-    cuisines = game.cfg.get("cuisine", {})
-    def validate(answer: dict) -> dict | None:
-        pattern = answer.get("pattern")
-        name = short_text(answer.get("name"), 14)
-        if (not name or not isinstance(pattern, list) or not 3 <= len(pattern) <= 5
-                or not all(isinstance(phase, str) and phase in pattern_fields for phase in pattern)
-                or not set(profile["pattern"]) <= set(pattern)):
-            return None
-        hp = answer.get("extra_hp")
-        if type(hp) is not int or not 0 <= hp <= 2:
-            return None
-        cuisine = answer.get("cuisine")
-        return {"name": name, "pattern": pattern, "extra_hp": hp,
-                "cuisine": cuisine if isinstance(cuisine, str) and cuisine in cuisines else None}
-
-    result = request_decision(game, "god", a, "form_new_region", {
-        "biome": biome, "sample_names": profile["names"], "reason": motive, "index": number,
-        "base_pattern": profile["pattern"], "phase_choices": sorted(pattern_fields),
-        "cuisine": list(cuisines), "state": facts,
-        "response": {"name": "自拟一个猎场名字", "pattern": "3至5拍数组，必须含每个基础姿态",
-                     "extra_hp": "0至2整数", "cuisine": "适合此地材料的料理方向，可空"},
-    }, validate)
-    return result or fallback
 
 
 def develop_cuisine(game, region: dict, region_id: str, number: int, preferred: str | None) -> str:
