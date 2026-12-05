@@ -127,21 +127,29 @@ def holding_reports(
             milestones.append({"label": step["label"], "done": done, "next": step.get("next", "")})
         reports[plot["id"]] = {"notes": notes[:3], "receipts": receipts, "milestones": milestones}
         if counter := plot.get("scene_counter"):
+            closed = counter.get("closed_when")
+            reports[plot["id"]]["counter_closed"] = bool(closed and platform.conditions.evaluate(
+                closed, agent=player, world=world, context={**clock, "world_minute": clock.get("minute", 0)},
+            ))
             sale_types = [kind for kind, spec in ledger.items() if spec.get("sale")]
-            first = repositories.events.recent_events_by_types(
-                sale_types, location_id=plot["location"], since_minute=since, public_only=True,
-                oldest_first=True, limit=1,
-            )
-            if first:
-                sale = first[0]
+            for report_key, oldest in (("first_sale", True), ("latest_sale", False)):
+                candidates = repositories.events.recent_events_by_types(
+                    sale_types, location_id=plot["location"], since_minute=since, public_only=True,
+                    oldest_first=oldest, limit=8,
+                )
+                sale = next((row for row in candidates if row.get("seller_id") in (None, player["id"])
+                             and type(row.get(ledger[row["event_type"]]["amount"])) in (int, float)
+                             and row[ledger[row["event_type"]]["amount"]] > 0), None)
+                if sale is None:
+                    continue
                 buyer = sale.get("buyer_id") or sale.get("actor_id")
                 try:
                     buyer_name = repositories.entities.get_entity(buyer)["name"] if buyer else ""
                 except KeyError:
                     buyer_name = ""
-                reports[plot["id"]]["first_sale"] = {
+                reports[plot["id"]][report_key] = {
                     "event_id": sale["event_id"], "minute": sale["world_minute"], "amount": sale[ledger[sale["event_type"]]["amount"]],
-                    "actor": buyer_name,
+                    "actor": buyer_name, "label": ledger[sale["event_type"]]["label"],
                     "units": sale.get("units"), "item": sale.get("item_id"),
                 }
             reports[plot["id"]]["counter_notes"] = [

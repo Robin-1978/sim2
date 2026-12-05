@@ -1,5 +1,5 @@
 import { activateWorldInstance, deleteWorldInstance, returnToGame, submitEntry } from "./actions.js";
-import { paintAvatar, paintWorldCard, renderEntryCover } from "./art.js";
+import { applyPlayerPalette, paintAvatar, paintWorldCard, renderEntryCover } from "./art.js";
 import { $, crisisMetrics, el, formatClock, humanizeKey, resolveWorldTemplate, state, worldIsOpen } from "./core.js";
 
 
@@ -10,6 +10,7 @@ export function renderEntry() {
     const players = Array.isArray(entry.players) ? entry.players : [];
     const hasPlayer = players.length > 0;
     const noWorld = !open;
+    applyPlayerPalette(noWorld ? null : world.ui?.palette);
     const featured = noWorld ? state.worlds.find((item) => item.kind === "world" && item.cover_art) : null;
     if (featured && !state.selectedWorldPackage) state.selectedWorldPackage = featured.id;
     renderEntryCover(featured ? { id: featured.id, ui: { cover_art: featured.cover_art } } : world);

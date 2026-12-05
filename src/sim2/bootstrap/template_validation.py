@@ -467,6 +467,13 @@ class _TemplateChecks:
                 self.errors.append(f"action_guide {entry.get('behavior')} links to an unknown guide entry")
 
     def check_player_scene(self, ui: dict) -> None:
+        palette = ui.get("palette")
+        if palette is not None and (not isinstance(palette, dict) or any(
+            key not in {"ink", "panel", "gold", "paper", "seal"}
+            or not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value)
+            for key, value in palette.items()
+        )):
+            self.errors.append("world.ui.palette needs supported colors in #RRGGBB format")
         opening = ui.get("opening_choices")
         if opening is not None:
             if (not isinstance(opening, dict) or not isinstance(opening.get("location"), str)
@@ -480,13 +487,16 @@ class _TemplateChecks:
                     not isinstance(choice, dict)
                     or not all(isinstance(choice.get(key), str) and choice[key].strip() for key in ("ref", "label", "text"))
                     or choice["ref"] not in behaviors
+                    or ("location_id" in choice and (
+                        not isinstance(choice["location_id"], str) or choice["location_id"] not in self.location_ids
+                    ))
                     or ("pursuit" in choice and (
                         not isinstance(pursuits, dict) or not isinstance(choice["pursuit"], str)
                         or choice["pursuit"] not in pursuits
                     ))
                     for choice in choices
                 ):
-                    self.errors.append("world.ui.opening_choices needs labeled behavior references and known pursuits")
+                    self.errors.append("world.ui.opening_choices needs labeled behavior references and known pursuits and destinations")
         visits = ui.get("return_visits", [])
         if not isinstance(visits, list) or any(
             not isinstance(visit, dict)
@@ -609,6 +619,8 @@ class _TemplateChecks:
             if location_id not in self.location_ids or not isinstance(place, dict):
                 self.errors.append(f"street_scene.places requires a known location: {location_id}")
                 continue
+            if "worksite" in place:
+                self.check_worksite(place["worksite"], f"street_scene.places.{location_id}.worksite")
             host = place.get("host")
             if host and (not isinstance(host, str) or host not in self.agent_ids):
                 self.errors.append(f"street_scene.places.{location_id} references an unknown resident")
@@ -690,6 +702,28 @@ class _TemplateChecks:
             if (not isinstance(point, list) or len(point) != 2
                     or not all(type(n) in (int, float) and 0 <= n <= 100 for n in point)):
                 self.errors.append(f"{owner}.art_point needs two percentages from 0 to 100")
+
+    def check_worksite(self, spec: Any, label: str) -> None:
+        if not isinstance(spec, dict) or not isinstance(spec.get("title"), str) or not spec["title"].strip():
+            self.errors.append(f"{label} needs a title")
+            return
+        self.check_art_point(spec, label)
+        actions = spec.get("actions")
+        if not isinstance(actions, list) or not actions or any(
+            not isinstance(row, dict) or not isinstance(row.get("ref"), str) or row["ref"] not in self.behavior_ids
+            or not isinstance(row.get("label"), str) or not row["label"].strip()
+            or ("repeat_label" in row and not isinstance(row["repeat_label"], str)) for row in actions
+        ):
+            self.errors.append(f"{label}.actions needs known behaviors with labels")
+        metrics = spec.get("metrics", [])
+        if not isinstance(metrics, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("label"), str)
+            or ("item" in row) == ("property" in row)
+            or ("item" in row and not isinstance(row["item"], str))
+            or ("property" in row and (not isinstance(row["property"], str) or row["property"] not in self.world_properties))
+            for row in metrics
+        ):
+            self.errors.append(f"{label}.metrics needs labeled items or known world properties")
 
     def check_gathering(self, spec: Any) -> None:
         label = "street_scene.gathering"

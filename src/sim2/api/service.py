@@ -744,8 +744,10 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     fair_refs = {stall[key] for stall in stalls for key in ("ref", "source")}
     repeat_refs = {f"behavior:{key}" for key in ui_settings.get("repeat_actions") or []}
     quantity_refs = {f"behavior:{key}" for key in holdings.get("quantities") or {}}
-    diagnostic_refs = holding_refs | pursuit_refs | fair_refs | repeat_refs | quantity_refs
-    visible_refs = diagnostic_refs | goal_refs | guide_refs | request_refs
+    worksite_refs = {f"behavior:{row['ref']}" for row in (street_view.get("worksite") or {}).get("actions", [])}
+    opening_refs = {row["ref"] for row in (ui_settings.get("opening_choices") or {}).get("choices", [])}
+    diagnostic_refs = holding_refs | pursuit_refs | fair_refs | repeat_refs | quantity_refs | worksite_refs
+    visible_refs = diagnostic_refs | goal_refs | guide_refs | request_refs | opening_refs
     visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in visible_refs]
     visible_unavailable = unavailable_actions[:24] + [
         row for row in unavailable_actions[24:] if row["ref"] in diagnostic_refs

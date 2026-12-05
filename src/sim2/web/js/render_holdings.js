@@ -1,4 +1,4 @@
-import { productionEstimate } from "./render_actions.js";
+import { humanizeReason, productionEstimate } from "./render_actions.js";
 import { paintLocationHeader } from "./art.js";
 import { advanceTask, beginAction, showGameScreen, submitAction, waitFor } from "./actions.js";
 import { $, el, formatMinute, formatWorldProperty, resolveWorldTemplate, state, translateTime } from "./core.js";
@@ -9,7 +9,7 @@ function valueFor(spec, view) {
 }
 
 
-function metrics(container, definitions, view) {
+export function renderHoldingMetrics(container, definitions, view) {
     container.replaceChildren();
     for (const spec of definitions || []) {
         const value = valueFor(spec, view) ?? 0;
@@ -49,7 +49,7 @@ export function actionList(specs, view, active, useSpec = false) {
         button.append(el("strong", "", (useSpec && spec.label) || action?.choice || spec.label || unavailable?.choice));
         const summary = spec.summary || action?.summary;
         if (summary) button.append(el("span", "holding-choice-copy", summary));
-        if (!action && hint && !active) button.append(el("span", "holding-choice-copy holding-blocked", hint));
+        if (!action && hint && !active) button.append(el("span", "holding-choice-copy holding-blocked", humanizeReason(hint)));
         if (action?.time) button.append(el("small", "", translateTime(action.time)));
         if (action && limit !== null) button.append(el("small", "", `当前最多可操作 ${limit}`));
         if (action) button.addEventListener("click", () => {
@@ -372,7 +372,7 @@ export function renderHoldings() {
     $("holdings-title").textContent = config.title;
     $("holdings-summary").textContent = config.summary;
     const townMetrics = view.ui.opening_choices ? view.ui.venture?.metrics || [] : [];
-    metrics($("holdings-totals"), [...(config.metrics || []), ...townMetrics], view);
+    renderHoldingMetrics($("holdings-totals"), [...(config.metrics || []), ...townMetrics], view);
     const active = updateTask(view);
     const treasury = $("holdings-treasury");
     const plots = selectHolding(config, view, active);
@@ -407,7 +407,7 @@ export function renderHoldings() {
         }
         if (isOpen) {
             const stats = el("dl", "venture-metrics holding-metrics");
-            metrics(stats, plot.metrics, view);
+            renderHoldingMetrics(stats, plot.metrics, view);
             card.append(stats);
         }
         if (plot.layout?.enabled_values.includes(view.world_properties?.[plot.opened])) {

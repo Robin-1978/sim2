@@ -23,6 +23,8 @@ setting:
     start_minute: 380
     season: 渡口季
   ui:
+    palette: {ink: '#101f1c', panel: '#223a30', gold: '#d7b37b', paper: '#f0e2bd', seal: '#a25238'}
+    character_progress: {holdings: 在镇上置下的产业, residents: 打过交道的人}
     repeat_actions: [gather_wild_herbs]
     relationship_labels: {trust: 信任, rivalry: 竞争, partnership: 合作, apprentice: 师徒, kinship: 亲属, promise: 约定, sponsorship: 担保}
     portrait_style: Paint the resident like a figure in the town's spring gouache illustrations. Use luminous warm skin, tapered brown lines for
@@ -90,14 +92,14 @@ setting:
       bay_broker_wenlu: 28
     tagline: 货有去处，人有打算。
     entry_action: 走进门前广场
-    cover_art: assets/gate-square.webp
+    cover_art: assets/gate-town-panorama.webp
     feature_art:
       communal_table: assets/shop-supper.webp
     scene_art:
-      gate_square: assets/gate-square.webp
+      gate_square: assets/gate-town-panorama.webp
       stone_bay: assets/freight-gate.webp
       river_kitchen: assets/river-kitchen.webp
-      reed_fields: assets/reed-fields.webp
+      reed_fields: assets/reed-field-garden.webp
       gate_shop_plot: assets/shop-interior.webp
       north_shed: assets/north-shed.webp
       south_inn: assets/south-inn.webp
@@ -106,10 +108,11 @@ setting:
       location: gate_square
       intro: 陆弦把今天的生意便条摊在桌上。
       choices:
-      - {ref: 'behavior:start_food', label: 替荀莲做首班饭, text: 付 190 分，交首班饭收 210 分。}
-      - {ref: 'behavior:trial_gate_plot', pursuit: shop, label: 试摆自己的柜台, text: 花 20 分短租两小时，摆一份温饭。}
-      - {ref: 'behavior:start_freight', label: 给石湾运一车矿, text: 付 160 分装矿，验收后收 260 分。}
-      - {ref: 'behavior:open_inn', label: 接两张旅床预订, text: 付 180 分备床备餐，住客入住后结算。}
+      - {ref: 'behavior:start_food', location_id: river_kitchen, label: 替荀莲做首班饭, text: 到河滩炊坊付 190 分，交首班饭收 210 分。}
+      - {ref: 'behavior:trial_gate_plot', location_id: gate_shop_plot, pursuit: shop, label: 试摆自己的柜台, text: 花 20 分短租门前木棚两小时，摆一份温饭。}
+      - {ref: 'behavior:start_freight', location_id: north_shed, label: 给石湾运一车矿, text: 北棚付 160 分装矿，石湾验收后收 260 分。}
+      - {ref: 'behavior:open_inn', location_id: south_inn, label: 接两张旅床预订, text: 到南巷驿舍付 180 分备床备餐，住客入住后结算。}
+      - {ref: 'behavior:gather_wild_herbs', location_id: reed_fields, pursuit: herbs, label: 去芦田采两把药, text: 许芥在芦田。野药可以自用，也能带到南巷诊所卖。}
     return_visits:
     - event: town.counter_order_paid
       resident: host_hefeng
@@ -607,6 +610,17 @@ setting:
         reed_fields:
           host: grower_xujie
           theme: marsh
+          worksite:
+            title: 芦田药埂
+            art_point: [78, 62]
+            metrics:
+            - {label: 田埂野药, property: wild_herbs, suffix: ' 份'}
+            - {label: 行囊药草, item: herb, suffix: ' 份'}
+            actions:
+            - {ref: gather_wild_herbs, label: 采两把野药, repeat_label: 再采两把野药}
+            - {ref: sell_wild_herbs, label: 去南巷诊所卖药}
+            - {ref: brew_field_medicine, label: 用药草配一份疗剂}
+            - {ref: plant_herb_bed, label: 给田埂留一床母药}
           stocks:
           - grain_stock
           - herb_stock
@@ -1505,8 +1519,17 @@ setting:
           3: 饭铺营业
           4: 药铺营业
         scene_counter:
-          stages: [3]
-          title: 自家的饭铺
+          stages: [1, 3, 4]
+          title: 自家柜台
+          labels:
+            open: 正在营业 · 离开期间街坊也能来买
+            closed: 短租已结束 · 可取余货和店款
+            return_with_sale: 上次看柜后有新成交。
+            return_without_sale: 截至回店时，还没有新成交。
+          closed_when: world.plot_stage == 1 and context.world_minute >= world.plot_trial_since + world.plot_trial_minutes
+          prices:
+          - {label: 温饭零售价, property: meal_price, stages: [1, 3]}
+          - {label: 疗剂零售价, property: medicine_price, stages: [1, 3, 4]}
           metrics:
           - {label: 货架温饭, property: plot_meals, suffix: ' 份'}
           - {label: 货架疗剂, property: plot_medicine, suffix: ' 份'}
@@ -1519,14 +1542,14 @@ setting:
           - label: 钱柜
             actions: [draw_plot_amount, fund_plot_amount]
           - label: 灶台
-            actions: [make_plot_meal, make_plot_meal_small]
+            actions: [make_plot_meal, make_plot_meal_small, make_plot_medicine]
           primary: [wait_for_plot_customer, fill_counter_pledge]
           notes:
           - {when: world.hefeng_deposit > 0, text: 南巷已托款。凑齐两份可售的温饭后可以交货。}
-          - {when: "world.inn_food > 4 and world.hefeng_deposit == 0", text: 南巷驿舍目前有足够的饭。街坊有需要时仍可以买一份。}
-          - {when: "world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash < 80", text: 南巷缺饭，但驿舍的钱柜还凑不齐 80 分。你可以等街坊零买。}
-          - {when: "world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash >= 80 and world.plot_meals < world.plot_meal_floor + 2", text: 南巷缺饭，每单两份共 80 分。柜上可售温饭不足两份时，可以继续零卖，或先补货。}
-          - {when: "world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash >= 80 and world.plot_meals >= world.plot_meal_floor + 2", text: 南巷缺饭。驿舍在 08:00–18:00 采购时会一次买两份，货款 80 分进钱柜。是否来客取决于镇上的安排。}
+          - {when: "world.plot_stage == 3 and world.inn_food > 4 and world.hefeng_deposit == 0", text: 南巷驿舍目前有足够的饭。街坊有需要时仍可以买一份。}
+          - {when: "world.plot_stage == 3 and world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash < 80", text: 南巷缺饭，但驿舍的钱柜还凑不齐 80 分。你可以等街坊零买。}
+          - {when: "world.plot_stage == 3 and world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash >= 80 and world.plot_meals < world.plot_meal_floor + 2", text: 南巷缺饭，每单两份共 80 分。柜上可售温饭不足两份时，可以继续零卖，或先补货。}
+          - {when: "world.plot_stage == 3 and world.inn_food <= 4 and world.hefeng_deposit == 0 and world.inn_cash >= 80 and world.plot_meals >= world.plot_meal_floor + 2", text: 南巷缺饭。驿舍在 08:00–18:00 采购时会一次买两份，货款 80 分进钱柜。是否来客取决于镇上的安排。}
           - {when: "world.plot_meals == 1", text: 还剩最后一份饭。可以留在柜上等街坊来买，也可以收回行囊。}
         stations:
         - label: 柜台
@@ -2463,12 +2486,15 @@ setting:
       - reed_fields
       signals:
       - place: 水庭公仓
+        location_id: water_court
         when: world.water_stock < 20
         text: 净水快用完了，叶渠需要原水和燃料才能继续滤水。
       - place: 河滩炊坊
+        location_id: river_kitchen
         when: world.kitchen_meals < 6
         text: 柜台的饭快售罄，取货前先向炊坊核对。
       - place: 南巷驿舍
+        location_id: south_inn
         when: world.inn_open == 1 and world.guest_deposits < 2
         text: 两位预付客人晚班后到。上锅的饭和床位记在产业页。
       - place: 北棚货场

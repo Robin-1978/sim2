@@ -154,6 +154,7 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
         "host": place.get("host", ""),
         "theme": place.get("theme", ""),
         "stock_ids": stocks,
+        "worksite": place.get("worksite"),
         "highlights": [
             {"label": str(world.get(row.get("name_property")) or row["label"]),
              "detail": row.get("detail", ""), "visual": row.get("visual", ""),
@@ -392,6 +393,8 @@ def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[
         "id": event["event_id"], "minute": event["world_minute"],
         "summary": str(event.get("summary") or event.get("fact") or event.get("result") or event["event_type"])[:240],
         "place": locations.get(event.get("location_id"), {}).get("name", ""),
+        "place_id": event["location_id"] if event.get("location_id") in locations else None,
+        "player_participated": any(event.get(key) == player_id for key in ("actor_id", "seller_id", "buyer_id")),
     } for key in chapter.get("evidence_ids", []) if (event := receipts.get(key))]} for chapter in chapters]
 
 

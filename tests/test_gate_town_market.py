@@ -155,6 +155,11 @@ def test_two_wild_herbs_can_be_income_medicine_or_a_living_bed(town, choice):
     assert stage["title"] == "两把野药，根上还带着泥"
     assert set(stage["refs"]) <= {row["ref"] for row in picked["actions"]}
     assert picked["inventory"]["herb"] == 2
+    field = picked["street_scene"]["worksite"]
+    assert field["metrics"][0]["property"] == "wild_herbs" and field["metrics"][1]["item"] == "herb"
+    assert {row["ref"] for row in field["actions"]} == {
+        "gather_wild_herbs", "sell_wild_herbs", "brew_field_medicine", "plant_herb_bed",
+    }
     start(town, choice)
     result = finish(town)
     inventory = result["inventory"]

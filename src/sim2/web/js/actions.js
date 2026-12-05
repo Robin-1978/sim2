@@ -7,8 +7,10 @@ import { maybeCelebrateEvents } from "./celebration.js";
 import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
 import { renderHoldings } from "./render_holdings.js";
 import { renderNeighborhood } from "./render_neighborhood.js";
-import { SKIP_EVENTS, bundleText, closeCharacter, closePlayerSheet, nearbyParticipants, parseBundle, personName, renderFeed, renderMap, showMapDialog, updateCharacterSheet } from "./render_panels.js";
+import { renderWorksite } from "./render_scene.js";
+import { SKIP_EVENTS, bundleText, closeCharacter, closePlayerSheet, nearbyParticipants, parseBundle, personName, renderFeed, renderMap, renderRouteProgress, showMapDialog, updateCharacterSheet } from "./render_panels.js";
 import { renderGoals } from "./render_world.js";
+import { renderLocalNews } from "./place_news.js";
 
 
 export async function loadEntryContext() {
@@ -603,7 +605,7 @@ export async function submitAction(action, extra = {}, button = null) {
     if (!state.playerId || state.busy) return;
     state.busy = true;
     const label = action.choice || action.name || "行动";
-    const fromOpportunity = Boolean(button?.closest("#opportunity-panel, #neighborhood, #scene-counter"));
+    const fromOpportunity = Boolean(button?.closest("#opportunity-panel, #neighborhood, #scene-counter, #worksite"));
     const screen = $("game").dataset.screen;
     const inlineFeedback = state.view?.pursuits?.length && (fromOpportunity || screen === "handbook");
     await withPending(button, async () => {
@@ -641,6 +643,9 @@ export async function submitAction(action, extra = {}, button = null) {
       } finally {
         state.busy = false;
         if (state.view) renderNeighborhood();
+        renderWorksite();
+        renderRouteProgress();
+        if (state.view) renderLocalNews();
         renderTask();
         renderResultBeat();
         renderActions();
@@ -766,6 +771,10 @@ export async function advanceTask(prefix = "") {
     } finally {
       state.taskProgress = null;
       state.advancing = false;
+      if (state.view && !state.busy) renderNeighborhood();
+      renderWorksite();
+      renderRouteProgress();
+      if (state.view && !state.busy) renderLocalNews();
       renderTask();
       renderResultBeat();
     }
@@ -1068,8 +1077,10 @@ export async function loadFeed(force = false) {
   }
 
 
-export async function openMap() {
-    if (!state.playerId) return;
+export async function openMap(locationId = null) {
+    const playerId = state.playerId;
+    if (!playerId) return;
+    state.mapSelection = typeof locationId === "string" ? locationId : null;
     state.map = state.view?.map || state.map;
     const openedFromCache = Boolean(state.map);
     if (openedFromCache) {
@@ -1077,9 +1088,10 @@ export async function openMap() {
       showMapDialog();
     }
     try {
-      const map = await request(`/api/v1/map?viewer_id=${encodeURIComponent(state.playerId)}&observer=0`);
+      const map = await request(`/api/v1/map?viewer_id=${encodeURIComponent(playerId)}&observer=0`);
+      if (playerId !== state.playerId || map.world_minute < (state.view?.map?.world_minute ?? 0)) return;
       state.map = map;
-      renderMap();
+      if ($("map-dialog").open || !openedFromCache) renderMap();
       if (!openedFromCache) showMapDialog();
     } catch (error) {
       if (!state.map) toast(describeError(error, "地图暂不可用"), "error");
@@ -1094,6 +1106,7 @@ export function travelToNode(node) {
     if (!travelAction) return;
     const dialog = $("map-dialog");
     if (dialog.open) dialog.close();
+    if ($("game").dataset.screen !== "scene") showGameScreen("scene");
     beginAction(travelAction);
   }
 

@@ -1,6 +1,6 @@
-import { beginAction, parseMinutes } from "./actions.js";
+import { beginAction, openMap, parseMinutes } from "./actions.js";
 import { actionList } from "./render_holdings.js";
-import { $, el, formatMinute, formatWorldProperty, itemLabel, resolveWorldTemplate, state } from "./core.js";
+import { $, el, formatMinute, formatWorldProperty, itemLabel, resolveWorldTemplate, state, storageGet, storageSet } from "./core.js";
 
 function actionButton(action, label) {
   const button = el("button", "button ghost", label);
@@ -126,6 +126,53 @@ export function renderFirstShopSale(view) {
       el("p", "", saleText(sale, view.ui.holdings.currency_unit)),
       el("small", "", `${formatMinute(sale.minute)} · #${sale.event_id}`));
   }
+  const root = $("character-milestones");
+  root.replaceChildren();
+  const labels = view.ui?.character_progress || {};
+  const holdings = view.ui?.holdings?.plots?.filter(plot => view.holding_reports?.[plot.id]) || [];
+  const visits = view.return_visits || [];
+  root.classList.toggle("hidden", !holdings.length && !visits.length);
+  if (holdings.length) root.append(el("h2", "", labels.holdings || "名下产业"));
+  for (const plot of holdings) {
+    const row = el("article", "character-holding");
+    const name = view.world_properties[plot.name_property] || plot.name;
+    row.append(el("strong", "", name));
+    const progress = plot.status_labels?.[view.world_properties[plot.opened]];
+    if (progress) row.append(el("small", "", progress));
+    const button = el("button", "text-button", "在地图上找这处产业");
+    button.type = "button";
+    button.onclick = () => openMap(plot.location);
+    row.append(button);
+    root.append(row);
+  }
+  if (visits.length) root.append(el("h2", "", labels.residents || "可以回访的人"));
+  for (const visit of visits.slice(0, 3)) {
+    const row = el("article", "character-holding");
+    row.append(el("p", "", visit.text));
+    const button = el("button", "text-button", `去地图找${visit.location_name}`);
+    button.type = "button";
+    button.onclick = () => openMap(visit.location_id);
+    row.append(button);
+    root.append(row);
+  }
+}
+
+function shopReturnNote(plot, view, sale) {
+  if (!state.entry?.instance_id || !state.playerId) return "";
+  const key = "sim2.counter.visit." + JSON.stringify([state.entry.instance_id, state.playerId, plot.id]);
+  const minute = view.server_minute;
+  const eventId = sale?.event_id || 0;
+  if (state.counterVisit?.key !== key || state.counterVisit.minute > minute) {
+    const last = storageGet(key);
+    const later = last && last.minute < minute && last.eventId <= eventId;
+    const labels = plot.scene_counter.labels || {};
+    const note = later ? (last.eventId < eventId ? (labels.return_with_sale || "离开期间有新成交。")
+      : (labels.return_without_sale || "离开期间没有新成交。")) : "";
+    state.counterVisit = {key, note, minute};
+  }
+  const last = storageGet(key);
+  if (last?.minute !== minute || last?.eventId !== eventId) storageSet(key, {minute, eventId});
+  return state.counterVisit.note;
 }
 
 function renderCounter(view) {
@@ -136,16 +183,20 @@ function renderCounter(view) {
   root.replaceChildren();
   root.classList.toggle("hidden", !plot);
   root.parentElement.classList.toggle("has-scene-counter", Boolean(plot));
-  if (!plot) return;
+  if (!plot) {
+    state.counterVisit = null;
+    return;
+  }
 
   const counter = plot.scene_counter;
+  const labels = counter.labels || {};
   const report = view.holding_reports[plot.id];
   const props = view.world_properties;
   const task = view.active_task || {};
   const active = Boolean(task.action || task.bt);
   const title = el("h3", "", props[plot.name_property] || counter.title);
   title.id = "scene-counter-title";
-  root.append(title);
+  root.append(title, el("p", "counter-hours", report.counter_closed ? labels.closed || "已停止营业" : labels.open || "正在营业"));
   const metrics = el("dl", "counter-metrics");
   for (const spec of counter.metrics) {
     const value = (spec.item ? view.inventory?.[spec.item] : props[spec.property]) ?? 0;
@@ -154,8 +205,10 @@ function renderCounter(view) {
     metrics.append(entry);
   }
   root.append(metrics);
+  const prices = (counter.prices || []).filter(row => row.stages.includes(props[plot.opened]) && props[row.property] != null);
+  if (prices.length) root.append(el("p", "counter-prices", prices.map(row => `${row.label} ${props[row.property]} ${view.ui.holdings.currency_unit}/份`).join(" · ")));
   const status = el("section", "counter-sale");
-  const latest = report.receipts.find(row => row.sale);
+  const latest = report.latest_sale || report.receipts.find(row => row.sale);
   const sale = latest || report.first_sale;
   const sales = props[counter.sales] || 0;
   if (sale) {
@@ -168,6 +221,8 @@ function renderCounter(view) {
     status.append(el("p", "", saleText(sale, view.ui.holdings.currency_unit)));
     status.append(el("small", "", formatMinute(sale.minute)));
   }
+  const returnNote = shopReturnNote(plot, view, sale);
+  if (returnNote) status.append(el("p", "counter-return-note", returnNote));
   root.append(status);
   for (const text of report.counter_notes || []) root.append(el("p", "counter-note", resolveWorldTemplate(text, view)));
   const specs = refs => refs.map(id => {
@@ -175,6 +230,10 @@ function renderCounter(view) {
     return quantity ? {id, label: quantity.label, quantity} : plot.actions.find(row => row.id === id);
   }).filter(Boolean);
   root.append(actionList(specs(counter.primary), view, active, true));
+  const leave = el("button", "text-button counter-leave", "出门办事 · 打开地图");
+  leave.type = "button";
+  leave.onclick = () => openMap();
+  root.append(leave);
   const stations = el("div", "counter-stations");
   for (const group of counter.groups) {
     const list = actionList(specs(group.actions), view, active, true);
@@ -219,7 +278,7 @@ export function renderSceneStations(holding, fair, locationId) {
       button.style.setProperty("--point-y", point[1] + "%");
       button.classList.add("mapped");
     }
-    button.setAttribute("aria-controls", targetId);
+    button.setAttribute("aria-controls", drawerId);
     button.addEventListener("click", () => {
       const target = $(targetId);
       if (!target) return;

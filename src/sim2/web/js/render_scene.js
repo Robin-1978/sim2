@@ -1,9 +1,12 @@
 import { paintAvatar, renderSceneWorldCover } from "./art.js";
 import { applyAmbientProfile } from "./audio.js";
-import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldProperty, humanizeKey, state, toast, uiConfig } from "./core.js";
+import { $, formatMinute, clamp, crisisMetrics, crisisMood, el, formatWorldProperty, humanizeKey, state, toast, translateTime, uiConfig } from "./core.js";
 import { openCharacter } from "./render_panels.js";
 import { renderNeighborhood, renderSceneStations } from "./render_neighborhood.js";
 import { beginAction, showGameScreen } from "./actions.js";
+import { humanizeReason } from "./render_actions.js";
+import { renderHoldingMetrics } from "./render_holdings.js";
+import { placeButton, renderLocalNews } from "./place_news.js";
 import { openStory, renderCityDirections } from "./render_stories.js";
 
 
@@ -124,7 +127,10 @@ export function renderScene() {
       });
       milestone.append(link);
     }
+    const focusWorksite = document.activeElement?.classList.contains("worksite-hotspot");
     renderSceneStations(holding, streetScene.gathering, location.id);
+    renderWorksite(focusWorksite);
+    renderLocalNews();
     milestone.classList.toggle("hidden", !milestone.childElementCount);
     const peopleNearby = view.nearby_participants || [];
     const localMoments = streetScene.local_moments || [];
@@ -251,6 +257,7 @@ export function renderScene() {
       for (const signal of watch.signals.slice(0, 2)) {
         const line = el("li");
         line.append(el("strong", "", signal.place), el("span", "", signal.text));
+        if (signal.place_id && signal.place_id !== location.id) line.append(placeButton(signal.place_id, `找${signal.place}`));
         signals.append(line);
       }
       if (!watch.signals.length) signals.append(el("li", "scene-empty", "各处照常开工。"));
@@ -282,6 +289,9 @@ export function renderScene() {
           link.onclick = () => openStory(entry.agenda_id);
           row.append(link);
         }
+        if (entry.place_id && view.map?.nodes?.some(node => node.id === entry.place_id)) {
+          row.append(placeButton(entry.place_id, "在地图上定位"));
+        }
         milestones.append(row);
       }
     }
@@ -293,15 +303,78 @@ export function renderScene() {
     resources.parentElement.classList.toggle("hidden", publicInventory && !resourceItems.length);
     if (!resourceItems.length) resources.append(el("span", "scene-empty", "这里没有可采集的资源点。"));
     for (const item of resourceItems) {
-      const amount = Number(item.amount ?? item.initial_state?.quantity ?? 0);
-      const chip = el("span", `resource-chip${amount <= 0 ? " empty" : ""}`);
+      const amount = item.amount ?? item.known_state?.quantity ?? item.known_state?.amount
+        ?? item.initial_state?.quantity ?? (publicInventory ? properties[item.id] : undefined);
+      const hasAmount = Number.isFinite(amount);
+      const chip = el("span", `resource-chip${hasAmount && amount <= 0 ? " empty" : ""}`);
       chip.append(el("span", "", item.name || item.id));
-      chip.append(el("strong", "", amount <= 0 ? (publicInventory ? "暂无" : "枯竭") : Math.round(amount)));
+      if (hasAmount) chip.append(el("strong", "", amount <= 0 ? (publicInventory ? "暂无" : "枯竭") : Math.round(amount)));
       resources.append(chip);
     }
     renderSceneAlert();
     renderCountdown();
   }
+
+export function renderWorksite(restoreHotspot = false) {
+    const view = state.view;
+    const spec = view?.street_scene?.worksite;
+    const panel = $("worksite");
+    const stations = $("scene-stations");
+    const hotspotFocused = restoreHotspot || document.activeElement?.classList.contains("worksite-hotspot");
+    stations.querySelector(".worksite-hotspot")?.remove();
+    const focus = panel.contains(document.activeElement) ? document.activeElement.dataset.worksiteAction : null;
+    panel.replaceChildren();
+    panel.classList.toggle("hidden", !spec);
+    if (!spec) return;
+    const hotspot = el("button", "scene-station worksite-hotspot", spec.title);
+    hotspot.type = "button";
+    const point = spec.art_point;
+    if (Array.isArray(point) && point.length === 2 && point.every(n => Number.isFinite(n) && n >= 0 && n <= 100)) {
+      hotspot.classList.add("mapped");
+      hotspot.style.setProperty("--point-x", point[0] + "%");
+      hotspot.style.setProperty("--point-y", point[1] + "%");
+    }
+    hotspot.setAttribute("aria-controls", panel.id);
+    hotspot.onclick = () => {
+      panel.scrollIntoView({block: "nearest"});
+      (panel.querySelector("button:not(:disabled)") || $("worksite-title")).focus({preventScroll: true});
+    };
+    stations.append(hotspot);
+    if (hotspotFocused) hotspot.focus({preventScroll: true});
+    stations.classList.remove("hidden");
+    const title = el("h3", "", spec.title);
+    title.id = "worksite-title";
+    title.tabIndex = -1;
+    panel.append(title);
+    const values = el("dl", "venture-metrics worksite-values");
+    renderHoldingMetrics(values, spec.metrics, view);
+    if (values.childElementCount) panel.append(values);
+    const controls = el("div", "worksite-actions");
+    const busy = state.busy || state.advancing || view.active_task?.bt || view.active_task?.action;
+    for (const option of spec.actions || []) {
+      const ref = `behavior:${option.ref}`;
+      const action = view.actions?.find(row => row.ref === ref);
+      const unavailable = view.unavailable_actions?.find(row => row.ref === ref);
+      if (!action && !unavailable && !option.repeat_label) continue;
+      const outcome = view.recent_outcomes?.[0];
+      const repeated = option.repeat_label && outcome?.behavior_id === option.ref && outcome.event_type === "behavior.completed";
+      const button = el("button", `button ${option.repeat_label ? "primary" : "ghost"}`, repeated ? option.repeat_label : option.label);
+      button.type = "button";
+      button.dataset.worksiteAction = ref;
+      button.disabled = Boolean(busy || !action);
+      const row = el("div", "worksite-action");
+      row.append(button);
+      if (action) {
+        button.onclick = () => beginAction(action, button);
+        if (action.time) row.append(el("small", "", translateTime(action.time)));
+      } else if (!busy) {
+        row.append(el("small", "", humanizeReason(unavailable?.reasons?.[0]) || "当前无法执行"));
+      }
+      if (ref === focus && !button.disabled) queueMicrotask(() => button.focus({preventScroll: true}));
+      controls.append(row);
+    }
+    panel.append(controls);
+}
 
 
 export function renderCrisisStrip() {

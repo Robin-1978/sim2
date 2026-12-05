@@ -334,6 +334,7 @@ export const BASE_RESULT_LABELS = {
   route_traversed: "抵达目的地",
   arrived: "抵达目的地",
   trade_completed: "交易完成",
+  wait_completed: "等待结束。",
   research_completed: "研究完成",
   research_progressed: "研究推进",
   information_recorded: "情报已记录",

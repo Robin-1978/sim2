@@ -159,6 +159,10 @@ def test_counter_medicine_supports_shared_shelf_and_paid_sale(town, stage):
     assert sold["world_properties"]["plot_funds"] == 65
     assert sold["world_properties"]["plot_meals"] == 1
     assert sold["world_properties"]["plot_medicine"] == 1
+    counter = sold["holding_reports"]["gate_plot"]
+    assert counter["latest_sale"] == counter["first_sale"]
+    assert counter["latest_sale"]["event_id"] == sale["event_id"]
+    assert counter["counter_closed"] is False
     if stage == 1:
         stage_inn_actor(town, PLAYER, shop, {"repair_kit": 1, "cloth": 2}, rested=True)
         start(town, "upgrade_plot_tenure")
@@ -166,6 +170,18 @@ def test_counter_medicine_supports_shared_shelf_and_paid_sale(town, stage):
         start(town, "build_gate_meal_shop", parameters={"shop_name": "门前小店"})
         opened = finish(town)["world_properties"]
         assert (opened["plot_stage"], opened["plot_medicine"], opened["plot_funds"]) == (3, 1, 65)
+
+
+def test_expired_trial_counter_still_shows_receipts_and_disables_waiting(town):
+    start(town, "trial_gate_plot")
+    assert finish(town)["holding_reports"]["gate_plot"]["counter_closed"] is False
+    tick = town.platform.store
+    props = tick.repositories.metadata.world_properties()
+    with tick.transaction():
+        tick.repositories.metadata.set("world_minute", props["plot_trial_since"] + props["plot_trial_minutes"])
+    view = town.player_view(PLAYER)
+    assert view["holding_reports"]["gate_plot"]["counter_closed"] is True
+    assert "behavior:wait_for_plot_customer" not in {row["ref"] for row in view["actions"]}
 
 
 def test_professional_recipe_catalog_matches_the_production_orders():

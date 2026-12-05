@@ -479,8 +479,10 @@ def test_progress_accumulates_relief_without_closing_the_missing_meeting(saved_a
     public, = _public_agenda(repo, {})
     assert public["pending"] == ["水庭召集议事"]
     assert public["progress"][0]["receipt_ids"] == ids
-    notice, = _public_agenda_chapters(repo, "visitor", {})
+    notice, = _public_agenda_chapters(repo, "visitor", {"water_court": {"name": "水庭公仓"}})
     assert notice["evidence"][0]["id"] == ids[0]
+    assert notice["evidence"][0]["place_id"] == "water_court"
+    assert notice["evidence"][0]["player_participated"] is False
 
     receipt(platform, "town.agenda_opened", "water_court", 6, summary="水庭已召集议事。")
     agenda.advance(6, config)

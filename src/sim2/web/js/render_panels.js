@@ -1,7 +1,8 @@
 import { arrangeMap } from "./map_layout.js";
-import { beginAction, loadDialogue, loadTrades, sendDialogue, travelToNode } from "./actions.js";
+import { beginAction, loadDialogue, loadTrades, openMap, sendDialogue, travelToNode } from "./actions.js";
+import { placeNews, trackedPlace } from "./place_news.js";
 import { paintAvatar } from "./art.js";
-import { $, el, formatMinute, itemLabel, state, toast, translateNarrative, uiConfig } from "./core.js";
+import { $, el, formatMinute, itemLabel, state, toast, translateNarrative, translateTime, uiConfig } from "./core.js";
 
 
   /* ---------- Talk ---------- */
@@ -558,12 +559,112 @@ export function renderMap() {
     const map = state.map || state.view?.map;
     if (!map || !Array.isArray(map.nodes) || !map.nodes.length) {
       canvas.replaceChildren(el("p", "hint", "没有可见地点。"));
+      $("map-selection").hidden = true;
       return;
     }
     renderTopology(canvas, map);
+    renderMapSelection(map);
     const legend = $("map-legend");
-    legend.textContent = "金色边框是当前位置，亮色节点可以直接前往；虚线表示已知路线。";
+    legend.textContent = "选一个地点查看路程与近况。金色边框标出你的位置。";
   }
+
+function renderMapSelection(map, moveFocus = false) {
+    const box = $("map-selection");
+    const node = map.nodes.find(row => row.id === state.mapSelection);
+    box.hidden = !node;
+    if (!node) return;
+    const hadFocus = box.contains(document.activeElement);
+    const heading = el("h3", "", node.name || node.id);
+    heading.tabIndex = -1;
+    box.replaceChildren(heading);
+    const view = state.view;
+    const path = availableRoute(map, node.id);
+    const route = path?.[0];
+    const here = view.location?.id === node.id;
+    const active = state.busy || state.advancing || view.active_task?.bt || view.active_task?.action;
+    const travelTime = route && translateTime(route.time);
+    const reason = node.open === false ? node.closed_reason || "暂时封闭"
+      : here ? "你在这里" : route ? (travelTime ? `${path.length > 1 ? "首段 " : "路程 "}${travelTime}` : "可以前往")
+      : active ? "完成手上的行动后再出发。" : "从这里没有可用路线。";
+    box.append(el("p", "map-route-status", reason));
+    if (path?.length > 1) box.append(el("p", "map-route-stops", path.map(stop => stop.name).join(" → ")));
+    const news = placeNews(view, node.id);
+    if (news.length) {
+      const list = el("ul", "map-known-news");
+      for (const entry of news.slice(0, 2)) list.append(el("li", "", entry.title));
+      box.append(list);
+    }
+    let go;
+    if (route && node.open !== false && !here) {
+      go = el("button", "button primary", `${path.length > 1 ? "先去" : "前往"}${route.name}`);
+      go.type = "button";
+      go.disabled = Boolean(active);
+      go.onclick = () => {
+        state.walkTo = path.length > 1 ? {id: node.id, key: routeKey()} : null;
+        travelToNode(route);
+      };
+      box.append(go);
+    }
+    if (hadFocus || moveFocus) (go && !go.disabled ? go : heading).focus();
+}
+
+function routeKey() {
+    return JSON.stringify([state.entry?.instance_id, state.playerId]);
+}
+
+function availableRoute(map, target) {
+    const origin = state.view?.location?.id;
+    if (!origin || target === origin) return null;
+    const open = new Map((map?.nodes || []).filter(node => node.open !== false).map(node => [node.id, node]));
+    const direct = (state.view.actions || []).filter(action => action.kind === "travel")
+      .map(action => [open.get(action.destination_id || action.parameters?.location_id), action.time])
+      .filter(([node]) => node);
+    const queue = direct.map(([node, time]) => [{...node, time}]);
+    const seen = new Set([origin, ...direct.map(([node]) => node.id)]);
+    for (const path of queue) {
+      const last = path[path.length - 1];
+      if (last.id === target) return path;
+      for (const id of last.routes || []) {
+        if (seen.has(id) || !open.has(id)) continue;
+        seen.add(id);
+        queue.push([...path, open.get(id)]);
+      }
+    }
+    return null;
+}
+
+export function renderRouteProgress() {
+    const root = $("route-progress");
+    root.replaceChildren();
+    const view = state.view;
+    const destination = state.walkTo?.key === routeKey() && view?.map?.nodes?.find(node => node.id === state.walkTo.id);
+    const travelling = destination && destination.id !== view.location?.id;
+    root.classList.toggle("hidden", !travelling);
+    if (!travelling) {
+      state.walkTo = null;
+      return;
+    }
+    const path = availableRoute(view.map, destination.id);
+    root.append(el("strong", "", `去${destination.name}`));
+    if (path) {
+      const next = path[0];
+      const go = el("button", "button primary", `继续前往${next.name} · ${translateTime(next.time)}`);
+      go.type = "button";
+      go.disabled = Boolean(state.busy || state.advancing);
+      go.onclick = () => travelToNode(next);
+      root.append(go);
+    } else if (!view.active_task?.bt && !view.active_task?.action) {
+      root.append(el("span", "", "这条路暂时走不通。"), placeButton(destination.id, "重新看地图"));
+    }
+    const cancel = el("button", "text-button", "结束路线追踪");
+    cancel.type = "button";
+    cancel.onclick = () => {
+      state.walkTo = null;
+      renderRouteProgress();
+      $("open-map").focus();
+    };
+    root.append(cancel);
+}
 
 
 export function renderTopology(canvas, map, options = {}) {
@@ -618,6 +719,7 @@ export function renderTopology(canvas, map, options = {}) {
       const button = el("button", `map-node${node.id === current ? " current" : ""}${reachable && !closed ? " reachable" : ""}${closed ? " closed" : ""}`);
       button.type = "button";
       button.dataset.locationId = node.id;
+      if (!compact) button.setAttribute("aria-pressed", String(state.mapSelection === node.id));
       item.button = button;
       button.append(el("strong", "", node.name || node.id));
       const occupants = Array.isArray(node.occupants) ? node.occupants.length : 0;
@@ -639,12 +741,19 @@ export function renderTopology(canvas, map, options = {}) {
       } else if (detail) {
         button.append(el("small", "", detail));
       }
-      if (reachable && !closed && node.id !== current) {
-        // The server words every travel action from the world's ui_text, so the
-        // map reuses it instead of composing its own phrases.
-        button.title = travelAction?.choice || node.name || node.id;
-        button.addEventListener("click", () => travelToNode(node));
+      const tracked = trackedPlace(state.view) === node.id;
+      if (tracked || placeNews(state.view, node.id).length) {
+        button.classList.add("map-has-news");
+        button.append(el("small", "map-news-mark", tracked ? "追踪中" : "有近况"));
       }
+      button.addEventListener("click", event => {
+        if (compact) return openMap(node.id);
+        state.mapSelection = node.id;
+        for (const peer of wrap.querySelectorAll(".map-node")) {
+          peer.setAttribute("aria-pressed", String(peer === button));
+        }
+        renderMapSelection(map, event.detail === 0);
+      });
       wrap.append(button);
     }
     canvas.replaceChildren(wrap);

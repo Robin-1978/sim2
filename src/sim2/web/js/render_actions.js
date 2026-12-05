@@ -1,5 +1,5 @@
 import { renderReturnVisit } from "./render_world.js";
-import { beginAction, selectedProvider, showGameScreen } from "./actions.js";
+import { beginAction, openMap, selectedProvider, showGameScreen } from "./actions.js";
 import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, storageGet, storageSet, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
 
 
@@ -100,12 +100,13 @@ function guideMargin(entry) {
 export function productionEstimate(quote) {
     const unit = quote.unit || "";
     const details = el("details", "guide-terms");
-    details.append(el("summary", "", `材料估值 ${quote.material_cost} ${unit} · 满售毛利 ${quote.gross_profit} ${unit}（${quote.gross_margin_pct}%）`));
-    details.append(el("p", "", `每份 ${quote.unit_price} ${unit}，${quote.units} 份全部售出共 ${quote.revenue} ${unit}。`));
+    details.append(el("summary", "", `出炉 ${quote.units} 份 · 每份 ${quote.unit_price} ${unit} · 材料估值 ${quote.material_cost} ${unit}`));
+    const estimate = el("div", "production-estimate");
+    estimate.append(el("p", "", `全部售出回款 ${quote.revenue} ${unit} · 满售毛利 ${quote.gross_profit} ${unit}（${quote.gross_margin_pct}%）`), details);
     for (const row of quote.materials) {
       details.append(el("p", "", `${row.label}用 ${row.used} 份，按 ${row.pack} 份 ${row.pack_price} ${unit}估值，计入 ${row.allocated_cost} ${unit}。`));
     }
-    return details;
+    return estimate;
 }
 
 
@@ -314,9 +315,9 @@ function renderPursuitSwitch(view, opportunity) {
         root.append(button);
         if (row.ref === focusedId) button.focus({preventScroll: true});
       }
-      const browse = el("button", "pursuit-option pursuit-browse", "我想自己逛逛");
+      const browse = el("button", "pursuit-option pursuit-browse", "打开地图，自己逛逛");
       browse.type = "button";
-      browse.onclick = openPursuitPicker;
+      browse.onclick = () => openMap();
       root.append(browse);
       return;
     }
@@ -820,7 +821,7 @@ export function renderResultBeat() {
     for (const [key, change] of Object.entries(delta.attributes || {})) {
       const diff = Number(change?.after || 0) - Number(change?.before || 0);
       if (Math.abs(diff) < 0.01) continue;
-      chips.push(`${attributeLabel(key)} ${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(2)}`);
+      chips.push(`${attributeLabel(key)} ${diff > 0 ? "+" : "−"}${Math.round(Math.abs(diff) * 100) / 100}`);
     }
     for (const chip of chips.slice(0, 4)) deltas.append(el("span", "badge", chip));
     if (!failed && state.view.ui?.repeat_actions?.includes(outcome.behavior_id)) {
@@ -1030,6 +1031,7 @@ export function openActionDialog(action) {
     title.textContent = action.choice || action.name || "确认行动";
     hint.textContent = action.summary || action.purpose || "";
     fields.replaceChildren();
+    const quote = guideEntry(action.ref)?.production_quote;
 
     if (action.target_required) {
       const label = el("label", "", "选择对象");
@@ -1099,6 +1101,7 @@ export function openActionDialog(action) {
     if (!fields.children.length) {
       fields.append(el("p", "hint", "该行动不需要额外参数。"));
     }
+    if (quote) fields.append(productionEstimate(quote));
     form.onsubmit = (event) => {
       event.preventDefault();
       if (missingChoice) {

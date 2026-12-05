@@ -1,8 +1,8 @@
 world_id: gate_town
 name: 门下小镇
 order: 16
-config_version: gate-town-0.19.6
-upgrade_from: [gate-town-0.19.0, gate-town-0.19.1, gate-town-0.19.2, gate-town-0.19.3, gate-town-0.19.4, gate-town-0.19.5]
+config_version: gate-town-0.19.7
+upgrade_from: [gate-town-0.19.0, gate-town-0.19.1, gate-town-0.19.2, gate-town-0.19.3, gate-town-0.19.4, gate-town-0.19.5, gate-town-0.19.6]
 time_unit: minute
 start_world_minute: 0
 random_seed: 6141
@@ -13,6 +13,7 @@ content:
 files:
 - assets/freight-gate.webp
 - assets/gate-square.webp
+- assets/gate-town-panorama.webp
 - assets/north-shed.webp
 - assets/old-workshop.webp
 - assets/portrait-accountant_zhengluo.webp
@@ -46,6 +47,7 @@ files:
 - assets/portrait-workshop_master.webp
 - assets/portrait-yard_yaoqi.webp
 - assets/reed-fields.webp
+- assets/reed-field-garden.webp
 - assets/river-kitchen.webp
 - assets/shop-interior.webp
 - assets/shop-supper.webp

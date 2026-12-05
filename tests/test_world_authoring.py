@@ -393,6 +393,30 @@ def test_gathering_and_shop_stations_validate_the_same_catalog_as_the_world():
     assert sum("art_point" in row for row in errors) == 2
 
 
+def test_location_worksite_can_render_an_orbital_station_and_validates_its_references():
+    template = orbital_template()
+    ui = template["world"].setdefault("ui", {})
+    site = template["locations"][0]["id"]
+    behavior = template["behavior_trees"][0]["id"]
+    worksite = {
+        "title": "反应堆面板", "art_point": [64, 30],
+        "actions": [{"ref": behavior, "label": "调节反应堆", "repeat_label": "再次调节"}],
+        "metrics": [{"label": "稳定度", "property": "reactor_stability", "unit": "percent"}],
+    }
+    ui["street_scene"] = {"places": {site: {"worksite": worksite}}}
+    ui["palette"] = {"ink": "#172c29"}
+    assert validate_world_template(template)["valid"]
+
+    worksite["actions"][0]["ref"] = "missing_behavior"
+    worksite["metrics"][0]["property"] = "missing_property"
+    worksite["art_point"] = [101, 30]
+    ui["palette"]["ink"] = "red"
+    errors = validate_world_template(template)["errors"]
+    assert all(any(key in message for message in errors) for key in (
+        "worksite.actions", "worksite.metrics", "worksite.art_point", "world.ui.palette",
+    ))
+
+
 def test_portrait_settings_require_a_known_resident_slot_and_nonempty_style():
     template = orbital_template()
     ui = template["world"].setdefault("ui", {})

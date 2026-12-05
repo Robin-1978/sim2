@@ -170,6 +170,16 @@ export function artReeds(seed, baseY, color, count = 22) {
   }
 
 
+export function applyPlayerPalette(palette) {
+    const root = document.documentElement;
+    for (const token of ["ink", "panel", "gold", "paper", "seal"]) {
+      const value = palette?.[token];
+      const property = "--scene-" + token;
+      if (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)) root.style.setProperty(property, value);
+      else root.style.removeProperty(property);
+    }
+}
+
 function locationArtwork(view, locationId) {
     const current = Boolean(locationId) && view?.location?.id === locationId;
     const features = view?.ui?.feature_art || {};

@@ -78,6 +78,9 @@ export function renderReturnVisit() {
     const button = $("return-visit-go");
     const person = view.nearby_participants?.find(row => row.id === visit.resident_id);
     const travel = view.actions?.some(row => row.kind === "travel" && (row.destination_id || row.parameters?.location_id) === visit.next_location_id);
+    const status = $("return-visit-status");
+    status.classList.toggle("hidden", Boolean(person || travel));
+    status.textContent = view.location?.id === visit.location_id ? "此刻没碰见人，可以晚些再来。" : `见面的地方在${visit.location_name}。`;
     button.classList.toggle("hidden", !person && !travel);
     button.disabled = Boolean(view.active_task?.bt || view.active_task?.action);
     const direct = visit.next_location_id === visit.location_id;

@@ -114,6 +114,8 @@ def test_gate_town_is_a_bundled_world_with_all_starting_choices(town: ControlSer
         assert url == f"/world-art/{hashlib.sha256(authored).hexdigest()}.webp"
     assert ui["scene_art"]["gate_square"] == ui["cover_art"]
     assert ui["scene_art"]["gate_shop_plot"] != ui["feature_art"]["communal_table"]
+    assert view["street_scene"]["worksite"] is None
+    assert any(row["ref"] == "behavior:gather_wild_herbs" for row in view["scene_opportunities"]["opening"])
     assert any(row["id"] == "gate_shop_plot" for row in view["map"]["nodes"])
     assert any(row["place"] == "水庭公仓" and row["count"] >= 1 for row in view["city_watch"]["districts"])
     assert view["goals"][0]["id"] == "choose_business"

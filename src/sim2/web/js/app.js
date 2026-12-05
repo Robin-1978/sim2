@@ -1,6 +1,7 @@
 import { renderFirstShopSale } from "./render_neighborhood.js";
 import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, providerPreferenceKey, refreshAll, renderRuntimeStatus, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
 import { unlockFromOwnerLink } from "./api.js";
+import { applyPlayerPalette } from "./art.js";
 import { armSoundOnGesture, renderSoundButton, toggleSound } from "./audio.js";
 import { shareChapter } from "./celebration.js";
 import { $, OPERATOR_KEY, SOUND_KEY, icon, state, storageGet, toast } from "./core.js";
@@ -8,7 +9,7 @@ import { openPursuitPicker, renderActions, renderMobileActionBar, renderResultBe
 import { renderCharacter, renderClock } from "./render_character.js";
 import { closeLedger, openLedger, renderLedger } from "./render_ledger.js";
 import { openCreatePanel } from "./render_entry.js";
-import { closeCharacter, closePlayerSheet, nearbyParticipants, openPlayerSheet, renderFeed, renderMiniMap, renderNpcIntentions, renderPeople, renderTalkTargets, switchTab, updateCharacterSheet } from "./render_panels.js";
+import { closeCharacter, closePlayerSheet, nearbyParticipants, openPlayerSheet, renderFeed, renderMiniMap, renderNpcIntentions, renderPeople, renderRouteProgress, renderTalkTargets, switchTab, updateCharacterSheet } from "./render_panels.js";
 import { renderCrisisStrip, renderScene } from "./render_scene.js";
 import { renderHoldings } from "./render_holdings.js";
 import { renderStories } from "./render_stories.js";
@@ -27,6 +28,8 @@ export function renderViewChanges(previous = null) {
       return differences.get(field);
     });
     const screen = $("game").dataset.screen;
+    if (changed("ui")) applyPlayerPalette(view.ui?.palette);
+    if (changed("map")) state.map = view.map;
     if (changed("world_time")) renderClock();
     if (changed("player", "inventory", "needs", "capabilities", "item_labels", "ui", "active_task", "location", "world_id", "world_properties")) {
       renderCharacter();
@@ -34,17 +37,18 @@ export function renderViewChanges(previous = null) {
     if (changed("ui", "world_properties", "holding_reports", "city_watch", "actions", "unavailable_actions",
                 "inventory", "active_task", "street_scene", "action_guide")) {
       renderVenture();
-      renderFirstShopSale(view);
       if (!previous || screen === "holdings" || changed("ui")) renderHoldings();
     }
+    if (changed("holding_reports", "world_properties", "return_visits", "ui")) renderFirstShopSale(view);
     if (changed("location", "world_time", "world_properties", "nearby_entities", "nearby_participants", "street_scene", "city_watch",
                 "ui", "actions", "unavailable_actions", "holding_reports", "active_task", "player", "inventory",
-                "item_labels", "map", "alert_thresholds")) {
+                "item_labels", "map", "alert_thresholds", "recent_outcomes", "scene_opportunities")) {
       renderScene();
       renderNpcIntentions();
       renderCrisisStrip();
     }
-    if (changed("map", "location", "ui")) renderMiniMap();
+    if (changed("map", "location", "ui", "city_watch", "actions", "active_task", "scene_opportunities")) renderMiniMap();
+    if (changed("map", "location", "actions", "active_task")) renderRouteProgress();
     if (changed("active_task", "actions")) renderTask();
     if (changed("scene_opportunities", "pursuits", "return_visits", "actions", "unavailable_actions", "action_guide", "guide_complete", "active_task",
                 "ui", "world_properties", "player", "nearby_participants", "map", "inventory", "world_time", "goals", "holding_reports")) {
@@ -54,7 +58,7 @@ export function renderViewChanges(previous = null) {
     } else if (changed("onboarding", "onboarding_progress", "onboarding_checklist")) {
       renderOnboarding();
     }
-    if (changed("last_action_outcome", "active_task", "location", "ui", "actions", "unavailable_actions")) renderResultBeat();
+    if (changed("last_action_outcome", "recent_outcomes", "active_task", "location", "ui", "actions", "unavailable_actions", "inventory")) renderResultBeat();
     // A session-local cursor must see every view, including a return to an unchanged scene.
     renderRecap();
     if (changed("goals", "chapter", "ui")) renderGoals();

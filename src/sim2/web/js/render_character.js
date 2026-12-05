@@ -58,8 +58,9 @@ export function renderCharacter() {
     for (const attr of stats) {
       const value = Number(attr.value);
       const stat = el("div", attr.cost_mode === "increase" ? "" : barTone(attr.id, value));
+      const rounded = attr.unit === "%" ? Math.round(value) : Math.round(value * 10) / 10;
       stat.append(el("dt", "", attr.label || humanizeKey(attr.id)),
-        el("dd", "", `${Math.round(value * 10) / 10}${attr.unit || ""}`));
+        el("dd", "", `${rounded}${attr.unit || ""}`));
       summaryStats.append(stat);
     }
     const wallet = view.street_scene?.wallet;
@@ -68,6 +69,7 @@ export function renderCharacter() {
       stat.append(el("dt", "", wallet.label), el("dd", "", `${view.inventory?.[wallet.item] ?? 0}${wallet.suffix || ""}`));
       summaryStats.append(stat);
     }
+    $("hud-player-stats").replaceChildren(...[...summaryStats.children].map(node => node.cloneNode(true)));
     const needRoot = $("need-bars");
     const vitalRoot = $("vital-bars");
     needRoot.replaceChildren();

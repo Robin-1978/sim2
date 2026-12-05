@@ -1,6 +1,7 @@
 import { showGameScreen } from "./actions.js";
 import { $, el, formatMinute, state } from "./core.js";
 import { switchTab } from "./render_panels.js";
+import { placeButton, toggleStoryTracking, tracksStory } from "./place_news.js";
 
 
 const godAssessments = {
@@ -44,6 +45,7 @@ export function renderCityDirections(watch) {
         }
         const assessment = godAssessment(issue);
         if (assessment) article.append(el("p", "hint", `God · ${assessment}`));
+        if (issue.place_id) article.append(placeButton(issue.place_id, `在地图上找${issue.place}`));
         if (issue.id) {
             const published = watch.agenda_chapters?.some(chapter => chapter.agenda_id === issue.id
                 && !chapter.event_type?.startsWith("director."));
@@ -83,16 +85,31 @@ export function renderStories(focus) {
         const summary = el("summary", "", title);
         if (issue?.stage) summary.append(el("small", "hint", issue.stage));
         details.append(summary);
+        if (issue?.place_id) {
+            const controls = el("div", "story-controls");
+            const tracked = tracksStory(id);
+            const track = el("button", "text-button", tracked ? "取消追踪" : "追踪这条线索");
+            track.type = "button";
+            track.dataset.trackStory = id;
+            track.setAttribute("aria-pressed", String(tracked));
+            track.onclick = () => toggleStoryTracking(id);
+            controls.append(placeButton(issue.place_id, `在地图上找${issue.place}`), track);
+            details.append(controls);
+        }
         if (issue?.origin) details.append(el("p", "", issue.origin));
         const assessment = godAssessment(issue);
         if (assessment) details.append(el("p", "hint", `God · ${assessment}`));
         if (issue?.pending?.length) details.append(el("p", "hint", `待观察 · ${issue.pending.join("、")}`));
         if (!chapters.length) details.append(el("p", "hint", "正在观察，尚无已发布章节。"));
-        for (const chapter of [...chapters].sort((a, b) => a.event_id - b.event_id)) {
+        const godReceipts = (watch.role_receipts || []).filter(row => row.role === "god"
+            && (row.agenda_id === id || row.id === issue?.god_event_id))
+            .map(row => ({...row, event_id: row.id, world_minute: row.minute}));
+        for (const chapter of [...chapters, ...godReceipts].sort((a, b) => a.event_id - b.event_id)) {
             const director = chapter.event_type?.startsWith("director.");
+            const source = chapter.role === "god" ? "God" : director ? "Director" : "Story";
             const article = el("article", "story-chapter");
             article.append(
-                el("small", "hint", `${director ? "Director" : "Story"} · ${formatMinute(chapter.world_minute)}`),
+                el("small", "hint", `${source} · ${formatMinute(chapter.world_minute)}`),
                 el("h3", "", director ? (chapter.event_type === "director.issue.resolved" ? "结果已核实" : "观察有新进展") : chapter.title),
                 el("p", "", chapter.summary),
             );
@@ -100,7 +117,10 @@ export function renderStories(focus) {
                 const evidence = el("ul", "story-evidence");
                 evidence.setAttribute("aria-label", "事件依据");
                 for (const event of chapter.evidence) {
-                    evidence.append(el("li", "", [`#${event.id}`, event.place, event.summary].filter(Boolean).join(" · ")));
+                    const receipt = el("li", "", [`#${event.id}`, event.place, event.summary].filter(Boolean).join(" · "));
+                    if (event.place_id) receipt.append(placeButton(event.place_id, `定位${event.place}`));
+                    if (event.player_participated) receipt.append(el("small", "story-participation", "你参与了这件事"));
+                    evidence.append(receipt);
                 }
                 article.append(evidence);
             }
