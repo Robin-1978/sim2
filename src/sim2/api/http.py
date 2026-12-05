@@ -375,6 +375,13 @@ class ControlHTTPServer(ThreadingHTTPServer):
             operation = getattr(service, method)
             return operation(*args, **kwargs)
 
+    def frontier_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        with self._control_lock:
+            providers = self._runtime_or_error()._providers_for(body["mode"])
+            if body["mode"] != "offline" and not providers:
+                raise ValueError("没有配置可用的远程 Agent。")
+            return self.service_call("frontier_command", player_id, body, providers)
+
     def transport_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:
         with self._control_lock:
             runtime = self._runtime_or_error()

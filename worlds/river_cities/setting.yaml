@@ -1,0 +1,120 @@
+name: 河谷诸城 · 雾境猎人
+premise: 循着镇门外的泥印找到猎物。带收获回来，再看看下一趟能走多远。
+genre: 奇幻探索与活世界经营
+locale: zh-CN
+ui:
+  tagline: 从河湾的泥印出发。
+  entry_action: 走进河湾
+frontier:
+  cadence: 20
+  growth_every: 6
+  biome_order: [salt, high, mist, reed]
+  subspecies: [长脊, 暮鸣, 碎纹, 霜背, 岩翅, 星斑]
+  home: riverbank
+  opening_cash: 8
+  opening_gear: staff
+  roles: {hunter: field_hunter, scout: scout, cook: cook, smith: smith, steward: steward, hearth_leader: hearth_leader, ridge_leader: ridge_leader}
+  supplies:
+    ration: {name: 干粮, price: 2}
+    soup: {name: 热汤, price: 3, spoil: 3}
+    meat: {name: 鲜肉, price: 3, spoil: 2}
+    hide: {name: 软皮, price: 2}
+    dye: {name: 染纹, price: 5}
+    powder: {name: 翼粉, price: 3}
+    film: {name: 薄膜, price: 4}
+    mirror: {name: 镜片, price: 7}
+    shell: {name: 壳片, price: 5}
+    honey: {name: 灯蜜, price: 6}
+    fiber: {name: 冠纤, price: 6}
+    crown: {name: 完整蜕冠, price: 10}
+    grain: {name: 粮袋, price: 1}
+    log: {name: 原木, price: 3}
+    plank: {name: 木板, price: 3}
+    stone: {name: 石料, price: 2}
+    salt: {name: 盐, price: 2}
+    jerky: {name: 肉干, price: 3}
+    bag: {name: 皮行囊, price: 14}
+    tent: {name: 防潮营帐, price: 17}
+  towns:
+    riverbank: {name: 河湾, leader: steward, point: [0.18, 0.52], treasury: 38, households: 12, homes: 12, grain: 36, build: {log: 8, plank: 6, stone: 4}}
+    hearth: {name: 禾浦, leader: hearth_leader, point: [0.20, 0.81], treasury: 34, households: 10, homes: 11, grain: 45, build: {log: 3, plank: 3, stone: 2}}
+    ridge: {name: 石岭, leader: ridge_leader, point: [0.47, 0.22], treasury: 42, households: 11, homes: 12, grain: 29, build: {log: 2, plank: 2, stone: 8}}
+  market:
+    cook: {town: riverbank, cash: 18, stock: {ration: 6, grain: 8}, demand: {meat: 6, grain: 6}}
+    smith: {town: riverbank, cash: 22, stock: {bell: 1, plank: 4, stone: 3}, demand: {hide: 4, powder: 4, film: 3, shell: 3, fiber: 3, log: 4}}
+    hearth: {town: hearth, cash: 30, stock: {grain: 15, ration: 10, salt: 4}, demand: {stone: 6, honey: 4, meat: 4}}
+    ridge: {town: ridge, cash: 37, stock: {stone: 12, log: 8}, demand: {grain: 8, plank: 6, mirror: 3, crown: 2, dye: 2}}
+  gear:
+    staff: {name: 旧响杖, price: 0, durability: 8, damage: 3, trait: plain, description: 一支朴实的响杖。舒展时用回响最有效。}
+    bell: {name: 雾铃杖, price: 18, durability: 10, damage: 3, trait: reveal, description: 用回响击中时，抵消雾隐，并使下一拍保持可见。}
+  recipes:
+    soup: {inputs: {meat: 2, grain: 1}, yield: 3, wage: 1, maker: cook}
+    ration: {inputs: {grain: 2}, yield: 2, wage: 1, maker: cook}
+    jerky: {inputs: {meat: 4, salt: 1}, yield: 4, wage: 1, maker: cook}
+    plank: {inputs: {log: 2}, yield: 6, wage: 4, maker: smith}
+    bag: {inputs: {hide: 3, plank: 1}, yield: 1, wage: 2, maker: smith}
+    tent: {inputs: {film: 2, plank: 2}, yield: 1, wage: 4, maker: smith}
+    bell: {inputs: {hide: 2, plank: 2, powder: 1}, yield: 1, wage: 3, maker: smith}
+  biomes:
+    reed:
+      name: 芦荡
+      names: [回水滩, 青芦洼, 芦花湾, 候鸟浅汊]
+      description: 河水曾漫过石路，岸泥留下圆兽的脚印。
+      beast: 芦团兽
+      pattern: [curl, strike, rest]
+      hp: 4
+      xp: 8
+      capacity: 5
+      drops: {meat: 2, hide: 1}
+      rare: {item: dye, percent: 20}
+      forage: log
+    mist:
+      name: 雾井
+      names: [镜苇泽, 白雾屿, 露镜潭, 空响谷]
+      description: 在雾里跟住振翅声。蛾翅闪光时最容易看清。
+      beast: 镜蛾
+      pattern: [exposed, veil, veil]
+      hp: 6
+      xp: 14
+      capacity: 4
+      drops: {powder: 2, film: 1}
+      rare: {item: mirror, percent: 25}
+    salt:
+      name: 旧盐径
+      names: [盐阶, 悬灯滩, 石蜡坡, 夜白盐田]
+      description: 到背灯蜗闭壳时接近，可以只取灯蜜。
+      beast: 背灯蜗
+      pattern: [lantern, lantern, shell]
+      hp: 8
+      xp: 20
+      capacity: 4
+      drops: {shell: 2}
+      observe: {phase: shell, item: honey, count: 1}
+      forage: salt
+    high:
+      name: 风刻高台
+      names: [风冠岭, 回声台, 悬云阶, 石风台]
+      description: 观察地上影子，按风向识别兽的落点。
+      beast: 浮冠兽
+      pattern: [shift, exposed, shift]
+      hp: 10
+      xp: 24
+      capacity: 4
+      drops: {fiber: 2}
+      observe: {phase: shift, item: crown, count: 1, count_phases: 3}
+      forage: stone
+  initial_regions:
+    reed: {biome: reed, town: riverbank, cost: 1, point: [0.38, 0.55]}
+    mist: {biome: mist, town: riverbank, parent: reed, cost: 2, point: [0.60, 0.45]}
+  traits:
+    reveal: {name: 雾铃, description: 回响揭开雾隐，持续至下一拍。}
+    breaker: {name: 破壳, description: 回响穿透缩团和闭壳的减伤。}
+    tracker: {name: 捕影, description: 可直接命中换位中的猎物。}
+    steady: {name: 稳息, description: 调息可以多回复一点专注。}
+  projects:
+    outpost: {name: 发起独立聚落, inputs: {plank: 4, stone: 2}, cost: 6, description: 前哨有了野仓后，出资接纳两户，形成可往返的独立新镇。}
+    canal: {name: 修渠, inputs: {log: 6}, cost: 4, description: 每次收获提高，驻地可接纳更多人。}
+    homes: {name: 扩建居所, inputs: {plank: 4, stone: 2}, cost: 4, description: 为两户新住民腾出位置。}
+    warehouse: {name: 建前哨野仓, inputs: {plank: 6, stone: 2, ration: 2}, cost: 4, description: 建在选定猎场，后续往返少耗一份口粮。}
+    guard: {name: 雇守林护路, inputs: {grain: 2}, cost: 2, description: 花两金、两粮维持三班护送。邻路发现危害时承担风险。}
+    pact: {name: 订立互济约, inputs: {grain: 6}, cost: 2, description: 由邻镇决定是否接受六粮，兑现后可延长防护并获得邻市交货机会。}

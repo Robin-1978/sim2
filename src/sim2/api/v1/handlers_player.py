@@ -44,6 +44,24 @@ def player_view(ctx: RequestContext) -> dict[str, Any] | JsonResponse:
     return JsonResponse(200, view)
 
 
+def frontier_view(ctx: RequestContext) -> dict[str, Any]:
+    from ...platform.frontier.economy import FrontierConflict
+
+    try:
+        return ctx.server.service_call("frontier_view", _player(ctx))
+    except FrontierConflict as exc:
+        raise ApiError(409, "frontier_conflict", str(exc)) from exc
+
+
+def frontier_command(ctx: RequestContext) -> dict[str, Any]:
+    from ...platform.frontier.economy import FrontierConflict
+
+    try:
+        return ctx.server.frontier_command(_player(ctx), ctx.body)
+    except FrontierConflict as exc:
+        raise ApiError(409, "frontier_conflict", str(exc)) from exc
+
+
 def transport_view(ctx: RequestContext) -> dict[str, Any]:
     return ctx.server.service_call("transport_view", _player(ctx))
 

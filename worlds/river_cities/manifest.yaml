@@ -1,0 +1,11 @@
+world_id: river_cities
+name: 河谷诸城 · 雾境猎人
+order: 18
+time_unit: minute
+start_world_minute: 0
+random_seed: 63021
+format_version: 2
+content_version: river-cities-0.1.2
+config_version: river-cities-0.1.2
+upgrade_from: [river-cities-0.1.0, river-cities-0.1.1]
+sources: [setting.yaml, locations.yaml, agents.yaml, player_template.yaml, attributes.yaml, rules.yaml, actions.yaml, behavior_trees.yaml]

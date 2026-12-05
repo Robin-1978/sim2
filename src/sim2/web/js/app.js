@@ -1,3 +1,4 @@
+import { refreshFrontier } from "./frontier.js";
 import { refreshTransport } from "./transport.js";
 import { renderFirstShopSale } from "./render_neighborhood.js";
 import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, providerPreferenceKey, refreshAll, renderRuntimeStatus, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
@@ -21,7 +22,8 @@ import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals,
 export function renderViewChanges(previous = null) {
     const view = state.view;
     if (!view) return;
-    if (refreshTransport(view, previous)) return;
+    const transport = refreshTransport(view, previous);
+    if (refreshFrontier(view, previous) || transport) return;
     const differences = new Map();
     const changed = (...fields) => !previous || fields.some(field => {
       if (!differences.has(field)) {

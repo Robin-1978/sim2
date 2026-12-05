@@ -1,0 +1,11 @@
+attributes:
+- id: integrity
+  kind: state
+  label: 状态
+  unit: '%'
+  min: 0
+  max: 100
+  default: 100
+  vital: true
+  cost_mode: decrease
+  prompt: 角色当前的身体状态。

@@ -1,0 +1,4 @@
+locations:
+- {id: riverbank, name: 河湾, description: 河谷的渡口小镇，镇门通往湿地。, public: true, safe: true, routes: [hearth, ridge]}
+- {id: hearth, name: 禾浦, description: 下游田镇，出售便宜口粮。, public: true, safe: true, routes: [riverbank, ridge]}
+- {id: ridge, name: 石岭, description: 山道采石镇，常缺粮食与木板。, public: true, safe: true, routes: [riverbank, hearth]}

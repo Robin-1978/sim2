@@ -1,0 +1,3 @@
+vital_attribute: integrity
+decision_policy:
+  resident_model_wakes_only: true

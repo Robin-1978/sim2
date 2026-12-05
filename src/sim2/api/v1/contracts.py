@@ -328,6 +328,10 @@ class TransportRequestV1(WireModel):
     idempotency_key: str | None = None
 
 
+class FrontierRequestV1(TransportRequestV1):
+    quantity: int = Field(default=1, ge=1, le=99)
+
+
 class ReasonRequestV1(WireModel):
     reason: str = "web"
     idempotency_key: str | None = None
@@ -386,6 +390,7 @@ REQUEST_MODELS: dict[str, type[BaseModel]] = {
     "action": ActionRequestV1,
     "wait": WaitRequestV1,
     "transport": TransportRequestV1,
+    "frontier": FrontierRequestV1,
     "dialogue": DialogueRequestV1,
     "operator_dialogue": OperatorDialogueRequestV1,
     "trade_offer": TradeOfferRequestV1,

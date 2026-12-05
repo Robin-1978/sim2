@@ -38,6 +38,8 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/v1/player/entry", "public", player.player_entry, response_model="player_entry", name="player.entry"),
     Route("POST", "/api/v1/player/enter", "public", player.enter_player, request_model="enter_player", name="player.enter"),
     Route("GET", "/api/v1/player/{player_id}/view", "player", player.player_view, response_model="player_view", name="player.view"),
+    Route("GET", "/api/v1/player/{player_id}/frontier", "player", player.frontier_view, name="frontier.view"),
+    Route("POST", "/api/v1/player/{player_id}/frontier", "player", player.frontier_command, request_model="frontier", idempotent=True, name="frontier.command"),
     Route("GET", "/api/v1/player/{player_id}/transport", "player", player.transport_view, name="transport.view"),
     Route("POST", "/api/v1/player/{player_id}/transport", "player", player.transport_command, request_model="transport", idempotent=True, name="transport.command"),
     Route("POST", "/api/v1/player/{player_id}/actions", "player", player.player_actions, request_model="action", idempotent=True, name="player.actions"),

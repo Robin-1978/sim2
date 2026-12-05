@@ -765,6 +765,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "server_minute": int(platform.store.repositories.metadata.get("world_minute", 0) or 0),
         "world_id": map_view.get("world_id"),
         "scheduled_transport": bool(setting.get("scheduled_transport")),
+        "frontier": bool(setting.get("frontier")),
         "world_time": decision.get("world_time"),
         "player": player_projection,
         "inventory": inventory,
@@ -1007,6 +1008,19 @@ class ControlService:
                     self._view_cache.pop(next(iter(self._view_cache)))
                 self._view_cache[key] = view
         return view
+
+    def frontier_view(self, player_id: str) -> dict:
+        from ..platform.frontier.game import Frontier
+
+        with self.platform.store.read_transaction():
+            return Frontier(self.platform, player_id).view()
+
+    def frontier_command(self, player_id: str, body: dict, providers: dict) -> dict:
+        from ..platform.frontier.game import Frontier
+
+        return Frontier(self.platform, player_id, providers).command(
+            body["action"], body.get("target", ""), body["revision"], body.get("quantity", 1),
+        )
 
     def transport_view(self, player_id: str) -> dict[str, Any]:
         from ..platform.scheduled_transport import ScheduledTransport

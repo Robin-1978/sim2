@@ -1,0 +1,36 @@
+.game-grid.has-frontier { display: block; max-width: none; padding: 0; }
+.game-grid.has-frontier > :not(.frontier-game) { display: none !important; }
+.frontier-game { --paper:#e7dcc1; --muted:#b9b398; --amber:#ebc575; --surface:#25342d; background:#182822; color:var(--paper); min-height:calc(100dvh - 68px); padding:clamp(12px,2vw,34px); }
+.frontier-game h1,.frontier-game h2,.frontier-game h3 { color:var(--paper); font-family:"Noto Serif SC",serif; margin:0; }
+.frontier-game h1 { font-size:clamp(27px,4vw,50px); font-weight:700; }
+.frontier-game h2 { font-size:27px; }
+.frontier-game h3 { font-size:17px; }
+.frontier-game p { margin:5px 0 10px; line-height:1.5; color:var(--muted); }
+.frontier-header { display:flex; justify-content:space-between; gap:18px; align-items:center; margin:0 auto 18px; max-width:1660px; }
+.frontier-hud { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+.frontier-hud span { border:1px solid #536152; background:#202d26; padding:7px 11px; }
+.frontier-main { display:grid; grid-template-columns:minmax(0,1.78fr) minmax(320px,1fr); max-width:1660px; gap:16px; margin:auto; align-items:start; }
+.frontier-map { position:relative; aspect-ratio:1000/670; overflow:hidden; background:#344941; border:1px solid #677352; border-radius:10px; box-shadow:0 16px 60px #0d191666; }
+.frontier-canvas,.frontier-markers { position:absolute; inset:0; }
+.frontier-canvas canvas { width:100%; height:100%; display:block; }
+.frontier-marker { position:absolute; translate:-50% 20%; white-space:nowrap; z-index:1; }
+.frontier-game button { border:1px solid #778168; background:#314438; color:var(--paper); border-radius:4px; padding:7px 11px; font:inherit; cursor:pointer; }
+.frontier-game button:hover,.frontier-game button[aria-pressed=true] { border-color:var(--amber); color:var(--amber); }
+.frontier-game button:disabled { opacity:.5; cursor:wait; }
+.frontier-game button.frontier-primary { background:var(--amber); color:#192820; border-color:var(--amber); font-weight:bold; }
+.frontier-panel { border:1px solid #536152; border-radius:10px; background:var(--surface); min-width:0; }
+.frontier-tabs { display:flex; flex-wrap:wrap; gap:4px; padding:10px; border-bottom:1px solid #4d604f; }
+.frontier-body { max-height:70vh; min-height:340px; overflow:auto; padding:16px; }
+.frontier-card { border-bottom:1px solid #536152; padding:12px 0; }
+.frontier-card:last-child { border-bottom:0; }
+.frontier-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0; }
+.frontier-row form { display:flex; gap:5px; }
+.frontier-row input { width:48px; color:var(--paper); background:#192a23; border:1px solid #536152; border-radius:4px; text-align:center; }
+.frontier-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
+.frontier-report { min-height:25px; margin:10px auto; max-width:1660px; color:var(--amber); }
+.frontier-trail { max-width:1660px; margin:12px auto 0; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.frontier-stance { font-size:21px; color:var(--amber); }
+.frontier-bars { display:flex; gap:12px; margin:12px 0; }
+.frontier-bars span { background:#172822; padding:6px 9px; }
+.frontier-main .frontier-placeholder { position:absolute; inset:12% 15%; display:grid; place-items:center; }
+@media(max-width:860px) { .frontier-main {grid-template-columns:minmax(0,1fr);} .frontier-header {align-items:start; flex-direction:column;} .frontier-hud {justify-content:start;} .frontier-body {min-height:300px;} }

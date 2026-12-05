@@ -313,6 +313,10 @@ class _TemplateChecks:
 
     def check_locations(self) -> None:
         errors = self.errors
+        if isinstance(self.world, dict) and "frontier" in self.world:
+            from ..world.frontier_config import frontier_errors
+
+            errors.extend(frontier_errors(self.world["frontier"], self.location_ids, self.agent_ids))
         if isinstance(self.world, dict) and "scheduled_transport" in self.world:
             from ..world.transport_config import transport_errors
 

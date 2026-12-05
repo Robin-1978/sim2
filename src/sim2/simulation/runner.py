@@ -72,6 +72,8 @@ class SimulationRunner:
         self.platform = platform
         self.resolve_interactions = bool(resolve_interactions)
         setting = self.platform.store.repositories.metadata.get("setting", {}) or {}
+        self.frontier_cadence = setting.get("frontier", {}).get("cadence", 0)
+        self.frontier_providers = dict(providers) if self.frontier_cadence else {}
         self.campaign_cadence = setting.get("scheduled_transport", {}).get("campaign", {}).get("tide_minutes", 0)
         # Seasonal turns have their own triggers and do not require evolution tasks.
         self.campaign_providers = dict(providers) if self.campaign_cadence else {}
@@ -216,6 +218,8 @@ class SimulationRunner:
                 self._run_due_evolution(report)
                 if require_running and self.platform.status().get("status") != "running":
                     break
+            if self.frontier_cadence and offset == 0:
+                self._run_frontier(report, start)
             if self.campaign_cadence and offset == 0 and not self._run_campaign(report, start):
                 break
             use_director_provider = director_provider is not None and not self._provider_cooling_down(director_provider)
@@ -224,6 +228,8 @@ class SimulationRunner:
                 self._plan_next_structure(report, director_provider, start)
             defer_director = use_director_provider or (self.manual_without_model and self.director_policy == "llm")
             tick = self.platform.step(defer_director=True) if defer_director else self.platform.step()
+            if self.frontier_cadence:
+                self._run_frontier(report, tick["to_minute"])
             if self.campaign_cadence and not self._run_campaign(report, tick["to_minute"]):
                 break
             if use_director_provider:
@@ -248,6 +254,26 @@ class SimulationRunner:
         report.degeneration_flags = self._degeneration_flags(report)
         self._persist_scheduler_state()
         return report
+
+    def _run_frontier(self, report: SimulationReport, minute: int) -> None:
+        from ..platform.frontier.game import Frontier
+
+        state = self.platform.store.repositories.metadata.get(Frontier.key) or {}
+        if minute < state.get("due", self.frontier_cadence):
+            return
+        game = Frontier(self.platform, providers=self.frontier_providers)
+        game.command("wait", "", game.revision, scheduled=True)
+        for _, role, _, _, _, _, status, _ in game.audit:
+            if status != "ok":
+                continue
+            if role == "agent_decision":
+                report.decisions += 1
+            elif role == "director":
+                report.director_plans += 1
+            elif role == "god":
+                report.god_sessions += 1
+            elif role == "story":
+                report.story_sessions += 1
 
     def _run_campaign(self, report: SimulationReport, minute: int) -> bool:
         from ..platform.scheduled_transport import TransportConflict, run_campaign_tide

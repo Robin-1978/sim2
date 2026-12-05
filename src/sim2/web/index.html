@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/app.css?v=40">
   <link rel="stylesheet" href="/player.css?v=5">
   <link rel="stylesheet" href="/transport.css">
+<link rel="stylesheet" href="/frontier.css">
 </head>
 <body>
   <a class="skip-link" href="#game">跳到主要画面</a>
@@ -34,6 +35,7 @@
   </header>
 
   <main id="game" tabindex="-1" class="game-grid hidden" data-screen="scene">
+    <section id="frontier-game" class="frontier-game hidden" aria-label="河谷探索"></section>
     <section id="transport-game" class="transport-game hidden" aria-label="港口排班"></section>
     <nav class="game-nav" aria-label="游戏画面">
       <button type="button" data-screen="scene" aria-controls="center-stage" aria-pressed="true">探索</button>
