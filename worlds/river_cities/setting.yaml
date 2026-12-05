@@ -2,6 +2,8 @@ name: 河谷诸城 · 雾境猎人
 premise: 循着镇门外的泥印找到猎物。带收获回来，再看看下一趟能走多远。
 genre: 奇幻探索与活世界经营
 locale: zh-CN
+ui_text:
+  travel_choice: "前往 {name}"
 ui:
   tagline: 从河湾的泥印出发。
   entry_action: 走进河湾
@@ -51,7 +53,7 @@ frontier:
   freight: {capacity: 6, fee: 1, turns: 3, premium: 2}
   construction: {from_turn: 36, work_every: 3, reserve: 3}
   basic_stock:
-    from_turn: 42
+    from_turn: 12
     retail_reserve: 2
     source_every: 6
     source_batch: 3

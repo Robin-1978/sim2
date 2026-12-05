@@ -1804,7 +1804,9 @@ def test_frontier_settlement_buys_exports_and_attracts_households(village):
     linked = cmd(village, "watch", quantity=3)
     linked_district = linked["settlements"]["camp-reed"]
     assert linked_district["exports"] == 1 and linked_district["linked"] == 13
-    assert linked["shops"]["smith"]["offers"]["log"][0] >= 2
+    shipment = next(row for row in linked["shipments"] if row["route"] == f"{market}/smith/log")
+    assert shipment["status"] == "delivered" and shipment["delivered"] == 2
+    assert linked["shops"]["smith"]["offers"]["plank"][0] >= 6
     story = next(event for event in linked["history"] if event["kind"] == "settlement_chronicle")
     sources = [event for event in linked["history"] if event["id"] in story["source_event_ids"]]
     assert {event["kind"] for event in sources} >= {"settlement_linked", "freight_arrived", "settlement_market"}
@@ -2533,6 +2535,20 @@ def test_essential_stocks_recover_using_real_grain_logs_and_work(village):
     assert reopened.actor["cash"] == player_cash - 4
     assert reopened.data["shops"]["cook"]["cash"] == 5
     assert frontier_cash(reopened.data) == cash
+
+
+def test_woodworking_replenishes_the_first_seasons_before_public_construction(village):
+    opening = Frontier(village.platform)
+    initial_cash = frontier_cash(opening.data)
+    for shift in range(1, 43):
+        game = Frontier(village.platform)
+        game.now = shift * game.cfg["cadence"]
+        game.command("", "", game.revision, scheduled=True)
+        assert game.data["shops"]["smith"]["stock"]["plank"] > 0, shift
+    assert any(row["kind"] == "basic_restock" and row.get("goods", {}).get("plank") and row["turn"] <= 14
+               for row in game.data["history"])
+    assert frontier_cash(game.data) - initial_cash == sum(
+        room["issued"] for room in game.data.get("recycling", {}).values())
 
 
 def test_gathering_can_repeat_after_an_explicit_wait_and_updates_the_receipt(village):
