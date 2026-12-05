@@ -725,6 +725,52 @@ def test_web_world_discovery_can_be_charted_from_the_town_scene(tmp_path):
             thread.join(timeout=5)
 
 
+def test_web_generated_highland_uses_its_packaged_terrain_illustration(tmp_path):
+    import hashlib
+    import json
+    from shutil import which
+
+    class Director:
+        def complete_json(self, *, system, context):
+            request = json.loads(context)
+            options = request["facts"]["options"]
+            return {"choice": "high" if request["task"] == "regional_agenda" else options[0]}
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    package = world_path("river_cities")
+    artwork = (package / "assets" / "wind-carved-highlands.webp").read_bytes()
+    path = f"/world-art/{hashlib.sha256(artwork).hexdigest()}.webp"
+    db = create_instance(package, "river", tmp_path)
+    with closing(ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.control.enter_player("hero", "hunter", "山地向导")["status"] == "accepted"
+            game = Frontier(server.control.platform, "hero", {"director": Director()})
+            generated = game.command("watch", "", game.revision, 6)
+            site = generated["frontier_review"]["latest"]["region"]
+            assert generated["regions"][site]["biome"] == "high"
+            presentation = generated["presentation"]
+            terrain_art = {presentation["art"][f'field:{family["terrain"]}'] for family in presentation["art_families"].values()}
+            assert len(terrain_art) == 4 and presentation["art"]["field:highland"] == path
+            cmd(server.control, "travel", site)
+            with playwright.sync_playwright() as browser_api:
+                executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+                if not Path(executable).exists():
+                    pytest.skip("Chromium is required for frontier UI coverage")
+                with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                    page = browser.new_page(viewport={"width": 1440, "height": 900})
+                    page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                    page.get_by_role("button", name="继续 山地向导", exact=True).click()
+                    landscape = page.locator('.frontier-map[data-mode="field"] .frontier-illustration')
+                    landscape.wait_for()
+                    assert landscape.get_attribute("src") == path
+                    page.wait_for_function("document.querySelector('.frontier-illustration')?.naturalWidth === 1536")
+        finally:
+            server.close()
+            thread.join(timeout=5)
+
+
 @pytest.mark.parametrize("branch", ["supply", "sample", "resident"])
 def test_web_expedition_shows_inventory_and_personal_followthrough(tmp_path, branch):
     from shutil import which

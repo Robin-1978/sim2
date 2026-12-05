@@ -461,3 +461,11 @@ Director 的开路研判读取同一猎场的实际勘察、猎获或观察、�
 深境的一至二阶、三至四阶、五阶及以后分别额外必掉二、三、四枚边境结晶，每枚在回收站可换十金。其他随机掉落按各自概率单独判定。观察后撤仍可少量取样。
 
 猎场和足迹显示必掉物总回收价，战后显示实际放进行囊的物品可换多少钱。行囊不足时，优先放入较高价值的猎获，其余留在现场。已有猎场读取新版掉落数量并保留独有标本，旧交易和掉落记录保留原值。
+
+## 二十九、猎场地貌插画
+
+《河谷诸城》按猎场的地貌类型选择背景图。芦荡、雾谷、盐滩和风刻高地各有一张随包发布的插画。世界新开同类猎场时自动使用相应背景。风冠岭与其他高地猎场共用 `assets/wind-carved-highlands.webp`。营地、路棚和战斗对象按实际场景在前景绘制。
+
+高地背景由内建 ImageGen 生成。使用的提示词如下。
+
+> Stylized concept art for the independent browser game River Cities: Mist Hunters. Create a new reusable raster landscape backdrop for any highland hunting ground, wide 3:2 frame. Paint a wind-scoured upland of fractured dark slate and sparse straw grass, with a faint weathered trail climbing along the left edge and an exposed stone shelf overlooking distant blue-grey ridges and a mist-filled river valley. Match the game's hand-painted painterly realism through muted olive and deep teal shadows, grey-violet slate, warm parchment light, textured brushwork and soft aerial perspective. Late-afternoon overcast with a break of subdued sunlight. Keep the center and lower foreground as a readable open shelf for the combat silhouette and game overlays. Low visual noise across that foreground, richer rock and grass detail at the sides. Give the highland a different silhouette from the wetland, ravine and salt-flat backgrounds. No creatures, people, structures, camp props, lettering, logos, interface elements, frame or border.

@@ -13,6 +13,7 @@ ui:
     "beast:boar": assets/reed-boar.webp
     "field:ravine": assets/mist-well.webp
     "field:flats": assets/salt-flats.webp
+    "field:highland": assets/wind-carved-highlands.webp
 frontier:
   cadence: 20
   growth_every: 6
