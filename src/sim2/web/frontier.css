@@ -34,3 +34,52 @@
 .frontier-bars span { background:#172822; padding:6px 9px; }
 .frontier-main .frontier-placeholder { position:absolute; inset:12% 15%; display:grid; place-items:center; }
 @media(max-width:860px) { .frontier-main {grid-template-columns:minmax(0,1fr);} .frontier-header {align-items:start; flex-direction:column;} .frontier-hud {justify-content:start;} .frontier-body {min-height:300px;} }
+
+.frontier-location { min-width:0; }
+.frontier-people { background:var(--surface); border:1px solid #536152; border-radius:8px; padding:12px 14px; margin-top:12px; }
+.frontier-people-row { display:flex; flex-wrap:wrap; gap:7px; margin-top:8px; }
+.frontier-game .frontier-people-row button { display:flex; flex-direction:column; align-items:flex-start; min-width:90px; gap:2px; }
+.frontier-people-row small { color:var(--muted); }
+.frontier-resident-detail { margin-top:4px; }
+.frontier-resident-detail blockquote { margin:12px 0; padding:8px 12px; border-inline-start:2px solid var(--amber); background:#1d2d25; }
+
+.frontier-game {
+  --paper:#f3e7ce; --muted:#c1bd9f; --amber:#f2cb80; --surface:#202d24;
+  background:radial-gradient(ellipse at 25% 0%, #344237 0%, #19271f 55%, #15211b 100%);
+}
+.frontier-header { border-bottom:1px solid #576353; padding-bottom:12px; }
+.frontier-identity { min-width:max-content; line-height:1.05; }
+.frontier-game .frontier-breadcrumb { display:inline-block; margin:5px 0 0; color:var(--amber); font-size:.85rem; letter-spacing:.13em; }
+.frontier-hud span { background:linear-gradient(135deg,#354335,#25362b); border-radius:4px; font-variant-numeric:tabular-nums; }
+.frontier-panel { box-shadow:0 12px 34px #101c145c; }
+.frontier-tabs { gap:6px; padding:10px 12px; background:#18271f; border-radius:9px 9px 0 0; }
+.frontier-tabs button { background:transparent; border-color:transparent; border-bottom-color:#465848; }
+.frontier-tabs button[aria-pressed=true] { background:#2f4233; color:var(--amber); box-shadow:inset 0 -2px var(--amber); }
+.frontier-game .frontier-marker { background:#17281fef; border-color:#a69260; border-radius:3px; padding:4px 10px; box-shadow:0 3px 9px #14221a99; font-weight:600; }
+.frontier-game .frontier-marker[aria-pressed=true] { color:#251c0d; background:var(--amber); border-color:#ffdea3; }
+.frontier-map > .frontier-review-link { position:absolute; left:24px; bottom:23px; z-index:3; color:var(--amber); background:#1a2b21f5; border:1px solid #ad9360; }
+.frontier-compass { position:absolute; right:30px; top:24px; width:26px; height:26px; display:grid; place-items:center; border:1px solid #b6a378; color:#f3d79b; font:bold .85rem "Noto Serif SC",serif; rotate:45deg; border-radius:3px; pointer-events:none; }
+.frontier-map[data-encounter=true] .frontier-compass { opacity:.32; }
+.frontier-kit { display:grid; grid-template-columns:48px 1fr; align-items:center; gap:12px; margin:8px 0; padding:10px; border:1px solid #5b6851; border-radius:6px; background:linear-gradient(115deg,#384936,#25362c); }
+.frontier-kit[data-grade="3"] { border-color:#7f9a81; }
+.frontier-kit[data-grade="4"],.frontier-kit[data-grade="5"] { border-color:#ae915e; background:linear-gradient(115deg,#514937,#283a30); }
+.frontier-kit-icon { display:grid; place-items:center; min-height:46px; font:700 24px "Noto Serif SC",serif; color:#f7d59d; background:#1c2a22; border:1px solid #827653; border-radius:4px; }
+.frontier-kit-copy p { margin:4px 0 0; font-size:.86rem; }
+.frontier-review { padding:12px; margin:10px 0 18px; border-inline-start:2px solid #d3a96a; background:#303e30; }
+.frontier-bars { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.frontier-meter { display:block; min-width:0; color:#eee1c6; }
+.frontier-meter span,.frontier-bars .frontier-meter span { display:block; background:none; padding:0; margin-bottom:3px; font-size:.85rem; }
+.frontier-meter progress { width:100%; height:8px; display:block; border:0; accent-color:#bbc49a; }
+.frontier-meter.enemy progress { accent-color:#dd9b72; }
+.frontier-meter.focus progress { accent-color:#9dbac3; }
+
+body:has(.has-frontier:not(.hidden)) > .hud > .hud-clock { display:none; }
+.frontier-meter { --fill:#bbc49a; }
+.frontier-meter.enemy { --fill:#dd9b72; }
+.frontier-meter.focus { --fill:#9dbac3; }
+.frontier-meter progress { appearance:none; background:#4e5946; border-radius:7px; overflow:hidden; accent-color:var(--fill); }
+.frontier-meter progress::-webkit-progress-bar { background:#4e5946; }
+.frontier-meter progress::-webkit-progress-value { background:var(--fill); }
+.frontier-meter progress::-moz-progress-bar { background:var(--fill); }
+body:has(.has-frontier:not(.hidden)) > .hud > .hud-status { grid-column:-2; }
+.frontier-game .frontier-error { border-inline-start:2px solid #dfa076; padding:9px 10px; background:#3b2c24; color:#ffdbbd; }

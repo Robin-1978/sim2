@@ -12,17 +12,24 @@ frontier:
   subspecies: [长脊, 暮鸣, 碎纹, 霜背, 岩翅, 星斑]
   home: riverbank
   opening_cash: 8
+  packing: {base: 24, bag_bonus: 6, perk_bonus: 4}
   opening_gear: staff
   roles: {hunter: field_hunter, scout: scout, cook: cook, smith: smith, steward: steward, hearth_leader: hearth_leader, ridge_leader: ridge_leader}
   supplies:
     ration: {name: 干粮, price: 2}
-    soup: {name: 热汤, price: 3, spoil: 3}
+    soup: {name: 热汤, price: 3, spoil: 3, heal: 3}
+    broth: {name: 蜜煨肉汤, price: 9, spoil: 4, heal: 4, ward: 2, description: 下一场遭遇吸收两点伤害。}
+    roast: {name: 风冠烤肉, price: 16, spoil: 5, heal: 5, ward: 1, echo_bonus: 2, description: 下一场遭遇吸收一点伤害，首次回响伤害加二。}
     meat: {name: 鲜肉, price: 3, spoil: 2}
     hide: {name: 软皮, price: 2}
-    dye: {name: 染纹, price: 5}
+    dye: {name: 染纹, price: 5, rarity: 精良}
+    pearl: {name: 雾露珠, price: 6, rarity: 精良}
+    amber: {name: 凝光琥珀, price: 9, rarity: 稀有}
+    plume: {name: 逆风冠羽, price: 12, rarity: 珍稀}
+    essence: {name: 边境结晶, price: 15, rarity: 珍稀}
     powder: {name: 翼粉, price: 3}
     film: {name: 薄膜, price: 4}
-    mirror: {name: 镜片, price: 7}
+    mirror: {name: 镜片, price: 7, rarity: 稀有}
     shell: {name: 壳片, price: 5}
     honey: {name: 灯蜜, price: 6}
     fiber: {name: 冠纤, price: 6}
@@ -32,7 +39,7 @@ frontier:
     plank: {name: 木板, price: 3}
     stone: {name: 石料, price: 2}
     salt: {name: 盐, price: 2}
-    jerky: {name: 肉干, price: 3}
+    jerky: {name: 肉干, price: 3, heal: 1}
     bag: {name: 皮行囊, price: 14}
     tent: {name: 防潮营帐, price: 17}
   towns:
@@ -40,14 +47,32 @@ frontier:
     hearth: {name: 禾浦, leader: hearth_leader, point: [0.20, 0.81], treasury: 34, households: 10, homes: 11, grain: 45, build: {log: 3, plank: 3, stone: 2}}
     ridge: {name: 石岭, leader: ridge_leader, point: [0.47, 0.22], treasury: 42, households: 11, homes: 12, grain: 29, build: {log: 2, plank: 2, stone: 8}}
   market:
-    cook: {town: riverbank, cash: 18, stock: {ration: 6, grain: 8}, demand: {meat: 6, grain: 6}}
-    smith: {town: riverbank, cash: 22, stock: {bell: 1, plank: 4, stone: 3}, demand: {hide: 4, powder: 4, film: 3, shell: 3, fiber: 3, log: 4}}
+    cook: {town: riverbank, cash: 18, stock: {ration: 6, grain: 8}, demand: {meat: 6, grain: 6, honey: 2, plume: 1}}
+    smith: {town: riverbank, cash: 22, stock: {bell: 1, plank: 4, stone: 3}, demand: {hide: 4, powder: 4, film: 3, shell: 3, fiber: 3, log: 4, pearl: 2, amber: 2, mirror: 2, essence: 2}}
     hearth: {town: hearth, cash: 30, stock: {grain: 15, ration: 10, salt: 4}, demand: {stone: 6, honey: 4, meat: 4}}
     ridge: {town: ridge, cash: 37, stock: {stone: 12, log: 8}, demand: {grain: 8, plank: 6, mirror: 3, crown: 2, dye: 2}}
   gear:
-    staff: {name: 旧响杖, price: 0, durability: 8, damage: 3, trait: plain, description: 一支朴实的响杖。舒展时用回响最有效。}
-    bell: {name: 雾铃杖, price: 18, durability: 10, damage: 3, trait: reveal, description: 用回响击中时，抵消雾隐，并使下一拍保持可见。}
+    staff: {name: 旧响杖, grade: 1, price: 0, durability: 8, damage: 3, trait: plain, description: 一支朴实的响杖。舒展时用回响最有效。}
+    bell: {name: 雾铃杖, grade: 2, price: 18, durability: 10, damage: 3, trait: reveal, description: 用回响击中时，抵消雾隐，并使下一拍保持可见。}
+    mirror_staff: {name: 双镜响杖, grade: 3, price: 29, durability: 14, damage: 4, trait: reveal, reveal_turns: 2, description: 回响穿透雾隐，随后两拍持续显形。}
+    amber_staff: {name: 琥珀裂杖, grade: 4, price: 35, durability: 17, damage: 5, trait: breaker, description: 五点回响穿透缩团和闭壳。}
+    crown_staff: {name: 冠羽猎杖, grade: 5, price: 48, durability: 20, damage: 6, trait: tracker, description: 六点回响可以击中正在换位的怪物。}
+    reed_blade: {name: 苇牙短刃, form: blade, grade: 1, price: 12, durability: 9, damage: 2, probe_damage: 2, trait: plain, description: 试探造成两点伤害。适合借怪物的空当攒专注。}
+    shale_maul: {name: 楔石锤, form: hammer, grade: 2, price: 14, durability: 11, damage: 3, trait: breaker, description: 回响可穿透缩团与闭壳，普通石木就能打造。}
+    tide_bow: {name: 潮线弓, form: bow, grade: 2, price: 17, durability: 10, damage: 2, echo_cost: 1, trait: plain, description: 单次回响伤害较轻，只耗一点专注，可以多拍连射。}
+    lantern_pole: {name: 守灯长杖, form: lantern, grade: 3, price: 29, durability: 14, damage: 4, rest_guard: 2, trait: steady, description: 每场第一次调息额外获得两点护持，适合等待显形或寻找观察窗口。}
+    reflected_bow: {name: 回澜弓, form: bow, grade: 4, price: 37, durability: 16, damage: 4, echo_cost: 1, trait: reveal, description: 每次回响只耗一点专注并揭开雾隐。}
   recipes:
+    reed_blade: {inputs: {hide: 2, stone: 1}, yield: 1, wage: 2, maker: smith}
+    shale_maul: {inputs: {stone: 2, log: 1}, yield: 1, wage: 3, maker: smith}
+    tide_bow: {inputs: {hide: 2, plank: 2}, yield: 1, wage: 3, maker: smith}
+    lantern_pole: {inputs: {film: 2, plank: 2, honey: 1}, yield: 1, wage: 4, maker: smith}
+    reflected_bow: {inputs: {mirror: 1, amber: 1, pearl: 1, plank: 2}, yield: 1, wage: 5, maker: smith}
+    broth: {inputs: {honey: 1, meat: 2}, yield: 2, wage: 2, maker: cook}
+    roast: {inputs: {plume: 1, meat: 2, salt: 1}, yield: 2, wage: 3, maker: cook}
+    mirror_staff: {inputs: {mirror: 1, pearl: 1, plank: 2}, yield: 1, wage: 4, maker: smith}
+    amber_staff: {inputs: {amber: 1, shell: 2, plank: 2}, yield: 1, wage: 5, maker: smith}
+    crown_staff: {inputs: {essence: 1, fiber: 2, plank: 2}, yield: 1, wage: 6, maker: smith}
     soup: {inputs: {meat: 2, grain: 1}, yield: 3, wage: 1, maker: cook}
     ration: {inputs: {grain: 2}, yield: 2, wage: 1, maker: cook}
     jerky: {inputs: {meat: 4, salt: 1}, yield: 4, wage: 1, maker: cook}
@@ -62,11 +87,12 @@ frontier:
       description: 河水曾漫过石路，岸泥留下圆兽的脚印。
       beast: 芦团兽
       pattern: [curl, strike, rest]
+      level: 1
       hp: 4
       xp: 8
       capacity: 5
       drops: {meat: 2, hide: 1}
-      rare: {item: dye, percent: 20}
+      bonus_loot: [{item: dye, percent: 20}]
       forage: log
     mist:
       name: 雾井
@@ -74,21 +100,24 @@ frontier:
       description: 在雾里跟住振翅声。蛾翅闪光时最容易看清。
       beast: 镜蛾
       pattern: [exposed, veil, veil]
+      level: 3
       hp: 6
       xp: 14
       capacity: 4
       drops: {powder: 2, film: 1}
-      rare: {item: mirror, percent: 25}
+      bonus_loot: [{item: pearl, percent: 30}, {item: mirror, percent: 15}]
     salt:
       name: 旧盐径
       names: [盐阶, 悬灯滩, 石蜡坡, 夜白盐田]
       description: 到背灯蜗闭壳时接近，可以只取灯蜜。
       beast: 背灯蜗
       pattern: [lantern, lantern, shell]
+      level: 5
       hp: 8
       xp: 20
       capacity: 4
       drops: {shell: 2}
+      bonus_loot: [{item: honey, percent: 25}, {item: amber, percent: 16}]
       observe: {phase: shell, item: honey, count: 1}
       forage: salt
     high:
@@ -97,12 +126,15 @@ frontier:
       description: 观察地上影子，按风向识别兽的落点。
       beast: 浮冠兽
       pattern: [shift, exposed, shift]
+      level: 7
       hp: 10
       xp: 24
       capacity: 4
       drops: {fiber: 2}
+      bonus_loot: [{item: plume, percent: 25}, {item: crown, percent: 12}]
       observe: {phase: shift, item: crown, count: 1, count_phases: 3}
       forage: stone
+  advanced_loot: [{level: 10, item: essence, percent: 12}, {level: 16, item: essence, percent: 24}]
   initial_regions:
     reed: {biome: reed, town: riverbank, cost: 1, point: [0.38, 0.55]}
     mist: {biome: mist, town: riverbank, parent: reed, cost: 2, point: [0.60, 0.45]}

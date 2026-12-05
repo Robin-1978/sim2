@@ -6,6 +6,7 @@ import json
 from ...llm.request_budget import model_request
 from . import combat
 from .economy import can_make, expire, give, make, move, need, pay, quote, stock, take, trade
+from .progression import configure_region
 
 
 def name_of(game, actor: str) -> str:
@@ -85,9 +86,12 @@ def run_hunter(game) -> None:
     if actor["durability"] <= 2 and actor["cash"]:
         pay(actor, shop, 1)
         actor["durability"] += 2
-    gear_options = [key for key, spec in d["gear"].items() if spec["price"] and key != actor["gear"]
-                    and stock(shop, key) and actor["cash"] >= spec["price"] + 4
-                    and spec.get("generation", 0) > d["gear"][actor["gear"]].get("generation", -1)]
+    current = d["gear"][actor["gear"]]
+    current_grade = current.get("grade", max(1, current["damage"] - 1))
+    gear_options = [key for key, spec in d["gear"].items()
+                    if spec["price"] and stock(shop, key) and actor["cash"] >= spec["price"] + 4
+                    and spec.get("grade", max(1, spec["damage"] - 1)) > current_grade]
+    gear_options.sort(key=lambda key: d["gear"][key].get("grade", 1))
     regions = [key for key, r in d["regions"].items() if r["population"] and r["town"] == actor["town"] and
                (r["cost"] <= 2 or d["gear"][actor["gear"]]["trait"] != "plain")]
     affordable = [key for key in regions if
@@ -115,7 +119,8 @@ def run_hunter(game) -> None:
         for _ in range(24):
             stance = combat.phase(region, hunt)
             trait = d["gear"][actor["gear"]]["trait"]
-            allowed = combat.moves(region, hunt)
+            profile = combat.weapon_profile(d["gear"][actor["gear"]], actor["durability"])
+            allowed = combat.moves(region, hunt, profile["echo_cost"])
             clear = stance not in {"curl", "shell", "veil", "shift"} or trait == {
                 "curl": "breaker", "shell": "breaker", "veil": "reveal", "shift": "tracker"}.get(stance)
             act = "observe" if "observe" in allowed else "rest"
@@ -305,7 +310,8 @@ def develop(game) -> None:
     key = f"wild-{number}"
     town = c["home"] if number <= 2 else list(d["towns"])[(number - 3) % len(d["towns"])]
     r = game.region({"name": name, "biome": agenda, "town": town, "cost": min(4, 2 + (number + 1) // 2),
-                     "parent": list(d["regions"])[-1], "point": [0.57 + (number % 3) * .16, .17 + (number % 4) * .21]})
+                     "parent": list(d["regions"])[-1], "discovered_at": d["turn"], "point": [0.57 + (number % 3) * .16, .17 + (number % 4) * .21]})
+    configure_region(c, r, number)
     # Raise the ceiling gradually while preserving a usable baseline build.
     if number > 2:
         introduce_subspecies(game, r, number)
@@ -316,7 +322,7 @@ def develop(game) -> None:
             r["pattern"] = [*r["pattern"], "rest"]
         else:
             r["pattern"] = r["pattern"][1:] + r["pattern"][:1]
-    r["hp"] += min(4, number // 3)
+    r["hp"] += min(9, (number - 1) // 2)
     r["xp"] += number
     d["regions"][key] = r
     issue = {"region": key, "town": town, "opened": d["turn"], "topic": agenda, "gear": f"gear-{number}"}
@@ -399,10 +405,11 @@ def research(game, region: dict, number: int, region_id: str) -> None:
     material = next(iter(region["drops"]))
     inputs = {material: 1, "plank": 1}
     wage = 2 + min(3, number // 3)
-    milestone = min(3, number // 3)
+    grade = min(5, 2 + number // 3)
     price = sum(c["supplies"][resource]["price"] * n for resource, n in inputs.items()) + wage + 4
     d["gear"][item] = {"name": f'{detail["name"]}杖 · {number}', "description": detail["description"],
-                       "generation": number, "damage": 3 + int(milestone >= 2), "durability": 10 + 2 * milestone, "trait": trait, "price": price}
+                       "generation": number, "grade": grade, "damage": 1 + grade,
+                       "durability": 6 + 2 * grade, "trait": trait, "price": price}
     d["recipes"][item] = {"maker": smith_id, "inputs": inputs, "yield": 1, "wage": wage, "target_stock": 1}
     smith["demand"][material] = max(3, smith["demand"].get(material, 0))
     game.emit("research", f'{name_of(game, smith_id)}公布了{d["gear"][item]["name"]}的图样，需要{game.describe(inputs)}。',

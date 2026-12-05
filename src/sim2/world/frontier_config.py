@@ -20,7 +20,20 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
 
     if any(not positive(raw.get(key)) for key in ("cadence", "growth_every", "opening_cash")):
         errors.append("frontier cadence, growth_every and opening_cash must be positive integers")
+    packing = raw.get("packing")
+    if packing is not None and (not isinstance(packing, dict) or any(
+            not positive(packing.get(key)) for key in ("base", "bag_bonus", "perk_bonus"))):
+        errors.append("frontier packing must declare positive base, bag_bonus and perk_bonus")
     towns, gear, biomes, supplies = (set(raw[key]) for key in ("towns", "gear", "biomes", "supplies"))
+    def valid_loot(entries: Any) -> bool:
+        return isinstance(entries, list) and all(
+            isinstance(row, dict) and isinstance(row.get("item"), str) and row["item"] in supplies
+            and type(row.get("percent")) is int and 1 <= row["percent"] <= 100
+            for row in entries)
+
+    advanced = raw.get("advanced_loot", [])
+    if not valid_loot(advanced) or any(not positive(row.get("level")) for row in advanced):
+        errors.append("frontier advanced_loot must declare a known item, percent from 1 to 100 and minimum level")
     if raw.get("home") not in towns or raw.get("opening_gear") not in gear or towns - locations:
         errors.append("frontier home, town locations and opening gear must reference configured objects")
     order = raw.get("biome_order")
@@ -41,11 +54,18 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
         if row.get("town") not in towns or not positive(row.get("cash")) or not (
                 count_map(row.get("stock"), gear | supplies) and count_map(row.get("demand"), supplies)):
             errors.append(f"frontier shop {key} has invalid town, cash, stock or demand")
+    for key, row in raw["gear"].items():
+        if (not all(positive(row.get(field)) for field in ("durability", "damage"))
+                or row.get("echo_cost", 2) not in (1, 2, 3)
+                or any(not positive(row[field]) for field in ("probe_damage", "rest_guard", "reveal_turns") if field in row)):
+            errors.append(f"frontier gear {key} has invalid combat statistics")
     for key, row in raw["recipes"].items():
         if key not in (gear | supplies) or row.get("maker") not in raw["market"] or not (
                 positive(row.get("yield")) and positive(row.get("wage")) and count_map(row.get("inputs"), supplies)):
             errors.append(f"frontier recipe {key} has invalid output, maker, wage or inputs")
     for key, row in raw["biomes"].items():
+        if not positive(row.get("level", 1)) or not valid_loot(row.get("bonus_loot", [])):
+            errors.append(f"frontier biome {key} has invalid level or bonus_loot")
         pattern = row.get("pattern")
         if (not isinstance(pattern, list) or not pattern or any(phase not in PHASES for phase in pattern)
                 or not all(positive(row.get(field)) for field in ("hp", "capacity", "xp"))

@@ -2,84 +2,213 @@ import { loadPhaser } from "./transport_scene.js";
 
 const W = 1000;
 const H = 670;
-const colors = { reed: 0x8d9e61, mist: 0x748c9e, salt: 0xb68b65, high: 0x9295a6 };
+const tones = { reed:0xc0b17a, mist:0x9cb7b7, salt:0xdab185, high:0xc3b5c0 };
+
+function polygon(g, tone, points, alpha = 1) {
+  g.fillStyle(tone, alpha).fillPoints(points.map(([x, y]) => ({x, y})), true);
+}
+
+function tree(g, x, y, height, tint) {
+  g.fillStyle(0x0f241d, .56).fillEllipse(x + 4, y + 4, height * 1.1, height * .44);
+  g.lineStyle(2, 0x6a6550, .8).lineBetween(x, y, x, y - height / 2);
+  for (let stage = 0; stage < 3; stage++) {
+    const top = y - height + stage * height * .19;
+    const wide = height * (.16 + stage * .072);
+    g.fillStyle(tint).fillTriangle(x, top, x - wide, top + height * .61, x + wide, top + height * .62);
+    g.lineStyle(.8, 0x8c956e, .32).lineBetween(x, top, x - wide, top + height * .61);
+  }
+}
+
+function house(g, x, y, scale, market) {
+  const w = 18 * scale;
+  const h = 9 * scale;
+  g.fillStyle(0x171e18, .75).fillEllipse(x + 6, y + 7, w * 2, h * 1.25);
+  polygon(g, 0xc19e78, [[x-w,y-h],[x+w,y-h],[x+w,y+h],[x-w,y+h]]);
+  polygon(g, 0x6e503c, [[x+w,y-h],[x+w*1.42,y-h*1.55],[x+w*1.42,y+h*.38],[x+w,y+h]]);
+  polygon(g, market ? 0x71504e : 0x925947, [[x-w*1.16,y-h],[x,y-h*2.3],[x+w*1.16,y-h]]);
+  polygon(g, market ? 0x99715a : 0xb97455, [[x,y-h*2.3],[x+w*.49,y-h*2.7],[x+w*1.45,y-h*1.63],[x+w*1.16,y-h]]);
+  g.fillStyle(0x563c33).fillRect(x - 2 * scale, y, 4 * scale, h);
+  g.fillStyle(0xebbc76).fillRect(x - w*.66, y - h*.34, 4 * scale, 4 * scale);
+}
+
+function landscape(g, Phaser, flora) {
+  g.fillStyle(0x344b40).fillRect(0, 0, W, H);
+  g.fillStyle(0x54664e, .73).fillEllipse(610, 371, 1150, 630);
+  g.fillStyle(0x7a7659, .24).fillEllipse(740, 503, 810, 420);
+  const ridges = [
+    [[-60,101],[86,54],[158,124],[294,38],[407,111],[536,7],[681,79],[808,17],[1070,155]],
+    [[-80,199],[71,142],[165,192],[295,110],[373,180],[577,94],[698,150],[863,66],[1100,184]],
+    [[-79,271],[91,194],[183,249],[309,178],[394,237],[512,190],[718,209],[907,130],[1090,249]],
+  ];
+  ridges.forEach((ridge, i) => {
+    polygon(g, [0x2b3f37,0x3e5144,0x536052][i], [[-90,-5],[1100,-5],...ridge.slice().reverse()]);
+    g.lineStyle(1.5, 0xb5bb92, .22).strokePoints(ridge.map(([x,y]) => ({x,y})));
+  });
+  for (const dot of flora) {
+    if (dot.forest) tree(g, dot.x, dot.y, dot.size, dot.tint);
+    else g.lineStyle(1, dot.tint, .30).lineBetween(dot.x, dot.y, dot.x + dot.size * .6, dot.y - dot.size * .16);
+  }
+  const river = new Phaser.Curves.Spline([[351,-32],[290,107],[387,228],[275,356],[303,483],[363,710]]
+    .map(([x,y]) => new Phaser.Math.Vector2(x,y))).getPoints(85);
+  g.lineStyle(61, 0x323d32).strokePoints(river);
+  g.lineStyle(55, 0x8f8f68,.44).strokePoints(river);
+  g.lineStyle(44, 0x315d59).strokePoints(river);
+  g.lineStyle(29, 0x4b817a,.72).strokePoints(river.map(p => ({x:p.x + 5,y:p.y})));
+  g.lineStyle(1, 0xc7d6ac,.50).strokePoints(river.map(p => ({x:p.x - 11,y:p.y})));
+  for (const p of river.filter((_, i) => i % 5 === 0)) {
+    g.lineStyle(1, 0x9ec1a0, .56).lineBetween(p.x - 6, p.y, p.x + 15, p.y - 3);
+  }
+  g.lineStyle(6, 0xc2ad80).lineBetween(226, 345, 317, 340);
+  g.lineStyle(1.5, 0x645246).lineBetween(226, 341, 317, 336);
+  g.lineStyle(1.5, 0x645246).lineBetween(226, 348, 317, 343);
+  g.lineStyle(1, 0xd3ba82,.48).strokeRect(12, 12, W - 24, H - 24);
+  g.lineStyle(1, 0x222d25,.78).strokeRect(18, 18, W - 36, H - 36);
+}
+
+function drawSite(g, node, town, active) {
+  const x = node.point[0]*W;
+  const y = node.point[1]*H;
+  if (active) {
+    g.fillStyle(0xffd68b,.13).fillEllipse(x,y,137,76);
+    g.lineStyle(1,0xffd68b,.72).strokeEllipse(x,y,113,62);
+  }
+  if (town) {
+    house(g,x-27,y+10,.73,true);
+    house(g,x+8,y+10,.86,false);
+    house(g,x+31,y-13,.68,false);
+    house(g,x-2,y-13,.58,false);
+    if (node.canal) g.lineStyle(3,0x8fb6a6).lineBetween(x-32,y+24,x+31,y+19);
+    return;
+  }
+  const tone = tones[node.biome] || 0xc9b786;
+  g.fillStyle(0x182d28,.8).fillEllipse(x,y+6,80,31);
+  if (node.camp) polygon(g,tone,[[x-16,y+8],[x,y-18],[x+16,y+8]]);
+  else if (node.biome === "high") polygon(g,tone,[[x-25,y+9],[x-10,y-10],[x-2,y-4],[x+11,y-24],[x+29,y+9]]);
+  else {
+    g.lineStyle(2,tone,.85);
+    for (let i = -2; i <= 2; i++) g.lineBetween(x+i*8,y+7,x+i*9+2,y-12-(i%2)*5);
+    g.fillStyle(tone,.64).fillEllipse(x,y+6,42,6);
+  }
+}
+
+function drawBeast(g, fight) {
+  const tone = tones[fight.biome] || tones.reed;
+  const x = 510, y = 354;
+  const veiled = fight.stance === "veil";
+  const curled = ["curl","shell"].includes(fight.stance);
+  g.fillStyle(0x142720).fillRect(0,0,W,H);
+  g.fillStyle(tone,.12).fillEllipse(x,y-118,840,486);
+  g.fillStyle(tone,.12).fillEllipse(x,y-109,540,401);
+  g.fillStyle(tone,.14).fillCircle(x+176,y-158,72);
+  for (let i = 0; i < 3; i++) {
+    polygon(g,[0x35493a,0x263d31,0x20362b][i],[[0,436+i*29],[0,280+i*32],
+      [138,228+i*52],[238,284+i*39],[353,256+i*61],[465,313+i*37],[632,250+i*53],
+      [762,282+i*60],[877,218+i*49],[1000,278+i*41],[1000,520+i*60]]);
+  }
+  g.fillStyle(0x263d33).fillEllipse(x, y+144,1110,279);
+  g.fillStyle(tone,.13).fillEllipse(x,y+110,642,151);
+  for (let i = 0; i < 39; i++) {
+    const px = 29 + (i*93)%950, py = 504 + (i*29)%112;
+    const height = 7 + (i*31)%48;
+    g.lineStyle(2,i%5===0 ? tone : 0x779177,.30).lineBetween(px,py,px-6,py-height);
+    if (i%5 === 0) g.fillStyle(tone,.38).fillEllipse(px-6,py-height,6,13);
+  }
+  g.lineStyle(1, tone, .48).strokeRoundedRect(22,22,956,626,10);
+  for (let ring = 4; ring >= 1; ring--) {
+    g.lineStyle(1, tone, .08 + (5-ring)*.035).strokeCircle(x, y-50, 65+ring*34);
+  }
+  g.fillStyle(0x070f0d,.62).fillEllipse(x+18,y+95,438,62);
+  if (fight.biome === "mist") {
+    const wing = [[0,0],[24,-77],[97,-116],[172,-84],[146,-23],[106,6],[127,51],[72,69],[22,33]];
+    for (const side of [-1,1]) {
+      polygon(g, tone,wing.map(([dx,dy])=>[x+dx*side,y+dy]),veiled ? .34 : .9);
+      polygon(g,0x657b83,[[x,y],[x+side*115,y-72],[x+side*84,y-12],[x+side*102,y+39]],.8);
+      g.lineStyle(2,0xd6d4ab,.55).lineBetween(x,y-5,x+side*144,y-74);
+      g.fillStyle(0xcec790,.82).fillCircle(x+side*112,y-50,13);
+    }
+    g.fillStyle(0x2c3c41).fillEllipse(x,y,26,117);
+    g.fillStyle(0xf5d286).fillCircle(x-5,y-29,3).fillCircle(x+5,y-29,3);
+  } else if (fight.biome === "salt") {
+    g.fillStyle(0x84765a).fillEllipse(x + 19,y+59,309,70);
+    g.fillStyle(0xa16e51).fillCircle(x-28,y-8,116);
+    for (let i = 0; i < 4; i++) {
+      g.lineStyle(7-i,tones.salt,.60).strokeCircle(x-16+i*7,y-12+i*7,90-i*20);
+    }
+    if (!curled) {
+      g.fillStyle(tone).fillEllipse(x+136,y+34,79,69);
+      g.lineStyle(4,tone).lineBetween(x+144,y+9,x+156,y-47);
+      g.lineStyle(4,tone).lineBetween(x+129,y+7,x+124,y-39);
+      g.fillStyle(0xfee389,.19).fillCircle(x+155,y-47,29);
+      g.fillStyle(0xfee389).fillCircle(x+155,y-47,8);
+    }
+  } else if (fight.biome === "high") {
+    const wings = [[-190,-82],[-63,-111],[-15,-62],[34,-79],[149,-147],[117,-41],[159,-49],[85,7],[52,15],[38,73],[-11,105],[-22,48],[-97,19],[-146,-28]];
+    polygon(g,tone,wings.map(([dx,dy])=>[x+dx,y+dy]));
+    polygon(g,0x756b75,[[-169,-77],[-53,-90],[17,-54],[96,-84],[68,3],[10,59],[-5,-12]].map(([dx,dy])=>[x+dx,y+dy]));
+    polygon(g,0xeaca89,[[x+32,y-26],[x+102,y-6],[x+39,y+8]]);
+    g.fillStyle(0x2d3b34).fillCircle(x+46,y-27,7);
+  } else {
+    g.fillStyle(0x8c775c).fillEllipse(x-7,y+20,curled ? 242:292,curled ? 209:158);
+    g.fillStyle(tone,.73).fillEllipse(x-21,y-5,214,132);
+    for (let i = 0; i < 9; i++) {
+      const px = x-99+i*22, prong = 34-Math.abs(4-i)*4;
+      polygon(g,i%2 ? 0x927c55 : 0xc0a873,[[px,y-44],[px-16,y-63-prong],[px+17,y-46]]);
+    }
+    if (curled) {
+      g.fillStyle(0x655342).fillEllipse(x+45,y+44,89,66);
+      polygon(g,0xc1a976,[[x+27,y+32],[x+19,y-5],[x+55,y+24]]);
+      g.fillStyle(0xb7956f).fillEllipse(x+79,y+58,73,43);
+      g.fillStyle(0x513e32).fillEllipse(x+105,y+56,16,14);
+      g.lineStyle(2,0xe7c58a,.85).lineBetween(x+69,y+41,x+82,y+42);
+    } else {
+      polygon(g,0x685543,[[x-77,y+35],[x-88,y+108],[x-50,y+108],[x-38,y+52]]);
+      polygon(g,0x685543,[[x+52,y+37],[x+67,y+108],[x+96,y+108],[x+99,y+44]]);
+      g.fillStyle(0xb59469).fillEllipse(x+119,y+13,118,100);
+      polygon(g,tone,[[x+78,y-19],[x+71,y-71],[x+118,y-26]]);
+      g.fillStyle(0xf4d88b).fillCircle(x+144,y-6,6);
+    }
+    for(let i=0;i<8;i++) {
+      const row = i%3;
+      g.lineStyle(2,0x544b3c,.45).lineBetween(x-95+i*22,y-38+row*19,x-81+i*22,y-26+row*18);
+    }
+  }
+}
 
 export async function createFrontierScene(host, read) {
   const Phaser = await loadPhaser();
   if (!host.isConnected) return null;
   let paint;
-  function tree(g, x, y, s) {
-    g.fillStyle(0x302e24).fillRect(x - 2, y, 4, s * 0.5);
-    g.fillStyle(0x263f37).fillTriangle(x, y - s, x - s * .7, y + 7, x + s * .7, y + 7);
-    g.fillStyle(0x3c5846).fillTriangle(x, y - s, x - s * .7, y + 7, x + 1, y + 3);
-  }
   const game = new Phaser.Game({
-    type: Phaser.CANVAS, parent: host, width: W, height: H, banner: false, audio: { noAudio: true },
-    scene: {
+    type:Phaser.CANVAS, parent:host, width:W, height:H, banner:false, audio:{noAudio:true},
+    scene:{
       create() {
-        const g = this.add.graphics();
-        const layout = new Phaser.Math.RandomDataGenerator(["valley"]);
-        const grain = Array.from({length: 290}, () => [layout.between(0, W), layout.between(15, H), layout.between(5, 38)]);
+        const ground = this.add.graphics();
+        const landmarks = this.add.graphics();
+        const layout = new Phaser.Math.RandomDataGenerator(["valley-014"]);
+        const flora = Array.from({length:960}, () => {
+          const x = layout.between(0,W), y = layout.between(15,H);
+          const forest = (x + y > 690 && y < 520) || (x < 156 && y > 165) || y < 156;
+          return {x,y,forest,size:layout.between(forest ? 6 : 2,forest ? 27 : 16),
+            tint:layout.pick(forest ? [0x263c31,0x334c37,0x455a3f,0x516043] : [0xa7ad7d,0x303c2e,0x777a54])};
+        });
+        landscape(ground, Phaser, flora);
         paint = () => {
           const {towns, regions, actor} = read();
-          g.clear().fillGradientStyle?.(0x1c3030, 0x394639, 0x536448, 0x243b37);
-          g.fillStyle(0x344941).fillRect(0, 0, W, H);
-          g.fillStyle(0x627052, .65).fillEllipse(600, 320, 1180, 660);
-          g.fillStyle(0x778266, .24).fillEllipse(730, 105, 770, 250);
-          g.fillStyle(0x283b38, .8).fillEllipse(178, 5, 630, 400);
-          for (const [x, y, s] of grain) {
-            if (x > 420 && y > 145 && y < 460) {
-              g.lineStyle(1, 0xbbc190, .36).lineBetween(x, y, x + s, y + 1);
-            } else if (s < 17) {
-              tree(g, x, y, s);
-            }
-          }
-          const water = new Phaser.Curves.Spline([
-            new Phaser.Math.Vector2(310, -40), new Phaser.Math.Vector2(207, 150),
-            new Phaser.Math.Vector2(306, 290), new Phaser.Math.Vector2(290, 450),
-            new Phaser.Math.Vector2(335, 710),
-          ]).getPoints(44);
-          g.lineStyle(68, 0x304e4d).strokePoints(water);
-          g.lineStyle(48, 0x54797a).strokePoints(water);
-          g.lineStyle(32, 0x698f8d, .7).strokePoints(water.map(p => ({x:p.x + 3,y:p.y})));
-          const worldNodes = {...towns, ...regions};
+          const nodes = {...towns,...regions};
+          landmarks.clear();
           for (const region of Object.values(regions)) {
-            const origin = worldNodes[region.parent] || towns[region.town];
-            g.lineStyle(3, 0xd1bd81, .7).lineBetween(origin.point[0]*W, origin.point[1]*H, region.point[0]*W, region.point[1]*H);
+            const origin = nodes[region.parent] || towns[region.town];
+            landmarks.lineStyle(1.4,0xe5c68d,.72)
+              .lineBetween(origin.point[0]*W,origin.point[1]*H,region.point[0]*W,region.point[1]*H);
           }
-          for (const [key, node] of Object.entries(worldNodes)) {
-            const [x, y] = [node.point[0] * W, node.point[1] * H];
-            const active = key === (actor.region || actor.town);
-            g.fillStyle(0x142c26, .7).fillEllipse(x, y + 5, 94, 41);
-            if (towns[key]) {
-              for (const [dx, dy] of [[-21, 4], [6, 3], [17,-13], [-6,-18]]) {
-                g.fillStyle(0xdcc59b).fillRect(x+dx-8, y+dy-8, 17, 12);
-                g.fillStyle(0x805843).fillTriangle(x+dx-11, y+dy-7, x+dx, y+dy-20, x+dx+11, y+dy-7);
-              }
-              if (node.canal) g.lineStyle(3, 0xa2d2cc).lineBetween(x-25, y+17, x+22, y+17);
-            } else {
-              g.fillStyle(colors[node.biome], .85).fillEllipse(x, y, 68, 36);
-              g.fillStyle(0xf2d283).fillCircle(x, y-3, node.camp ? 8 : 4);
-            }
-            if (active) g.lineStyle(2, 0xf5d37e).strokeEllipse(x, y + 2, 86, 51);
+          for (const [key,node] of Object.entries(nodes)) {
+            drawSite(landmarks,node,Boolean(towns[key]),key === (actor.region || actor.town));
           }
-          if (actor.fight) {
-            const colors = {curl: 0x9f8065, veil: 0x8facc6, shift: 0xcea7d8, lantern: 0xe9b46e};
-            const tone = colors[actor.fight.stance] || 0xc9d09b;
-            g.fillStyle(0x172a27, .94).fillRoundedRect(270, 140, 480, 350, 29);
-            g.fillStyle(0x41594d).fillEllipse(512, 394, 240, 41);
-            g.fillStyle(tone, actor.fight.stance === "veil" ? .48 : 1);
-            if (actor.fight.stance === "veil" || actor.fight.beast.includes("蛾")) {
-              g.fillEllipse(475, 305, 114, 117).fillEllipse(560, 305, 114, 117).fillEllipse(515, 328, 45, 120);
-            } else {
-              g.fillEllipse(518, 338, 176, 117).fillEllipse(568, 315, 86, 70);
-            }
-            g.fillStyle(0xf7df8e).fillCircle(573, 312, 7);
-          }
+          if (actor.fight) drawBeast(landmarks,actor.fight);
         };
         paint();
       },
     },
   });
-  return { refresh: () => paint?.(), destroy: () => game.destroy(true) };
+  return {refresh:() => paint?.(), destroy:() => game.destroy(true)};
 }

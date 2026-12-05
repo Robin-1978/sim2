@@ -6,6 +6,7 @@ from typing import Any
 
 from . import combat
 from .economy import FrontierConflict, give, move, need, pay, quote, stock, take, trade
+from .progression import expedition_turns, provisions, update_authored_content
 
 
 def make_actor(cash: int, town: str, gear: str, durability: int) -> dict:
@@ -34,11 +35,15 @@ class Frontier:
         self.providers = providers or {}
         self.data = deepcopy(self.repo.metadata.get(self.key) or self.initial())
         self.cfg["supplies"].update(self.data.get("materials", {}))
+        update_authored_content(self.cfg, self.data)
         self.revision = self.data["revision"]
         self.events: list[dict] = []
         self.audit: list[tuple] = []
         self.people = {key: self.repo.entities.get_agent(key) for key in self.cfg["roles"].values()}
         self.now = self.repo.metadata.world_minute()
+        for key, actor in self.data["actors"].items():
+            if key not in self.people:
+                self.update_pack_capacity(actor)
 
     def initial(self) -> dict:
         c = self.cfg
@@ -68,8 +73,40 @@ class Frontier:
     @property
     def actor(self) -> dict:
         key = self.cfg["opening_gear"]
-        return self.data["actors"].setdefault(self.player, make_actor(
-            self.cfg["opening_cash"], self.cfg["home"], key, self.data["gear"][key]["durability"]))
+        if self.player not in self.data["actors"]:
+            actor = make_actor(self.cfg["opening_cash"], self.cfg["home"], key, self.data["gear"][key]["durability"])
+            self.update_pack_capacity(actor)
+            self.data["actors"][self.player] = actor
+        return self.data["actors"][self.player]
+
+    def update_pack_capacity(self, actor: dict) -> None:
+        packing = self.cfg.get("packing", {})
+        actor["capacity"] = (packing.get("base", 6)
+                             + packing.get("bag_bonus", 2) * bool(actor.get("bag"))
+                             + packing.get("perk_bonus", 2) * ("pack" in actor["perks"]))
+
+    def resident_town(self, resident: str) -> str:
+        owner = self.data["actors"].get(resident) or self.data["shops"].get(resident)
+        if owner:
+            return owner["town"]
+        return self.people[resident]["initial_state"]["location_id"]
+
+    def residents_view(self) -> dict:
+        history = {}
+        for event in reversed(self.data["history"]):
+            if event["role"] not in {"director", "god", "story"} and event["kind"] != "agent_retry":
+                history.setdefault(event["actor"], event)
+        roles = self.cfg["roles"]
+        return {
+            key: {"name": person["name"], "role": person["role"], "town": self.resident_town(key),
+                  "shop": key if key in self.data["shops"] else None,
+                  "service": ("maker" if key == roles["smith"] else "market" if key == roles["cook"]
+                              else "guide" if key == roles["scout"] else "hunter" if key == roles["hunter"]
+                              else "town"),
+                  "recent": history.get(key), **{field: self.data["actors"][key][field]
+                                                 for field in ("cash", "gear", "xp") if key in self.data["actors"]}}
+            for key, person in self.people.items()
+        }
 
     def emit(self, kind: str, text: str, *, actor: str | None = None, role: str = "", **facts: Any) -> None:
         self.events.append({"kind": kind, "text": text, "actor": actor or self.player or self.cfg["roles"]["steward"],
@@ -81,9 +118,10 @@ class Frontier:
             return None
         region = self.data["regions"][fight["region"]]
         stance = combat.phase(region, fight)
-        return {**fight, "beast": region["beast"], "max_hp": region["hp"], "stance": stance,
+        profile = combat.weapon_profile(self.data["gear"][actor["gear"]], actor["durability"])
+        return {**fight, "weapon": profile, "biome": region["biome"], "beast": region["beast"], "level": region["level"], "max_hp": region["hp"], "stance": stance,
                 "label": combat.PHASES[stance][0], "hint": combat.PHASES[stance][1],
-                "moves": {key: combat.MOVES[key] for key in combat.moves(region, fight)}}
+                "moves": {key: combat.MOVES[key] for key in combat.moves(region, fight, profile["echo_cost"])}}
 
     def view(self) -> dict:
         d, p, c = self.data, self.actor, self.cfg
@@ -95,20 +133,29 @@ class Frontier:
                               item: [units, d["gear"].get(item, c["supplies"].get(item))["price"]]
                               for item, units in shop["stock"].items() if units and item in (c["supplies"] | d["gear"])},
                           "quotes": quotes}
-        regions = {key: {**r, "cost": self.cost(r)} for key, r in d["regions"].items()}
+        regions = {key: {**r, "cost": self.cost(r), "travel_turns": self.travel_turns(r)} for key, r in d["regions"].items()}
         return {"revision": self.revision, "turn": d["turn"], "season": d["season"], "towns": d["towns"], "shops": shops,
                 "regions": regions, "actor": {**p, "fight": self.fight_view(p), "level": level(p["xp"]),
                 "points": level(p["xp"]) - 1 - len(p["perks"])}, "home": c["home"], "gear": d["gear"],
                 "supplies": c["supplies"], "projects": c["projects"], "recipes": d["recipes"],
                 "history": d["history"][-80:], "issues": d["issues"][-12:], "orders": d["orders"],
-                "residents": {key: {"name": self.people[key]["name"], "role": self.people[key]["role"],
-                                   **{field: row[field] for field in ("cash", "gear", "xp", "town")}}
-                              for key, row in d["actors"].items() if key in self.people},
-                "ground": d["ground"].get(self.player)}
+                "residents": self.residents_view(), "packing": self.cfg.get("packing", {}),
+                "frontier_review": self.review_view(), "ground": d["ground"].get(self.player)}
+
+    def review_view(self) -> dict:
+        d = self.data
+        cadence = self.cfg["growth_every"]
+        latest = next((row for row in reversed(d["issues"]) if row.get("region") in d["regions"]), None)
+        agenda = next((row for row in reversed(d["history"]) if row["kind"] == "agenda"), None)
+        return {"next_review": (d["turn"] // cadence + 1) * cadence, "surveys": d["prospects"],
+                "latest": latest, "agenda": agenda}
+
+    def travel_turns(self, region: dict) -> int:
+        protected = self.data["towns"][region["town"]]["guard"] > self.data["turn"]
+        return expedition_turns(region, protected)
 
     def cost(self, region: dict) -> int:
-        protected = self.data["towns"][region["town"]]["guard"] > self.data["turn"]
-        return max(1, region["cost"] - int(region["camp"]) - int(protected and region["cost"] >= 3))
+        return provisions(self.travel_turns(region))
 
     def feed(self, actor: dict, count: int) -> None:
         dry = min(count, stock(actor, "ration"))
@@ -132,8 +179,10 @@ class Frontier:
         p = self.actor
         fight = p["fight"]
         region = self.data["regions"][fight["region"]]
-        need(action in combat.moves(region, fight), "这一拍无法使用该动作。")
-        result, message = combat.step(region, self.data["gear"][p["gear"]], p["durability"], fight, action)
+        gear = self.data["gear"][p["gear"]]
+        echo_cost = combat.weapon_profile(gear, p["durability"])["echo_cost"]
+        need(action in combat.moves(region, fight, echo_cost), "这一拍无法使用该动作。")
+        result, message = combat.step(region, gear, p["durability"], fight, action)
         if action == "rest" and "breath" in p["perks"] and not fight.get("steady_used"):
             fight["focus"] = min(3, fight["focus"] + 1)
             fight["steady_used"] = True
@@ -177,13 +226,21 @@ class Frontier:
 
     def rescue(self, key: str) -> None:
         p = self.actor
-        goods = [item for item in p["stock"] if stock(p, item) and item not in {"ration", "jerky"}]
+        supplies = self.cfg["supplies"]
+        goods = [item for item, units in p["stock"].items()
+                 if units > 0 and item in supplies and item not in {"ration", "jerky"}]
+        town = self.data["towns"][p["town"]]["name"]
+        text = f"你倒下了，守林人把你送回{town}。"
+        lost = {}
         if goods:
-            item = max(goods, key=lambda item: (self.cfg["supplies"][item]["price"], list(p["stock"]).index(item)))
-            take(p, {item: 1})
-            self.data["ground"][self.player] = {"region": key, "items": {item: 1}, "until": self.data["turn"] + 2}
-        p.update(region="", health=3)
-        self.emit("rescue", "守林人把你送回镇门。遗物在原路标附近保留两班。", region=key)
+            item = max(reversed(goods), key=lambda key: supplies[key]["price"])
+            lost = {item: 1}
+            take(p, lost)
+            until = self.data["turn"] + self.travel_turns(self.data["regions"][key]) + 2
+            self.data["ground"][self.player] = {"region": key, "items": lost, "until": until}
+            text += f"遗落{self.describe(lost)}，可在第 {until} 班以前回原路标取回。"
+        p.update(region="", health=3, last_move=text)
+        self.emit("rescue", text, region=key, goods=lost)
 
     def command(self, action: str, target: str, revision: int, quantity: int = 1, *, scheduled: bool = False) -> dict:
         from .world import advance_world
@@ -230,10 +287,9 @@ class Frontier:
             r = d["regions"].get(target)
             need(r and r["town"] == p["town"], "先前往该地所属的小镇。")
             need(not p["region"] or d["regions"][p["region"]].get("camp"), "先回镇，或从前哨续行。")
-            cost = self.cost(r)
-            need(stock(p, "ration") + stock(p, "jerky") >= cost, f"这趟要准备 {cost} 份口粮。")
-            for _ in range(cost):
-                self.feed(p, 1)
+            turns = self.travel_turns(r)
+            self.feed(p, provisions(turns))
+            for _ in range(turns):
                 advance_world(self)
             p.update(region=target, last_move="")
             r["last_visit"] = d["turn"]
@@ -244,7 +300,6 @@ class Frontier:
         elif action == "town":
             self.town_only()
             need(target in d["towns"] and target != p["town"], "请选择另一座镇。")
-            self.feed(p, 1)
             advance_world(self)
             p["town"] = target
             if p.get("wagon"):
@@ -274,6 +329,12 @@ class Frontier:
             for _ in range(quantity):
                 advance_world(self)
             p["health"] = min(6, p["health"] + quantity)
+        elif action == "talk":
+            from .residents import talk
+
+            self.town_only()
+            need(target in self.people and self.resident_town(target) == p["town"], "这位居民目前不在这座镇。")
+            talk(self, target)
         elif action in {"wagon", "load", "unload"}:
             self.use_wagon(action, target, quantity)
         elif action in {"buy", "sell"}:
@@ -291,7 +352,7 @@ class Frontier:
                  and level(p["xp"]) - 1 > len(p["perks"]), "没有可用的专长点。")
             p["perks"].append(target)
             if target == "pack":
-                p["capacity"] += 2
+                self.update_pack_capacity(p)
         elif action == "craft":
             self.town_only()
             recipe = d["recipes"].get(target)
@@ -312,8 +373,8 @@ class Frontier:
             if target == "bag":
                 need(not p.get("bag"), "已装备行囊。")
                 take(p, {"bag": 1})
-                p["capacity"] += 2
                 p["bag"] = True
+                self.update_pack_capacity(p)
             else:
                 self.equip(p, target)
         elif action == "project":
@@ -341,9 +402,14 @@ class Frontier:
 
     def eat(self, item: str) -> None:
         p = self.actor
-        need(item in {"soup", "jerky"}, "这件物品不可食用。")
+        food = self.cfg["supplies"].get(item, {})
+        need("heal" in food, "这件物品不可食用。")
         take(p, {item: 1})
-        p["health"] = min(6, p["health"] + (3 if item == "soup" else 1))
+        p["health"] = min(6, p["health"] + food["heal"])
+        effects = {key: food[key] for key in ("ward", "echo_bonus") if key in food}
+        if effects:
+            p["meal"] = effects
+        self.emit("meal", f'你吃下{food["name"]}。' + food.get("description", ""), item=item)
 
     def forage(self) -> None:
         p, d = self.actor, self.data
