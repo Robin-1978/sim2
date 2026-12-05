@@ -51,6 +51,24 @@ def test_hunt_sell_real_money_and_reopen(village):
     assert cmd(village, "buy", "cook/ration")["actor"]["cash"] == 14
 
 
+def test_opening_sale_tracks_partial_delivery_and_retains_real_receipt(village):
+    first_hunt(village)
+    partial = cmd(village, "sell", "cook/meat")
+    assert partial["opening_order"]["count"] == 1
+    assert partial["opening_followup"] is None
+    closed = cmd(village, "sell", "cook/meat")
+    assert closed["opening_order"] is None
+    assert closed["opening_followup"] == {
+        "craft": "reed_blade", "buy": "bell", "destination": "mist", "source": "reed",
+        "receipt": {"goods": {"meat": 1}, "amount": 3, "buyer": "阿禾"},
+    }
+    game = Frontier(village.platform, "hero")
+    del game.actor["opening_receipt"]  # Existing saves have the delivered count only.
+    assert game.view()["opening_followup"]["receipt"] is None
+    game.actor["journal"]["mist/victory"] = 1
+    assert game.view()["opening_followup"] is None
+
+
 def test_unattended_world_repeatedly_adds_live_regions_and_recipes(village):
     runner = SimulationRunner(village.platform, {})
     runner.run(360, require_running=False)
@@ -70,6 +88,59 @@ def test_unattended_world_repeatedly_adds_live_regions_and_recipes(village):
     assert "sample-3" in game.view()["supplies"]
     assert game.data["gear"]["gear-1"]["made"] >= 1
     assert all(len(row["source_event_ids"]) == 3 for row in game.data["history"] if row["kind"] == "chronicle")
+
+
+def test_world_discovery_chart_is_a_real_commission_and_changes_the_route(village):
+    cmd(village, "watch", quantity=5)
+    before = village.frontier_view("hero")
+    initial_cash = frontier_cash(Frontier(village.platform, "hero").data)
+    review = cmd(village, "wait")
+    chart = next(row for row in review["commissions"] if row.get("chart"))
+    site = chart["target"]
+    assert site == review["frontier_review"]["latest"]["region"] == "wild-1"
+    assert review["towns"]["riverbank"]["cash"] <= before["towns"]["riverbank"]["cash"] - chart["reward"]
+    assert frontier_cash(Frontier(village.platform, "hero").data) == initial_cash
+    assert review["regions"][site]["travel_turns"] == 3
+    cmd(village, "commission_accept", chart["id"])
+    with pytest.raises(FrontierConflict, match="实际回执"):
+        cmd(village, "commission_claim", chart["id"])
+    cmd(village, "travel", site)
+    cmd(village, "field_survey")
+    cmd(village, "return")
+    result = cmd(village, "commission_claim", chart["id"])
+    assert result["actor"]["cash"] == before["actor"]["cash"] + chart["reward"]
+    assert frontier_cash(Frontier(village.platform, "hero").data) == initial_cash
+    assert result["regions"][site]["travel_turns"] == 2
+    assert result["regions"][site]["charted"]["author"] == "hero"
+    story = next(event for event in result["history"] if event["kind"] == "chart_chronicle")
+    assert {event["kind"] for event in result["history"] if event["id"] in story["source_event_ids"]} == {
+        "region", "commission_complete", "charted_route",
+    }
+    with pytest.raises(FrontierConflict, match="没有由你承接"):
+        cmd(village, "commission_claim", chart["id"])
+    with closing(ControlService(Path(village.platform.store.db_path))) as restored:
+        assert restored.frontier_view("hero")["regions"][site]["travel_turns"] == 2
+
+
+def test_abandoning_a_chart_refunds_the_town_and_leaves_the_route_unchanged(village):
+    opened = cmd(village, "watch", quantity=6)
+    chart = next(row for row in opened["commissions"] if row.get("chart"))
+    cmd(village, "commission_accept", chart["id"])
+    left = cmd(village, "commission_release", chart["id"])
+    assert left["towns"][chart["town"]]["cash"] == opened["towns"][chart["town"]]["cash"] + chart["reward"]
+    assert left["regions"][chart["target"]]["travel_turns"] == 3
+    assert not any(row["kind"] == "chart_chronicle" for row in left["history"])
+
+
+def test_resident_can_chart_the_route_while_the_player_does_nothing(village):
+    runner = SimulationRunner(village.platform, {})
+    runner.run(160, require_running=False)
+    view = village.frontier_view("hero")
+    assert view["actor"]["cash"] == 8
+    region = view["regions"]["wild-1"]
+    assert region["charted"]["author"] == "field_hunter"
+    assert region["travel_turns"] == 2
+    assert any(event["kind"] == "chart_chronicle" for event in view["history"])
 
 
 def test_generated_region_is_playable_and_material_becomes_equipment(village):
@@ -135,16 +206,26 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
                 zone = page.locator("#frontier-game")
                 zone.get_by_role("button", name="Agent 自动").click()
                 zone.get_by_text("行囊 1/24", exact=True).wait_for()
+                zone.locator('.frontier-map[data-mode="town"]').wait_for()
+                page.wait_for_function("document.querySelector('.frontier-illustration')?.naturalWidth > 0")
+                zone.get_by_role("button", name="出镇循迹", exact=False).wait_for()
+                zone.get_by_role("button", name="阿禾的食铺").click()
+                zone.get_by_role("heading", name="阿禾的柜台").wait_for()
                 people = zone.get_by_role("complementary", name="镇上的人")
                 assert people.get_by_role("button").count() == 5
                 people.get_by_role("button", name="柳岑").click()
                 zone.get_by_role("button", name="交谈", exact=True).click()
                 zone.get_by_role("button", name="在地图查看路线").click()
+                zone.locator('.frontier-map[data-mode="atlas"]').wait_for()
                 zone.get_by_role("button", name="芦荡", exact=True).click()
                 zone.get_by_text("精良 · 染纹 · 20%", exact=True).wait_for()
                 zone.get_by_text("从河湾往返 · 1 班 · 免口粮", exact=True).wait_for()
                 zone.get_by_role("button", name="循迹出发", exact=False).click()
+                zone.locator('.frontier-map[data-mode="field"]').wait_for()
                 zone.get_by_role("button", name="追踪猎物").click()
+                zone.locator('.frontier-map[data-mode="battle"]').wait_for()
+                page.wait_for_function("document.querySelector('.frontier-creature')?.naturalWidth > 0")
+                zone.locator(".frontier-stage-actions").get_by_role("button", name="试探", exact=False).wait_for()
                 route = "**/api/v1/player/*/frontier"
                 page.route(route, lambda req: req.fulfill(
                     status=409, json={"message": "这一拍无法使用该动作。"}
@@ -154,7 +235,8 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
                 zone.get_by_role("button", name="试探", exact=False).click()
                 zone.get_by_role("button", name="回响", exact=False).click()
                 zone.get_by_role("button", name="试探", exact=False).click()
-                zone.get_by_role("button", name="返回镇上").click()
+                zone.locator(".frontier-hunt-receipt").get_by_text("经验 +8", exact=False).wait_for()
+                zone.get_by_role("button", name="带收获回镇").click()
                 people.get_by_role("button", name="阿禾").click()
                 zone.get_by_role("button", name="交谈", exact=True).click()
                 zone.get_by_text("我还收 6 件鲜肉，每件 3 金。", exact=True).wait_for()
@@ -172,8 +254,19 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
                 zone.get_by_role("button", name="交给居民 · 6 班", exact=True).click()
                 zone.get_by_role("button", name="世界动向", exact=True).click()
                 zone.get_by_text("God 已开放", exact=False).wait_for()
+                zone.get_by_role("button", name="世界发展", exact=True).click()
+                zone.locator('.frontier-journal-entry[data-role="god"]').first.wait_for()
+                zone.locator('.frontier-journal-entry[data-role="story"] summary').first.wait_for()
                 zone.get_by_role("button", name="在地图查看新猎场").click()
                 zone.get_by_text("背灯蜗 · 等级", exact=False).wait_for()
+                zone.get_by_role("button", name="市集委托", exact=True).click()
+                zone.get_by_role("button", name="勘察与猎场", exact=True).click()
+                brief = zone.locator(".frontier-commission").filter(has=page.get_by_role("button", name="承接", exact=True)).first
+                brief.get_by_role("button", name="承接", exact=True).click()
+                claim = zone.locator(".frontier-commission").get_by_role("button", name="验收领款", exact=True)
+                claim.wait_for()
+                assert claim.is_disabled()
+                zone.get_by_role("button", name="探索", exact=True).click()
                 zone.get_by_role("button", name="芦荡", exact=True).click()
                 zone.get_by_role("button", name="循迹出发", exact=False).click()
                 zone.get_by_role("button", name="倒伏芦苇", exact=True).click()
@@ -184,6 +277,112 @@ def test_web_play_hunt_sell_and_reload(tmp_path):
     finally:
         server.close()
         thread.join(timeout=5)
+
+
+@pytest.mark.parametrize("plan", ["blade", "bell"])
+def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    with closing(ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.control.enter_player("hero", "hunter", "试猎人")["status"] == "accepted"
+            with playwright.sync_playwright() as browser_api:
+                executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+                if not Path(executable).exists():
+                    pytest.skip("Chromium is required for frontier UI coverage")
+                with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                    page = browser.new_page(viewport={"width": 1280, "height": 800})
+                    page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                    page.get_by_role("button", name="继续 试猎人").click()
+                    zone = page.locator("#frontier-game")
+                    zone.get_by_role("button", name="Agent 自动").click()
+                    zone.get_by_role("button", name="出镇循迹", exact=False).click()
+                    zone.get_by_role("button", name="倒伏芦苇", exact=True).click()
+                    stage = zone.locator(".frontier-stage-actions")
+                    for move in ("sidestep", "echo", "probe", "rest", "echo", "probe", "probe"):
+                        stage.locator(f'button[data-move="{move}"]').click()
+                    stage.get_by_role("button", name="带收获回镇").click()
+                    stage.get_by_role("button", name="收 6 金", exact=False).click()
+                    prep = zone.get_by_role("region", name="下一趟的准备")
+                    prep.get_by_text("阿禾收下鲜肉 × 2 · 实收 6 金", exact=True).wait_for()
+                    prep.get_by_text("还差 4 金", exact=False).wait_for()
+                    if plan == "blade":
+                        prep.get_by_role("button", name="买石料 × 1 · 2 金").click()
+                        prep.get_by_role("button", name="做苇牙短刃 · 工钱 2 金").click()
+                        prep.get_by_role("button", name="装备苇牙短刃").click()
+                        prep.get_by_role("button", name="前往芦荡", exact=False).click()
+                        zone.get_by_role("button", name="追踪猎物", exact=True).click()
+                        stage.locator('button[data-move="probe"]').get_by_text("2 伤 · 回 1 专注").wait_for()
+                        after = server.control.frontier_view("hero")["actor"]
+                        assert after["gear"] == "reed_blade" and after["cash"] == 10
+                        assert not after["stock"].get("hide") and after["stock"]["reed_tusk"] == 1
+                    else:
+                        prep.get_by_role("button", name="卖软皮 × 2 · 收 4 金（锻造材料）").click()
+                        prep.get_by_text("还缺 软皮 × 2", exact=False).wait_for()
+                        prep.get_by_role("button", name="买雾铃杖 · 18 金").click()
+                        prep.get_by_role("button", name="装备雾铃杖").click()
+                        prep.get_by_role("button", name="前往雾井 · 2 班 · 1 份口粮").click()
+                        zone.get_by_role("button", name="追踪猎物", exact=True).click()
+                        stage.locator('button[data-move="echo"]').click()
+                        zone.get_by_text("命中 −3", exact=True).wait_for()
+                        after = server.control.frontier_view("hero")["actor"]
+                        assert after["gear"] == "bell" and after["cash"] == 0
+                        assert not after["stock"].get("ration") and after["fight"]["stance"] == "exposed"
+                        for move in ("rest", "echo"):
+                            stage.locator(f'button[data-move="{move}"]').click()
+                        stage.get_by_text("经验 +14", exact=False).wait_for()
+                        stage.get_by_role("button", name="带收获回镇").click()
+                        zone.locator('.frontier-map[data-mode="town"]').wait_for()
+                        assert not prep.count()
+        finally:
+            server.close()
+            thread.join(timeout=5)
+
+
+def test_web_world_discovery_can_be_charted_from_the_town_scene(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    with closing(ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.control.enter_player("hero", "hunter", "绘图人")["status"] == "accepted"
+            with playwright.sync_playwright() as browser_api:
+                executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+                if not Path(executable).exists():
+                    pytest.skip("Chromium is required for frontier UI coverage")
+                with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                    page = browser.new_page(viewport={"width": 1440, "height": 900})
+                    page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                    page.get_by_role("button", name="继续 绘图人").click()
+                    zone = page.locator("#frontier-game")
+                    zone.get_by_role("button", name="Agent 自动").click()
+                    zone.get_by_role("button", name="交给居民 · 6 班").click()
+                    chart = zone.get_by_role("region", name="边境路图")
+                    chart.get_by_text("托管 3 金 · 第 16 班截止", exact=False).wait_for()
+                    chart.get_by_role("button", name="接下绘图委托").click()
+                    chart.get_by_role("button", name="去盐阶", exact=False).click()
+                    zone.get_by_role("button", name="循迹出发 · 3 班 · 1 份口粮").click()
+                    zone.get_by_role("button", name="勘察并记下脚印").click()
+                    zone.get_by_role("button", name="返回镇上", exact=True).click()
+                    chart.get_by_role("button", name="交路图 · 领 3 金").click()
+                    chart.get_by_text("现在往返 2 班 · 1 份口粮").wait_for()
+                    chart.get_by_role("button", name="地图上看已开近路").click()
+                    zone.get_by_text("已登记近路，当前行程已计入节省的时间。", exact=True).wait_for()
+                    zone.get_by_role("button", name="世界动向", exact=True).click()
+                    zone.get_by_role("button", name="世界发展", exact=True).click()
+                    chapter = zone.locator('.frontier-journal-entry[data-role="story"]').filter(has_text="绘图人带回路图")
+                    chapter.get_by_text("由 3 条记录串起", exact=True).click()
+                    chapter.get_by_text("近路已登记", exact=False).last.wait_for()
+        finally:
+            server.close()
+            thread.join(timeout=5)
 
 
 def test_supply_contract_keeps_remaining_cash_reserved(village):
@@ -759,6 +958,7 @@ def test_web_road_claim_starts_with_a_delivered_shipment(tmp_path):
                 page.get_by_role("button", name="继续 巡路人").click()
                 zone = page.locator("#frontier-game")
                 zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="打开河谷地图").click()
                 marker = zone.locator(".frontier-road-marker").filter(has_text="粮岭关道")
                 marker.click()
                 card = zone.locator(".frontier-road-card")

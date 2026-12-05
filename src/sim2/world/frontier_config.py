@@ -158,12 +158,40 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
             for row in cuisine.values()):
         errors.append("frontier cuisine needs named ingredients, foods and positive recovery")
     hook = raw.get("opening_order")
-    if hook is not None:
-        if (not isinstance(hook, dict) or hook.get("town") not in towns or hook.get("buyer") not in raw["market"]
-                or hook.get("item") not in supplies or hook.get("region") not in raw["initial_regions"]
-                or not positive(hook.get("quantity")) or not hook.get("purpose")):
-            errors.append("frontier opening_order must name a town, buyer, item, quantity, region and purpose")
+    if hook is not None and (not isinstance(hook, dict) or hook.get("town") not in towns
+            or hook.get("buyer") not in raw["market"] or hook.get("item") not in supplies
+            or hook.get("region") not in raw["initial_regions"] or not positive(hook.get("quantity"))
+            or not hook.get("purpose")):
+        errors.append("frontier opening_order must name a town, buyer, item, quantity, region and purpose")
+    followup = raw.get("opening_followup")
+    if followup is not None and (not isinstance(hook, dict) or not isinstance(followup, dict)
+            or any(not isinstance(followup.get(key), str) for key in ("craft", "buy", "destination"))
+            or followup["craft"] == followup["buy"] or any(followup[key] not in raw["gear"] for key in ("craft", "buy"))
+            or followup["craft"] not in raw["recipes"] or followup["destination"] not in raw["initial_regions"]
+            or followup["destination"] == hook.get("region")):
+        errors.append("frontier opening_followup needs an opening order, two distinct weapons, a recipe and another starting region")
+    charting = raw.get("charting")
+    if charting is not None and (not isinstance(charting, dict) or not positive(charting.get("reward"))
+            or type(charting.get("lead_time")) is not int or not 6 <= charting["lead_time"] <= 30
+            or type(charting.get("shortcut")) is not int or not 1 <= charting["shortcut"] <= 2):
+        errors.append("frontier charting needs a positive reward, a lead time of 6–30 turns and a shortcut of 1–2 turns")
     for key, row in raw["initial_regions"].items():
         if row.get("biome") not in biomes or row.get("town") not in towns or not positive(row.get("cost")):
             errors.append(f"frontier region {key} has invalid biome, town or travel cost")
+    hotspots = raw.get("town_hotspots", {})
+    art_families = raw.get("art_families", {})
+    if not isinstance(art_families, dict) or any(
+            biome not in biomes or not isinstance(families, dict)
+            or any(not isinstance(families.get(key), str) or not families[key].strip() for key in ("terrain", "creature"))
+            for biome, families in art_families.items()):
+        errors.append("frontier art families need a terrain and creature category for each listed biome")
+    targets = {"shop": set(raw["market"]), "resident": agents, "region": set(raw["initial_regions"])}
+    if not isinstance(hotspots, dict) or any(town not in towns or not isinstance(rows, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("kind"), str) or row["kind"] not in targets
+            or not isinstance(row.get("target"), str) or row["target"] not in targets[row["kind"]]
+            or not isinstance(row.get("label"), str) or not row["label"].strip()
+            or not isinstance(row.get("point"), list) or len(row["point"]) != 2
+            or any(type(coord) not in (int, float) or not 0 <= coord <= 1 for coord in row["point"])
+            for row in rows) for town, rows in hotspots.items()):
+        errors.append("frontier town hotspots need a known town and targets, labels and normalized points")
     return errors

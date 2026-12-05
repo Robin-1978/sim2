@@ -74,10 +74,9 @@ function drawSite(g, node, town, active) {
     g.lineStyle(1,0xffd68b,.72).strokeEllipse(x,y,113,62);
   }
   if (town) {
-    house(g,x-27,y+10,.73,true);
-    house(g,x+8,y+10,.86,false);
-    house(g,x+31,y-13,.68,false);
-    house(g,x-2,y-13,.58,false);
+    const buildings = [[-18,7,.78],[13,10,.92],[-4,-14,.62],[37,-7,.70],[-40,14,.61],[26,-25,.55]];
+    const count = Math.min(buildings.length, 2 + Math.floor(node.households / 3));
+    for (const [index, [dx, dy, size]] of buildings.slice(0, count).entries()) house(g,x+dx,y+dy,size,index === 0);
     if (node.canal) g.lineStyle(3,0x8fb6a6).lineBetween(x-32,y+24,x+31,y+19);
     return;
   }
@@ -92,11 +91,7 @@ function drawSite(g, node, town, active) {
   }
 }
 
-function drawBeast(g, fight) {
-  const tone = tones[fight.biome] || tones.reed;
-  const x = 510, y = 354;
-  const veiled = fight.stance === "veil";
-  const curled = ["curl","shell"].includes(fight.stance);
+function drawArena(g, tone, x, y) {
   g.fillStyle(0x142720).fillRect(0,0,W,H);
   g.fillStyle(tone,.12).fillEllipse(x,y-118,840,486);
   g.fillStyle(tone,.12).fillEllipse(x,y-109,540,401);
@@ -114,10 +109,14 @@ function drawBeast(g, fight) {
     g.lineStyle(2,i%5===0 ? tone : 0x779177,.30).lineBetween(px,py,px-6,py-height);
     if (i%5 === 0) g.fillStyle(tone,.38).fillEllipse(px-6,py-height,6,13);
   }
-  g.lineStyle(1, tone, .48).strokeRoundedRect(22,22,956,626,10);
-  for (let ring = 4; ring >= 1; ring--) {
-    g.lineStyle(1, tone, .08 + (5-ring)*.035).strokeCircle(x, y-50, 65+ring*34);
-  }
+}
+
+function drawBeast(g, fight, backdrop) {
+  const tone = tones[fight.biome] || tones.reed;
+  const x = 510, y = 354;
+  const veiled = fight.stance === "veil";
+  const curled = ["curl","shell"].includes(fight.stance);
+  if (backdrop) drawArena(g, tone, x, y);
   g.fillStyle(0x070f0d,.62).fillEllipse(x+18,y+95,438,62);
   if (fight.biome === "mist") {
     const wing = [[0,0],[24,-77],[97,-116],[172,-84],[146,-23],[106,6],[127,51],[72,69],[22,33]];
@@ -202,7 +201,7 @@ export async function createFrontierScene(host, read) {
   if (!host.isConnected) return null;
   let paint;
   const game = new Phaser.Game({
-    type:Phaser.CANVAS, parent:host, width:W, height:H, banner:false, audio:{noAudio:true},
+    type:Phaser.CANVAS, parent:host, width:W, height:H, banner:false, transparent:true, audio:{noAudio:true},
     scene:{
       create() {
         const ground = this.add.graphics();
@@ -216,14 +215,21 @@ export async function createFrontierScene(host, read) {
         });
         landscape(ground, Phaser, flora);
         paint = () => {
-          const {towns, regions, actor, shipments, turn, road_charters, roadworks} = read();
+          const {view, mode, hasArt, hasBeast} = read();
+          const {towns, regions, actor, shipments, turn, road_charters, roadworks} = view;
           const nodes = {...towns,...regions};
           landmarks.clear();
-          const site = regions[actor.region];
-          if (!actor.fight && site && Object.keys(site.trails).length) {
-            drawTrailhead(landmarks, flora);
+          ground.setVisible(mode === "atlas" && !hasArt);
+          if (mode === "battle") {
+            if (!hasBeast) drawBeast(landmarks, actor.fight, !hasArt);
+            else landmarks.fillStyle(0x101712, .44).fillEllipse(510, 457, 330, 38);
             return;
           }
+          if (mode === "field") {
+            if (!hasArt) drawTrailhead(landmarks, flora);
+            return;
+          }
+          if (mode !== "atlas") return;
           for (const road of road_charters) {
             const [a, b] = road.towns.map(key => towns[key].point);
             const endpoints = [a[0] * W, a[1] * H, b[0] * W, b[1] * H];
@@ -231,6 +237,11 @@ export async function createFrontierScene(host, read) {
             landmarks.lineStyle(9, 0x24342a, .82).lineBetween(...endpoints);
             landmarks.lineStyle(road.status === "open" && !maintained ? 2 : 4,
               maintained && road.status === "open" ? 0xdfc696 : roadTints[road.status], .82).lineBetween(...endpoints);
+            if (road.term) {
+              const x = (a[0] + b[0]) * W / 2, y = (a[1] + b[1]) * H / 2 - 20;
+              landmarks.lineStyle(2, 0x252d23).lineBetween(x - 17, y - 12, x - 17, y + 11);
+              polygon(landmarks, roadTints[road.status], [[x-17,y-13],[x+3,y-9],[x-17,y-4]]);
+            }
           }
           for (const region of Object.values(regions)) {
             const origin = nodes[region.parent] || towns[region.town];
@@ -250,7 +261,6 @@ export async function createFrontierScene(host, read) {
             landmarks.fillStyle(0x1b2923).fillCircle(x,y,13);
             landmarks.fillStyle(tint).fillRect(x-7,y-4,14,7).fillCircle(x-4,y+5,3).fillCircle(x+5,y+5,3);
           }
-          if (actor.fight) drawBeast(landmarks,actor.fight);
         };
         paint();
       },

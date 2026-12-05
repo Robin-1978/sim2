@@ -27,8 +27,12 @@ class Frontier:
         self.platform = platform
         self.store = platform.store
         self.repo = self.store.repositories
-        self.cfg = deepcopy(self.repo.metadata.get("setting", {}).get("frontier"))
+        setting = self.repo.metadata.get("setting", {})
+        self.cfg = deepcopy(setting.get("frontier"))
+        self.presentation = {"art": deepcopy((setting.get("ui") or {}).get("frontier_art", {}))}
         need(bool(self.cfg), "此世界没有荒野探索玩法。")
+        self.presentation["town_hotspots"] = self.cfg.get("town_hotspots", {})
+        self.presentation["art_families"] = self.cfg.get("art_families", {})
         if player:
             need(self.repo.entities.get_agent(player).get("role") == "player", "没有可操作的猎人。")
         self.player = player
@@ -135,11 +139,23 @@ class Frontier:
         if not hook or self.actor["town"] != hook["town"] or self.actor.get("opening_sale", 0) >= hook["quantity"]:
             return None
         price, units = freight.shelf_quote(self, hook["buyer"], hook["item"], inbound)
-        count = min(units, hook["quantity"])
+        count = min(units, hook["quantity"] - self.actor.get("opening_sale", 0))
         if not count:
             return None
         return {**hook, "price": price, "count": count, "held": stock(self.actor, hook["item"]),
                 "buyer_name": self.people[hook["buyer"]]["name"]}
+
+    def opening_followup(self) -> dict | None:
+        followup = self.cfg.get("opening_followup")
+        if not followup:
+            return None
+        hook = self.cfg["opening_order"]
+        actor = self.actor
+        destination = followup["destination"]
+        if (actor["town"] != hook["town"] or actor["region"] or actor.get("opening_sale", 0) < hook["quantity"]
+                or any(actor["journal"].get(f"{destination}/{result}") for result in ("victory", "observed"))):
+            return None
+        return {**followup, "source": hook["region"], "receipt": actor.get("opening_receipt")}
 
     def fight_view(self, actor: dict) -> dict | None:
         fight = actor["fight"]
@@ -171,9 +187,11 @@ class Frontier:
                 "regions": regions, "actor": {**p, "fight": self.fight_view(p), "level": level(p["xp"]),
                 "points": level(p["xp"]) - 1 - len(p["perks"])}, "home": c["home"], "gear": d["gear"],
                 "supplies": c["supplies"], "projects": c["projects"], "recipes": d["recipes"],
+                "presentation": self.presentation,
                 "history": d["history"][-80:], "issues": d["issues"][-12:], "orders": d["orders"],
                 "residents": self.residents_view(), "packing": self.cfg.get("packing", {}),
                 "frontier_review": self.review_view(), "opening_order": self.opening_order(inbound),
+                "opening_followup": self.opening_followup(),
                 "commissions": commissions.work_board(self), "routes": routes,
                 "shipments": freight.shipments(self), "agreements": diplomacy.agreements(self),
                 "treaty_options": diplomacy.options(self, p["town"]),
@@ -323,6 +341,10 @@ class Frontier:
                     event["source_event_ids"] = [row["id"] for row in self.data["history"][-12:]
                                                  if row.get("region") == event.get("region")
                                                  and row["kind"] in {"region", "agenda", "research"}]
+                if event["kind"] == "chart_chronicle":
+                    event["source_event_ids"] = [row["id"] for row in self.data["history"][-240:]
+                                                 if row.get("region") == event["region"] and
+                                                 row["kind"] in {"region", "commission_complete", "charted_route"}]
                 if event["kind"] == "road_chronicle":
                     event["source_event_ids"] = [row["id"] for row in self.data["history"][-80:]
                                                  if row.get("charter") == event["charter"]
@@ -563,6 +585,10 @@ class Frontier:
         trade(p, shop, item, quantity, price, sell=action == "sell")
         hook = c.get("opening_order")
         if action == "sell" and hook and (vendor, item) == (hook["buyer"], hook["item"]):
-            p["opening_sale"] = p.get("opening_sale", 0) + quantity
+            sold = p.get("opening_sale", 0)
+            if sold < hook["quantity"]:
+                p["opening_sale"] = sold + quantity
+                p["opening_receipt"] = {"goods": {item: quantity}, "amount": quantity * price,
+                                        "buyer": self.people[vendor]["name"]}
         self.emit("trade", f'你{"卖出" if action == "sell" else "买入"}{self.describe({item: quantity})}，实付 {quantity * price} 金。',
                   goods={item: quantity}, amount=quantity * price, vendor=vendor)

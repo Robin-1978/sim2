@@ -31,6 +31,10 @@ def artwork_paths(ui: Any) -> list[str]:
     if not isinstance(portraits, dict):
         raise ValueError("ui.portrait_art must map resident IDs to artwork paths")
     paths.extend(portraits.values())
+    frontier = ui.get("frontier_art", {})
+    if not isinstance(frontier, dict):
+        raise ValueError("ui.frontier_art must map view names to artwork paths")
+    paths.extend(frontier.values())
     defaults = ui.get("portrait_defaults", [])
     if not isinstance(defaults, list):
         raise ValueError("ui.portrait_defaults must be a list of artwork paths")
@@ -101,7 +105,7 @@ def resolved_setting_artwork(
     ui = dict(setting["ui"])
     if "cover_art" in ui:
         ui["cover_art"] = urls[ui["cover_art"]]
-    for key in ("scene_art", "feature_art", "portrait_art"):
+    for key in ("scene_art", "feature_art", "portrait_art", "frontier_art"):
         if key in ui:
             ui[key] = {item: urls[name] for item, name in ui[key].items()}
     if "portrait_defaults" in ui:

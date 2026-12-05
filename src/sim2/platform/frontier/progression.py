@@ -3,7 +3,8 @@ from __future__ import annotations
 
 
 def expedition_turns(region: dict, guard: bool) -> int:
-    return max(1, region["cost"] - int(region["camp"]) - int(guard and region["cost"] >= 3))
+    return max(1, region["cost"] - int(region["camp"]) - int(guard and region["cost"] >= 3)
+               - region.get("charted", {}).get("shortcut", 0))
 
 
 def provisions(turns: int) -> int:

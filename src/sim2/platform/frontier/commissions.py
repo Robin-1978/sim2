@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .decisions import name_of, request_decision, short_text
+from .decisions import choose, name_of, request_decision, short_text
 from .economy import move, need, stock
 
 
@@ -151,6 +151,32 @@ def schedule(game) -> None:
         publish(game, town, lane)
 
 
+def publish_chart(game, issue: dict) -> None:
+    terms = game.cfg.get("charting")
+    if not terms:
+        return
+    d = game.data
+    town = issue["town"]
+    site = d["regions"][issue["region"]]
+    civic = d["towns"][town]
+    active = [row for row in work_board(game) if row["status"] in {"open", "accepted"}]
+    if civic["cash"] < terms["reward"] or len(active) >= 8 or any(row.get("chart") and row["town"] == town for row in active):
+        return
+    scout = game.cfg["roles"]["scout"]
+    sponsor = scout if game.resident_town(scout) == town else civic["leader"]
+    seq = d["commission_seq"] = d.get("commission_seq", 0) + 1
+    civic["cash"] -= terms["reward"]
+    row = {"id": f"brief-{seq}", "sponsor": sponsor, "account": "town", "town": town, "lane": "exploration",
+           "title": f'绘制{site["name"]}的近路', "label": site["name"], "reason": "边界刚开放，还没有经实地验证的近路。",
+           "kind": "survey", "target": issue["region"], "quantity": 1, "progress": 0, "extra": {},
+           "reward": terms["reward"], "reserve": 0, "due": d["turn"] + terms["lead_time"],
+           "status": "open", "source": "world", "chart": terms["shortcut"]}
+    work_board(game).append(row)
+    issue["commission"] = row["id"]
+    game.emit("commission", f'{name_of(game, sponsor)}从镇库托管 {row["reward"]} 金，征集近路图。',
+              actor=sponsor, commission=row["id"], region=row["target"])
+
+
 def close(game, row: dict, status: str) -> None:
     owner(game, row)["cash"] += row["reward"] + row["reserve"]
     row["reserve"] = 0
@@ -212,3 +238,26 @@ def settle(game, row: dict, actor: str, recipient: dict) -> None:
     reputation[row["town"]] = reputation.get(row["town"], 0) + 1
     game.emit("commission_complete", f'{name_of(game, actor)}完成「{row["title"]}」，实际收到 {row["reward"]} 金。',
               actor=actor, commission=row["id"], amount=row["reward"], region=row["target"] if row["kind"] in {"survey", "hunt"} else "")
+    if row.get("chart"):
+        sign_chart(game, row, actor)
+
+
+def sign_chart(game, row: dict, actor: str) -> None:
+    key = row["target"]
+    region = game.data["regions"][key]
+    before = game.travel_turns(region)
+    region["charted"] = {"shortcut": row["chart"], "author": actor, "turn": game.data["turn"]}
+    after = game.travel_turns(region)
+    place = region["name"]
+    author = game.people[actor]["name"] if actor in game.people else (
+        game.repo.entities.get_agent(actor).get("name", actor))
+    game.emit("charted_route", f'{place}近路已登记，现需 {after} 班通行。', actor=actor,
+              region=key, commission=row["id"], before=before, after=after)
+    focus, _ = choose(game, "story", row["sponsor"], "charted_route", ["pathfinder", "travelers"], {
+        "region": place, "author": author, "turns_before": before, "turns_after": after,
+        "provisions": game.cost(region), "settled_reward": row["reward"],
+    })
+    line = (f'{author}带回路图，{place}的近路从这一班起向所有旅人开放。' if focus == "pathfinder"
+            else f'{place}的旅人现在可走{author}验证过的近路，行程为 {after} 班。')
+    game.emit("chart_chronicle", line, role="story", actor=row["sponsor"], region=key,
+              commission=row["id"], focus=focus)

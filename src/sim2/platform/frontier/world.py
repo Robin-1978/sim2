@@ -90,15 +90,16 @@ def run_hunter(game) -> None:
     if game.providers.get("agent_decision"):
         paths += [f"hunt/{key}/{trail}" for key in targets[:4]
                   for trail in c["biomes"][d["regions"][key]["biome"]].get("trails", {})]
-        for row in commissions.work_board(game):
-            site = d["regions"].get(row["target"])
-            if (row["kind"] not in {"survey", "hunt"} or row["town"] != actor["town"] or not site
-                    or (row["status"] != "open" and not (row["status"] == "accepted" and row.get("assignee") == actor_id))
-                    or site["town"] != actor["town"] or row["due"] <= d["turn"]
-                    or row["kind"] == "hunt" and row["target"] not in targets
-                    or game.cost(site) > stock(actor, "ration") + stock(actor, "jerky")):
-                continue
-            work[f'commission/{row["id"]}'] = row
+    for row in commissions.work_board(game):
+        site = d["regions"].get(row["target"])
+        if (not (game.providers.get("agent_decision") or row.get("chart"))
+                or row["kind"] not in {"survey", "hunt"} or row["town"] != actor["town"] or not site
+                or (row["status"] != "open" and not (row["status"] == "accepted" and row.get("assignee") == actor_id))
+                or site["town"] != actor["town"] or row["due"] <= d["turn"]
+                or row["kind"] == "hunt" and row["target"] not in targets
+                or game.cost(site) > stock(actor, "ration") + stock(actor, "jerky")):
+            continue
+        work[f'commission/{row["id"]}'] = row
     options = [*work, *(f"buy/{key}" for key in gear_options[-2:]), *paths, "rest"]
     choice, _ = choose(game, "agent_decision", actor_id, "hunting", options, {
         "cash": actor["cash"], "health": actor["health"], "gear": actor["gear"], "stock": actor["stock"],
@@ -336,7 +337,8 @@ def develop(game) -> None:
                 "usage": {key: r["capacity"] - r["population"] for key, r in list(d["regions"].items())[-6:]},
                 "towns": {key: {"food": stock(row, "grain"), "people": row["households"]} for key, row in d["towns"].items()},
                 "workshop": d["shops"][smith_id]["stock"],
-                "recent_adoption": [{field: issue[field] for field in ("region", "visits", "products") if field in issue}
+                "recent_adoption": [{"charted": bool(d["regions"].get(issue["region"], {}).get("charted")),
+                                      **{field: issue[field] for field in ("region", "visits", "products") if field in issue}}
                                     for issue in d["issues"][-4:]],
                 "fulfilled_work": sum(row["status"] == "completed" for row in commissions.work_board(game)),
                 "freight_in_progress": sum(row["status"] == "transit" for row in freight.shipments(game)),
@@ -387,6 +389,7 @@ def develop(game) -> None:
     research(game, r, number, key)
     if c.get("cuisine"):
         issue["dish"] = develop_cuisine(game, r, key, number, content.get("cuisine"))
+    commissions.publish_chart(game, issue)
     focus, _ = choose(game, "story", steward, "chronicle", ["traveler", "naturalist"], {
         "found": name, "town": d["towns"][town]["name"], "cost": game.cost(r), "observed": evidence["surveys"],
         "beast": r["beast"], "trace": r["description"], "research": d["gear"][f"gear-{number}"]["name"]})

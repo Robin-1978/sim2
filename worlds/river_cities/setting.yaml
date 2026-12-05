@@ -5,6 +5,13 @@ locale: zh-CN
 ui:
   tagline: 从河湾的泥印出发。
   entry_action: 走进河湾
+  cover_art: assets/riverbank-town.webp
+  frontier_art:
+    atlas: assets/valley-atlas.webp
+    "town:riverbank": assets/riverbank-town.webp
+    "field:wetland": assets/reed-shallows.webp
+    "beast:boar": assets/reed-boar.webp
+    "field:ravine": assets/mist-well.webp
 frontier:
   cadence: 20
   growth_every: 6
@@ -14,6 +21,16 @@ frontier:
   opening_cash: 8
   packing: {base: 24, bag_bonus: 6, perk_bonus: 4}
   opening_gear: staff
+  art_families:
+    reed: {terrain: wetland, creature: boar}
+    mist: {terrain: ravine, creature: moth}
+    salt: {terrain: flats, creature: snail}
+    high: {terrain: highland, creature: raptor}
+  town_hotspots:
+    riverbank:
+      - {label: 阿禾的食铺, kind: shop, target: cook, point: [0.20, 0.52]}
+      - {label: 石槐的工坊, kind: resident, target: smith, point: [0.36, 0.44]}
+      - {label: 芦荡小径, kind: region, target: reed, point: [0.86, 0.55]}
   freight: {capacity: 6, fee: 1, turns: 3, premium: 2}
   regional:
     bond: 4
@@ -56,6 +73,8 @@ frontier:
     focus: {herb: 晨露茶叶, dish: 晨露炙肉, heal: 2, echo_bonus: 1, description: 下一场首次回响增一点伤害。}
     recovery: {herb: 山姜, dish: 姜汤炖肉, heal: 5, description: 立即回复五点生命。}
   opening_order: {town: riverbank, buyer: cook, item: meat, quantity: 2, region: reed, purpose: 给阿禾的晚锅带两块鲜肉}
+  opening_followup: {craft: reed_blade, buy: bell, destination: mist}
+  charting: {reward: 3, lead_time: 10, shortcut: 1}
   roles: {hunter: field_hunter, scout: scout, cook: cook, smith: smith, steward: steward, hearth_leader: hearth_leader, ridge_leader: ridge_leader}
   supplies:
     ration: {name: 干粮, price: 2}
