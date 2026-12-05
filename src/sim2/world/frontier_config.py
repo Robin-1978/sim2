@@ -65,6 +65,12 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
             or recycling["starter_material"] not in supplies
             or raw["supplies"][recycling["starter_material"]].get("spoil")):
         errors.append("frontier recycling needs a discounted buyback rate, durable salvage material and market cadence")
+    if isinstance(recycling, dict):
+        hunt_prices = recycling.get("hunt_prices", {})
+        if not count_map(hunt_prices, supplies) or any(
+                not positive(raw["supplies"][item].get("price")) or price >= raw["supplies"][item]["price"]
+                for item, price in hunt_prices.items()):
+            errors.append("frontier hunting buyback prices must reference supplies and stay below retail")
     if isinstance(recycling, dict) and (workshops := recycling.get("workshops")) is not None:
         if (not isinstance(workshops, dict) or not all(positive(workshops.get(field))
                 for field in ("every", "cash_floor", "resale_percent", "salvage_after")) or workshops["resale_percent"] >= 100
@@ -112,6 +118,9 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
             errors.append(f"frontier biome {key} needs known harvest items and renewal times of 1 to 6 turns")
         if not positive(row.get("level", 1)) or not valid_loot(row.get("bonus_loot", [])):
             errors.append(f"frontier biome {key} has invalid level or bonus_loot")
+        if (material := row.get("research_material")) is not None and (
+                not isinstance(material, str) or not isinstance(row.get("drops"), dict) or material not in row["drops"]):
+            errors.append(f"frontier biome {key} research material must be a guaranteed drop")
         pattern = row.get("pattern")
         if (not isinstance(pattern, list) or not pattern or any(phase not in PHASES for phase in pattern)
                 or not all(positive(row.get(field)) for field in ("hp", "capacity", "xp"))
@@ -156,6 +165,11 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
     if progression is not None and (not isinstance(progression, dict) or not all(
             positive(progression.get(field)) for field in ("threshold", "steps_per_band"))):
         errors.append("frontier hunt_progression requires a positive threshold and steps_per_band")
+    if isinstance(progression, dict) and (reward := progression.get("rank_reward")) is not None:
+        if (not isinstance(reward, dict) or not isinstance(reward.get("item"), str) or reward["item"] not in supplies
+                or not all(positive(reward.get(field)) for field in ("base", "ranks_per_unit", "limit"))
+                or reward["base"] > reward["limit"]):
+            errors.append("frontier hunt rank rewards need a known supply and positive, bounded quantities")
     regional = raw.get("regional")
     if regional is not None:
         terms = ("bond", "duration", "grain", "patrol_span", "standing", "challenge_delay", "hearing",

@@ -6,7 +6,7 @@ from typing import Any
 
 from . import charters, combat, commissions, diplomacy, expeditions, freight, recycling, roadworks, settlements
 from .economy import FrontierConflict, give, move, need, pay, stock, take, trade
-from .progression import encounter_profile, expedition_turns, hunt_rank, provisions, update_authored_content
+from .progression import encounter_profile, expedition_turns, hunt_rank, hunting_drops, provisions, update_authored_content
 
 
 def make_actor(cash: int, town: str, gear: str, durability: int) -> dict:
@@ -125,15 +125,21 @@ class Frontier:
             spec = self.cfg["biomes"][region["biome"]]["trails"][trail]
             region = {**region, **spec, "hp": region["hp"] + spec.get("hp_delta", 0),
                       "xp": region["xp"] + spec.get("xp_delta", 0)}
-        profile = fight.get("encounter_profile", {}) if fight is not None else encounter_profile(region, hunt_rank(self.cfg, key))
-        return {**region, **profile}
+        rank = hunt_rank(self.cfg, key)
+        profile = fight.get("encounter_profile", {}) if fight is not None else encounter_profile(region, rank)
+        return {**region, **profile, "drops": hunting_drops(self.cfg, region["drops"], rank)}
 
     def pack_regions(self) -> dict:
-        return {
-            key: {**self.hunting_ground(key), "cost": self.cost(region), "travel_turns": self.travel_turns(region),
-                  "trails": self.cfg["biomes"][region["biome"]].get("trails", {})}
-            for key, region in self.data["regions"].items()
-        }
+        regions = {}
+        for key, region in self.data["regions"].items():
+            ground = self.hunting_ground(key)
+            trails = {}
+            for trail, spec in self.cfg["biomes"][region["biome"]].get("trails", {}).items():
+                drops = self.hunting_ground(key, trail)["drops"]
+                trails[trail] = {**spec, "drops": drops, "recycling_value": recycling.haul_value(self, drops)}
+            regions[key] = {**ground, "cost": self.cost(region), "travel_turns": self.travel_turns(region),
+                            "trails": trails, "recycling_value": recycling.haul_value(self, ground["drops"])}
+        return regions
 
     def opening_order(self, inbound: dict | None = None) -> dict | None:
         hook = self.cfg.get("opening_order")
@@ -294,15 +300,20 @@ class Frontier:
             items = {observe["item"]: observe["count"]}
         flag = f"{key}/{result}"
         actor["journal"][flag] = actor["journal"].get(flag, 0) + 1
+        carried = items
         if actor_id == self.player:
+            if result == "victory":
+                items = dict(sorted(items.items(), key=lambda pair: -self.cfg["supplies"][pair[0]]["price"]))
             overflow = self.pack(actor, items)
             if overflow:
                 self.data["ground"][actor_id] = {"region": key, "items": overflow, "until": self.data["turn"] + 2}
+            carried = {item: count - overflow.get(item, 0) for item, count in items.items()}
         else:
             give(actor, items, self.cfg["supplies"], self.data["turn"])
         expeditions.sample(self, actor_id, key, items)
         self.emit(result, f'{name_of(self, actor_id)}在{r["name"]}取得{self.describe(items)}。', actor=actor_id,
-                  role="agent_decision" if actor_id != self.player else "", region=key, goods=items)
+                  role="agent_decision" if actor_id != self.player else "", region=key, goods=items,
+                  recycling_value=recycling.haul_value(self, carried))
 
     def describe(self, goods: dict) -> str:
         return "、".join(f'{count} {self.cfg["supplies"].get(item, self.data["gear"].get(item))["name"]}'

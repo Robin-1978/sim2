@@ -231,13 +231,13 @@ def test_expedition_sample_changes_workshop_inventory_and_waives_labor_once(vill
         view = cmd(village, "move", move)
         if not view["actor"]["fight"]:
             break
-    assert view["actor"]["stock"][material] == 2
+    assert material == "shell" and view["actor"]["stock"][material] == 3
     cmd(village, "return")
     smith = Frontier(village.platform, "hero").data["shops"]["smith"]
     before_count = smith["stock"].get(material, 0)
     result = cmd(village, "expedition_deliver", row["id"])
     assert result["actor"]["workshop_credit"] == {item: 2}
-    assert result["actor"]["stock"][material] == 1
+    assert result["actor"]["stock"][material] == 2
     assert Frontier(village.platform, "hero").data["shops"]["smith"]["stock"][material] == before_count + 1
     story = next(event for event in result["history"] if event["kind"] == "expedition_chronicle")
     assert {event["kind"] for event in result["history"] if event["id"] in story["source_event_ids"]} == {
@@ -460,7 +460,8 @@ def test_generated_region_is_playable_and_material_becomes_equipment(village):
         view = cmd(village, "move", move)
         if view["actor"]["fight"] is None:
             break
-    assert view["actor"]["stock"]["shell"] == 2
+    assert view["actor"]["stock"]["shell"] == 3
+    assert view["actor"]["stock"]["honey"] >= 1
     cmd(village, "return")
     cmd(village, "buy", "smith/plank")
     view = cmd(village, "craft", "gear-1")
@@ -642,6 +643,7 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
                     stage = zone.locator(".frontier-stage-actions")
                     for move in ("sidestep", "echo", "probe", "rest", "echo", "probe", "probe"):
                         stage.locator(f'button[data-move="{move}"]').click()
+                    stage.get_by_text("本次入袋可回收", exact=False).wait_for()
                     stage.get_by_role("button", name="带收获回镇").click()
                     stage.get_by_role("button", name="收 6 金", exact=False).click()
                     prep = zone.get_by_role("region", name="下一趟的准备")
@@ -656,13 +658,14 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
                         stage.locator('button[data-move="probe"]').get_by_text("2 伤 · 回 1 专注").wait_for()
                         after = server.control.frontier_view("hero")["actor"]
                         assert after["gear"] == "reed_blade" and after["cash"] == 10
-                        assert not after["stock"].get("hide") and after["stock"]["reed_tusk"] == 1
+                        assert after["stock"]["hide"] == 1 and after["stock"]["reed_tusk"] == 1
                     else:
                         prep.get_by_role("button", name="卖软皮 × 2 · 收 4 金（锻造材料）").click()
-                        prep.get_by_text("还缺 软皮 × 2", exact=False).wait_for()
+                        prep.get_by_text("还缺 软皮 × 1", exact=False).wait_for()
                         prep.get_by_role("button", name="买雾铃杖 · 18 金").click()
                         prep.get_by_role("button", name="装备雾铃杖").click()
                         prep.get_by_role("button", name="前往雾井 · 2 班 · 1 份口粮").click()
+                        zone.get_by_text("必掉物回收价 12 金", exact=True).wait_for()
                         zone.get_by_role("button", name="追踪猎物", exact=True).click()
                         stage.locator('button[data-move="echo"]').click()
                         zone.get_by_text("命中 −3", exact=True).wait_for()
@@ -734,6 +737,13 @@ def test_web_expedition_shows_inventory_and_personal_followthrough(tmp_path, bra
         try:
             assert server.control.enter_player("hero", "hunter", "盐阶旅人")["status"] == "accepted"
             first_expedition(server.control)
+            if branch == "supply":
+                # Exercise the town reserve when the food stall can only fill part of the order.
+                store = server.control.platform.store
+                with store.transaction():
+                    state = store.repositories.metadata.get(Frontier.key)
+                    state["shops"]["cook"]["stock"]["ration"] = 2
+                    store.repositories.metadata.set(Frontier.key, state)
             with playwright.sync_playwright() as browser_api:
                 executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
                 if not Path(executable).exists():
@@ -897,7 +907,7 @@ def test_monster_grade_rewards_and_advanced_meals(village):
     assert any("mirror" in row for row in outcomes)
     assert any("pearl" in row for row in outcomes)
     assert any("mirror" not in row and "pearl" not in row for row in outcomes)
-    assert all(row["powder"] == 2 and row["film"] == 1 for row in outcomes)
+    assert all(row["powder"] == 3 and row["film"] == 2 for row in outcomes)
     assert loot(region, "same encounter") == loot(region, "same encounter")
     high = {"biome": "high"}
     configure_region(game.cfg, high, 4)
@@ -995,6 +1005,8 @@ def test_third_region_defeat_rescues_hunter_with_unequipped_weapon(village, move
 def test_first_hunt_offers_distinct_trails_and_pays_for_the_actual_catch(village):
     view = village.frontier_view("hero")
     assert view["opening_order"]["count"] * view["opening_order"]["price"] == 6
+    assert view["regions"]["reed"]["recycling_value"] == 4
+    assert view["regions"]["reed"]["trails"]["heavy"]["recycling_value"] == 9
     cmd(village, "travel", "reed")
     with pytest.raises(FrontierConflict, match="没有这条足迹"):
         cmd(village, "hunt", "missing")
@@ -1019,6 +1031,49 @@ def test_first_hunt_offers_distinct_trails_and_pays_for_the_actual_catch(village
     assert view["actor"]["cash"] == 14
     assert view["opening_order"] is None
     assert cmd(village, "sell", "smith/reed_tusk")["actor"]["cash"] == 19
+
+
+def test_mist_hunt_pays_for_the_trip_even_when_shops_are_out_of_gold(village):
+    game = Frontier(village.platform, "hero")
+    game.actor.update(gear="bell", durability=10)
+    for shop in game.data["shops"].values():
+        shop["cash"] = 0
+    arrived = game.command("travel", "mist", game.revision)
+    assert arrived["regions"]["mist"]["recycling_value"] == 12
+    assert arrived["actor"]["stock"]["ration"] == 0
+    cmd(village, "hunt")
+    for move in ("echo", "rest", "echo"):
+        victory = cmd(village, "move", move)
+    assert victory["actor"]["fight"] is None
+    assert victory["actor"]["stock"]["powder"] == 3 and victory["actor"]["stock"]["film"] == 2
+    receipt = victory["history"][-1]
+    assert receipt["kind"] == "victory" and receipt["recycling_value"] >= 12
+    before = cmd(village, "return")
+    cmd(village, "recycle", "powder", 3)
+    after = cmd(village, "recycle", "film", 2)
+    assert after["actor"]["cash"] - before["actor"]["cash"] == 12
+    assert after["shops"]["smith"]["cash"] == before["shops"]["smith"]["cash"] == 0
+
+
+def test_old_hunting_grounds_keep_samples_and_pack_deep_trophies_first(village):
+    game = Frontier(village.platform, "hero")
+    state = game.data
+    state.setdefault("materials", {})["sample-36"] = {"name": "旧标本", "price": 6}
+    state["regions"]["wild-36"] = game.region({"biome": "high", "town": "riverbank", "cost": 4})
+    state["regions"]["wild-36"]["drops"] = {"fiber": 2, "sample-36": 1}
+    with game.store.transaction():
+        game.repo.metadata.set(game.key, state)
+    reopened = Frontier(village.platform, "hero")
+    region = reopened.view()["regions"]["wild-36"]
+    assert region["drops"] == {"fiber": 3, "crown": 1, "sample-36": 1, "essence": 3}
+    assert region["recycling_value"] == 51
+    assert reopened.data["regions"]["wild-36"]["drops"] == {"fiber": 3, "crown": 1, "sample-36": 1}
+    actor = reopened.actor
+    actor["stock"] = {"ration": actor["capacity"] - 1}
+    reopened.reward("hero", actor, "wild-36", "victory")
+    assert actor["stock"]["essence"] == 1
+    assert reopened.data["ground"]["hero"]["items"]["essence"] >= 2
+    assert reopened.events[-1]["recycling_value"] == 10
 
 
 def test_resident_commission_reserves_pays_and_refunds(village):

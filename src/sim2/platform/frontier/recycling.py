@@ -21,15 +21,26 @@ def weapon_terms(game, actor: dict, item: str, fallback: str) -> dict:
     return {"price": price, "salvage": material}
 
 
+def supply_buyback(game, item: str) -> int:
+    policy = game.cfg["recycling"]
+    price = game.cfg["supplies"][item]["price"]
+    return max(1, price * policy["buyback_percent"] // 100, policy.get("hunt_prices", {}).get(item, 0))
+
+
+def haul_value(game, goods: dict) -> int | None:
+    if game.cfg.get("recycling"):
+        return sum(supply_buyback(game, item) * units for item, units in goods.items())
+    return None
+
+
 def quote(game, actor: dict, item: str) -> dict | None:
     policy = game.cfg.get("recycling")
     if not policy or stock(actor, item) <= 0:
         return None
     if item in game.data["gear"]:
         return {**weapon_terms(game, actor, item, policy["starter_material"]), "units": 1}
-    spec = game.cfg["supplies"].get(item)
-    if spec:
-        return {"price": max(1, spec["price"] * policy["buyback_percent"] // 100), "units": stock(actor, item)}
+    if item in game.cfg["supplies"]:
+        return {"price": supply_buyback(game, item), "units": stock(actor, item)}
     return None
 
 
@@ -48,11 +59,12 @@ def workshop_prices(game, item: str, policy: dict) -> tuple[int, int]:
     recipe = game.data["recipes"][item]
     cost = recipe["wage"] + sum(supplies[key]["price"] * count for key, count in recipe["inputs"].items())
     terms = game.cfg["recycling"]
-    buyback = max(1, retail * terms["buyback_percent"] // 100)
     if gear:
         fallback = game.cfg.get("gear_buyback", {}).get("starter_material", terms["starter_material"])
         buyback = max(weapon_terms(game, {}, item, fallback)["price"],
                       weapon_terms(game, {}, item, terms["starter_material"])["price"])
+    else:
+        buyback = supply_buyback(game, item)
     salvage_value = supplies[salvage_material(game, item, terms["starter_material"])]["price"]
     paid = min(retail * terms["buyback_percent"] // 100, (cost - 1) // recipe["yield"] - salvage_value)
     price = max(paid + 1, buyback + 1, retail * policy["resale_percent"] // 100)
@@ -129,7 +141,7 @@ def buy_merchant_surplus(game) -> None:
             keep = max(reserve, shop["demand"].get(item, 0))
             units = min(stock(shop, item) - keep, rules["lot"], policy["shelf_limit"] - stock(room, item))
             if units > 0:
-                price = max(1, game.cfg["supplies"][item]["price"] * rules["buyback_percent"] // 100)
+                price = supply_buyback(game, item)
                 offers.append((units * price, item, units))
         if offers:
             paid, item, units = max(offers)

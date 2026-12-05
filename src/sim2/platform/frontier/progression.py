@@ -14,6 +14,7 @@ def provisions(turns: int) -> int:
 def configure_region(cfg: dict, row: dict, depth: int) -> None:
     biome = cfg["biomes"][row["biome"]]
     row["level"] = biome.get("level", 1) + max(0, depth - 1)
+    row["drops"] = {**row.get("drops", {}), **biome["drops"]}
     if harvest := biome.get("harvest"):
         row["harvest"] = {**row.get("harvest", {}), **harvest}
     configured = biome.get("bonus_loot", [biome["rare"]] if "rare" in biome else ())
@@ -42,6 +43,15 @@ def encounter_profile(region: dict, rank: int) -> dict:
     pattern = [beat for stance in pattern for beat in (("rush", "exposed") if stance == "rush" else (stance,))]
     return {"hp": region["hp"] + rank * 2, "pattern": pattern, "rush_damage": 2 + min(3, (rank + 1) // 2),
             "hunt_rank": rank}
+
+
+def hunting_drops(cfg: dict, drops: dict, rank: int) -> dict:
+    reward = cfg.get("hunt_progression", {}).get("rank_reward")
+    if not rank or not reward:
+        return drops
+    item = reward["item"]
+    count = min(reward["limit"], reward["base"] + (rank - 1) // reward["ranks_per_unit"])
+    return {**drops, item: drops.get(item, 0) + count}
 
 
 def add_sample_demand(cfg: dict, state: dict, sample: str) -> None:

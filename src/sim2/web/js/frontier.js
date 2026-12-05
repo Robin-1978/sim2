@@ -56,7 +56,8 @@ function issue(action, target = "", quantity = 1) {
       if (event) {
         const acquired = Object.fromEntries(Object.keys(event.goods).map(key =>
           [key, (view.actor.stock[key] || 0) - (current.view.actor.stock[key] || 0)]));
-        current.huntResult = {kind: event.kind, items: acquired, xp: view.actor.xp - current.view.actor.xp};
+        current.huntResult = {kind: event.kind, items: acquired, xp: view.actor.xp - current.view.actor.xp,
+          recyclingValue: event.recycling_value};
       }
     }
     current.view = view;
@@ -246,6 +247,7 @@ function renderTrailChoices(panel, region, view) {
     add(choice, "strong", trail.trail_name);
     add(choice, "p", trail.description);
     add(choice, "p", `${trail.beast} · ${region.hp + trail.hp_delta} 生命 · ${goods(trail.drops)}`);
+    if (trail.recycling_value != null) add(choice, "p", `必掉物回收价 ${trail.recycling_value} 金`);
     command(choice, `追踪${trail.beast}`, "hunt", id);
   }
 }
@@ -604,6 +606,7 @@ function renderExplore(panel, view) {
     if (region.charted) add(panel, "p", "已登记近路，当前行程已计入节省的时间。", "frontier-chart-trace");
     renderExpedition(panel, view, key);
     add(panel, "p", `必得 ${goods(region.drops)}`);
+    if (region.recycling_value != null) add(panel, "p", `必掉物回收价 ${region.recycling_value} 金`);
     const fieldGoods = [region.forage, ...Object.keys(region.harvest || {}), region.aroma].filter(Boolean);
     if (fieldGoods.length) add(panel, "p", `可采集 ${fieldGoods.map(title).join("、")}`);
     for (const {item, percent} of region.bonus_loot) {
@@ -1686,6 +1689,7 @@ function renderHuntResult(current, result) {
   add(card, "h3", result.kind === "victory" ? "猎获" : "观察完成");
   const items = goods(result.items);
   if (items || result.xp) add(card, "p", [items, result.xp ? `经验 +${result.xp}` : ""].filter(Boolean).join(" · "));
+  if (result.recyclingValue) add(card, "p", `本次入袋可回收 ${result.recyclingValue} 金`);
   const lost = current.view.ground;
   if (lost?.region === current.view.actor.region) add(card, "p", `地上还有 ${goods(lost.items)}。`);
   command(card, "带收获回镇", "return", "", true);

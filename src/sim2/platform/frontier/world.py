@@ -712,12 +712,13 @@ def introduce_subspecies(game, region: dict, number: int) -> None:
         "patterns": region["pattern"], "regions": len(d["regions"])})
     region["beast"] = prefix + region["beast"]
     material = f"sample-{number}"
-    source = next(iter(region["drops"]))
+    source = region.get("research_material") or next(iter(region["drops"]))
     source_spec = c["supplies"][source]
     spec = {"name": f'{region["beast"]}标本 · {number}', "price": source_spec["price"] + 1}
     d.setdefault("materials", {})[material] = spec
     c["supplies"][material] = spec
     region["drops"] = {material: 1, **region["drops"]}
+    region["research_material"] = material
 
 
 def research(game, region: dict, number: int, region_id: str) -> None:
@@ -735,7 +736,7 @@ def research(game, region: dict, number: int, region_id: str) -> None:
                        "stock": smith["stock"], "previous": list(d["gear"])[-3:]})
     detail = c["traits"][trait]
     item = f"gear-{number}"
-    material = next(iter(region["drops"]))
+    material = region.get("research_material") or next(iter(region["drops"]))
     inputs = {material: 1, "plank": 1}
     wage = 2 + min(3, number // 3)
     grade = min(5, 2 + number // 3)

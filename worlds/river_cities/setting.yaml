@@ -29,6 +29,7 @@ frontier:
     starter_material: log
     market_every: 3
     lot: 3
+    hunt_prices: {reed_tusk: 3, powder: 2, film: 3, pearl: 4, mirror: 5, shell: 4, honey: 4, amber: 6, fiber: 4, crown: 7, plume: 8, essence: 10}
     workshops: {every: 6, cash_floor: 8, resale_percent: 70, salvage_after: 18, accessories: [bag, tent]}
     staples:
       from_turn: 42
@@ -73,7 +74,10 @@ frontier:
     extraction:
       ridge: {stone: 3}
       hearth: {log: 3}
-  hunt_progression: {threshold: 12, steps_per_band: 8}
+  hunt_progression:
+    threshold: 12
+    steps_per_band: 8
+    rank_reward: {item: essence, base: 2, ranks_per_unit: 2, limit: 4}
   regional:
     bond: 4
     duration: 12
@@ -197,7 +201,8 @@ frontier:
       hp: 4
       xp: 8
       capacity: 5
-      drops: {meat: 2, hide: 1}
+      drops: {meat: 2, hide: 2}
+      research_material: hide
       bonus_loot: [{item: dye, percent: 20}]
       forage: log
       harvest: {grain: 2}
@@ -209,7 +214,7 @@ frontier:
           hp_delta: 3
           xp_delta: 6
           pattern: [rush, exposed, curl]
-          drops: {meat: 3, hide: 2, reed_tusk: 1}
+          drops: {meat: 3, hide: 3, reed_tusk: 1}
     mist:
       name: 雾井
       names: [镜苇泽, 白雾屿, 露镜潭, 空响谷]
@@ -220,7 +225,8 @@ frontier:
       hp: 6
       xp: 14
       capacity: 4
-      drops: {powder: 2, film: 1}
+      drops: {powder: 3, film: 2}
+      research_material: film
       harvest: {salt: 3}
       bonus_loot: [{item: pearl, percent: 30}, {item: mirror, percent: 15}]
     salt:
@@ -233,8 +239,9 @@ frontier:
       hp: 8
       xp: 20
       capacity: 4
-      drops: {shell: 2}
-      bonus_loot: [{item: honey, percent: 25}, {item: amber, percent: 16}]
+      drops: {shell: 3, honey: 1}
+      research_material: shell
+      bonus_loot: [{item: honey, percent: 25}, {item: amber, percent: 20}]
       observe: {phase: shell, item: honey, count: 1}
       forage: salt
     high:
@@ -247,7 +254,8 @@ frontier:
       hp: 10
       xp: 24
       capacity: 4
-      drops: {fiber: 2}
+      drops: {fiber: 3, crown: 1}
+      research_material: fiber
       bonus_loot: [{item: plume, percent: 25}, {item: crown, percent: 12}]
       observe: {phase: shift, item: crown, count: 1, count_phases: 3}
       forage: stone
