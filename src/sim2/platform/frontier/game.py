@@ -145,12 +145,31 @@ class Frontier:
         hook = self.cfg.get("opening_order")
         if not hook or self.actor["town"] != hook["town"] or self.actor.get("opening_sale", 0) >= hook["quantity"]:
             return None
-        price, units = freight.shelf_quote(self, hook["buyer"], hook["item"], inbound)
-        count = min(units, hook["quantity"] - self.actor.get("opening_sale", 0))
-        if not count:
-            return None
-        return {**hook, "price": price, "count": count, "held": stock(self.actor, hook["item"]),
-                "buyer_name": self.people[hook["buyer"]]["name"]}
+        buyer, item = hook["buyer"], hook["item"]
+        price, units = freight.shelf_quote(self, buyer, item, inbound)
+        remaining = hook["quantity"] - self.actor.get("opening_sale", 0)
+        offer = {**hook, "held": stock(self.actor, item)}
+        if units:
+            return {**offer, "action": "sell", "target": f"{buyer}/{item}", "price": price, "count": min(units, remaining),
+                    "buyer_name": self.people[buyer]["name"]}
+        if self.cfg.get("recycling"):
+            return {**offer, "action": "recycle", "target": item, "price": recycling.supply_buyback(self, item),
+                    "count": remaining, "buyer_name": recycling.station_name(self, hook["town"])}
+        return None
+
+    def record_opening_sale(self, item: str, quantity: int, price: int, buyer: str) -> None:
+        hook = self.cfg.get("opening_order")
+        if not hook or item != hook["item"] or self.actor["town"] != hook["town"]:
+            return
+        actor = self.actor
+        sold = actor.get("opening_sale", 0)
+        if sold >= hook["quantity"]:
+            return
+        actor["opening_sale"] = min(hook["quantity"], sold + quantity)
+        previous = actor.get("opening_receipt", {})
+        buyers = dict.fromkeys(filter(None, [*previous.get("buyer", "").split("、"), buyer]))
+        actor["opening_receipt"] = {"goods": {item: previous.get("goods", {}).get(item, 0) + quantity},
+                                   "amount": previous.get("amount", 0) + quantity * price, "buyer": "、".join(buyers)}
 
     def opening_followup(self) -> dict | None:
         followup = self.cfg.get("opening_followup")
@@ -160,6 +179,7 @@ class Frontier:
         actor = self.actor
         destination = followup["destination"]
         if (actor["town"] != hook["town"] or actor["region"] or actor.get("opening_sale", 0) < hook["quantity"]
+                or actor.get("opening_second_hunt")
                 or any(actor["journal"].get(f"{destination}/{result}") for result in ("victory", "observed"))):
             return None
         return {**followup, "source": hook["region"], "receipt": actor.get("opening_receipt")}
@@ -293,6 +313,11 @@ class Frontier:
             r["population"] = max(0, r["population"] - 1)
             actor["durability"] = max(0, actor["durability"] - 1)
             actor["xp"] += encounter["xp"]
+            opening = self.cfg.get("opening_order")
+            followup = self.cfg.get("opening_followup")
+            if (actor_id == self.player and opening and followup and key == opening["region"]
+                    and actor["gear"] == followup["craft"] and actor.get("opening_sale", 0) >= opening["quantity"]):
+                actor["opening_second_hunt"] = key
             commissions.record(self, actor_id, "hunt", key)
             items = combat.loot(encounter, f'{key}/{actor_id}/{actor["xp"]}/{self.data["turn"]}')
         else:
@@ -698,11 +723,7 @@ class Frontier:
         trade(p, shop, item, quantity, price, sell=action == "sell")
         hook = c.get("opening_order")
         if action == "sell" and hook and (vendor, item) == (hook["buyer"], hook["item"]):
-            sold = p.get("opening_sale", 0)
-            if sold < hook["quantity"]:
-                p["opening_sale"] = sold + quantity
-                p["opening_receipt"] = {"goods": {item: quantity}, "amount": quantity * price,
-                                        "buyer": self.people[vendor]["name"]}
+            self.record_opening_sale(item, quantity, price, self.people[vendor]["name"])
         verb, settlement = ("卖出", "实收") if action == "sell" else ("买入", "实付")
         self.emit("trade", f'你{verb}{self.describe({item: quantity})}，{settlement} {quantity * price} 金。',
                   goods={item: quantity}, amount=quantity * price, vendor=vendor)

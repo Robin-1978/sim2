@@ -137,7 +137,7 @@ function acceptTurnView(current, view, {action, target}) {
     }
   }
   current.view = view;
-  if (action === "sell" && view.opening_followup && !current.openingFollowupSeen) {
+  if (["sell", "recycle"].includes(action) && view.opening_followup && !current.openingFollowupSeen) {
     showTown(current);
   }
   current.openingFollowupSeen ||= Boolean(view.opening_followup);
@@ -321,15 +321,21 @@ function renderOpeningOrder(panel, view) {
   const offer = view.opening_order;
   if (!offer) return;
   const card = add(panel, "section", "", "frontier-opening-order");
-  add(card, "h3", offer.purpose);
+  add(card, "h3", offer.action === "recycle" ? "把首趟猎获带回镇" : offer.purpose);
   add(card, "p", `${offer.buyer_name}现在收 ${offer.count} 份${title(offer.item)}，每份 ${offer.price} 金。`);
   const amount = Math.min(offer.count, offer.held);
   if (amount) {
-    worldButton(card, `交 ${amount} 份 · 收 ${amount * offer.price} 金`,
-      () => issue("sell", `${offer.buyer}/${offer.item}`, amount), true);
+    worldButton(card, `交 ${amount} 份 · 收 ${amount * offer.price} 金`, () => submitOpeningSale(offer, amount), true);
   } else {
-    button(card, "看镇门外的足迹", () => selectMap(offer.region), true);
+    const site = view.regions[offer.region];
+    const food = (view.actor.stock.ration || 0) + (view.actor.stock.jerky || 0);
+    if (food >= site.cost) command(card, `到${site.name}找猎物`, "travel", offer.region, true);
+    else button(card, "看镇门外的足迹", () => selectMap(offer.region), true);
   }
+}
+
+function submitOpeningSale(offer, amount) {
+  issue(offer.action || "sell", offer.target || `${offer.buyer}/${offer.item}`, amount);
 }
 
 function showTown(current) {
@@ -349,7 +355,19 @@ function prepareWeapon(card, view, item, region) {
   const p = view.actor;
   if (p.gear === item) {
     const place = view.regions[region];
-    const ready = place.town === p.town && (p.stock.ration || 0) + (p.stock.jerky || 0) >= place.cost;
+    const food = (p.stock.ration || 0) + (p.stock.jerky || 0);
+    const ready = place.town === p.town && food >= place.cost;
+    if (place.town === p.town && !ready) {
+      add(card, "p", `这趟还差 ${place.cost - food} 份口粮。`);
+      const local = Object.entries(view.shops).filter(([, shop]) => shop.town === p.town);
+      const ration = local.find(([, shop]) => shop.offers.ration?.[0] && shop.offers.ration[1] <= p.cash);
+      if (ration && occupied(p) < p.capacity) {
+        command(card, `买一份${title("ration")} · ${ration[1].offers.ration[1]} 金`, "buy", `${ration[0]}/ration`);
+      } else if (!food && occupied(p) < p.capacity) {
+        if (p.last_forage === view.turn) command(card, "等一班再找口粮", "wait");
+        else command(card, "找一份应急口粮", "forage");
+      }
+    }
     (ready ? worldButton : button)(card, `前往${place.name} · ${place.travel_turns} 班 · ${place.cost ? `${place.cost} 份口粮` : "免口粮"}`,
       () => ready ? issue("travel", region) : selectMap(region), true);
     return true;
@@ -1620,8 +1638,10 @@ function renderTownActions(actions, view) {
     const amount = Math.min(offer.count, offer.held);
     worldButton(actions, `交给${offer.buyer_name} · 收 ${amount * offer.price} 金`, () => {
       session.resident = null;
-      issue("sell", `${offer.buyer}/${offer.item}`, amount);
+      submitOpeningSale(offer, amount);
     }, true);
+  } else if (view.opening_followup) {
+    button(actions, "下一趟 · 回镇门整备", () => { showTown(session); render(); }, true);
   } else if (expedition?.status === "open" || expedition?.assignee === state.playerId) {
     button(actions, "边境远行", showExpedition, true);
   } else if (chart?.status === "open" || (chart?.status === "accepted" && chart.assignee === state.playerId)) {
@@ -1630,16 +1650,13 @@ function renderTownActions(actions, view) {
       render();
       session.body.querySelector(".frontier-chart")?.scrollIntoView({block: "nearest"});
     }, true);
-  } else if (view.opening_followup) {
-    button(actions, "下一趟 · 回镇门整备", () => { showTown(session); render(); }, true);
   } else if (target?.town === view.actor.town && availableTrail(view, target)) {
     command(actions, `出镇循迹 · ${target.name} · ${target.travel_turns} 班`, "travel", offer.region, true);
   } else {
     const actor = view.actor;
     const current = view.gear[actor.gear];
     const upgrade = Object.entries(view.gear).filter(([key, gear]) => actor.stock[key] > 0 && key !== actor.gear
-      && ((gear.grade || 1) > (current.grade || 1) || gear.damage > current.damage
-          || (gear.probe_damage || 1) > (current.probe_damage || 1)))
+      && (gear.grade || 1) > (current.grade || 1))
       .sort(([, a], [, b]) => (b.grade || 1) - (a.grade || 1))[0];
     const latest = view.frontier_review.latest;
     if (upgrade) command(actions, `装备${title(upgrade[0])}`, "equip", upgrade[0], true);

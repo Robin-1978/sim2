@@ -48,6 +48,10 @@ def stockroom(game, town: str) -> dict:
     return game.data.setdefault("recycling", {}).setdefault(town, {"stock": {}, "issued": 0})
 
 
+def station_name(game, town: str) -> str:
+    return f'{game.data["towns"][town]["name"]}回收站'
+
+
 def workshop_stock(game, town: str) -> dict:
     return game.data.get("recycling", {}).get(town, {}).get("clearance", {"stock": {}})
 
@@ -192,7 +196,7 @@ def view(game, actor: dict) -> dict | None:
     town = actor["town"]
     room = game.data.get("recycling", {}).get(town, {})
     return {
-        "name": f'{game.data["towns"][town]["name"]}回收站',
+        "name": station_name(game, town),
         "quotes": {item: offer for item in actor["stock"] if (offer := quote(game, actor, item))},
         "offers": {item: {"units": units, "price": game.cfg["supplies"][item]["price"]}
                    for item, units in room.get("stock", {}).items() if units},
@@ -217,6 +221,7 @@ def accept(game, actor: dict, item: str, quantity: int, *, resident: str = "") -
     receipt = f'{who}交给回收站{game.describe({item: quantity})}，实收 {amount} 金。'
     if not resident:
         actor["last_move"] = receipt
+        game.record_opening_sale(item, quantity, offer["price"], station_name(game, actor["town"]))
     game.emit("recycling_sale", receipt,
               actor=resident or game.player, role="agent_decision" if resident else "", town=actor["town"],
               goods={item: quantity}, materials={material: quantity} if material else {}, issued=amount)

@@ -1,3 +1,4 @@
+import re
 from contextlib import closing
 from pathlib import Path
 from threading import Thread
@@ -60,7 +61,7 @@ def test_opening_sale_tracks_partial_delivery_and_retains_real_receipt(village):
     assert closed["opening_order"] is None
     assert closed["opening_followup"] == {
         "craft": "reed_blade", "buy": "bell", "destination": "mist", "source": "reed",
-        "receipt": {"goods": {"meat": 1}, "amount": 3, "buyer": "阿禾"},
+        "receipt": {"goods": {"meat": 2}, "amount": 6, "buyer": "阿禾"},
     }
     game = Frontier(village.platform, "hero")
     del game.actor["opening_receipt"]  # Existing saves have the delivered count only.
@@ -730,6 +731,11 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
         thread.start()
         try:
             assert server.control.enter_player("hero", "hunter", "试猎人")["status"] == "accepted"
+            if plan == "bell":
+                game = Frontier(server.control.platform, "hero")
+                game.actor["stock"]["ration"] = 0
+                with game.store.transaction():
+                    game.repo.metadata.set(game.key, game.data)
             with playwright.sync_playwright() as browser_api:
                 executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
                 if not Path(executable).exists():
@@ -766,6 +772,8 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
                         prep.get_by_text("还缺 软皮 × 1", exact=False).wait_for()
                         prep.get_by_role("button", name="买雾铃杖 · 18 金").click()
                         prep.get_by_role("button", name="装备雾铃杖").click()
+                        prep.get_by_text("这趟还差 1 份口粮。", exact=True).wait_for()
+                        prep.get_by_role("button", name="找一份应急口粮", exact=True).click()
                         prep.get_by_role("button", name="前往雾井 · 2 班 · 1 份口粮").click()
                         zone.get_by_text("必掉物回收价 12 金", exact=True).wait_for()
                         zone.get_by_role("button", name="追踪猎物", exact=True).click()
@@ -780,6 +788,62 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
                         stage.get_by_role("button", name="带收获回镇").click()
                         zone.locator('.frontier-map[data-mode="town"]').wait_for()
                         assert not prep.count()
+        finally:
+            server.close()
+            thread.join(timeout=5)
+
+
+def test_web_opening_continues_with_recycling_when_the_food_stall_is_full(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    with closing(ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.control.enter_player("hero", "hunter", "学徒猎人")["status"] == "accepted"
+            game = Frontier(server.control.platform, "hero")
+            cook = game.data["shops"]["cook"]
+            cook["stock"]["meat"] = 20
+            cook["cash"] = 0
+            with game.store.transaction():
+                game.repo.metadata.set(game.key, game.data)
+            with playwright.sync_playwright() as browser_api:
+                executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+                if not Path(executable).exists():
+                    pytest.skip("Chromium is required for frontier UI coverage")
+                with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                    page = browser.new_page()
+                    page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                    page.get_by_role("button", name="继续 学徒猎人", exact=True).click()
+                    zone = page.locator("#frontier-game")
+                    zone.get_by_role("button", name="Agent 自动", exact=True).click()
+                    zone.get_by_role("button", name="到芦荡找猎物", exact=True).click()
+                    zone.get_by_role("button", name="追踪猎物", exact=True).click()
+                    stage = zone.locator(".frontier-stage-actions")
+                    for move in ("probe", "echo", "probe"):
+                        stage.locator(f'button[data-move="{move}"]').click()
+                    stage.get_by_role("button", name="带收获回镇").click()
+                    stage.get_by_role("button", name="交给河湾回收站 · 收 2 金").click()
+                    prep = zone.get_by_role("region", name="下一趟的准备")
+                    prep.get_by_text("河湾回收站收下鲜肉 × 2 · 实收 2 金", exact=True).wait_for()
+                    prep.get_by_role("button", name="买石料 × 1 · 2 金").click()
+                    prep.get_by_role("button", name="做苇牙短刃 · 工钱 2 金").click()
+                    prep.get_by_role("button", name="装备苇牙短刃").click()
+                    prep.get_by_role("button", name="前往芦荡", exact=False).click()
+                    zone.get_by_role("button", name="追踪猎物", exact=True).click()
+                    for move in ("probe", "probe", "echo"):
+                        stage.locator(f'button[data-move="{move}"]').click()
+                    stage.get_by_role("button", name="带收获回镇").click()
+                    zone.locator('.frontier-map[data-mode="town"]').wait_for()
+                    assert server.control.frontier_view("hero")["opening_followup"] is None
+                    next_goal = stage.get_by_role("button", name=re.compile(
+                        "去市集接委托|边境远行|边境路图|查看新猎场|查看下一轮开路研判"
+                    ))
+                    next_goal.wait_for(timeout=5000)
+                    next_goal.click()
+                    assert "下一趟 · 回镇门整备" not in stage.inner_text()
         finally:
             server.close()
             thread.join(timeout=5)
