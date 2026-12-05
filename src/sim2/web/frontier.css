@@ -41,6 +41,8 @@
 .frontier-card:last-child { border-bottom:0; }
 .frontier-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0; }
 .frontier-row form { display:flex; gap:5px; }
+.frontier-item-use { display:block; color:var(--muted); line-height:1.45; margin-top:3px; }
+.frontier-loot-uses { margin:6px 0 12px; }
 .frontier-row input { width:48px; color:var(--paper); background:#192a23; border:1px solid #536152; border-radius:4px; text-align:center; }
 .frontier-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
 .frontier-game .frontier-report { min-height:25px; margin:10px auto 0; max-width:1660px; color:var(--amber); font-size:.9rem; }

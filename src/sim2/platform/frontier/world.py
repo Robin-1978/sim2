@@ -1,7 +1,7 @@
 """Run the regional economy and turn discoveries into usable geography and craft."""
 from __future__ import annotations
 
-from . import charters, combat, commissions, construction, diplomacy, expeditions, freight, roadworks, settlements
+from . import basic_stock, charters, combat, commissions, construction, diplomacy, expeditions, freight, recycling, roadworks, settlements
 from .decisions import choose, choose_production, merchant_resident, name_of, reflect, request_decision, short_text
 from .economy import can_make, expire, give, make, move, need, pay, stock, take, trade
 from .progression import add_sample_demand, configure_region, improve_gear
@@ -21,6 +21,9 @@ def advance_world(game) -> None:
     d["ground"] = {key: row for key, row in d["ground"].items() if row["until"] > turn}
     commissions.schedule(game)
     freight.advance(game)
+    recycling.circulate(game)
+    recycling.clear_workshops(game)
+    recycling.buy_merchant_surplus(game)
     roadworks.expire(game)
     diplomacy.advance(game)
     if charters.roads(game):
@@ -41,11 +44,12 @@ def advance_world(game) -> None:
     for row in d["orders"]:
         if row["status"] in {"open", "reserved"} and row["due"] <= turn:
             end_order(game, row, "expired")
+    restocked = basic_stock.refill(game) if turn % 2 == 0 else set()
     journey = expeditions.resident_journey(game, c["roles"]["hunter"])
     if turn % 2 == 0 or journey and journey["eta"] <= turn:
         run_hunter(game)
     if turn % 2 == 0:
-        run_market(game)
+        run_market(game, restocked)
     if turn % 3 == 0:
         scout = c["roles"]["scout"]
         who = d["actors"][scout]
@@ -104,14 +108,21 @@ def run_hunter(game) -> None:
     targets = sorted(affordable, key=lambda key: d["regions"][key]["xp"], reverse=actor["gear"] != c["opening_gear"])
     cook = d["shops"][c["roles"]["cook"]]
     upgrade_budget = actor["cash"] - 4
-    purchases = min(3 - stock(actor, "ration"), stock(cook, "ration"), actor["cash"] // c["supplies"]["ration"]["price"])
+    retail_rations = basic_stock.retail_available(game, c["roles"]["cook"], "ration")
+    purchases = min(3 - stock(actor, "ration"), retail_rations, actor["cash"] // c["supplies"]["ration"]["price"])
     if purchases > 0:
         trade(actor, cook, "ration", purchases, c["supplies"]["ration"]["price"], sell=False)
     upgrade_budget = min(upgrade_budget, actor["cash"])
-    gear_options = [key for key, spec in d["gear"].items()
-                    if spec["price"] and stock(shop, key) and spec["price"] <= upgrade_budget
-                    and key != actor["gear"] and (key == trial_gear or spec.get("grade", max(1, spec["damage"] - 1)) > current_grade)]
-    gear_options.sort(key=lambda key: d["gear"][key].get("grade", 1))
+    clearance = recycling.workshop_offers(game, actor["town"])
+    space = sum(actor["stock"].values()) < actor["capacity"]
+    gear_options = {}
+    for key, spec in sorted(d["gear"].items(), key=lambda pair: pair[1].get("grade", 1)):
+        if key == actor["gear"] or (key != trial_gear and spec.get("grade", max(1, spec["damage"] - 1)) <= current_grade):
+            continue
+        if space and key in clearance and clearance[key]["price"] <= upgrade_budget:
+            gear_options[key] = (clearance[key]["price"], "recycling")
+        elif spec["price"] and stock(shop, key) and spec["price"] <= upgrade_budget:
+            gear_options[key] = (spec["price"], "workshop")
     if not targets:
         targets = [key for key in regions if game.cost(d["regions"][key]) <= stock(actor, "ration") + stock(actor, "jerky")]
     paths = [f"hunt/{key}" for key in targets[:4]]
@@ -134,9 +145,19 @@ def run_hunter(game) -> None:
     commerce = c.get("commerce", {})
     if commerce and d["turn"] >= commerce["from_turn"]:
         trade_offers = {row["id"]: row for row in freight.consignments(game, actor_id)[:3]}
-    options = [*work, *expedition_work, *trade_offers, *(f"buy/{key}" for key in gear_options[-2:]), *paths, "rest"]
+    upgrades = equipment_choices(game, actor, current, gear_options)
+    review_threshold = c.get("gear_buyback", {}).get("npc_upgrade_xp", 0)
+    committed = any(row["status"] == "accepted" for row in work.values())
+    review = bool(basic_stock.rules(game) and review_threshold and actor["health"] >= 5 and not committed
+                  and actor["xp"] - actor.get("last_upgrade_xp", 0) >= review_threshold
+                  and any(detail["new_hunts"] for detail in upgrades.values()))
+    if review:
+        options = [key for key, detail in upgrades.items() if detail["new_hunts"]]
+    else:
+        options = [*work, *expedition_work, *trade_offers, *upgrades, *paths, "rest"]
     choice, _ = choose(game, "agent_decision", actor_id, "hunting", options, {
         "cash": actor["cash"], "health": actor["health"], "gear": actor["gear"], "stock": actor["stock"],
+        "equipment_review": review, "upgrades": upgrades,
         "export_offers": {key: {"item": row["item"], "units": row["units"],
                                 "net_pay": row["units"] * row["bid"] - row["fee"], "turns": row["turns"]}
                           for key, row in trade_offers.items()},
@@ -173,9 +194,22 @@ def run_hunter(game) -> None:
         brief.update(status="accepted", assignee=actor_id)
         verb, key = "hunt", brief["target"]
     if verb == "buy":
-        trade(actor, shop, key, 1, d["gear"][key]["price"], sell=False)
+        previous = actor["gear"]
+        price, counter = gear_options[key]
+        if counter == "recycling":
+            recycling.buy_clearance(game, actor, key, 1, resident=actor_id)
+        else:
+            trade(actor, shop, key, 1, price, sell=False)
         game.equip(actor, key)
+        actor["last_upgrade_xp"] = actor["xp"]
         game.emit("npc_gear", f'{name_of(game, actor_id)}买下{d["gear"][key]["name"]}。', actor=actor_id, role="agent_decision")
+        merchant = c.get("gear_buyback", {}).get("merchant")
+        if basic_stock.rules(game) and merchant and d["shops"][merchant]["town"] == actor["town"]:
+            quote = game.buyback_quotes(merchant, actor).get(previous)
+            if quote and quote["available"]:
+                game.recycle_weapon(merchant, previous, 1, resident=actor_id)
+            elif recycling.quote(game, actor, previous):
+                recycling.accept(game, actor, previous, 1, resident=actor_id)
     elif verb == "hunt":
         key, _, trail = key.partition("/")
         region = game.hunting_ground(key, trail)
@@ -224,6 +258,24 @@ def run_hunter(game) -> None:
                       actor=actor_id, role="agent_decision", vendor=vendor, goods={item: units})
 
 
+def equipment_choices(game, actor: dict, current: dict, candidates: dict[str, tuple[int, str]]) -> dict:
+    provisions = stock(actor, "ration") + stock(actor, "jerky")
+    sites = [game.hunting_ground(key) for key, site in game.data["regions"].items()
+             if site["town"] == actor["town"] and site["population"] and game.cost(site) <= provisions]
+    previous = combat.TRAIT_PHASES.get(current["trait"], ())
+    upgrades = {}
+    for key, (price, counter) in candidates.items():
+        spec = game.data["gear"][key]
+        counters = combat.TRAIT_PHASES.get(spec["trait"], ())
+        hunts = [site["name"] for site in sites if set(site["pattern"]).intersection(counters)
+                 and not set(site["pattern"]).intersection(previous)]
+        upgrades[f"buy/{key}"] = {"name": spec["name"], "price": price, "counter": counter,
+                                  "damage": spec["damage"], "new_hunts": hunts[-4:]}
+    if not basic_stock.rules(game):
+        return dict(list(upgrades.items())[-2:])
+    return dict(list(sorted(upgrades.items(), key=lambda pair: bool(pair[1]["new_hunts"])))[-3:])
+
+
 def hunt_creature(game, actor_id: str, actor: dict, key: str, trail: str, *, collect: bool = True) -> str:
     site = game.data["regions"][key]
     site["visits"] = site.get("visits", 0) + 1
@@ -260,7 +312,7 @@ def hunt_creature(game, actor_id: str, actor: dict, key: str, trail: str, *, col
     return result
 
 
-def run_market(game) -> None:
+def run_market(game, restocked: set[str] | None = None) -> None:
     d, c = game.data, game.cfg
     cook_id, smith_id = c["roles"]["cook"], c["roles"]["smith"]
     cook, smith = d["shops"][cook_id], d["shops"][smith_id]
@@ -282,9 +334,12 @@ def run_market(game) -> None:
                 trade(cook, farm, "grain", units, 1, sell=False)
     jobs = []
     for actor, shop in [(cook_id, cook), (smith_id, smith)]:
+        if restocked and actor in restocked:
+            continue
         # One paid work shift per resident. Keep stock below locally useful quantities.
+        clearance = recycling.workshop_stock(game, shop["town"])
         options = [key for key, rec in d["recipes"].items()
-                   if rec["maker"] == actor and stock(shop, key) < rec.get("target_stock", 2)
+                   if rec["maker"] == actor and stock(shop, key) + stock(clearance, key) < rec.get("target_stock", 2)
                    and (key != "bell" or not stock(shop, key)) and can_make(shop, rec)]
         if not options:
             continue
@@ -333,7 +388,7 @@ def municipal_orders(game, town: dict, cook: dict, smith: dict) -> None:
     working_floor = treasury_floor(game, town)
     reserve = max(0, 4 - stock(town, "ration"))
     if reserve >= 2 and stock(town, "grain") >= town["households"] * 2 + 2:
-        if stock(cook, "ration") >= 2 and town["cash"] >= working_floor + 4:
+        if basic_stock.retail_available(game, c["roles"]["cook"], "ration") >= 2 and town["cash"] >= working_floor + 4:
             trade(town, cook, "ration", 2, 2, sell=False)
         elif town["cash"] >= working_floor + 3:
             # Delivered grain and the wage advance are both accounted for.
@@ -349,7 +404,8 @@ def municipal_orders(game, town: dict, cook: dict, smith: dict) -> None:
             game.data["prospects"] += 1
         game.emit("provision", f'{name_of(game, c["roles"]["scout"])}领一份护路口粮补勘边界。',
                   actor=c["roles"]["scout"], role="agent_decision")
-    if d["turn"] % 12 == 0 and stock(town, "plank") < 8 and stock(smith, "plank") >= 2 and town["cash"] >= working_floor + 6:
+    if (d["turn"] % 12 == 0 and stock(town, "plank") < 8 and
+            basic_stock.retail_available(game, c["roles"]["smith"], "plank") >= 2 and town["cash"] >= working_floor + 6):
         trade(town, smith, "plank", 2, 3, sell=False)
         game.emit("public_order", "镇库实付六金储备两块木板。", actor=c["roles"]["steward"],
                   role="agent_decision", goods={"plank": 2})
@@ -365,8 +421,9 @@ def settle_towns(game) -> None:
         procure_town_stock(game, key, town)
         settlements.feed_from_market(game, key, town)
         households = town["households"]
-        missing = max(0, households * 3 - stock(town, "grain"))
-        take(town, {"grain": min(stock(town, "grain"), households * 3)})
+        grain_needed = households * 3 - recycling.household_food(game, key, households * 3)
+        missing = max(0, grain_needed - stock(town, "grain"))
+        take(town, {"grain": min(stock(town, "grain"), grain_needed)})
         if d["season"] % 4:
             commerce = c.get("commerce", {})
             yield_per_household = commerce.get("harvest_per_household", {}).get(key, 4) if (

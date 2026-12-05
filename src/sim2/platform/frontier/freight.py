@@ -101,7 +101,7 @@ def consignments(game, operator: str, account: str = "actor") -> list[dict]:
         item = "grain"
         dest = f"public-food-{destination}"
         price = cfg["supplies"][item]["price"]
-        capacity = town["households"] * 3
+        capacity = town["households"] * cfg["commerce"].get("granary_reserve_per_household", 3)
         usable = stock(town, item) + inbound.get((dest, item), 0)
         units = min(items.get(item, 0), capacity - usable, town["cash"] // price, cfg["freight"]["capacity"])
         minimum = path["fee"] // price + 1
@@ -313,6 +313,7 @@ def shipment_buyer(game, route: dict) -> dict:
 
 
 def npc_dispatch(game, *, regular: bool) -> None:
+    from .basic_stock import rules as staple_rules
     from .construction import cash_floor
 
     d = game.data
@@ -322,7 +323,14 @@ def npc_dispatch(game, *, regular: bool) -> None:
     if not candidates:
         return
     quotes = routes(game)
-    for key in sorted(candidates, key=lambda town: min(deadlines[town].values(), default=float("inf"))):
+    keep_supplied = staple_rules(game)
+
+    def priority(key):
+        town = d["towns"][key]
+        raising_funds = keep_supplied and town["cash"] < cash_floor(game, town) + 4 and town.get("construction")
+        return min(deadlines[key].values(), default=float("inf")), not raising_funds
+
+    for key in sorted(candidates, key=priority):
         town = d["towns"][key]
         if any(row["status"] == "transit" and row["operator"] == key and row["account"] == "town"
                for row in shipments(game)):

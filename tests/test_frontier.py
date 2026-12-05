@@ -1667,7 +1667,8 @@ def test_web_settlement_enters_map_and_shows_its_first_real_delivery(tmp_path):
                 zone = page.locator("#frontier-game")
                 zone.get_by_role("button", name="Agent 自动").click()
                 zone.get_by_role("button", name="营地与城镇").click()
-                project = zone.locator(".frontier-card").filter(has_text="发起独立聚落")
+                project = zone.locator(".frontier-card").filter(
+                    has=page.get_by_role("heading", name="发起独立聚落", exact=True))
                 project.get_by_role("button", name="芦荡", exact=True).click()
                 zone.locator(".frontier-road-marker").filter(has_text="芦荡商路").click()
                 card = zone.locator(".frontier-road-card")
@@ -1964,7 +1965,10 @@ def test_worker_driven_construction_founds_a_town_without_a_player(village):
     assert any(row["kind"] == "construction_delivery" and row["goods"].get("stone") for row in observations)
     assert {"director", "god", "agent_decision", "story"} <= {
         row["role"] for row in observations if row.get("project") or row["kind"] == "construction_work"}
-    assert frontier_cash(game.data) == opening_cash
+    issued = sum(row.get("issued", 0) for row in observations
+                 if row["kind"] in {"recycling_sale", "workshop_clearance", "merchant_surplus"})
+    assert frontier_cash(game.data) - opening_cash == issued
+    assert sum(room["issued"] for room in game.data.get("recycling", {}).values()) == issued
 
 
 def test_hunter_gear_quote_uses_cash_after_provisions(village):
@@ -2154,6 +2158,518 @@ def test_web_town_recipe_picker_stays_after_selection_and_craft(tmp_path):
                 picker.select_option("")
                 assert picker.input_value() == ""
                 assert craft.count() > 1
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_tent_recovers_health_in_the_field_and_keeps_the_item(village):
+    game = Frontier(village.platform, "hero")
+    player = game.actor
+    player.update(health=3, stock={"film": 2, "plank": 2, "ration": 1})
+    made = game.command("craft", "tent", game.revision)
+    assert made["actor"]["stock"]["tent"] == 1 and made["actor"]["cash"] == 4
+
+    with pytest.raises(FrontierConflict, match="在镇上"):
+        cmd(village, "camp_rest", "tent")
+    field = cmd(village, "travel", "reed")
+    with pytest.raises(FrontierConflict, match="露营装备"):
+        cmd(village, "camp_rest", "ration")
+    waited = cmd(village, "wait")
+    assert waited["actor"]["health"] == 3
+    first = cmd(village, "camp_rest", "tent")
+    assert first["turn"] == field["turn"] + 2 and first["actor"]["health"] == 5
+    assert first["actor"]["stock"]["tent"] == first["actor"]["stock"]["ration"] == 1
+    assert first["actor"]["region"] == "reed" and not first["regions"]["reed"]["camp"]
+    second = cmd(village, "camp_rest", "tent")
+    assert second["actor"]["health"] == 6 and second["actor"]["stock"]["tent"] == 1
+    assert second["history"][-1]["recovery"] == 1
+    with pytest.raises(FrontierConflict, match="生命已满"):
+        cmd(village, "camp_rest", "tent")
+    battle = cmd(village, "hunt")
+    with pytest.raises(FrontierConflict, match="先完成遭遇"):
+        cmd(village, "camp_rest", "tent")
+    assert Frontier(village.platform, "hero").revision == battle["revision"]
+
+
+def test_web_tent_has_consistent_item_details_and_can_be_used(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "河湾猎人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.actor.update(health=2, stock={"film": 2, "plank": 2, "ration": 1})
+        game.data["shops"]["smith"]["stock"]["tent"] = 1
+        game.command("talk", "smith", game.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 河湾猎人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="商铺", exact=True).click()
+                usage = "野外脱战后可扎营，花 1 班回复 2 点生命，装备可重复使用"
+                shop_row = zone.locator(".frontier-row").filter(has_text="售 防潮营帐")
+                shop_row.get_by_text(usage, exact=True).wait_for()
+                zone.get_by_role("combobox", name="查找制作图样").select_option("tent")
+                zone.get_by_text(usage, exact=True).wait_for()
+                zone.get_by_role("button", name="委托制作", exact=True).click()
+                zone.get_by_text("金币 4", exact=True).wait_for()
+                zone.get_by_role("button", name="装备与行囊", exact=True).click()
+                tent = zone.locator(".frontier-row").filter(has_text="防潮营帐 × 1")
+                tent.get_by_text(usage, exact=True).wait_for()
+                zone.get_by_role("button", name="出镇循迹", exact=False).click()
+                hud = zone.locator(".frontier-hud")
+                hud.get_by_role("button", name="扎营休整 · 回 2 生命", exact=True).click()
+                hud.get_by_text("生命 4/6", exact=True).wait_for()
+                zone.get_by_role("button", name="装备与行囊", exact=True).click()
+                tent.get_by_text("防潮营帐 × 1", exact=True).wait_for()
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_essential_stocks_recover_using_real_grain_logs_and_work(village):
+    from sim2.platform.frontier import basic_stock
+
+    game = Frontier(village.platform, "hero")
+    player_cash = game.actor["cash"]
+    d = game.data
+    d["turn"] = game.cfg["basic_stock"]["from_turn"]
+    town = d["towns"]["riverbank"]
+    cook, smith, ridge = (d["shops"][vendor] for vendor in ("cook", "smith", "ridge"))
+    town["stock"].update(grain=34, log=8, plank=1)
+    cook["stock"].update(grain=0, ration=0)
+    cook["cash"] = 3
+    smith["stock"].update(log=0, plank=0)
+    smith["cash"] = 2
+    ridge["stock"].update(grain=8, stone=1, log=6)
+    cash = frontier_cash(d)
+    assert {"cook", "smith", "ridge"} <= basic_stock.refill(game)
+    assert cook["stock"]["ration"] == 2 and town["stock"]["grain"] == 34
+    assert basic_stock.retail_available(game, "cook", "ration") == 0
+    assert smith["stock"]["plank"] == 3 and town["stock"]["plank"] == 4 and town["stock"]["log"] == 6
+    assert ridge["stock"]["stone"] == 4 and ridge["stock"]["grain"] == 7
+    assert frontier_cash(d) == cash
+    game.command("buy", "cook/ration", game.revision, 2)
+    reopened = Frontier(village.platform, "hero")
+    assert reopened.actor["stock"]["ration"] == 3
+    assert reopened.actor["cash"] == player_cash - 4
+    assert reopened.data["shops"]["cook"]["cash"] == 5
+    assert frontier_cash(reopened.data) == cash
+
+
+def test_gathering_can_repeat_after_an_explicit_wait_and_updates_the_receipt(village):
+    view = cmd(village, "travel", "reed")
+    initial = view["turn"]
+    first = cmd(village, "forage")
+    assert first["gathering"]["forage"] == {"item": "log", "wait": 1}
+    assert first["actor"]["stock"]["log"] == 1 and first["turn"] == initial
+    second = cmd(village, "forage", "wait")
+    assert second["actor"]["stock"]["log"] == 2 and second["turn"] == initial + 1
+    assert "行囊现有 2 件" in second["actor"]["last_move"]
+    assert second["gathering"]["forage"]["wait"] == 1
+
+    cmd(village, "return")
+    cmd(village, "watch", quantity=6)
+    site = cmd(village, "travel", "wild-1")
+    assert site["gathering"]["gather_aroma"]["wait"] == 0
+    ingredient = site["gathering"]["gather_aroma"]["item"]
+    picked = cmd(village, "gather_aroma")
+    assert picked["gathering"]["gather_aroma"]["wait"] == 3
+    repeated = cmd(village, "gather_aroma", "wait")
+    assert repeated["turn"] == picked["turn"] + 3
+    assert repeated["actor"]["stock"][ingredient] == 2
+    assert repeated["history"][-1]["goods"] == {ingredient: 1}
+    assert "行囊现有 2 件" in repeated["actor"]["last_move"]
+
+
+def test_web_gather_shows_stock_and_next_harvest(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "野地采集人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.command("watch", "", game.revision, 6)
+        game = Frontier(server.control.platform, "hero")
+        view = game.command("travel", "wild-1", game.revision)
+        material = view["gathering"]["gather_aroma"]["item"]
+        label = view["supplies"][material]["name"]
+        dish = view["supplies"]["dish-1"]["name"]
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 野地采集人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                card = zone.locator(".frontier-card").filter(has=page.get_by_role("heading", name=label, exact=True))
+                card.get_by_text(f"可制{dish}", exact=False).wait_for()
+                card.get_by_role("button", name=f"采集{label}", exact=True).click()
+                card.get_by_text("行囊现有 1 件", exact=True).wait_for()
+                card.get_by_role("button", name=f"等 3 班再采{label}", exact=True).click()
+                card.get_by_text("行囊现有 2 件", exact=True).wait_for()
+                zone.locator(".frontier-report").get_by_text("行囊现有 2 件", exact=False).wait_for()
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_field_grain_and_salt_have_separate_renewal_and_fund_cooking(village):
+    game = Frontier(village.platform, "hero")
+    for site in game.data["regions"].values():
+        site.pop("harvest", None)  # Simulate a save created before these resources were configured.
+    game.command("wait", "", game.revision)
+    view = cmd(village, "travel", "reed")
+    assert view["gathering"]["forage/grain"] == {"item": "grain", "wait": 0}
+    first = cmd(village, "forage", "grain")
+    assert first["actor"]["stock"]["grain"] == 1
+    assert first["gathering"]["forage"]["wait"] == 0
+    assert first["gathering"]["forage/grain"]["wait"] == 2
+    second = cmd(village, "forage", "grain/wait")
+    assert second["actor"]["stock"]["grain"] == 2 and second["turn"] == first["turn"] + 2
+    cmd(village, "return")
+    ration = cmd(village, "craft", "ration")
+    assert ration["actor"]["stock"]["ration"] == 3
+    mist = cmd(village, "travel", "mist")
+    assert mist["gathering"]["forage/salt"] == {"item": "salt", "wait": 0}
+    assert cmd(village, "forage", "salt")["actor"]["stock"]["salt"] == 1
+
+
+def test_smith_buys_unequipped_weapon_with_real_gold_and_salvages_material(village):
+    game = Frontier(village.platform, "hero")
+    game.actor["stock"]["reed_blade"] = 1
+    before = frontier_cash(game.data)
+    assert "staff" not in game.view()["shops"]["smith"]["buyback"]
+    with pytest.raises(FrontierConflict, match="先卸下"):
+        game.command("sell", "smith/staff", game.revision)
+
+    view = game.command("equip", "reed_blade", game.revision)
+    assert view["shops"]["smith"]["buyback"]["staff"] == {"price": 1, "available": True, "salvage": "log"}
+    with pytest.raises(FrontierConflict, match="先卸下"):
+        cmd(village, "sell", "cook/staff")
+    sold = cmd(village, "sell", "smith/staff")
+    assert sold["actor"]["stock"]["staff"] == 0
+    assert sold["actor"]["cash"] == 9 and sold["shops"]["smith"]["cash"] == 21
+    assert sold["shops"]["smith"]["offers"]["log"][0] == 1
+    assert "staff" not in sold["shops"]["smith"]["offers"]
+    assert "staff" not in sold["actor"]["conditions"]
+    assert frontier_cash(Frontier(village.platform, "hero").data) == before
+
+
+def test_npc_hunter_upgrades_for_a_real_target_and_recycles_old_gear(village):
+    import json
+
+    from sim2.platform.frontier.world import run_hunter
+
+    class Hunter:
+        def complete_json(self, *, system, context):
+            facts = json.loads(context)["facts"]
+            if facts["equipment_review"]:
+                assert facts["upgrades"]["buy/bell"]["new_hunts"] == ["雾井"]
+                assert "hunt/reed" not in facts["options"]
+                return {"choice": "buy/bell"}
+            assert "hunt/mist" in facts["options"]
+            return {"choice": "hunt/mist"}
+
+    game = Frontier(village.platform, providers={"agent_decision": Hunter()})
+    game.data["turn"] = 48
+    hunter = game.data["actors"]["field_hunter"]
+    hunter.update(cash=30, xp=64, stock={"ration": 3})
+    game.data["towns"]["riverbank"]["cash"] -= 2
+    game.data["commissions"] = [{
+        "id": "local-survey", "kind": "survey", "lane": "exploration", "target": "reed", "town": "riverbank",
+        "status": "open", "due": 60, "reward": 2, "reserve": 0, "account": "town", "sponsor": "scout",
+    }]
+    cash = frontier_cash(game.data)
+    run_hunter(game)
+    assert hunter["gear"] == "bell" and hunter["cash"] == 13
+    assert hunter["stock"]["staff"] == 0
+    assert game.data["shops"]["smith"]["stock"]["log"] == 1
+    assert any(row["kind"] == "weapon_buyback" and row["actor"] == "field_hunter" for row in game.events)
+    game.data["turn"] += 2
+    run_hunter(game)
+    assert hunter["journal"]["mist/victory"] == 1 and hunter["durability"] == 9
+    assert hunter["cash"] > 13
+    assert frontier_cash(game.data) == cash
+
+
+def test_recycling_always_pays_for_stock_even_when_other_accounts_are_empty(village):
+    game = Frontier(village.platform, "hero")
+    game.actor.update(cash=0, stock={"reed_blade": 1, "hide": 3})
+    game.data["shops"]["smith"]["cash"] = 0
+    game.data["towns"]["riverbank"]["cash"] = 0
+    game.command("equip", "reed_blade", game.revision)
+    start = Frontier(village.platform, "hero")
+    cash = frontier_cash(start.data)
+    assert "recycling" not in start.data
+    assert start.view()["recycling"]["quotes"]["staff"]["price"] == 1
+    assert "reed_blade" not in start.view()["recycling"]["quotes"]
+
+    sold = cmd(village, "recycle", "staff")
+    assert sold["actor"]["cash"] == 1 and sold["actor"]["stock"]["staff"] == 0
+    assert sold["recycling"]["offers"]["log"]["units"] == 1
+    assert sold["towns"]["riverbank"]["cash"] == sold["shops"]["smith"]["cash"] == 0
+    with pytest.raises(FrontierConflict, match="行囊"):
+        cmd(village, "recycle", "staff")
+    sold = cmd(village, "recycle", "hide", 3)
+    assert sold["actor"]["cash"] == 4 and sold["actor"]["stock"]["hide"] == 0
+    current = Frontier(village.platform, "hero")
+    assert current.data["recycling"]["riverbank"]["issued"] == 4
+    assert frontier_cash(current.data) - cash == 4
+    bought = cmd(village, "buy_reclaimed", "log")
+    assert bought["actor"]["cash"] == 1 and bought["actor"]["stock"]["log"] == 1
+    assert bought["towns"]["riverbank"]["cash"] == 3
+    assert frontier_cash(Frontier(village.platform, "hero").data) - cash == 4
+
+
+def test_recycling_supplies_go_back_to_workshop_against_a_real_bid(village):
+    from sim2.platform.frontier import recycling
+
+    game = Frontier(village.platform, "hero")
+    game.actor["stock"]["log"] = 4
+    cash = frontier_cash(game.data)
+    recycling.accept(game, game.actor, "log", 4)
+    room = game.data["recycling"]["riverbank"]
+    assert room["stock"]["log"] == 4
+    game.data["turn"] = game.cfg["recycling"]["market_every"]
+    recycling.circulate(game)
+    assert game.data["shops"]["smith"]["stock"]["log"] == 3 and room["stock"]["log"] == 1
+    assert game.data["shops"]["smith"]["cash"] == 13
+    assert game.data["towns"]["riverbank"]["cash"] == 47
+    assert frontier_cash(game.data) - cash == room["issued"] == 4
+
+
+def test_regrown_resources_pay_at_the_recycling_station_on_each_trip(village):
+    for trips in range(1, 3):
+        cmd(village, "travel", "reed")
+        gathered = cmd(village, "forage")
+        repeated = cmd(village, "forage", "wait")
+        assert repeated["turn"] == gathered["turn"] + 1
+        assert repeated["actor"]["stock"]["log"] == 2
+        before_sale = cmd(village, "return")["actor"]["cash"]
+        sold = cmd(village, "recycle", "log", 2)
+        assert sold["actor"]["stock"]["log"] == 0
+        assert sold["actor"]["cash"] == before_sale + 2
+        assert Frontier(village.platform, "hero").data["recycling"]["riverbank"]["issued"] == trips * 2
+
+
+def test_hunted_population_recovers_after_selling_the_harvest(village):
+    first_hunt(village)
+    before_sale = Frontier(village.platform, "hero").view()
+    sold = cmd(village, "recycle", "meat", 2)
+    assert sold["actor"]["cash"] == before_sale["actor"]["cash"] + 2
+    assert sold["actor"]["stock"]["meat"] == 0
+    depleted = Frontier(village.platform, "hero").data["regions"]["reed"]
+    assert depleted["capacity"] - depleted["population"] == 1
+    cmd(village, "watch", quantity=2)
+    recovered = Frontier(village.platform, "hero").data["regions"]["reed"]
+    assert recovered["population"] == recovered["capacity"]
+
+
+def test_workshop_exchanges_surplus_gear_for_cash_and_players_buy_it(village):
+    from sim2.platform.frontier import recycling
+
+    game = Frontier(village.platform, "hero")
+    game.data["turn"] = 48
+    game.actor["cash"] = 12
+    smith = game.data["shops"]["smith"]
+    smith.update(cash=0, stock={"bell": 1, "tide_bow": 2})
+    town = game.data["towns"]["riverbank"]
+    town["cash"] = 0
+    cash = frontier_cash(game.data)
+    recycling.clear_workshops(game)
+    offer = game.view()["recycling"]["clearance"]["tide_bow"]
+    assert offer == {"units": 1, "price": 11}
+    assert smith["stock"] == {"bell": 1, "tide_bow": 1}
+    assert smith["cash"] == 6 and town["cash"] == 0
+    recycling.clear_workshops(game)
+    assert game.data["recycling"]["riverbank"]["issued"] == 6
+    bought = game.command("buy_clearance", "tide_bow", game.revision)
+    assert bought["actor"]["cash"] == 1 and bought["actor"]["stock"]["tide_bow"] == 1
+    assert bought["recycling"]["clearance"] == {} and bought["towns"]["riverbank"]["cash"] == 11
+    assert frontier_cash(Frontier(village.platform, "hero").data) - cash == 6
+    assert cmd(village, "equip", "tide_bow")["actor"]["durability"] == 10
+
+
+def test_unsold_clearance_equipment_becomes_material(village):
+    from sim2.platform.frontier import recycling
+
+    game = Frontier(village.platform, "hero")
+    game.data["turn"] = 48
+    smith = game.data["shops"]["smith"]
+    smith.update(cash=0, stock={"tide_bow": 2})
+    recycling.clear_workshops(game)
+    game.data["turn"] += game.cfg["recycling"]["workshops"]["salvage_after"]
+    recycling.clear_workshops(game)
+    station = game.view()["recycling"]
+    assert station["clearance"] == {} and station["offers"]["plank"]["units"] == 1
+    assert smith["stock"]["tide_bow"] == 1 and smith["cash"] == 6
+    assert game.events[-1]["kind"] == "clearance_salvage"
+
+
+def test_npc_can_choose_discounted_gear_with_its_actual_price(village):
+    import json
+
+    from sim2.platform.frontier import recycling
+    from sim2.platform.frontier.world import run_hunter
+
+    class Hunter:
+        def complete_json(self, *, system, context):
+            request = json.loads(context)
+            upgrade = request["facts"]["upgrades"]["buy/tide_bow"]
+            assert upgrade["counter"] == "recycling" and upgrade["price"] == 11
+            return {"choice": "buy/tide_bow"}
+
+    game = Frontier(village.platform, providers={"agent_decision": Hunter()})
+    game.data["turn"] = 48
+    game.data["shops"]["smith"].update(cash=0, stock={"tide_bow": 2})
+    hunter = game.data["actors"]["field_hunter"]
+    hunter.update(cash=15, stock={"ration": 3})
+    recycling.clear_workshops(game)
+    cash = frontier_cash(game.data)
+    run_hunter(game)
+    assert hunter["gear"] == "tide_bow" and hunter["cash"] == 5
+    assert game.data["shops"]["smith"]["stock"]["tide_bow"] == 1
+    assert recycling.workshop_offers(game, hunter["town"]) == {}
+    assert any(row["kind"] == "clearance_purchase" and row["paid"] == 11 for row in game.events)
+    assert frontier_cash(game.data) == cash
+
+
+def test_cashless_food_and_raw_material_merchants_recover_with_real_goods(village):
+    from sim2.platform.frontier import basic_stock, recycling
+
+    game = Frontier(village.platform, "hero")
+    game.data["turn"] = 48
+    cook, hearth, ridge = (game.data["shops"][key] for key in ("cook", "hearth", "ridge"))
+    cook.update(cash=0, stock={"ration": 6})
+    hearth.update(cash=0, stock={"grain": 10})
+    ridge.update(cash=0, stock={"log": 6})
+    cash = frontier_cash(game.data)
+    recycling.buy_merchant_surplus(game)
+    assert (cook["cash"], hearth["cash"], ridge["cash"]) == (3, 2, 2)
+    assert (cook["stock"]["ration"], hearth["stock"]["grain"], ridge["stock"]["log"]) == (3, 8, 4)
+    assert frontier_cash(game.data) - cash == 7
+    assert recycling.household_food(game, "riverbank", 2) == 2
+    assert game.data["recycling"]["riverbank"]["stock"]["ration"] == 1
+    assert "cook" in basic_stock.refill(game)
+    assert cook["cash"] == 1 and cook["stock"]["ration"] == 5
+    assert frontier_cash(game.data) - cash == 7
+
+
+def test_cashless_field_crew_works_for_a_real_share_of_grain(village):
+    from sim2.platform.frontier import basic_stock
+
+    game = Frontier(village.platform, "hero")
+    game.data["turn"] = 48
+    town, ridge = game.data["towns"]["ridge"], game.data["shops"]["ridge"]
+    ridge.update(cash=0, stock={"stone": 0, "log": 6})
+    town["stock"]["grain"] = town["households"] * 3 + 1
+    old_stone = town["stock"]["stone"]
+    cash = frontier_cash(game.data)
+    assert "ridge" in basic_stock.refill(game)
+    assert town["stock"]["grain"] == town["households"] * 3
+    assert town["stock"]["stone"] == old_stone + 1 and ridge["stock"]["stone"] == 2
+    assert ridge["cash"] == 0 and frontier_cash(game.data) == cash
+
+
+def test_web_recycling_station_pays_even_with_empty_workshop_purse(tmp_path):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "回收猎人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.actor.update(cash=0)
+        game.actor["stock"].update(reed_blade=1, hide=2)
+        game.data["shops"]["smith"]["cash"] = 0
+        game.command("equip", "reed_blade", game.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 回收猎人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="商铺", exact=True).click()
+                zone.get_by_role("button", name="去本镇回收站", exact=True).click()
+                zone.get_by_role("heading", name="河湾回收站", exact=True).wait_for()
+                zone.get_by_role("button", name="回收旧响杖 · 收 1 金", exact=True).click()
+                zone.get_by_text("金币 1", exact=True).wait_for()
+                zone.get_by_role("button", name="回收 2 件 · 收 2 金", exact=True).click()
+                zone.get_by_text("金币 3", exact=True).wait_for()
+                zone.get_by_role("heading", name="回收站现货", exact=True).wait_for()
+                row = zone.locator(".frontier-row").filter(has_text="原木 × 1 · 3 金/件")
+                row.get_by_role("button", name="购买", exact=True).click()
+                zone.get_by_text("金币 0", exact=True).wait_for()
+                zone.get_by_role("button", name="装备与行囊", exact=True).click()
+                zone.get_by_text("原木 × 1", exact=True).wait_for()
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_web_clearance_equipment_can_be_bought_and_equipped(tmp_path):
+    from shutil import which
+
+    from sim2.platform.frontier import recycling
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    server = ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.control.enter_player("hero", "hunter", "折价猎人")["status"] == "accepted"
+        game = Frontier(server.control.platform, "hero")
+        game.actor["cash"] = 12
+        game.data["turn"] = 48
+        game.data["shops"]["smith"].update(cash=0, stock={"tide_bow": 2})
+        recycling.clear_workshops(game)
+        game.command("watch", "", game.revision)
+        with playwright.sync_playwright() as browser_api:
+            executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+            if not Path(executable).exists():
+                pytest.skip("Chromium is required for frontier UI coverage")
+            with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                page.get_by_role("button", name="继续 折价猎人").click()
+                zone = page.locator("#frontier-game")
+                zone.get_by_role("button", name="Agent 自动").click()
+                zone.get_by_role("button", name="商铺", exact=True).click()
+                zone.get_by_role("button", name="去本镇回收站").click()
+                zone.get_by_role("button", name="买入潮线弓 · 11 金").click()
+                zone.get_by_text("金币 1", exact=True).wait_for()
+                zone.get_by_role("heading", name="工坊折价装备").wait_for(state="detached")
+                zone.get_by_role("button", name="装备与行囊", exact=True).click()
+                zone.get_by_role("button", name="穿戴", exact=True).click()
+                zone.get_by_text("旧响杖 × 1", exact=True).wait_for()
+                assert server.control.frontier_view("hero")["actor"]["gear"] == "tide_bow"
     finally:
         server.close()
         thread.join(timeout=5)

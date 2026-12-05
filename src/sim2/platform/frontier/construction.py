@@ -1,7 +1,7 @@
 """Turn approved development into paid work and reserve the deliveries."""
 from __future__ import annotations
 
-from . import charters, freight
+from . import basic_stock, charters, freight
 from .decisions import choose, merchant_resident, name_of
 from .economy import expire, give, make, move, pay, stock, take, trade
 
@@ -47,6 +47,10 @@ def shops_with_stock(game, town_id: str, item: str):
 def assignments(game, town_id: str, town: dict, plan: dict, gap: dict) -> dict:
     data, cfg = game.data, game.cfg
     budget = town["cash"] - cash_floor(game, town)
+    if basic_stock.rules(game):
+        # Work down the material gap as cash comes in. The full project cost
+        # still has to be available at final settlement.
+        budget += cfg["projects"][plan["project"]]["cost"] // 2
     work, buys = {}, {}
     for item, count in gap.items():
         recipe = data["recipes"].get(item)

@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from . import charters, combat, commissions, diplomacy, expeditions, freight, roadworks, settlements
+from . import charters, combat, commissions, diplomacy, expeditions, freight, recycling, roadworks, settlements
 from .economy import FrontierConflict, give, move, need, pay, stock, take, trade
 from .progression import encounter_profile, expedition_turns, hunt_rank, provisions, update_authored_content
 
@@ -181,7 +181,7 @@ class Frontier:
                           "town": shop["town"], "cash": shop["cash"], "offers": {
                               item: [units, d["gear"].get(item, c["supplies"].get(item))["price"]]
                               for item, units in shop["stock"].items() if units and item in (c["supplies"] | d["gear"])},
-                          "quotes": quotes}
+                          "quotes": quotes, "buyback": self.buyback_quotes(key, p)}
         regions = self.pack_regions()
         regional = c.get("regional")
         routes = freight.routes(self, self.player)
@@ -189,6 +189,9 @@ class Frontier:
                 "regions": regions, "actor": {**p, "fight": self.fight_view(p), "level": level(p["xp"]),
                 "points": level(p["xp"]) - 1 - len(p["perks"])}, "home": c["home"], "gear": d["gear"],
                 "supplies": c["supplies"], "projects": c["projects"], "recipes": d["recipes"],
+                "recycling": recycling.view(self, p),
+                "basic_stock": {field: c.get("basic_stock", {}).get(field, {}) for field in ("workshops", "sources")},
+                "gathering": self.gathering_view(),
                 "presentation": self.presentation,
                 "history": d["history"][-80:], "issues": d["issues"][-12:], "orders": d["orders"],
                 "residents": self.residents_view(), "packing": self.cfg.get("packing", {}),
@@ -426,16 +429,28 @@ class Frontier:
                 p["fight"]["trail"] = target
             p["last_move"] = ""
             p["last_hunt"] = [p["region"], d["turn"]]
-        elif action == "forage":
-            self.forage()
-        elif action == "gather_aroma":
-            site = d["regions"].get(p["region"], {})
-            item = site.get("aroma")
-            gathered = p.setdefault("aroma_harvests", {})
-            need(item and gathered.get(item, -4) + 3 <= d["turn"], "这里的食材还没长出来。")
+        elif action == "forage" and not p["region"]:
+            self.emergency_ration()
+        elif action in {"forage", "gather_aroma"}:
+            source, _, effort = target.partition("/")
+            gather = action if source in {"", "wait"} else f"{action}/{source}"
+            pick = self.gathering_view().get(gather)
+            need(pick, "这里没有这种可以采集的物品。")
+            item, wait = pick["item"], pick["wait"]
+            state = "这里的食材还没长出来" if action == "gather_aroma" else "这里刚采过"
+            need(not wait or target == "wait" or effort == "wait", f"{state}，第 {d['turn'] + wait} 班可以再采。")
+            need(sum(p["stock"].values()) < p["capacity"], "行囊已满。")
+            for _ in range(wait):
+                advance_world(self)
             need(not self.pack(p, {item: 1}), "行囊已满。")
-            gathered[item] = d["turn"]
-            self.emit("foraged", f'你带回了{self.describe({item: 1})}。', region=p["region"], goods={item: 1})
+            if gather == "forage":
+                p["last_forage"] = d["turn"]
+            elif action == "gather_aroma":
+                p.setdefault("aroma_harvests", {})[item] = d["turn"]
+            else:
+                p.setdefault("field_harvests", {}).setdefault(p["region"], {})[item] = d["turn"]
+            p["last_move"] = f'你采到{self.describe({item: 1})}，行囊现有 {stock(p, item)} 件。'
+            self.emit("foraged", p["last_move"], region=p["region"], goods={item: 1})
         elif action == "field_survey":
             need(bool(p["region"]), "先前往需要勘察的猎场。")
             studied = p.setdefault("surveys", {})
@@ -473,6 +488,16 @@ class Frontier:
             advance_world(self)
             if not p["region"]:
                 p["health"] = min(6, p["health"] + 1)
+        elif action == "camp_rest":
+            item = c["supplies"].get(target, {})
+            need(p["region"], "在镇上可以直接休整。")
+            need(item.get("camp_recovery") and stock(p, target), "行囊里没有可用的露营装备。")
+            recovery = min(6 - p["health"], item["camp_recovery"])
+            need(recovery > 0, "生命已满。")
+            advance_world(self)
+            p["health"] += recovery
+            p["last_move"] = f'你用{item["name"]}扎营休整了一班，恢复 {recovery} 点生命。'
+            self.emit("camp_rest", p["last_move"], region=p["region"], item=target, recovery=recovery)
         elif action == "watch":
             self.town_only()
             need(quantity <= 6, "一次最多托管六班。")
@@ -489,6 +514,12 @@ class Frontier:
             self.use_wagon(action, target, quantity)
         elif action in {"buy", "sell"}:
             self.player_trade(action, target, quantity)
+        elif action == "recycle":
+            recycling.accept(self, p, target, quantity)
+        elif action == "buy_reclaimed":
+            recycling.buy(self, target, quantity)
+        elif action == "buy_clearance":
+            recycling.buy_clearance(self, p, target, quantity)
         elif action == "repair":
             self.town_only()
             gear = d["gear"][p["gear"]]
@@ -566,15 +597,27 @@ class Frontier:
             p["meal"] = effects
         self.emit("meal", f'你吃下{food["name"]}。' + food.get("description", ""), item=item)
 
-    def forage(self) -> None:
+    def gathering_view(self) -> dict:
         p, d = self.actor, self.data
-        region = d["regions"].get(p["region"])
-        item = region.get("forage") if region else "ration"
-        need(item and p.get("last_forage") != d["turn"], "这班可采的东西已找过了。")
-        need(region or not (stock(p, "ration") or stock(p, "jerky")), "手里还有出行口粮。")
-        need(not self.pack(p, {item: 1}), "行囊已满。")
+        region = d["regions"].get(p["region"], {})
+        options = {}
+        if item := region.get("forage"):
+            options["forage"] = {"item": item, "wait": max(0, p.get("last_forage", -1) + 1 - d["turn"])}
+        if item := region.get("aroma"):
+            previous = p.get("aroma_harvests", {}).get(item, -3)
+            options["gather_aroma"] = {"item": item, "wait": max(0, previous + 3 - d["turn"])}
+        for item, cadence in region.get("harvest", {}).items():
+            previous = p.get("field_harvests", {}).get(p["region"], {}).get(item, -cadence)
+            options[f"forage/{item}"] = {"item": item, "wait": max(0, previous + cadence - d["turn"])}
+        return options
+
+    def emergency_ration(self) -> None:
+        p, d = self.actor, self.data
+        need(p.get("last_forage") != d["turn"], "这班可采的东西已找过了。")
+        need(not (stock(p, "ration") or stock(p, "jerky")), "手里还有出行口粮。")
+        need(not self.pack(p, {"ration": 1}), "行囊已满。")
         p["last_forage"] = d["turn"]
-        self.emit("foraged", f"取得{self.describe({item: 1})}。")
+        self.emit("foraged", f"取得{self.describe({'ration': 1})}。", goods={"ration": 1})
 
     def use_wagon(self, action: str, item: str, quantity: int) -> None:
         self.town_only()
@@ -594,12 +637,46 @@ class Frontier:
         need(sum(recipient["stock"].values()) + quantity <= limit, "剩余容量不足。")
         move(donor, recipient, item, quantity)
 
+    def buyback_quotes(self, vendor: str, actor: dict) -> dict:
+        policy = self.cfg.get("gear_buyback", {})
+        if vendor != policy.get("merchant"):
+            return {}
+        shop = self.data["shops"][vendor]
+        quotes = {}
+        for item, units in actor["stock"].items():
+            if not units or item not in self.data["gear"]:
+                continue
+            offer = recycling.weapon_terms(self, actor, item, policy["starter_material"])
+            quotes[item] = {**offer, "available": shop["cash"] >= offer["price"]}
+        return quotes
+
+    def recycle_weapon(self, vendor: str, item: str, quantity: int, *, resident: str = "") -> None:
+        from .decisions import name_of
+
+        actor = self.data["actors"][resident] if resident else self.actor
+        quote = self.buyback_quotes(vendor, actor).get(item)
+        need(quantity == 1 and quote and quote["available"], "先卸下武器，并确认工坊有收购预算。")
+        supplies = self.cfg["supplies"]
+        material = quote["salvage"]
+        shop = self.data["shops"][vendor]
+        take(actor, {item: 1})
+        pay(shop, actor, quote["price"])
+        give(shop, {material: 1}, supplies, self.data["turn"])
+        actor.get("conditions", {}).pop(item, None)
+        seller = name_of(self, resident) if resident else "你"
+        self.emit("weapon_buyback", f'工坊回收{self.data["gear"][item]["name"]}，{seller}实收 {quote["price"]} 金。',
+                  actor=resident or self.player, role="agent_decision" if resident else "",
+                  vendor=vendor, item=item, amount=quote["price"], goods={material: 1})
+
     def player_trade(self, action: str, target: str, quantity: int) -> None:
         self.town_only()
         p, d, c = self.actor, self.data, self.cfg
         vendor, _, item = target.partition("/")
         shop = d["shops"].get(vendor)
         need(shop and shop["town"] == p["town"] and (item in c["supplies"] or item in d["gear"]), "此地没有这笔买卖。")
+        if action == "sell" and item in d["gear"]:
+            self.recycle_weapon(vendor, item, quantity)
+            return
         if action == "sell":
             need(item in c["supplies"], "当前商户只收材料与货品。")
             price, units = freight.shelf_quote(self, vendor, item)

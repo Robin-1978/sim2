@@ -51,6 +51,36 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
         errors.append("frontier roles must reference configured residents")
     if any(not isinstance(spec, dict) for group in maps if group != "roles" for spec in raw[group].values()):
         return errors + ["frontier object definitions must be mappings"]
+    buyback = raw.get("gear_buyback")
+    if buyback is not None and (not isinstance(buyback, dict)
+            or not isinstance(buyback.get("merchant"), str) or buyback["merchant"] not in raw["market"]
+            or not isinstance(buyback.get("starter_material"), str) or buyback["starter_material"] not in supplies
+            or ("npc_upgrade_xp" in buyback and not positive(buyback["npc_upgrade_xp"]))):
+        errors.append("frontier gear buyback needs a configured market and a starter salvage material")
+    recycling = raw.get("recycling")
+    if recycling is not None and (not isinstance(recycling, dict)
+            or not all(positive(recycling.get(field)) for field in ("buyback_percent", "market_every", "lot"))
+            or recycling["buyback_percent"] >= 100
+            or not isinstance(recycling.get("starter_material"), str)
+            or recycling["starter_material"] not in supplies
+            or raw["supplies"][recycling["starter_material"]].get("spoil")):
+        errors.append("frontier recycling needs a discounted buyback rate, durable salvage material and market cadence")
+    if isinstance(recycling, dict) and (workshops := recycling.get("workshops")) is not None:
+        if (not isinstance(workshops, dict) or not all(positive(workshops.get(field))
+                for field in ("every", "cash_floor", "resale_percent", "salvage_after")) or workshops["resale_percent"] >= 100
+                or not isinstance(workshops.get("accessories"), list)
+                or any(not isinstance(item, str) or item not in supplies or item not in raw["recipes"]
+                       or raw["supplies"][item].get("spoil") for item in workshops["accessories"])):
+            errors.append("frontier recycling workshops need a review interval, cash threshold, resale discount and durable equipment")
+    if isinstance(recycling, dict) and (staples := recycling.get("staples")) is not None:
+        if (not isinstance(staples, dict) or not all(positive(staples.get(field))
+                for field in ("from_turn", "cash_floor", "shelf_limit")) or not count_map(staples.get("reserves"), supplies)
+                or not isinstance(staples.get("household_food"), list)
+                or any(not isinstance(item, str) or item not in supplies for item in staples["household_food"])):
+            errors.append("frontier recycling staples need a cash threshold, stock limits and known household food")
+    for key, row in raw["supplies"].items():
+        if "camp_recovery" in row and (not positive(row["camp_recovery"]) or row["camp_recovery"] > 6 or row.get("spoil")):
+            errors.append(f"frontier supply {key} must be durable and recover 1 to 6 health when camping")
     for key, row in raw["towns"].items():
         if not isinstance(row.get("leader"), str) or row["leader"] not in agents:
             errors.append(f"frontier town {key} must have a resident leader")
@@ -58,6 +88,16 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
         if row.get("town") not in towns or not positive(row.get("cash")) or not (
                 count_map(row.get("stock"), gear | supplies) and count_map(row.get("demand"), supplies)):
             errors.append(f"frontier shop {key} has invalid town, cash, stock or demand")
+    basic = raw.get("basic_stock")
+    if basic is not None:
+        if (not isinstance(basic, dict) or not all(positive(basic.get(field)) for field in
+                ("from_turn", "retail_reserve", "source_every", "source_batch"))
+                or basic["source_every"] % 2 or "grain" not in supplies
+                or not count_map(basic.get("warehouse_reserve"), supplies)
+                or any(not isinstance(basic.get(field), dict) or any(
+                    vendor not in raw["market"] or not count_map(items, allowed) for vendor, items in basic[field].items())
+                    for field, allowed in (("workshops", supplies & set(raw["recipes"])), ("sources", supplies)))):
+            errors.append("frontier basic_stock needs known markets, supply recipes, reserves and even harvesting turns")
     for key, row in raw["gear"].items():
         if (not all(positive(row.get(field)) for field in ("durability", "damage"))
                 or row.get("echo_cost", 2) not in (1, 2, 3)
@@ -68,6 +108,8 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
                 positive(row.get("yield")) and positive(row.get("wage")) and count_map(row.get("inputs"), supplies)):
             errors.append(f"frontier recipe {key} has invalid output, maker, wage or inputs")
     for key, row in raw["biomes"].items():
+        if not count_map(row.get("harvest", {}), supplies) or any(turns > 6 for turns in row.get("harvest", {}).values()):
+            errors.append(f"frontier biome {key} needs known harvest items and renewal times of 1 to 6 turns")
         if not positive(row.get("level", 1)) or not valid_loot(row.get("bonus_loot", [])):
             errors.append(f"frontier biome {key} has invalid level or bonus_loot")
         pattern = row.get("pattern")
@@ -97,7 +139,8 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
     commerce = raw.get("commerce")
     if commerce is not None and (not freight or not isinstance(commerce, dict)
             or not all(positive(commerce.get(field)) for field in ("from_turn", "sample_capacity"))
-            or any(not positive(commerce[field]) for field in ("market_reserve", "treasury_min") if field in commerce)
+            or any(not positive(commerce[field]) for field in ("market_reserve", "treasury_min", "granary_reserve_per_household")
+                   if field in commerce)
             or not isinstance(commerce.get("hunt_buyers"), list)
             or any(not isinstance(shop, str) or shop not in raw["market"] for shop in commerce["hunt_buyers"])):
         errors.append("frontier commerce requires freight, known hunt_buyers and positive from_turn and sample_capacity")

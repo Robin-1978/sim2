@@ -14,6 +14,8 @@ def provisions(turns: int) -> int:
 def configure_region(cfg: dict, row: dict, depth: int) -> None:
     biome = cfg["biomes"][row["biome"]]
     row["level"] = biome.get("level", 1) + max(0, depth - 1)
+    if harvest := biome.get("harvest"):
+        row["harvest"] = {**row.get("harvest", {}), **harvest}
     configured = biome.get("bonus_loot", [biome["rare"]] if "rare" in biome else ())
     bonuses = {spec["item"]: dict(spec) for spec in configured}
     for spec in cfg.get("advanced_loot", ()):

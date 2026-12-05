@@ -23,6 +23,19 @@ frontier:
   opening_cash: 8
   packing: {base: 24, bag_bonus: 6, perk_bonus: 4}
   opening_gear: staff
+  gear_buyback: {merchant: smith, starter_material: log, npc_upgrade_xp: 32}
+  recycling:
+    buyback_percent: 40
+    starter_material: log
+    market_every: 3
+    lot: 3
+    workshops: {every: 6, cash_floor: 8, resale_percent: 70, salvage_after: 18, accessories: [bag, tent]}
+    staples:
+      from_turn: 42
+      cash_floor: 8
+      shelf_limit: 9
+      reserves: {ration: 3, jerky: 2, soup: 1, grain: 8, salt: 3, log: 4, stone: 4, plank: 3}
+      household_food: [ration, jerky]
   art_families:
     reed: {terrain: wetland, creature: boar}
     mist: {terrain: ravine, creature: moth}
@@ -35,6 +48,19 @@ frontier:
       - {label: 芦荡小径, kind: region, target: reed, point: [0.86, 0.55]}
   freight: {capacity: 6, fee: 1, turns: 3, premium: 2}
   construction: {from_turn: 36, work_every: 3, reserve: 3}
+  basic_stock:
+    from_turn: 42
+    retail_reserve: 2
+    source_every: 6
+    source_batch: 3
+    warehouse_reserve: {log: 2}
+    workshops:
+      cook: {ration: 6}
+      smith: {plank: 4}
+      hearth: {ration: 8}
+    sources:
+      hearth: {salt: 3}
+      ridge: {stone: 6, log: 6}
   commerce:
     from_turn: 42
     hunt_buyers: [hearth, ridge]
@@ -43,6 +69,7 @@ frontier:
     treasury_min: 8
     harvest_per_household: {ridge: 3}
     granaries: [hearth, ridge]
+    granary_reserve_per_household: 4
     extraction:
       ridge: {stone: 3}
       hearth: {log: 3}
@@ -120,7 +147,7 @@ frontier:
     salt: {name: 盐, price: 2}
     jerky: {name: 肉干, price: 3, heal: 1}
     bag: {name: 皮行囊, price: 14}
-    tent: {name: 防潮营帐, price: 17}
+    tent: {name: 防潮营帐, price: 17, camp_recovery: 2}
   towns:
     riverbank: {name: 河湾, leader: steward, point: [0.18, 0.52], treasury: 38, households: 12, homes: 12, grain: 36, build: {log: 8, plank: 6, stone: 4}}
     hearth: {name: 禾浦, leader: hearth_leader, point: [0.20, 0.81], treasury: 34, households: 10, homes: 11, grain: 45, build: {log: 3, plank: 3, stone: 2}}
@@ -173,6 +200,7 @@ frontier:
       drops: {meat: 2, hide: 1}
       bonus_loot: [{item: dye, percent: 20}]
       forage: log
+      harvest: {grain: 2}
       trails:
         heavy:
           trail_name: 倒伏芦苇
@@ -193,6 +221,7 @@ frontier:
       xp: 14
       capacity: 4
       drops: {powder: 2, film: 1}
+      harvest: {salt: 3}
       bonus_loot: [{item: pearl, percent: 30}, {item: mirror, percent: 15}]
     salt:
       name: 旧盐径

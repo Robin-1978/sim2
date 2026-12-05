@@ -3,6 +3,7 @@ import { $, el, state } from "./core.js";
 import { createFrontierScene } from "./frontier_scene.js";
 
 let session;
+const recyclingCounter = Symbol("recyclingCounter");
 const labels = { map: "探索", board: "市集委托", shop: "商铺", gear: "装备与行囊", town: "营地与城镇", journal: "世界动向" };
 const lanes = {exploration:"勘察与猎场", craft:"工坊委托", food:"食铺委托", trade:"跨城商运", civic:"城镇建设", defense:"道路守备"};
 const briefActions = {survey:"前往目标地勘察", hunt:"在指定猎场狩猎", craft:"制作并交付", freight:"按指定路线送达", build:"备齐工料后回镇施工"};
@@ -108,6 +109,37 @@ function command(parent, label, action, target = "", primary = false) {
 function title(item) {
   const view = session.view;
   return view.supplies[item]?.name || view.gear[item]?.name || item;
+}
+
+function supplyDetails(parent, view, item) {
+  const spec = view.supplies[item];
+  if (!spec) return;
+  const uses = [];
+  if (item === "ration" || item === "jerky") uses.push("可抵一份远行口粮");
+  if (spec.heal) uses.push(`食用回复 ${spec.heal} 点生命`);
+  if (spec.camp_recovery) uses.push(`野外脱战后可扎营，花 1 班回复 ${spec.camp_recovery} 点生命，装备可重复使用`);
+  if (item === "bag") uses.push(`穿戴后行囊上限增加 ${view.packing.bag_bonus || 2} 格`);
+  if (spec.description) uses.push(spec.description);
+  if (spec.spoil) uses.push(`${spec.spoil} 班后腐坏`);
+  const recipes = Object.entries(view.recipes).filter(([, recipe]) => recipe.inputs[item]);
+  if (recipes.length) {
+    const products = recipes.slice(0, 3).map(([key]) => title(key)).join("、");
+    uses.push(`可制${products}${recipes.length > 3 ? `等 ${recipes.length} 种物品` : ""}`);
+  }
+  const projects = Object.values(view.projects).filter(project => project.inputs[item]).map(project => project.name);
+  if (projects.length) uses.push(`可用于${projects.join("、")}`);
+  if (!recipes.length && !projects.length && !spec.heal && !spec.camp_recovery && item !== "bag") {
+    const buyers = Object.values(view.shops).filter(shop => item in shop.quotes).map(shop => shop.name);
+    if (buyers.length) uses.push(`${buyers.join("、")}按库存与预算收购`);
+  }
+  add(parent, "small", uses.join(" · ") || "暂无已登记的配方或常设收购。", "frontier-item-use");
+}
+
+function campButton(parent, view, item) {
+  const restore = view.supplies[item]?.camp_recovery;
+  const missing = 6 - view.actor.health;
+  if (!view.actor.region || !restore || missing <= 0) return;
+  command(parent, `扎营休整 · 回 ${Math.min(restore, missing)} 生命`, "camp_rest", item, true);
 }
 
 function goods(row) {
@@ -572,8 +604,17 @@ function renderExplore(panel, view) {
     if (region.charted) add(panel, "p", "已登记近路，当前行程已计入节省的时间。", "frontier-chart-trace");
     renderExpedition(panel, view, key);
     add(panel, "p", `必得 ${goods(region.drops)}`);
+    const fieldGoods = [region.forage, ...Object.keys(region.harvest || {}), region.aroma].filter(Boolean);
+    if (fieldGoods.length) add(panel, "p", `可采集 ${fieldGoods.map(title).join("、")}`);
     for (const {item, percent} of region.bonus_loot) {
       add(panel, "p", `${view.supplies[item].rarity || "额外"} · ${title(item)} · ${percent}%`);
+    }
+    const uses = add(panel, "details", "", "frontier-loot-uses");
+    add(uses, "summary", "查看猎获用途");
+    for (const item of new Set([...Object.keys(region.drops), ...region.bonus_loot.map(drop => drop.item)])) {
+      const line = add(uses, "p");
+      add(line, "strong", title(item));
+      supplyDetails(line, view, item);
     }
     const needed = Object.values(region.drops).reduce((total, count) => total + count, 0);
     if (p.town === region.town) {
@@ -592,13 +633,22 @@ function renderExplore(panel, view) {
           brief.status === "accepted" && brief.assignee === state.playerId && !brief.progress)) {
         command(row, "勘察并记下脚印", "field_survey", "", true);
       }
-      if (region.aroma && (p.aroma_harvests?.[region.aroma] ?? -4) + 3 <= view.turn) {
-        command(row, `采集${title(region.aroma)}`, "gather_aroma");
-      }
-      if (region.forage && p.last_forage !== view.turn) command(row, `采集${title(region.forage)}`, "forage");
       if (view.ground?.region === key) command(row, `取回 ${goods(view.ground.items)}`, "recover");
       command(row, "返回镇上", "return");
       command(row, "等一班", "wait");
+      for (const [action, {item, wait}] of Object.entries(view.gathering || {})) {
+        const card = add(panel, "section", "", "frontier-card");
+        add(card, "h3", title(item));
+        add(card, "p", `行囊现有 ${p.stock[item] || 0} 件`);
+        supplyDetails(card, view, item);
+        const label = wait ? `等 ${wait} 班再采${title(item)}` : `采集${title(item)}`;
+        const full = occupied(p) >= p.capacity;
+        const [verb, source] = action.split("/");
+        const target = [source, wait ? "wait" : ""].filter(Boolean).join("/");
+        const gather = command(card, label, verb, target);
+        gather.disabled ||= full;
+        if (full) add(card, "small", "行囊已满，腾出一格再采。");
+      }
     } else if (p.town !== region.town && !p.region) {
       command(panel, `前往${view.towns[region.town].name} · 1 班`, "town", region.town, true);
     } else if (!p.region || view.regions[p.region].camp) {
@@ -790,11 +840,108 @@ function renderFreightOffer(card, view, route) {
   }
 }
 
+function renderBasicStock(panel, view) {
+  const markets = Object.entries(view.shops);
+  const missing = new Set();
+  for (const [vendor, shop] of markets) {
+    if (shop.town !== view.actor.town) continue;
+    const local = {...view.basic_stock?.workshops[vendor], ...view.basic_stock?.sources[vendor]};
+    for (const item of Object.keys(local)) {
+      if (!markets.some(([, seller]) => seller.town === shop.town && seller.offers[item]?.[0])) missing.add(item);
+    }
+  }
+  if (!missing.size) return;
+  const card = add(panel, "section", "", "frontier-card");
+  add(card, "h3", "本镇暂缺的补给");
+  for (const item of missing) {
+    const row = add(card, "div", "", "frontier-row");
+    add(row, "strong", title(item));
+    const recipe = view.recipes[item];
+    if (recipe && view.shops[recipe.maker]?.town === view.actor.town) {
+      button(row, "查看制作", () => openRecipe(item));
+      const inputs = Object.keys(recipe.inputs);
+      for (const [key, region] of Object.entries(view.regions).filter(([, site]) => site.town === view.actor.town &&
+        inputs.some(input => site.forage === input || site.harvest?.[input])).slice(0, 1)) {
+        button(row, `去${region.name}采原料`, () => selectMap(key));
+      }
+    }
+    for (const [, seller] of markets.filter(([, seller]) => seller.offers[item]?.[0]).slice(0, 2)) {
+      button(row, `${view.towns[seller.town].name}有 ${seller.offers[item][0]} 件`, () => selectMap(seller.town));
+    }
+  }
+}
+
+function renderRecycling(panel, view) {
+  const station = view.recycling;
+  add(panel, "h2", station.name);
+  button(panel, "看本镇全部商铺", () => openPanel("shop"));
+  const clearance = Object.entries(station.clearance || {});
+  if (clearance.length) {
+    const shelf = add(panel, "section", "", "frontier-card");
+    add(shelf, "h3", "工坊折价装备");
+    for (const [item, offer] of clearance) {
+      const row = add(shelf, "div", "", "frontier-row");
+      const details = add(row, "div");
+      if (view.gear[item]) gearCard(details, view.gear[item], view.gear[view.actor.gear]);
+      else {
+        add(details, "strong", title(item));
+        supplyDetails(details, view, item);
+      }
+      const available = view.actor.cash >= offer.price && view.actor.capacity > occupied(view.actor);
+      const purchase = command(row, `买入${title(item)} · ${offer.price} 金`, "buy_clearance", item);
+      purchase.disabled ||= !available;
+    }
+  }
+  const intake = add(panel, "section", "", "frontier-card");
+  add(intake, "h3", "常年现金回收");
+  add(intake, "p", "按底价当场结算。旧武器拆出的材料可以重新买入。");
+  const quotes = Object.entries(station.quotes);
+  if (!quotes.length) add(intake, "p", "行囊里没有可回收的物品。");
+  for (const [item, offer] of quotes) {
+    const row = add(intake, "div", "", "frontier-row");
+    const details = add(row, "div");
+    add(details, "strong", `${title(item)} · ${offer.price} 金/件`);
+    if (offer.salvage) {
+      add(details, "small", `拆出 ${title(offer.salvage)}`, "frontier-item-use");
+      command(row, `回收${title(item)} · 收 ${offer.price} 金`, "recycle", item);
+    } else {
+      const units = Math.min(99, offer.units);
+      quantity(row, "回收", units, "recycle", item);
+      if (units > 1) worldButton(row, `回收 ${units} 件 · 收 ${offer.price * units} 金`, () => issue("recycle", item, units));
+    }
+  }
+  const offers = Object.entries(station.offers);
+  if (offers.length) {
+    const shelf = add(panel, "section", "", "frontier-card");
+    add(shelf, "h3", "回收站现货");
+    for (const [item, offer] of offers) {
+      const row = add(shelf, "div", "", "frontier-row");
+      add(row, "span", `${title(item)} × ${offer.units} · ${offer.price} 金/件`);
+      const available = Math.min(99, offer.units, view.actor.capacity - occupied(view.actor),
+        Math.floor(view.actor.cash / offer.price));
+      quantity(row, "购买", available, "buy_reclaimed", item);
+    }
+  }
+  const records = view.history.filter(row => row.town === view.actor.town &&
+    ["workshop_clearance", "merchant_surplus", "recycling_household_food", "clearance_salvage"].includes(row.kind));
+  if (records.length) {
+    const receipts = add(panel, "section", "", "frontier-card");
+    add(receipts, "h3", "本镇回收记录");
+    for (const row of records.slice(-3).reverse()) add(receipts, "p", `第 ${row.turn} 班 · ${row.text}`);
+  }
+}
+
 function renderShops(panel, view) {
   const p = view.actor;
+  if (session.shop === recyclingCounter && view.recycling && !p.region) {
+    renderRecycling(panel, view);
+    return;
+  }
   const selectedShop = view.shops[session.shop];
   add(panel, "h2", selectedShop?.town === p.town ? selectedShop.name + "的柜台" : "商铺");
   if (p.region) { add(panel, "p", "先带货回镇。"); command(panel, "返回镇上", "return"); return; }
+  if (view.recycling) button(panel, "去本镇回收站", () => openPanel("shop", recyclingCounter));
+  renderBasicStock(panel, view);
   if (!selectedShop || selectedShop.town !== p.town || Object.values(view.recipes).some(recipe => recipe.maker === session.shop)) {
     craftIndex(panel, view);
   }
@@ -821,25 +968,42 @@ function renderShops(panel, view) {
     if (shop.town !== p.town || (selectedShop?.town === p.town && session.shop !== key)) continue;
     const card = add(panel, "section", "", "frontier-card");
     add(card, "h3", shop.name);
+    const buyback = Object.entries(shop.buyback || {});
+    if (buyback.length) {
+      add(card, "h3", "旧武器回收");
+      for (const [item, offer] of buyback) {
+        const row = add(card, "div", "", "frontier-row");
+        add(row, "span", `${title(item)} · 回收价 ${offer.price} 金`);
+        if (offer.available) command(row, `回收${title(item)} · 收 ${offer.price} 金`, "sell", `${key}/${item}`);
+        else add(row, "small", "工坊采购金不足");
+      }
+    }
     for (const [item, [price, max]] of Object.entries(shop.quotes)) {
       const row = add(card, "div", "", "frontier-row");
-      add(row, "span", `收 ${title(item)} · ${price} 金/件 · 余量 ${max}`);
+      const details = add(row, "div");
+      add(details, "span", `收 ${title(item)} · ${price} 金/件 · 余量 ${max}`);
       const count = Math.min(max, p.stock[item] || 0);
       quantity(row, "出售", count, "sell", `${key}/${item}`);
       if (count > 1) worldButton(row, `卖 ${count} 件 · 收 ${price * count} 金`, () => issue("sell", `${key}/${item}`, count));
+      if (p.stock[item] && !shop.offers[item]) supplyDetails(details, view, item);
+      else {
+        const use = add(details, "details");
+        add(use, "summary", "用途").setAttribute("aria-label", `查看${title(item)}用途`);
+        supplyDetails(use, view, item);
+      }
     }
     for (const [item, [max, price]] of Object.entries(shop.offers)) {
       const row = add(card, "div", "", "frontier-row");
-      add(row, "span", `售 ${title(item)} · ${price} 金/件 · ${max} 件`);
+      const details = add(row, "div");
+      add(details, "span", `售 ${title(item)} · ${price} 金/件 · ${max} 件`);
       const count = Math.min(max, Math.floor(p.cash / price), p.capacity - occupied(p));
       quantity(row, "购买", count, "buy", `${key}/${item}`);
       if (item === "ration") {
         const units = Math.min(count, 3 - (p.stock.ration || 0) - (p.stock.jerky || 0));
         if (units > 1) worldButton(row, `买 ${units} 份${title(item)} · ${units * price} 金`, () => issue("buy", `${key}/${item}`, units));
       }
-      const spec = view.gear[item] || view.supplies[item];
-      if (view.gear[item]) gearCard(card, spec, view.gear[p.gear]);
-      else if (spec.description) add(card, "p", spec.description);
+      if (view.gear[item]) gearCard(card, view.gear[item], view.gear[p.gear]);
+      else supplyDetails(details, view, item);
     }
   }
   renderFreight(panel, view);
@@ -884,17 +1048,24 @@ function renderGear(panel, view) {
   meter(panel, "当前耐久", p.durability, gear.durability, "focus");
   if (p.meal) add(panel, "p", `下场遭遇 · ${mealEffects(p.meal)}`);
   if (!p.region && p.durability < gear.durability) command(panel, "修理两点 · 1 金", "repair");
+  if (!p.region && view.recycling && Object.keys(view.recycling.quotes).length) {
+    button(panel, "去回收站", () => openPanel("shop", recyclingCounter));
+  }
   add(panel, "h3", `随身物品 · 还可装 ${p.capacity - occupied(p)} 格`);
   for (const [item, units] of Object.entries(p.stock).filter(([, n]) => n)) {
     const row = add(panel, "div", "", "frontier-row");
-    add(row, "span", `${title(item)} × ${units}`);
+    const details = add(row, "div");
+    add(details, "span", `${title(item)} × ${units}`);
     if (view.gear[item]) {
       command(row, "穿戴", "equip", item);
+      const vendor = Object.entries(view.shops).find(([, shop]) => !p.region && shop.town === p.town && shop.buyback?.[item]);
+      if (vendor) button(row, "看回收价", () => openPanel("shop", vendor[0]));
       gearCard(panel, view.gear[item], gear);
     }
     if (item === "bag" && !p.bag) command(row, `穿戴 · +${view.packing.bag_bonus || 2} 格`, "equip", item);
     if (view.supplies[item]?.heal) command(row, "食用", "eat", item);
-    if (view.supplies[item]?.description) add(panel, "p", view.supplies[item].description);
+    supplyDetails(details, view, item);
+    campButton(row, view, item);
     if (p.wagon && !p.region && view.supplies[item]) command(row, "装车 1 件", "load", item);
     command(row, "放下一个", "drop", item);
   }
@@ -902,7 +1073,9 @@ function renderGear(panel, view) {
     add(panel, "h3", "货车");
     for (const [item, units] of Object.entries(p.wagon.stock).filter(([, count]) => count)) {
       const line = add(panel, "div", "", "frontier-row");
-      add(line, "span", `${title(item)} × ${units}`);
+      const details = add(line, "div");
+      add(details, "span", `${title(item)} × ${units}`);
+      supplyDetails(details, view, item);
       if (!p.region) command(line, "卸下 1 件", "unload", item);
     }
   } else if (!p.region && p.town === view.home) command(panel, "买六格货车 · 12 金", "wagon");
@@ -1180,7 +1353,7 @@ function renderTown(panel, view) {
     const credit = Math.min(recipe.wage, p.workshop_credit?.[item] || 0);
     const wage = recipe.wage - credit;
     add(card, "p", `${title(item)} × ${recipe.yield} · ${goods(recipe.inputs)} · 工钱 ${wage} 金${credit ? `（样本减免 ${credit} 金）` : ""}`);
-    if (!view.gear[item] && spec.description) add(card, "p", spec.description);
+    supplyDetails(card, view, item);
     const missing = Object.entries(recipe.inputs).filter(([key, count]) => (p.stock[key] || 0) < count);
     if (missing.length) {
       add(card, "p", `还缺 ${missing.map(([key, count]) => `${title(key)} × ${count - (p.stock[key] || 0)}`).join(" · ")}`);
@@ -1581,7 +1754,12 @@ function render() {
     add(current.hud, "span", `生命 ${p.health}/6`);
     const recovery = 6 - p.health;
     if (recovery > 0) {
-      if (p.region) command(current.hud, "回镇休整", "return", "", true);
+      if (p.region) {
+        const shelter = Object.keys(p.stock).filter(item => p.stock[item] > 0 && view.supplies[item]?.camp_recovery)
+          .sort((a, b) => view.supplies[b].camp_recovery - view.supplies[a].camp_recovery)[0];
+        if (shelter) campButton(current.hud, view, shelter);
+        command(current.hud, "回镇休整", "return", "", !shelter);
+      }
       else worldButton(current.hud, `休整回血 · ${recovery} 班回满`, () => issue("watch", "", recovery), true);
     }
   }
