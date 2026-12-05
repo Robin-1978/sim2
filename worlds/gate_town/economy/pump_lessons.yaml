@@ -38,9 +38,9 @@ pump_lessons:
           entry_conditions: [actor.role == 'player', world.pump_lesson_stage == 1, world.pump_endorser == '', world.thermal_cart_escrow == 0,
             world.pump_deferred_at == 0, world.thermal_bench == 1, context.world_minute < world.pump_booked_at + 120]
           cooldown_minutes: 0
-          summary: 唐真把下一段空工位留给已托学费的苏陶
+          summary: 将已经托过学费的苏陶排在尚未托款的修车单前
           purpose: 白砾尚未托款时让苏陶优先练习
-          success_results: [记录出面的人和唐真承接的次序]
+          success_results: [记录谁开口，以及课程的优先顺序]
           failure_results: [修车已托款、唐真不在场或工位被占]
         terms:
           description: 请唐真留工台给已托款的苏陶，学费仍由苏陶承担
@@ -56,7 +56,7 @@ pump_lessons:
           - {type: world_property_set, property: pump_endorser, value: actor.id}
           - type: public_event
             event: town.pump_lesson_endorsed
-            summary: 有人代苏陶开口，唐真答应先把空工台留给这堂课。
+            summary: 有人代苏陶开口，旧站把这堂课排在尚未托款的车轴前。
             data: {location_id: old_workshop, target_id: workshop_master, student_id: pump_sutao}
       defer_pump_for_cart:
         label: 唐真把苏陶的课改到车轴交工后

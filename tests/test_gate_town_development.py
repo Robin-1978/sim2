@@ -5,7 +5,7 @@ import pytest
 from sim2.agent_view.compiler import AgentViewCompiler
 from sim2.intents.models import BehaviorIntent
 from sim2.prompting.renderer import render_context
-from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town
+from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town, use_legacy_director
 from test_gate_town_market_day import routine
 
 MASTER = "workshop_master"
@@ -124,6 +124,7 @@ def test_two_buyers_use_a_real_urn_after_independent_production(town, path):
 
 
 def test_director_observes_adoption_without_commissioning_god(town):
+    use_legacy_director(town)
     repo = time_of_second_dawn(town)
     with town.platform.store.transaction():
         source_id = repo.events.append_event("town.thermal_knowledge", MASTER, 1350, {"location_id": "old_workshop"})
@@ -200,6 +201,7 @@ def test_world_prompts_keep_the_distinct_roles_and_tool_authority(town):
 
 
 def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
+    use_legacy_director(town)
     from sim2.platform.runtime import Platform
 
     p = town.platform
@@ -236,6 +238,7 @@ def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
 
 
 def test_interleaved_commissions_require_the_selected_order_receipt(town):
+    use_legacy_director(town)
     p = town.platform
     repo = p.store.repositories
     with p.store.transaction():
@@ -370,6 +373,7 @@ def test_resident_attributes_match_material_state_and_directed_relationships(tow
 
 
 def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town):
+    use_legacy_director(town)
     from test_agent_runtime_boundaries import Provider
 
     p = town.platform

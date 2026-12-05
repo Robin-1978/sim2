@@ -31,6 +31,8 @@ export function trackedPlace(view) {
 export function placeNews(view, locationId) {
   if (!locationId) return [];
   const watch = view?.city_watch || {};
+  const encounters = (view?.encounters || []).filter(item => item.place_id === locationId)
+    .map(item => ({title: item.headline, summary: item.text, role: "signal"}));
   const receipts = [...(watch.milestones || []), ...(watch.role_receipts || [])]
     .filter(row => row.place_id === locationId && row.title && view.server_minute - row.minute <= 1440)
     .sort((a, b) => b.id - a.id);
@@ -48,7 +50,7 @@ export function placeNews(view, locationId) {
       && !["expired", "closed", "merged", "archive_unverified"].includes(row.status))
     .map(row => ({ title: row.objective, summary: row.stage, minute: row.updated_minute,
       role: "director", agenda_id: row.id }));
-  return [...offers, ...signals, ...latest, ...issues];
+  return [...encounters, ...offers, ...signals, ...latest, ...issues];
 }
 
 export function placeButton(id, label) {

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from test_gate_town import PLAYER, finish, inn_choice, stage_inn_actor, start, town
+from test_gate_town import PLAYER, finish, inn_choice, stage_inn_actor, start, town, use_legacy_director
 from test_gate_town_market_day import clock
 
 
@@ -176,6 +176,7 @@ def test_kitchen_cook_can_run_an_emergency_night_shift(town):
 
 
 def test_director_counts_distinct_people_who_paid_for_a_bed(town):
+    use_legacy_director(town)
     set_properties(town, inn_open=1, first_stay=2, inn_offer=1, inn_guest_water=3)
     clock(town, 700)
     repo = town.platform.store.repositories

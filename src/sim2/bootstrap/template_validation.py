@@ -343,6 +343,8 @@ class _TemplateChecks:
             self.check_pursuits(ui["pursuits"])
         if isinstance(ui, dict):
             self.check_player_scene(ui)
+            if "encounters" in ui:
+                self.check_encounters(ui["encounters"])
         travel = self.rules.get("travel") or {}
         observed_routes = travel.get("observed_routes", []) if isinstance(travel, dict) else []
         if not isinstance(observed_routes, list):
@@ -508,6 +510,58 @@ class _TemplateChecks:
             for visit in visits
         ):
             self.errors.append("world.ui.return_visits needs a source event, player field, known resident and location")
+
+    def check_encounters(self, encounters: Any) -> None:
+        if not isinstance(encounters, dict) or len(encounters) > 4:
+            self.errors.append("world.ui.encounters needs a map of up to four encounters")
+            return
+
+        def known_list(values: Any, known: set[str]) -> bool:
+            return isinstance(values, list) and all(isinstance(value, str) and value in known for value in values)
+
+        def text(value: Any) -> bool:
+            return isinstance(value, str) and bool(value.strip())
+
+        behaviors = {f"behavior:{key}" for key in self.behavior_ids}
+        for key, spec in encounters.items():
+            label = f"world.ui.encounters.{key}"
+            if (not text(key) or not isinstance(spec, dict) or not text(spec.get("title"))
+                    or not known_list(spec.get("notice_at"), self.location_ids)
+                    or not isinstance(spec.get("stages"), list) or not 1 <= len(spec["stages"]) <= 16):
+                self.errors.append(f"{label} needs a title, known notice locations and 1–16 stages")
+                continue
+            for stage in spec["stages"]:
+                if (not isinstance(stage, dict) or not all(text(stage.get(field)) for field in ("title", "text", "location"))
+                        or stage["location"] not in self.location_ids
+                        or not known_list(stage.get("residents", []), self.agent_ids)):
+                    self.errors.append(f"{label} stage needs a title, text, known location and known residents")
+                    continue
+                match = stage.get("match", {})
+                if (not isinstance(match, dict)
+                        or any(not text(field) or type(value) not in (str, int, bool, float) for field, value in match.items())
+                        or ("event" in stage and not text(stage["event"]))
+                        or ("player_field" in stage and not text(stage["player_field"]))
+                        or (not stage.get("event") and (match or stage.get("history_only") or "player_field" in stage))):
+                    self.errors.append(f"{label} stage needs a valid public event selector")
+                if "when" in stage:
+                    if text(stage["when"]):
+                        self.check_expression(stage["when"], label)
+                    else:
+                        self.errors.append(f"{label} stage needs a condition expression")
+                if "deadline" in stage:
+                    deadline = stage["deadline"]
+                    if (not isinstance(deadline, dict) or not text(deadline.get("property"))
+                            or type(self.world_properties.get(deadline["property"])) is not int
+                            or type(deadline.get("minutes")) is not int or deadline["minutes"] <= 0):
+                        self.errors.append(f"{label} deadline needs an integer world property and a positive duration")
+                choices = stage.get("choices", [])
+                if not isinstance(choices, list) or any(
+                    not isinstance(choice, dict)
+                    or not all(text(choice.get(field)) for field in ("ref", "label", "location"))
+                    or choice["ref"] not in behaviors or choice["location"] not in self.location_ids
+                    for choice in choices
+                ):
+                    self.errors.append(f"{label} choices need a known behavior, location and label")
 
     def check_pursuits(self, pursuits: Any) -> None:
         if not isinstance(pursuits, dict):

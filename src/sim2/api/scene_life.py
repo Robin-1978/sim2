@@ -431,6 +431,8 @@ def _public_agenda(repo: Any, locations: dict) -> list[dict]:
                                "merged": "已并入其他议题", "waiting_god": "待核查",
                                "waiting_world": "等待当事人的行动", "archive_unverified": "旧记录待核实"}.get(status, "观察中"),
                      "evidence": issue.get("result", "") if status == "resolved" else "", "evidence_ids": evidence,
+                     "linked_evidence_ids": sorted({event["event_id"] for event in (*opening, *events)
+                                                    if public_evidence(event)}),
                      "expiry_reason": issue.get("expiry_reason"),
                      "progress": list(progress.values()),
                      "pending": [stage["label"] for index, stage in enumerate(issue["observations"])

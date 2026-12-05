@@ -1,8 +1,8 @@
 world_id: gate_town
 name: 门下小镇
 order: 16
-config_version: gate-town-0.19.7
-upgrade_from: [gate-town-0.19.0, gate-town-0.19.1, gate-town-0.19.2, gate-town-0.19.3, gate-town-0.19.4, gate-town-0.19.5, gate-town-0.19.6]
+config_version: gate-town-0.19.8
+upgrade_from: [gate-town-0.19.0, gate-town-0.19.1, gate-town-0.19.2, gate-town-0.19.3, gate-town-0.19.4, gate-town-0.19.5, gate-town-0.19.6, gate-town-0.19.7]
 time_unit: minute
 start_world_minute: 0
 random_seed: 6141

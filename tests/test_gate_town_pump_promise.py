@@ -9,7 +9,7 @@ import pytest
 from sim2.agents.engine import AgentEngine
 from sim2.api.service import ControlService
 from sim2.intents.models import BehaviorIntent
-from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town
+from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town, use_legacy_director
 from test_gate_town_development import MASTER, do
 
 PUMP = "pump_sutao"
@@ -41,7 +41,14 @@ def begin_lesson(town):
 
 @pytest.mark.parametrize("path", ["endorse", "cart", "leave"])
 def test_pump_lesson_branches_and_water_court_reunion(town, path):
+    opening, = town.player_view(PLAYER)["encounters"]
+    assert opening["place_id"] == "old_workshop" and opening["history"] == []
     booked = begin_lesson(town)
+    active, = town.player_view(PLAYER)["encounters"]
+    assert [(row["ref"], row["location"]) for row in active["choices"]] == [
+        ("behavior:ask_pump_lesson_first", "old_workshop"), ("behavior:fund_cart_repair", "north_shed"),
+    ]
+    assert active["deadline"] == booked + 120
     assert town.platform.submit_behavior(BehaviorIntent.from_json(
         {"behavior_ref": "inspect_pump_batch"}, actor_id=PUMP,
     ))["status"] == "rejected"
@@ -52,8 +59,13 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         stage_inn_actor(town, PLAYER, "north_shed")
         assert town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:fund_cart_repair"})["status"] == "rejected"
     elif path == "cart":
+        use_legacy_director(town)
         stage_inn_actor(town, PLAYER, "north_shed")
         do(town, "fund_cart_repair")
+        funded, = town.player_view(PLAYER)["encounters"]
+        assert funded["place_id"] == "north_shed"
+        assert funded["choices"] == []
+        assert sum(item["mine"] for item in funded["history"]) == 1
         stage_inn_actor(town, PLAYER, "old_workshop")
         assert town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:ask_pump_lesson_first"})["status"] == "rejected"
         do(town, "defer_pump_for_cart", MASTER)
@@ -75,6 +87,10 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         assert do(town, "repair_shed_cart", MASTER)["shed_cart_repaired"] == 1
     if path == "leave":
         clock(town, booked + 120)
+        late, = town.player_view(PLAYER)["encounters"]
+        assert late["choices"] == []
+        assert late["deadline"] is None
+        assert not any(item["mine"] for item in late["history"])
     assert do(town, "demonstrate_pump", MASTER)["pump_lesson_stage"] == 2
     start(town, "practice_pump", PUMP)
     town.platform.step()
@@ -107,6 +123,12 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         assert "亲手检完" in reopened.player_dialogue_history(PLAYER, PUMP)["exchanges"][-1]["message"]
         cleared, = events(reopened, "town.pump_batch_cleared")
         assert cleared["actor_id"] == PUMP
+        reunion, = reopened.player_view(PLAYER)["encounters"]
+        assert reunion["finished"] and reunion["place_id"] == "water_court"
+        assert reunion["history"][-1]["id"] == cleared["event_id"]
+        assert any(item["mine"] for item in reunion["history"]) == (path != "leave")
+        if path == "endorse":
+            assert "那天是你替我开的口" in reopened.player_dialogue_history(PLAYER, PUMP)["exchanges"][-1]["message"]
         platform = reopened.platform
         repo = platform.store.repositories
         for resident in (PUMP, MASTER):
@@ -166,11 +188,15 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
 def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):
     booked = begin_lesson(town)
     clock(town, booked + 1440)
+    overdue, = town.player_view(PLAYER)["encounters"]
+    assert overdue["headline"] == "约定的时间过了" and not overdue["finished"]
     assert do(town, "reclaim_pump_fee", PUMP)["pump_lesson_stage"] == 5
     assert town.platform.submit_behavior(BehaviorIntent.from_json(
         {"behavior_ref": "reclaim_pump_fee"}, actor_id=PUMP,
     ))["status"] == "rejected"
     refunded, = events(town, "town.pump_lesson_refunded")
+    closed, = town.player_view(PLAYER)["encounters"]
+    assert closed["finished"] and closed["history"][-1]["id"] == refunded["event_id"]
     assert refunded["refunded"] == 35
     assert cash_total(town) == 20000
     with town.platform.store.transaction():
@@ -181,3 +207,53 @@ def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):
         {"behavior_ref": "book_pump_lesson"}, actor_id=PUMP,
     ))["status"] == "rejected"
     assert len(events(town, "town.pump_lesson_booked")) == 1
+
+
+def test_encounter_connects_only_roles_with_bound_public_evidence(town):
+    from sim2.platform.director_agenda import DirectorAgenda
+    from sim2.simulation.runner import SimulationRunner
+    from test_director_agenda import Director, proposal
+
+    begin_lesson(town)
+    booked, = events(town, "town.pump_lesson_booked")
+    platform = town.platform
+    repo = platform.store.repositories
+    clock(town, 60)
+    with platform.store.transaction():
+        unrelated = repo.events.append_event("town.thermal_knowledge", "workshop_master", 60, {
+            "location_id": "old_workshop", "summary": "新桶的试烧记录",
+        })
+        repo.events.append_event("town.pump_batch_cleared", PUMP, 60, {
+            "target_id": PUMP, "location_id": "water_court", "summary": "内部试读", "audience": [PUMP],
+        })
+    result = platform.plan_structure_with_provider(Director([
+        proposal(booked["event_id"], "苏陶会等到唐真示范吗？", "old_workshop", "town.pump_demonstrated",
+                 obstacle="核查旧站是否缺一块公开的候工地点。"),
+        proposal(unrelated, "试烧会进入下一轮吗？", "old_workshop", "town.thermal_knowledge"),
+    ]), 60)
+    assert result and result["status"] == "response", result
+    issue_id, other_id = result["agenda_opened"]
+    agenda = DirectorAgenda(platform)
+
+    class God:
+        def complete_json(self, *, system, context):
+            return {"tool": "propose_entity", "entity_type": "location", "name": "旧站候工檐",
+                    "description": "供等待工台的人歇脚的小檐。", "state": {"routes": ["old_workshop"], "public": True}}
+
+    report = SimulationRunner(platform, {"god": God()}).run(1, require_running=False)
+    assert report.god_sessions == 1
+    issue = agenda.state()["issues"][issue_id]
+    assert issue.get("god_result", {}).get("event_id")
+    chapter = platform.submit_story_beat("story", {"beat": "旧站仍在等工台", "summary": "苏陶托了学费，等唐真示范。"},
+                                        source_event_ids=[issue["event_id"]])
+    assert chapter["status"] == "accepted", chapter
+
+    encounter, = town.player_view(PLAYER)["encounters"]
+    assert not encounter["finished"]
+    assert [row["id"] for row in encounter["directions"]] == [issue_id]
+    assert other_id not in {row.get("agenda_id") for row in encounter["changes"]}
+    changes = {row["role"]: row for row in encounter["changes"]}
+    assert changes["god"]["id"] == issue["god_result"]["event_id"]
+    assert changes["god"]["place"] == "旧站候工檐"
+    assert changes["story"]["id"] == chapter["event_id"]
+    assert [row["id"] for row in encounter["history"]] == [booked["event_id"]]

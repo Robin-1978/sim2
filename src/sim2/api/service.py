@@ -16,6 +16,7 @@ from .action_guide import build_action_guide
 from .authoring import AuthoringService
 from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
+from .encounters import player_encounters
 from .scene_life import WATCH_EVENT_TYPES, city_watch, player_return_visits, player_pursuits, portrait_url, scene_opportunities, scene_people, street_scene
 from .timeline import build_timeline, chronicle_event_types
 
@@ -586,6 +587,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     rules = platform.store.repositories.metadata.get("rules", {}) or {}
     world_properties = platform.store.repositories.metadata.get("world_properties", {}) or {}
     ui_settings = dict(setting.get("ui") or {})
+    encounter_specs = ui_settings.pop("encounters", {})
     pursuits = player_pursuits(platform, ui_settings.pop("pursuits", {}), agent, world_properties)
     return_visit_specs = ui_settings.pop("return_visits", [])
     street_config = ui_settings.pop("street_scene", {})
@@ -747,12 +749,15 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     worksite_refs = {f"behavior:{row['ref']}" for row in (street_view.get("worksite") or {}).get("actions", [])}
     opening_refs = {row["ref"] for row in (ui_settings.get("opening_choices") or {}).get("choices", [])}
     diagnostic_refs = holding_refs | pursuit_refs | fair_refs | repeat_refs | quantity_refs | worksite_refs
-    visible_refs = diagnostic_refs | goal_refs | guide_refs | request_refs | opening_refs
+    encounter_refs = {choice["ref"] for spec in encounter_specs.values() for stage in spec["stages"]
+                      for choice in stage.get("choices", [])}
+    visible_refs = diagnostic_refs | goal_refs | guide_refs | request_refs | opening_refs | encounter_refs
     visible_actions = actions[:64] + [row for row in actions[64:] if row["ref"] in visible_refs]
     visible_unavailable = unavailable_actions[:24] + [
         row for row in unavailable_actions[24:] if row["ref"] in diagnostic_refs
     ]
     reports = holding_reports(platform, holdings, agent, world_properties, decision.get("world_time") or {}, nodes)
+    watch = city_watch(platform, agent, world_properties, ui_settings, nodes, participants)
     return {
         "status": "ok",
         "revision": int(platform.store.repositories.metadata.get("world_revision", 0) or 0),
@@ -791,7 +796,8 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "street_scene": street_view,
         "action_guide": action_guide,
         "holding_reports": reports,
-        "city_watch": city_watch(platform, agent, world_properties, ui_settings, nodes, participants),
+        "city_watch": watch,
+        "encounters": player_encounters(platform, encounter_specs, agent, decision["world_time"], world_properties, nodes, watch),
         "resident_count": resident_count,
         "alert_thresholds": alert_thresholds,
         "routes": routes,

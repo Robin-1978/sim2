@@ -28,6 +28,12 @@ resident_dialogue:
             question: 旧站那根车轴谁出钱？
             lines:
             - when: world.shed_cart_repaired == 1
+              speaker_receipt: {type: town.cart_repair_funded}
+              text: 你垫的那笔，唐真凭验收单结走了。车就在北棚。现在装两份矿，腿脚没那么足也能上车。
+            - when: world.thermal_cart_escrow > 0
+              speaker_receipt: {type: town.cart_repair_funded}
+              text: 我认得你的七十分，还在旧站账上。等唐真的车轴验收才付她。
+            - when: world.shed_cart_repaired == 1
               text: 这回车轴验过，工钱一分没少。下次见唐真，我有这张结清单可拿出来。
             - when: world.thermal_cart_escrow > 0
               text: 七十分已经托管。唐真先修车，梁照的试烧得往后排一班。
@@ -153,6 +159,9 @@ resident_dialogue:
           people:
             question: 你和唐真约了什么？
             lines:
+            - when: world.pump_checked_by == 'pump_sutao'
+              speaker_receipt: {type: town.pump_lesson_endorsed}
+              text: 那天是你替我开的口。今天这二十四份水是我亲手检完放进公仓的。滤台下回再坏，我知道该从哪儿查起了。
             - when: world.pump_checked_by == 'pump_sutao'
               text: 第一批水是我亲手检完放进公仓的，二十四份。以后滤台有问题，我会先顺着那几处自己查。
             - when: world.pump_lesson_stage == 5

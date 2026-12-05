@@ -149,6 +149,8 @@ evolution:
     growth: structural
   director:
     policy: llm
+    autonomous_agenda: true
+    agenda_max_active: 8
     cadence: 8h
     window: 2d
     targets:
@@ -275,6 +277,10 @@ evolution:
       rule: {after: 4h, for: god, task: gate_town_rule_use}
     narrative_direction: true
     replan_on:
+    - town.pump_lesson_booked
+    - town.pump_lesson_deferred
+    - town.pump_batch_cleared
+    - town.cart_repaired
     - town.season_closed
     context_events:
     - town.fair_sale
@@ -297,6 +303,10 @@ evolution:
     - town.thermal_training_funded
     - town.thermal_apprentice_qualified
     - town.cart_repaired
+    - town.cart_repair_funded
+    - town.pump_lesson_booked
+    - town.pump_demonstrated
+    - town.pump_batch_ready
     - town.pump_lesson_deferred
     - town.pump_lesson_qualified
     - town.pump_lesson_refunded

@@ -104,6 +104,103 @@ setting:
       north_shed: assets/north-shed.webp
       south_inn: assets/south-inn.webp
       old_workshop: assets/old-workshop.webp
+    encounters:
+      one_bench:
+        title: 一张工台，两份承诺
+        notice_at: [gate_square, old_workshop, north_shed, water_court]
+        stages:
+        - title: 陆弦听说，旧站今天有两件急事
+          text: 苏陶去年就跟唐真约好了学检泵。北棚的车轴偏在这时候坏了。苏陶得先做完水庭那班活，旧站只有一张工台。
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+        - title: 苏陶到了，工台先给谁？
+          text: 苏陶把 35 分学费托在旧站。替她开口，她就能排在还没托款的车轴前面。若先去北棚垫款，车能先修，她的课得往后排。
+          event: town.pump_lesson_booked
+          match: {student_id: pump_sutao}
+          when: world.pump_lesson_stage == 1 and world.shed_cart_repaired == 0 and world.thermal_cart_escrow == 0 and world.pump_endorser == '' and world.pump_deferred_at == 0 and context.minute < world.pump_booked_at + 120
+          deadline: {property: pump_booked_at, minutes: 120}
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+          choices:
+          - {ref: 'behavior:ask_pump_lesson_first', label: 替苏陶向唐真开口, location: old_workshop}
+          - {ref: 'behavior:fund_cart_repair', label: 先帮白砾修车 · 70 分, location: north_shed}
+        - title: 留给排班的时间到了
+          text: 苏陶的学费还在账上。唐真现在可以开课，苏陶还得在约定期限内亲手完成练习。
+          event: town.pump_lesson_booked
+          match: {student_id: pump_sutao}
+          when: world.pump_lesson_stage == 1 and world.pump_endorser == '' and world.thermal_cart_escrow == 0 and world.pump_deferred_at == 0 and context.minute >= world.pump_booked_at + 120
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+        - title: 苏陶的请求已经记进旧站账
+          text: 课程排在这张车轴单前面。唐真还要腾出工台，苏陶在等她亲自示范。
+          event: town.pump_lesson_endorsed
+          match: {student_id: pump_sutao}
+          player_field: actor_id
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+        - title: 北棚已托款，车轴在等唐真
+          text: 七十分先留在托管账。唐真得换好车轴才能收钱。
+          event: town.cart_repair_funded
+          match: {broker_id: freight_broker}
+          player_field: actor_id
+          location: north_shed
+          residents: [freight_broker]
+        - title: 唐真把苏陶的课往后排了
+          text: 唐真先接了北棚那笔托款。苏陶还想学，三十五分也还留在账上。
+          event: town.pump_lesson_deferred
+          match: {target_id: pump_sutao}
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+        - title: 车轴换好了，可以去北棚看车
+          text: 唐真已经结清工钱。用这辆车装两份矿，车夫能少费些力。苏陶要等唐真重新开课。
+          event: town.cart_repaired
+          match: {broker_id: freight_broker}
+          location: north_shed
+          residents: [freight_broker]
+        - title: 修好的小车已经装过货
+          text: 北棚把两份矿装上了换过车轴的车，石湾锁了货款。
+          event: town.small_freight_dispatched
+          match: {cart_repaired: 1}
+          location: north_shed
+          history_only: true
+        - title: 唐真演过一遍，现在轮到苏陶
+          text: 苏陶要在工台亲手做一遍。验过才结学费。
+          event: town.pump_demonstrated
+          match: {target_id: pump_sutao}
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+        - title: 约定的时间过了
+          text: 若苏陶还没学完，旧站应退三十五分。等她回旧站办完，账上才会有退费凭据。
+          when: (world.pump_lesson_stage == 1 or world.pump_lesson_stage == 2) and context.minute >= world.pump_booked_at + 1440
+          location: old_workshop
+          residents: [pump_sutao]
+        - title: 苏陶学成了，下次去水庭找她
+          text: 旧站收了学费。她还要自己滤出一批水、亲手检过，公仓才会收下。
+          event: town.pump_lesson_qualified
+          match: {student_id: pump_sutao}
+          player_field: endorser_id
+          location: water_court
+          residents: [pump_sutao]
+        - title: 第一批水滤好了，苏陶要自己验
+          text: 待检水还留在滤台。验过后，水庭公仓才会收到这批水。
+          event: town.pump_batch_ready
+          match: {location_id: water_court, actor_id: pump_sutao}
+          location: water_court
+          residents: [pump_sutao]
+        - title: 水庭的第一批水，苏陶亲手放行
+          text: 公仓已经收下她检过的 24 份净水。去水庭见苏陶，可以问她以后遇见坏滤台会从哪儿查起。
+          event: town.pump_batch_cleared
+          match: {target_id: pump_sutao}
+          location: water_court
+          residents: [pump_sutao]
+          finished: true
+        - title: 旧站没赶上这堂课，苏陶取回了学费
+          text: 三十五分回到了苏陶手里。她还没有拿到独立检泵的资格。
+          event: town.pump_lesson_refunded
+          match: {student_id: pump_sutao}
+          location: old_workshop
+          residents: [pump_sutao, workshop_master]
+          finished: true
     opening_choices:
       location: gate_square
       intro: 陆弦把今天的生意便条摊在桌上。
@@ -662,20 +759,8 @@ setting:
           receipts:
           - type: town.pump_lesson_endorsed
             actions: [{action: record_decision, kind: ask_pump_lesson_first}]
-            text: 唐真留了工位。苏陶做完练习后，可以去水庭问她何时检泵。
+            text: 请求已经记入旧站排班。唐真开课以后，再看苏陶能不能亲手做完。
           highlights:
-          - when: world.pump_lesson_stage == 1 and world.pump_deferred_at > 0 and world.shed_cart_repaired == 0
-            label: 苏陶的课排到车轴交工后
-            detail: 学费仍在旧站。去北棚看车轴，或在水庭找苏陶问下一班。
-          - when: world.pump_lesson_stage == 1 and world.thermal_cart_escrow == 0 and world.shed_cart_repaired == 0 and world.pump_endorser == '' and context.minute < world.pump_booked_at + 120
-            label: 苏陶带着学费来赴约
-            detail: 车轴也需要这张工台。你可以帮一边先办，也可以让两人自己安排。
-            choices:
-            - {behavior: ask_pump_lesson_first, label: 替苏陶向唐真开口}
-            - {behavior: fund_cart_repair, label: 去北棚先修车 · 70 分}
-          - when: world.pump_lesson_stage == 2
-            label: 苏陶在等最后的实操
-            detail: 唐真已经示范过，苏陶亲手做完才算学成。
           - when: world.thermal_apprentice != ''
             label: 宋桥会独立做茶桶了
             detail: 听听他实际接了谁的订单，店账记着交割工钱。
@@ -810,13 +895,13 @@ setting:
         - south_inn
       - behavior: ask_pump_lesson_first
         group: business
-        label: 让苏陶先用旧站工台
+        label: 替苏陶争取旧站下一班
         button: 替苏陶向唐真开口
         purpose: 苏陶已托管三十五分。若北棚还未订下工台，唐真可以先兑现旧约。
         places: [old_workshop]
         actions:
         - {action: record_decision, kind: ask_pump_lesson_first}
-        receipt: 唐真留了工位。苏陶同她学完之后，可以去水庭问苏陶接了哪批活。
+        receipt: 请求已经记入旧站排班。唐真开课以后，可以去看看苏陶练得怎样。
       - behavior: filter_water
         group: earn
         label: 替公仓滤水，领工钱

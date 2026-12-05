@@ -1483,13 +1483,55 @@ def test_gate_town_pump_promise_offers_a_choice_at_the_workshop(tmp_path, browse
         try:
             page.goto(url)
             page.get_by_role("button", name="继续 叶枫").first.click()
-            pw.expect(page.get_by_text("苏陶带着学费来赴约", exact=True).first).to_be_visible()
-            pw.expect(page.get_by_role("button", name="去北棚先修车 · 70 分")).to_be_enabled()
-            choice = page.get_by_role("button", name="替苏陶向唐真开口").first
+            encounter = page.locator("#scene-encounters")
+            pw.expect(encounter.get_by_text("苏陶到了，工台先给谁？", exact=True)).to_be_visible()
+            pw.expect(encounter.get_by_role("button", name="先帮白砾修车 · 70 分")).to_be_enabled()
+            choice = encounter.get_by_role("button", name="替苏陶向唐真开口")
             pw.expect(choice).to_be_visible()
             pw.expect(choice).to_be_enabled()
             choice.click()
-            pw.expect(page.get_by_text("唐真留了工位", exact=False).first).to_be_visible(timeout=20000)
+            pw.expect(encounter.get_by_text("苏陶的请求已经记进旧站账", exact=True)).to_be_visible(timeout=20000)
+            encounter.get_by_role("button", name="读手记").click()
+            pw.expect(page.locator("#journal-encounters")).to_contain_text("我参与了")
+        finally:
+            page.close()
+
+
+def test_gate_town_encounter_leads_from_a_fresh_square_to_the_workshop(tmp_path, browser):
+    from sim2.simulation.runner import SimulationRunner
+
+    database = create_instance(WORLDS / "gate_town", "first-workshop-visit", tmp_path)
+    with closing(ControlService(database)) as service:
+        assert service.enter_player("hero", "entrepreneur", "叶枫")["status"] == "accepted"
+        opening, = service.player_view("hero")["encounters"]
+        assert not opening["history"]
+        SimulationRunner(service.platform, {}).run(56, require_running=False)
+        live, = service.player_view("hero")["encounters"]
+        assert live["deadline"] > 56 and live["history"]
+
+    with server_url(tmp_path, database) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        try:
+            page.goto(url)
+            page.get_by_role("button", name="继续 叶枫").first.click()
+            encounter = page.locator("#scene-encounters")
+            pw.expect(encounter).to_contain_text("工台先给谁")
+            assert encounter.bounding_box()["y"] < 900
+            encounter.get_by_role("button", name="去旧站").click()
+            selection = page.locator("#map-selection")
+            pw.expect(selection.get_by_role("heading")).to_have_text("旧站修具台")
+            pw.expect(selection).to_contain_text("工台先给谁")
+            selection.get_by_role("button", name="先去北棚货场").click()
+            pw.expect(page.locator("#scene-title")).to_have_text("北棚货场", timeout=20000)
+            page.locator("#route-progress").get_by_role("button", name="继续").click()
+            pw.expect(page.locator("#scene-title")).to_have_text("旧站修具台", timeout=20000)
+            pw.expect(encounter).to_contain_text("替苏陶向唐真开口")
+            page.get_by_role("button", name="手记", exact=True).click()
+            journal = page.locator("#journal-encounters")
+            pw.expect(journal).to_contain_text("苏陶到了旧站")
+            pw.expect(journal.get_by_text("我参与了")).to_have_count(0)
+            journal.get_by_role("button", name="取消追踪").click()
+            pw.expect(journal).to_be_hidden()
         finally:
             page.close()
 

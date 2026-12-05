@@ -12,6 +12,7 @@ import { openCreatePanel } from "./render_entry.js";
 import { closeCharacter, closePlayerSheet, nearbyParticipants, openPlayerSheet, renderFeed, renderMiniMap, renderNpcIntentions, renderPeople, renderRouteProgress, renderTalkTargets, switchTab, updateCharacterSheet } from "./render_panels.js";
 import { renderCrisisStrip, renderScene } from "./render_scene.js";
 import { renderHoldings } from "./render_holdings.js";
+import { renderEncounters } from "./render_encounters.js";
 import { renderStories } from "./render_stories.js";
 import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals, renderOnboarding, renderRecap, renderWorldProperties } from "./render_world.js";
 
@@ -47,7 +48,7 @@ export function renderViewChanges(previous = null) {
       renderNpcIntentions();
       renderCrisisStrip();
     }
-    if (changed("map", "location", "ui", "city_watch", "actions", "active_task", "scene_opportunities")) renderMiniMap();
+    if (changed("map", "location", "ui", "city_watch", "encounters", "actions", "active_task", "scene_opportunities")) renderMiniMap();
     if (changed("map", "location", "actions", "active_task")) renderRouteProgress();
     if (changed("active_task", "actions")) renderTask();
     if (changed("scene_opportunities", "pursuits", "return_visits", "actions", "unavailable_actions", "action_guide", "guide_complete", "active_task",
@@ -65,6 +66,8 @@ export function renderViewChanges(previous = null) {
     if (changed("world_properties", "world_property_labels", "ui")) renderWorldProperties();
     if (changed("facilities")) renderFacilities();
     if (changed("city_watch")) renderStories();
+    if (changed("encounters", "location", "nearby_participants", "active_task", "actions")
+        || (view.encounters?.some(item => item.deadline != null) && changed("server_minute"))) renderEncounters();
     if (!$("ledger-drawer").classList.contains("hidden") && changed("facilities", "recipes", "goals", "ui")) renderLedger();
     if (changed("chapter", "ui")) renderEnding();
     if (changed("nearby_participants", "nearby_entities")) {

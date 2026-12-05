@@ -2547,3 +2547,50 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
   .owned-shop .scene-world-cover img { object-position: 65% center; }
   .owned-shop .scene-copy { width: 100%; }
 }
+
+.encounter-board { display: grid; gap: 12px; }
+#scene-encounters { grid-column: 1 / -1; grid-row: 3; margin: 10px 12px; }
+.scene-panel:has(> #scene-encounters:not(.hidden)) > .scene-footer { grid-row: 5; }
+@media (max-width: 860px) {
+  #center-stage .scene-panel:has(> #scene-encounters:not(.hidden)) > .opportunity-panel { grid-row: 4; }
+}
+.encounter-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px clamp(14px, 2.6vw, 24px);
+  border: 1px solid var(--line-strong);
+  border-inline-start: 3px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(115deg, var(--amber-soft), transparent 58%), var(--panel-solid);
+  box-shadow: 0 8px 20px #0003;
+}
+.encounter-card h2 {
+  color: var(--text);
+  font: 700 clamp(18px, 2vw, 25px) / 1.3 var(--serif);
+}
+.encounter-copy { display: grid; gap: 5px; }
+.encounter-copy .eyebrow, .encounter-deadline { color: var(--amber); }
+.encounter-card p { max-width: 65ch; }
+.encounter-controls, .encounter-people {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.encounter-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+}
+button.encounter-person { background: var(--panel-soft); box-shadow: 0 0 0 1px var(--line-strong); }
+.encounter-person .entity-avatar { width: 34px; height: 34px; border-radius: 50%; }
+.encounter-history { padding-inline-start: 17px; margin-block: 4px; border-inline-start: 1px solid var(--line-strong); list-style: none; }
+.encounter-history li { margin-block: 0 12px; }
+.encounter-history li:last-child { margin-block-end: 0; }
+.encounter-history small, .encounter-credit small { color: var(--amber); display: block; }
+.encounter-credit { padding-block-start: 9px; border-block-start: 1px solid var(--line); }
+.encounter-journal-card > button { justify-self: start; }

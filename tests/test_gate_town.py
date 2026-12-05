@@ -57,6 +57,14 @@ def cash_total(service: ControlService) -> float:
     return total
 
 
+def use_legacy_director(service: ControlService) -> None:
+    store = service.platform.store
+    with store.transaction():
+        evolution = store.repositories.metadata.get("evolution")
+        evolution.get("evolution", evolution)["director"]["autonomous_agenda"] = False
+        store.repositories.metadata.set("evolution", evolution)
+
+
 def start(service: ControlService, behavior: str, actor: str = PLAYER, *, parameters: dict | None = None) -> dict:
     if actor != PLAYER:
         intent = BehaviorIntent.from_json({"behavior_ref": behavior, "parameters": parameters or {}}, actor_id=actor)
@@ -1823,6 +1831,7 @@ def test_named_store_layout_changes_its_actual_production(town, goods, stage, ma
 
 
 def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_place(town):
+    use_legacy_director(town)
     platform = town.platform
     store = platform.store
     events = store.repositories.events
