@@ -57,6 +57,61 @@ def travel_quote(game, operator: str | None, origin: str, destination: str, road
             "guarded": guarded, "maintained": maintained, **charter}
 
 
+def consignments(game, operator: str, account: str = "actor") -> list[dict]:
+    if not game.cfg.get("commerce"):
+        return []
+    data, cfg = game.data, game.cfg
+    sender = data["actors"][operator] if account == "actor" else data["towns"][operator]
+    origin = sender["town"] if account == "actor" else operator
+    if any(row["status"] == "transit" and row["operator"] == operator and row["account"] == account
+           for row in shipments(game)):
+        return []
+    items = sender["stock"] if account == "actor" else {"grain": max(0, stock(sender, "grain") - sender["households"] * 3)}
+    roads = {frozenset(spec["towns"]): key for key, spec in charters.roads(game).items()}
+    terms = {row["road"]: row for row in charters.terms(game) if row["status"] == "active"}
+    inbound = reserved_stock(game)
+    offers = []
+    for dest_id, buyer in data["shops"].items():
+        destination = buyer["town"]
+        road = roads.get(frozenset((origin, destination)))
+        if not road or data["towns"][destination].get("road_until", 0) > data["turn"]:
+            continue
+        path = travel_quote(game, operator if account == "actor" else None, origin, destination, road, terms.get(road))
+        for item, held in items.items():
+            spec = cfg["supplies"].get(item)
+            if not held or not spec or spec.get("spoil") or item not in buyer["demand"]:
+                continue
+            bid, count = shelf_quote(game, dest_id, item, inbound)
+            units = min(held, count, cfg["freight"]["capacity"])
+            minimum = path["fee"] // bid + 1
+            if units >= minimum:
+                offers.append({"id": f"consign/{dest_id}/{item}", "dest": dest_id,
+                               "item": item, "item_name": spec["name"], "cost": 0, "bid": bid,
+                               "units": units, "min_units": minimum, "consignment": True, **path})
+    if "grain" not in cfg["supplies"]:
+        return offers
+    for destination in cfg["commerce"].get("granaries", ()):
+        road = roads.get(frozenset((origin, destination)))
+        if not road:
+            continue
+        town = data["towns"][destination]
+        if town.get("road_until", 0) > data["turn"]:
+            continue
+        path = travel_quote(game, operator if account == "actor" else None, origin, destination, road, terms.get(road))
+        item = "grain"
+        dest = f"public-food-{destination}"
+        price = cfg["supplies"][item]["price"]
+        capacity = town["households"] * 3
+        usable = stock(town, item) + inbound.get((dest, item), 0)
+        units = min(items.get(item, 0), capacity - usable, town["cash"] // price, cfg["freight"]["capacity"])
+        minimum = path["fee"] // price + 1
+        if units >= minimum:
+            offers.append({"id": f"consign/{dest}/{item}", "dest": dest, "buyer_town": destination,
+                           "item": item, "item_name": cfg["supplies"][item]["name"], "cost": 0, "bid": price,
+                           "units": units, "min_units": minimum, "consignment": True, **path})
+    return sorted(offers, key=lambda row: row["fee"] - row["units"] * row["bid"])
+
+
 def routes(game, operator: str | None = None) -> list[dict]:
     d, cfg = game.data, game.cfg
     rules = cfg.get("freight")
@@ -171,9 +226,10 @@ def market_view(game, quotes: list[dict], inbound: dict) -> dict:
     return result
 
 
-def dispatch(game, operator: str, account: str, route_id: str, quantity: int) -> None:
+def dispatch(game, operator: str, account: str, route_id: str, quantity: int, *, consignment: bool = False) -> None:
     d, cfg = game.data, game.cfg
-    route = next((row for row in routes(game, operator if account == "actor" else None)
+    available = consignments(game, operator, account) if consignment else routes(game, operator if account == "actor" else None)
+    route = next((row for row in available
                   if row["id"] == route_id), None)
     need(route is not None and route.get("min_units", 1) <= quantity <= route["units"], "目的地报价、所需货量或可用货源已变化。")
     sender = d["actors"][operator] if account == "actor" else d["towns"][operator]
@@ -184,16 +240,19 @@ def dispatch(game, operator: str, account: str, route_id: str, quantity: int) ->
     buy_amount = route["bid"] * quantity
     cost_amount = route["cost"] * quantity
     work_order = route.get("work_order")
-    buyer = roadworks.orders(game)[work_order] if work_order else d["shops"][route["dest"]]
-    seller = d["shops"][route["source"]]
-    need(sender["cash"] >= cost_amount + route["fee"], "可用金币不足以支付货款和车费。")
+    buyer = shipment_buyer(game, route)
+    seller = sender if consignment else d["shops"][route["source"]]
+    upfront = 0 if consignment else cost_amount + route["fee"]
+    need(sender["cash"] >= upfront, "可用金币不足以支付货款和车费。")
     escrow = {"cash": 0, "stock": {}}
     guard_escrow = {"cash": 0}
     pay(buyer, escrow, buy_amount)
-    pay(sender, seller, cost_amount)
+    if not consignment:
+        pay(sender, seller, cost_amount)
     guard_fee = route.get("guard_fee", 0)
-    pay(sender, guard_escrow, guard_fee)
-    pay(sender, d["actors"][cfg["roles"]["scout"]], route["fee"] - guard_fee)
+    fee_source = escrow if consignment else sender
+    pay(fee_source, guard_escrow, guard_fee)
+    pay(fee_source, d["actors"][cfg["roles"]["scout"]], route["fee"] - guard_fee)
     move(seller, escrow, route["item"], quantity)
     if work_order:
         buyer["status"] = "transit"
@@ -203,7 +262,7 @@ def dispatch(game, operator: str, account: str, route_id: str, quantity: int) ->
     shipments(game).append(row)
     game.emit("freight_departed", f'货车从{route["origin_name"]}出发，送往{route["destination_name"]}。',
               actor=operator if account == "actor" else sender["leader"], freight=row["id"],
-              paid=cost_amount + route["fee"], reserved=buy_amount,
+              paid=upfront, reserved=buy_amount, deferred_fee=route["fee"] if consignment else 0,
               road=row["road"], charter=row.get("charter"))
 
 
@@ -220,9 +279,9 @@ def advance(game) -> None:
             continue
         seller = d["actors"][row["operator"]] if row["account"] == "actor" else d["towns"][row["operator"]]
         work_order = row.get("work_order")
-        buyer = roadworks.orders(game)[work_order] if work_order else d["shops"][row["dest"]]
+        buyer = shipment_buyer(game, row)
         qty = stock(row, row["item"])
-        pay(row, seller, row["bid"] * qty)
+        pay(row, seller, row["bid"] * qty - (row["fee"] if row.get("consignment") else 0))
         pay(row, buyer, row["cash"])
         if qty:
             move(row, buyer, row["item"], qty)
@@ -245,7 +304,17 @@ def advance(game) -> None:
     d["shipments"] = [row for row in shipments(game) if row["status"] == "transit" or row["due"] + 24 > d["turn"]]
 
 
+def shipment_buyer(game, route: dict) -> dict:
+    if work := route.get("work_order"):
+        return roadworks.orders(game)[work]
+    if town := route.get("buyer_town"):
+        return game.data["towns"][town]
+    return game.data["shops"][route["dest"]]
+
+
 def npc_dispatch(game, *, regular: bool) -> None:
+    from .construction import cash_floor
+
     d = game.data
     deadlines = {key: charters.delivery_deadlines(game, charters.reference("town", key))
                  for key in d["towns"]}
@@ -259,22 +328,29 @@ def npc_dispatch(game, *, regular: bool) -> None:
                for row in shipments(game)):
             continue
         offers = {}
+        commerce = game.cfg.get("commerce", {})
+        if regular and commerce and d["turn"] >= commerce["from_turn"]:
+            for row in consignments(game, key, "town"):
+                offers[row["id"]] = {**row, "expected_net": row["bid"] * row["units"] - row["fee"],
+                                     "arrival_turn": d["turn"] + row["turns"]}
         for row in quotes:
             deadline = deadlines[key].get(row["road"])
             if row["origin"] != key or (not regular and deadline is None):
                 continue
             if deadline is not None and d["turn"] + row["turns"] > deadline:
                 continue
-            units = min(row["units"], (town["cash"] - row["fee"]) // row["cost"])
+            units = min(row["units"], (town["cash"] - cash_floor(game, town) - row["fee"]) // row["cost"])
             net = (row["bid"] - row["cost"]) * units - row["fee"]
             if units >= row.get("min_units", 1) and net > 0 and (row["forecast"] is None or row["forecast"][units] == units):
                 offers[row["id"]] = {**row, "units": units, "charter_delivery_due": deadline,
                                      "expected_net": net, "arrival_turn": d["turn"] + row["turns"]}
         if offers:
+            offers = dict(sorted(offers.items(), key=lambda pair: pair[1]["expected_net"], reverse=True))
             choice, _ = choose(game, "agent_decision", town["leader"], "dispatch_freight",
                                [*offers, "wait"], {"available_cash": town["cash"], "routes": offers,
                                                    "charter_delivery_deadlines": deadlines[key],
                                                    "expected_net": "各路线给出按本次货量扣除货款与车费后的净利，金币不会换成其他物资。"})
             if choice in offers:
-                dispatch(game, key, "town", choice, offers[choice]["units"])
+                dispatch(game, key, "town", choice, offers[choice]["units"],
+                         consignment=offers[choice].get("consignment", False))
                 return

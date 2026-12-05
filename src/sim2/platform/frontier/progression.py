@@ -22,6 +22,43 @@ def configure_region(cfg: dict, row: dict, depth: int) -> None:
     row["bonus_loot"] = list(bonuses.values())
 
 
+def hunt_rank(cfg: dict, key: str) -> int:
+    policy = cfg.get("hunt_progression")
+    suffix = key.removeprefix("wild-")
+    if not policy or suffix == key or not suffix.isdecimal():
+        return 0
+    depth = int(suffix)
+    return max(0, 1 + (depth - policy["threshold"]) // policy["steps_per_band"])
+
+
+def encounter_profile(region: dict, rank: int) -> dict:
+    if not rank:
+        return {}
+    pattern = list(region["pattern"])
+    while pattern.count("rush") < (2 if rank >= 6 else 1):
+        pattern.append("rush")
+    pattern = [beat for stance in pattern for beat in (("rush", "exposed") if stance == "rush" else (stance,))]
+    return {"hp": region["hp"] + rank * 2, "pattern": pattern, "rush_damage": 2 + min(3, (rank + 1) // 2),
+            "hunt_rank": rank}
+
+
+def add_sample_demand(cfg: dict, state: dict, sample: str) -> None:
+    policy = cfg.get("commerce")
+    if policy and sample.startswith("sample-"):
+        for shop in policy["hunt_buyers"]:
+            state["shops"][shop]["demand"].setdefault(sample, policy["sample_capacity"])
+
+
+def improve_gear(cfg: dict, gear: dict, number: int) -> None:
+    grade_bonus = (hunt_rank(cfg, f"wild-{number}") + 1) // 2
+    extra = grade_bonus - gear.get("field_grade_bonus", 0)
+    if extra:
+        gear["grade"] += extra
+        gear["damage"] += extra
+        gear["durability"] += 2 * extra
+        gear["field_grade_bonus"] = grade_bonus
+
+
 def update_authored_content(cfg: dict, state: dict) -> None:
     for key, row in state["regions"].items():
         suffix = key.removeprefix("wild-")
@@ -31,6 +68,11 @@ def update_authored_content(cfg: dict, state: dict) -> None:
         current.setdefault("grade", spec.get("grade", 1))
     for key, recipe in cfg["recipes"].items():
         state["recipes"].setdefault(key, recipe.copy())
+    for gear in state["gear"].values():
+        if number := gear.get("generation"):
+            improve_gear(cfg, gear, number)
     for key, merchant in cfg["market"].items():
         for item, count in merchant["demand"].items():
             state["shops"][key]["demand"].setdefault(item, count)
+    for sample in state.get("materials", {}):
+        add_sample_demand(cfg, state, sample)

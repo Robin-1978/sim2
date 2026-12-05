@@ -268,6 +268,8 @@ class SimulationRunner:
                 continue
             if role == "agent_decision":
                 report.decisions += 1
+            elif role == "agent_reflection":
+                report.reflections += 1
             elif role == "director":
                 report.director_plans += 1
             elif role == "god":

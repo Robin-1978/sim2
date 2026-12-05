@@ -12,6 +12,7 @@ ui:
     "field:wetland": assets/reed-shallows.webp
     "beast:boar": assets/reed-boar.webp
     "field:ravine": assets/mist-well.webp
+    "field:flats": assets/salt-flats.webp
 frontier:
   cadence: 20
   growth_every: 6
@@ -32,6 +33,19 @@ frontier:
       - {label: 石槐的工坊, kind: resident, target: smith, point: [0.36, 0.44]}
       - {label: 芦荡小径, kind: region, target: reed, point: [0.86, 0.55]}
   freight: {capacity: 6, fee: 1, turns: 3, premium: 2}
+  construction: {from_turn: 36, work_every: 3, reserve: 3}
+  commerce:
+    from_turn: 42
+    hunt_buyers: [hearth, ridge]
+    sample_capacity: 2
+    market_reserve: 6
+    treasury_min: 8
+    harvest_per_household: {ridge: 3}
+    granaries: [hearth, ridge]
+    extraction:
+      ridge: {stone: 3}
+      hearth: {log: 3}
+  hunt_progression: {threshold: 12, steps_per_band: 8}
   regional:
     bond: 4
     duration: 12
@@ -75,6 +89,8 @@ frontier:
   opening_order: {town: riverbank, buyer: cook, item: meat, quantity: 2, region: reed, purpose: 给阿禾的晚锅带两块鲜肉}
   opening_followup: {craft: reed_blade, buy: bell, destination: mist}
   charting: {reward: 3, lead_time: 10, shortcut: 1}
+  first_expedition: {reward: 7, lead_time: 12, ration_count: 2, workshop_credit: 2, resident_head_start: 2}
+  expedition_continuation: {review_every: 6, town_reserve: 8, trial_reward: 6, min_camp_visits: 3}
   roles: {hunter: field_hunter, scout: scout, cook: cook, smith: smith, steward: steward, hearth_leader: hearth_leader, ridge_leader: ridge_leader}
   supplies:
     ration: {name: 干粮, price: 2}
@@ -111,8 +127,8 @@ frontier:
   market:
     cook: {town: riverbank, cash: 18, stock: {ration: 6, grain: 8}, demand: {meat: 6, grain: 6, honey: 2, plume: 1}}
     smith: {town: riverbank, cash: 22, stock: {bell: 1, plank: 4, stone: 3}, demand: {hide: 4, powder: 4, film: 3, shell: 3, fiber: 3, log: 4, pearl: 2, amber: 2, mirror: 2, essence: 2, reed_tusk: 2}}
-    hearth: {town: hearth, cash: 30, stock: {grain: 15, ration: 10, salt: 4}, demand: {stone: 6, honey: 4, meat: 4}}
-    ridge: {town: ridge, cash: 37, stock: {stone: 12, log: 8}, demand: {grain: 8, plank: 6, mirror: 3, crown: 2, dye: 2}}
+    hearth: {town: hearth, cash: 30, stock: {grain: 15, ration: 10, salt: 4}, demand: {stone: 6, honey: 4, meat: 4, hide: 4, shell: 3}}
+    ridge: {town: ridge, cash: 37, stock: {stone: 12, log: 8}, demand: {grain: 8, plank: 6, mirror: 3, crown: 2, dye: 2, hide: 4, powder: 3, fiber: 3, amber: 2}}
   gear:
     staff: {name: 旧响杖, grade: 1, price: 0, durability: 8, damage: 3, trait: plain, description: 一支朴实的响杖。舒展时用回响最有效。}
     bell: {name: 雾铃杖, grade: 2, price: 18, durability: 10, damage: 3, trait: reveal, description: 用回响击中时，抵消雾隐，并使下一拍保持可见。}

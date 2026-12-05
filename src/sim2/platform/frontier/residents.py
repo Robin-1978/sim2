@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from . import expeditions
 from .economy import stock
 from .freight import reserved_stock, shelf_quote
 from .decisions import choose
@@ -70,7 +71,13 @@ def public_topics(game: Frontier, resident: str, view: dict) -> dict:
                                "action": "route", "target": spot}
     if view["recent"]:
         topics["recent"] = {"text": view["recent"]["text"]}
+    if plan := town.get("construction"):
+        project = cfg["projects"][plan["project"]]
+        gap = {item: max(0, count - stock(plan, item) - stock(town, item)) for item, count in project["inputs"].items()}
+        message = f'「{project["name"]}」的料场已经开工。'
+        message += f'还在筹{game.describe(gap)}。' if any(gap.values()) else "工程料场的材料已经齐备。"
+        topics["construction"] = {"text": message, "action": "town"}
     if service == "town" or resident == town["leader"] or not topics:
         topics["town"] = {"text": f'镇里住着 {town["households"]} 户，人手够不够要看这季的安排。仓里有 {stock(town, "grain")} 份粮。',
                           "action": "town"}
-    return topics
+    return {**expeditions.topics(game, resident), **topics}

@@ -85,6 +85,30 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
             or not all(positive(freight.get(key)) for key in ("capacity", "fee", "turns", "premium"))
             or not 2 <= freight["turns"] <= 8 or freight["capacity"] > 24):
         errors.append("frontier freight needs positive capacity, fee, turns and premium, with a usable travel duration")
+    construction = raw.get("construction")
+    if construction is not None and (
+            not isinstance(construction, dict) or not all(positive(construction.get(field)) for field in ("from_turn", "work_every"))
+            or type(construction.get("reserve")) is not int or construction["reserve"] < 0 or not freight):
+        errors.append("frontier construction requires freight, a positive work_every and a nonnegative reserve")
+    commerce = raw.get("commerce")
+    if commerce is not None and (not freight or not isinstance(commerce, dict)
+            or not all(positive(commerce.get(field)) for field in ("from_turn", "sample_capacity"))
+            or any(not positive(commerce[field]) for field in ("market_reserve", "treasury_min") if field in commerce)
+            or not isinstance(commerce.get("hunt_buyers"), list)
+            or any(not isinstance(shop, str) or shop not in raw["market"] for shop in commerce["hunt_buyers"])):
+        errors.append("frontier commerce requires freight, known hunt_buyers and positive from_turn and sample_capacity")
+    elif commerce is not None:
+        if (not isinstance(commerce.get("granaries", []), list)
+                or any(not isinstance(town, str) or town not in towns for town in commerce.get("granaries", []))
+                or not count_map(commerce.get("harvest_per_household", {}), towns)
+                or not isinstance(commerce.get("extraction", {}), dict)
+                or any(vendor not in raw["market"] or not count_map(goods, supplies)
+                       for vendor, goods in commerce.get("extraction", {}).items())):
+            errors.append("frontier commerce granaries, harvest and extraction must reference known towns, shops and durable supplies")
+    progression = raw.get("hunt_progression")
+    if progression is not None and (not isinstance(progression, dict) or not all(
+            positive(progression.get(field)) for field in ("threshold", "steps_per_band"))):
+        errors.append("frontier hunt_progression requires a positive threshold and steps_per_band")
     regional = raw.get("regional")
     if regional is not None:
         terms = ("bond", "duration", "grain", "patrol_span", "standing", "challenge_delay", "hearing",
@@ -175,6 +199,17 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
             or type(charting.get("lead_time")) is not int or not 6 <= charting["lead_time"] <= 30
             or type(charting.get("shortcut")) is not int or not 1 <= charting["shortcut"] <= 2):
         errors.append("frontier charting needs a positive reward, a lead time of 6–30 turns and a shortcut of 1–2 turns")
+    expedition = raw.get("first_expedition")
+    if expedition is not None and (not isinstance(charting, dict) or not isinstance(expedition, dict)
+            or any(not positive(expedition.get(key)) for key in ("reward", "lead_time", "ration_count",
+                                                                 "workshop_credit", "resident_head_start"))
+            or expedition["ration_count"] > 6 or expedition["lead_time"] > 30
+            or expedition["lead_time"] < expedition["resident_head_start"] + 5):
+        errors.append("frontier first_expedition needs charting, a bounded budget and enough time for both participants")
+    continuation = raw.get("expedition_continuation")
+    if continuation is not None and (not isinstance(expedition, dict) or not isinstance(continuation, dict)
+            or any(not positive(continuation.get(key)) for key in ("review_every", "town_reserve", "trial_reward", "min_camp_visits"))):
+        errors.append("frontier expedition_continuation needs first_expedition and positive review, reserve, reward and visit values")
     for key, row in raw["initial_regions"].items():
         if row.get("biome") not in biomes or row.get("town") not in towns or not positive(row.get("cost")):
             errors.append(f"frontier region {key} has invalid biome, town or travel cost")

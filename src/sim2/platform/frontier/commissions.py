@@ -181,6 +181,11 @@ def close(game, row: dict, status: str) -> None:
     owner(game, row)["cash"] += row["reward"] + row["reserve"]
     row["reserve"] = 0
     row["status"] = status
+    if row["kind"] == "expedition":
+        from .expeditions import plan_status, return_demo
+
+        return_demo(game, row)
+        plan_status(game, row)
     game.emit("commission_" + status, f'「{row["title"]}」结束，款项已退回发布者。',
               actor=row["sponsor"], commission=row["id"])
 
@@ -202,6 +207,7 @@ def access(game, action: str, target: str) -> None:
         return
     row = next((row for row in work_board(game) if row["id"] == target), None)
     need(row and row["town"] == player["town"] and row["due"] > game.data["turn"], "这张委托不能在这里办理。")
+    need(row["kind"] != "expedition" or action == "commission_release", "请在边境远行面板选择任务或交接。")
     if action == "commission_accept":
         need(row["status"] == "open", "这张单已有承接者。")
         need(not any(r["status"] == "accepted" and r["assignee"] == game.player and r["lane"] == row["lane"]
@@ -237,12 +243,15 @@ def settle(game, row: dict, actor: str, recipient: dict) -> None:
     reputation = recipient.setdefault("reputation", {})
     reputation[row["town"]] = reputation.get(row["town"], 0) + 1
     game.emit("commission_complete", f'{name_of(game, actor)}完成「{row["title"]}」，实际收到 {row["reward"]} 金。',
-              actor=actor, commission=row["id"], amount=row["reward"], region=row["target"] if row["kind"] in {"survey", "hunt"} else "")
+              actor=actor, commission=row["id"], amount=row["reward"],
+              region=row["target"] if row["kind"] in {"survey", "hunt", "expedition"} else "")
     if row.get("chart"):
         sign_chart(game, row, actor)
 
 
 def sign_chart(game, row: dict, actor: str) -> None:
+    from . import expeditions
+
     key = row["target"]
     region = game.data["regions"][key]
     before = game.travel_turns(region)
@@ -261,3 +270,4 @@ def sign_chart(game, row: dict, actor: str) -> None:
             else f'{place}的旅人现在可走{author}验证过的近路，行程为 {after} 班。')
     game.emit("chart_chronicle", line, role="story", actor=row["sponsor"], region=key,
               commission=row["id"], focus=focus)
+    expeditions.schedule(game)

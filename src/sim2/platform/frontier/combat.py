@@ -6,17 +6,25 @@ from random import Random
 from ...dsl.frontier import PHASES
 
 MOVES = {"probe": "试探", "echo": "回响", "rest": "调息", "observe": "观察", "sidestep": "侧闪冲撞", "flee": "撤回路标"}
+TRAIT_PHASES = {"breaker": {"curl", "shell"}, "reveal": {"veil"}, "tracker": {"shift"}}
 
 
 def begin(region_id: str, region: dict, actor: dict) -> dict:
     return {"region": region_id, "hp": region["hp"], "focus": 3, "beat": 0,
             "seen": 0, "revealed": -1, "shadow": False, "observed": False,
+            "encounter_profile": {key: region[key] for key in ("hp", "pattern", "rush_damage", "hunt_rank") if key in region},
             "health": actor["health"], **actor.pop("meal", {})}
 
 
 def phase(region: dict, fight: dict) -> str:
     result = region["pattern"][fight["beat"] % len(region["pattern"])]
     return "exposed" if result == "veil" and fight["revealed"] >= fight["beat"] else result
+
+
+def hint(region: dict, stance: str) -> str:
+    if stance == "rush" and "rush_damage" in region:
+        return f'冲撞造成 {region["rush_damage"]} 点伤害。保留一点专注侧闪，下一拍再出手。'
+    return PHASES[stance][1]
 
 
 def weapon_profile(gear: dict, condition: int) -> dict:
@@ -41,7 +49,8 @@ def step(region: dict, gear: dict, condition: int, fight: dict, action: str) -> 
     stance = phase(region, fight)
     trait = gear["trait"] if condition else "plain"
     profile = weapon_profile(gear, condition)
-    counter = PHASES[stance][2] + int(fight["shadow"])
+    focus_before = fight["focus"]
+    counter = (region.get("rush_damage", PHASES[stance][2]) if stance == "rush" else PHASES[stance][2]) + int(fight["shadow"])
     damage = 0
     if action == "probe":
         damage = profile["probe_damage"] if not fight["shadow"] else 0
@@ -75,6 +84,9 @@ def step(region: dict, gear: dict, condition: int, fight: dict, action: str) -> 
         damage = min(1, damage)
     elif stance == "shift" and trait != "tracker":
         damage = 0
+    if (stance in TRAIT_PHASES.get(trait, ()) and damage > 0 and (trait == "tracker" or action == "echo")
+            or trait == "steady" and action == "rest" and focus_before == 0 and fight["focus"] == 3):
+        fight["demonstrated"] = {"stance": stance, "move": action, "damage": damage, "focus": fight["focus"]}
     fight["hp"] = max(0, fight["hp"] - damage)
     fight["beat"] += 1
     if not fight["hp"]:

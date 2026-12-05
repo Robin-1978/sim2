@@ -191,6 +191,9 @@ body:has(.has-frontier:not(.hidden)) > .hud > .hud-status { grid-column:-2; }
 .frontier-preparations .frontier-trail-choice button { margin:3px 4px 3px 0; }
 .frontier-chart { margin:12px 0; padding:11px 13px; border:1px solid #738263; border-radius:7px; background:#273d32; }
 .frontier-game .frontier-chart-trace { color:#c8d4a6; }
+.frontier-game .frontier-depot-marker { left:27%; top:67%; background:#4d3a26; border-color:#e8c381; }
+.frontier-game .frontier-expedition-marker { background:#4d3a26; border-color:#e8c381; color:#ffdf9f; }
+.frontier-expedition small { display:block; margin-top:8px; color:var(--muted); }
 .frontier-trail-choice {
   margin:9px 0; padding:11px 13px; border:1px solid #586552;
   border-radius:7px; background:#26382e;

@@ -196,6 +196,54 @@ function drawTrailhead(g, flora) {
   g.lineStyle(1,0xd3ba82,.48).strokeRect(12,12,W-24,H-24);
 }
 
+function drawSaltFlats(g, flora) {
+  g.fillStyle(0x344644).fillRect(0, 0, W, H);
+  g.fillStyle(0xe3b17c, .18).fillEllipse(700, 179, 784, 170);
+  polygon(g, 0x3b514b, [[0,298],[133,202],[212,229],[363,125],[439,178],[528,151],[681,224],[811,136],[1000,229],[1000,440],[0,438]]);
+  polygon(g, 0x697060, [[0,302],[172,248],[267,283],[399,206],[467,256],[531,241],[686,271],[805,236],[1000,288],[1000,438],[0,438]]);
+  polygon(g, 0xa69774, [[0,323],[214,290],[412,311],[600,293],[812,317],[1000,285],[1000,H],[0,H]]);
+  polygon(g, 0xc1ab83, [[0,522],[133,434],[318,407],[459,366],[609,368],[721,398],[1000,334],[1000,H],[0,H]]);
+  for (const [x,y,w,h] of [[105,401,289,51],[747,351,302,37],[884,508,393,83],[398,617,355,102]]) {
+    g.fillStyle(0xe5c991, .44).fillEllipse(x,y,w+23,h+11);
+    g.fillStyle(0x526d66,.91).fillEllipse(x,y,w,h);
+    g.fillStyle(0x8ca096,.56).fillEllipse(x-2,y-5,w*.84,h*.48);
+  }
+  for (const dot of flora) {
+    if (dot.y < 323) continue;
+    const span = 1 + dot.size * (dot.y - 298) / 240;
+    g.lineStyle(1, dot.forest ? 0x755c49 : 0xe9d0a1,.31).lineBetween(dot.x,dot.y,dot.x+span,dot.y+2);
+  }
+  g.lineStyle(5, 0x6e5d49,.65).strokePoints([[77,670],[174,548],[266,405],[399,347],[582,322]].map(([x,y]) => ({x,y})));
+  for (const [x,y] of [[116,625],[173,551],[231,462],[266,406],[335,372],[399,347]]) {
+    polygon(g,0x645b4f,[[x-13,y],[x-8,y-13],[x+8,y-14],[x+14,y-3],[x+8,y+4]]);
+    g.lineStyle(1,0xe0c391,.75).lineBetween(x-8,y-13,x+8,y-14);
+  }
+}
+
+function drawDepot(g, rations) {
+  g.fillStyle(0x3b3328,.32).fillEllipse(273,424,117,25);
+  polygon(g, 0x674d35, [[228,410],[295,408],[318,419],[247,425]]);
+  g.lineStyle(5, 0x574631).lineBetween(234,421,236,376).lineBetween(292,418,293,371)
+    .lineBetween(306,407,307,369).lineBetween(254,410,253,371);
+  g.lineStyle(1, 0xb2976b,.9).lineBetween(233,420,236,378).lineBetween(291,418,293,375)
+    .lineBetween(248,421,312,416).lineBetween(247,424,318,419);
+  polygon(g, 0x7d6142, [[224,379],[269,347],[293,367],[313,384],[292,384],[271,376],[259,381],[242,379]]);
+  polygon(g, 0xb59765, [[269,347],[286,344],[320,373],[313,384],[293,367]]);
+  polygon(g, 0x9a794d, [[225,377],[270,354],[290,373],[278,376],[260,378],[238,377]]);
+  for (let i = 0; i < 13; i++) {
+    const tx = 228 + i * 6;
+    const peak = Math.max(349, 379 - (31 - Math.min(31, Math.abs(269 - tx))) * .75);
+    g.lineStyle(.9, i % 2 ? 0xd2b783 : 0x554533,.61).lineBetween(tx,peak,tx+3,378+(i%3)*2);
+  }
+  for (let bag = 0; bag < Math.min(rations, 6); bag++) {
+    const x = 248 + bag * 9;
+    const y = 412 + (bag % 2) * 5;
+    g.fillStyle(0x433627,.63).fillEllipse(x+2,y+4,13,7);
+    g.fillStyle(0xc1a475).fillEllipse(x,y,11,14);
+    g.fillStyle(0x80664b).fillEllipse(x,y-6,5,3);
+  }
+}
+
 export async function createFrontierScene(host, read) {
   const Phaser = await loadPhaser();
   if (!host.isConnected) return null;
@@ -226,7 +274,12 @@ export async function createFrontierScene(host, read) {
             return;
           }
           if (mode === "field") {
-            if (!hasArt) drawTrailhead(landmarks, flora);
+            const site = regions[actor.region];
+            if (!hasArt) {
+              if (site.biome === "salt") drawSaltFlats(landmarks, flora);
+              else drawTrailhead(landmarks, flora);
+            }
+            if (site.depot) drawDepot(landmarks, site.depot.stock.ration || 0);
             return;
           }
           if (mode !== "atlas") return;
