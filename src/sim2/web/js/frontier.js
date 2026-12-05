@@ -1,4 +1,4 @@
-import { request, write } from "./api.js";
+import { newIdempotencyKey, request, write } from "./api.js";
 import { $, el, state } from "./core.js";
 import { createFrontierScene } from "./frontier_scene.js";
 
@@ -11,6 +11,8 @@ const forms = {staff:"杖", blade:"刃", bow:"弓", hammer:"锤", lantern:"灯"}
 const perks = { tracking: "识迹", pack: "整装", breath: "稳息" };
 const roles = {agent_decision:"居民行动", director:"Director · 议程", god:"God · 世界发展", story:"Story · 城史"};
 const worldRoles = new Set(["director", "god", "story"]);
+const turnResponseLimit = 45000;
+const viewResponseLimit = 10000;
 
 function add(parent, tag, text, className = "") {
   const node = el(tag, className, text);
@@ -28,79 +30,142 @@ function button(parent, label, callback, primary = false) {
 function worldButton(parent, label, callback, primary = false) {
   const node = button(parent, label, callback, primary);
   node.dataset.frontierCommand = "";
-  node.disabled = Boolean(session?.pending);
+  node.disabled = Boolean(session?.pending || session?.unconfirmed);
   return node;
 }
 
 function issue(action, target = "", quantity = 1) {
-  if (!session || session.pending) return;
-  const current = session;
-  current.pending = true;
-  current.error = "";
-  current.report.textContent = "正在结算…";
-  current.root.querySelectorAll("[data-frontier-command]").forEach(node => { node.disabled = true; });
-  void write(current.path, { action, target, quantity, revision: current.view.revision, mode: current.mode }).then(view => {
-    if (current !== session) return;
-    const rescued = Boolean(current.view.actor.fight && !view.actor.fight && !view.actor.region);
-    const previousFight = current.view.actor.fight;
-    const fight = view.actor.fight;
-    current.combatFeedback = "";
-    if (action === "move" && previousFight && fight) {
-      const damage = previousFight.hp - fight.hp;
-      const injury = previousFight.health - fight.health;
-      current.combatFeedback = [damage > 0 ? `命中 −${damage}` : "", injury > 0 ? `受伤 −${injury}` : ""].filter(Boolean).join(" · ");
-    }
-    if (action === "move" && previousFight && !fight) {
-      const event = view.history.find(row => row.id > (current.view.history.at(-1)?.id || 0) &&
-        row.actor === state.playerId && ["victory", "observed"].includes(row.kind));
-      if (event) {
-        const acquired = Object.fromEntries(Object.keys(event.goods).map(key =>
-          [key, (view.actor.stock[key] || 0) - (current.view.actor.stock[key] || 0)]));
-        current.huntResult = {kind: event.kind, items: acquired, xp: view.actor.xp - current.view.actor.xp,
-          recyclingValue: event.recycling_value};
-      }
-    }
-    current.view = view;
-    if (action === "sell" && view.opening_followup && !current.openingFollowupSeen) {
-      showTown(current);
-    }
-    current.openingFollowupSeen ||= Boolean(view.opening_followup);
-    if (action === "project" && target.startsWith("outpost/")) {
-      const site = target.slice("outpost/".length);
-      const founded = Object.entries(view.settlements || {}).find(([, district]) => district.site === site);
-      if (founded) {
-        current.selected = founded[0];
-        current.tab = "map";
-        current.scene = "atlas";
-        current.road = "";
-      }
-    }
-    if (rescued) {
-      current.tab = "map";
-      current.selected = view.actor.town;
-      current.resident = null;
-      current.scene = "local";
-    }
-    if (["travel", "return", "town", "hunt"].includes(action)) current.tab = "map";
-    if (action === "return") current.selected = view.actor.town;
-    if (action === "town" || action === "travel") current.selected = target;
-    if (["travel", "return", "town", "hunt"].includes(action)) {
-      current.resident = null;
-      current.huntResult = null;
-      if (action !== "town") current.road = "";
-      if (!current.road) current.scene = "local";
-    }
-  }).catch(async error => {
-    if (current !== session) return;
-    current.error = error.message;
-    if (error.status === 409) {
-      try { current.view = await request(current.path); } catch { /* Previous view can still be retried. */ }
-    }
-  }).finally(() => {
-    if (current !== session) return;
-    current.pending = false;
-    render();
+  if (!session || session.pending || session.unconfirmed) return;
+  void settleTurn(session, {
+    key: newIdempotencyKey(), body: {action, target, quantity, revision: session.view.revision, mode: session.mode},
   });
+}
+
+function readView(current, signal = AbortSignal.timeout(viewResponseLimit)) {
+  return request(current.path, {signal});
+}
+
+function startWait(current) {
+  const controller = new AbortController();
+  current.pending = controller;
+  current.error = "";
+  renderReport(current);
+  current.root.querySelectorAll("[data-frontier-command]").forEach(node => { node.disabled = true; });
+  return controller;
+}
+
+async function settleTurn(current, operation) {
+  const controller = startWait(current);
+  const timer = setTimeout(() => controller.abort(), turnResponseLimit);
+  try {
+    const view = await write(current.path, operation.body, operation.key, {signal: controller.signal});
+    if (current !== session) return;
+    current.unconfirmed = null;
+    acceptTurnView(current, view, operation.body);
+  } catch (error) {
+    if (current !== session) return;
+    if (controller.signal.aborted || !error.status || error.status >= 500) {
+      current.unconfirmed = operation;
+    } else if (error.status === 409) {
+      try {
+        current.view = await readView(current, controller.signal);
+        current.unconfirmed = null;
+        current.error = error.message;
+      } catch { current.unconfirmed = operation; }
+    } else {
+      current.unconfirmed = null;
+      current.error = error.message;
+    }
+  } finally {
+    clearTimeout(timer);
+    current.pending = null;
+    if (current === session) render();
+  }
+}
+
+async function reconcileTurn(current) {
+  const controller = startWait(current);
+  const timer = setTimeout(() => controller.abort(), viewResponseLimit);
+  try {
+    current.view = await readView(current, controller.signal);
+    current.unconfirmed = null;
+    if (current.view.actor.fight || current.view.actor.region) current.selected = current.view.actor.region;
+    current.scene = "local";
+    current.huntResult = null;
+  } catch {
+    current.error = "暂时读不到存档，连接恢复后可以再试。";
+  } finally {
+    clearTimeout(timer);
+    current.pending = null;
+    if (current === session) render();
+  }
+}
+
+function renderReport(current) {
+  const {report, pending, unconfirmed, error, view} = current;
+  report.replaceChildren();
+  if (pending) {
+    add(report, "span", "正在结算，可先查看行囊或世界动向。");
+    button(report, "结束等待", () => pending.abort());
+  } else if (unconfirmed) {
+    add(report, "span", "暂未确认结算。可以重试原操作，或读取最新存档继续。");
+    button(report, "重试原操作", () => { if (!current.pending) void settleTurn(current, unconfirmed); });
+    button(report, "读取存档继续", () => { if (!current.pending) void reconcileTurn(current); });
+  } else if (!error) {
+    report.textContent = view.actor.last_move || view.history.at(-1)?.text || "";
+  }
+}
+
+function acceptTurnView(current, view, {action, target}) {
+  const rescued = Boolean(current.view.actor.fight && !view.actor.fight && !view.actor.region);
+  const previousFight = current.view.actor.fight;
+  const fight = view.actor.fight;
+  current.combatFeedback = "";
+  if (action === "move" && previousFight && fight) {
+    const damage = previousFight.hp - fight.hp;
+    const injury = previousFight.health - fight.health;
+    current.combatFeedback = [damage > 0 ? `命中 −${damage}` : "", injury > 0 ? `受伤 −${injury}` : ""].filter(Boolean).join(" · ");
+  }
+  if (action === "move" && previousFight && !fight) {
+    const event = view.history.find(row => row.id > (current.view.history.at(-1)?.id || 0) &&
+      row.actor === state.playerId && ["victory", "observed"].includes(row.kind));
+    if (event) {
+      const acquired = Object.fromEntries(Object.keys(event.goods).map(key =>
+        [key, (view.actor.stock[key] || 0) - (current.view.actor.stock[key] || 0)]));
+      current.huntResult = {kind: event.kind, items: acquired, xp: view.actor.xp - current.view.actor.xp,
+        recyclingValue: event.recycling_value};
+    }
+  }
+  current.view = view;
+  if (action === "sell" && view.opening_followup && !current.openingFollowupSeen) {
+    showTown(current);
+  }
+  current.openingFollowupSeen ||= Boolean(view.opening_followup);
+  if (action === "project" && target.startsWith("outpost/")) {
+    const site = target.slice("outpost/".length);
+    const founded = Object.entries(view.settlements || {}).find(([, district]) => district.site === site);
+    if (founded) {
+      current.selected = founded[0];
+      current.tab = "map";
+      current.scene = "atlas";
+      current.road = "";
+    }
+  }
+  if (rescued) {
+    current.tab = "map";
+    current.selected = view.actor.town;
+    current.resident = null;
+    current.scene = "local";
+  }
+  if (["travel", "return", "town", "hunt"].includes(action)) current.tab = "map";
+  if (action === "return") current.selected = view.actor.town;
+  if (action === "town" || action === "travel") current.selected = target;
+  if (["travel", "return", "town", "hunt"].includes(action)) {
+    current.resident = null;
+    current.huntResult = null;
+    if (action !== "town") current.road = "";
+    if (!current.road) current.scene = "local";
+  }
 }
 
 function command(parent, label, action, target = "", primary = false) {
@@ -162,7 +227,7 @@ function quantity(parent, label, max, action, target) {
   const submit = add(form, "button", label);
   submit.type = "submit";
   submit.dataset.frontierCommand = "";
-  submit.disabled = max <= 0 || session.pending;
+  submit.disabled = max <= 0 || Boolean(session.pending || session.unconfirmed);
   form.addEventListener("submit", event => {
     event.preventDefault();
     issue(action, target, Number(input.value));
@@ -1028,7 +1093,7 @@ function renderShops(panel, view) {
   supply.type = "submit"; supply.value = "supply";
   for (const control of [post, supply]) {
     control.dataset.frontierCommand = "";
-    control.disabled = session.pending;
+    control.disabled = Boolean(session.pending || session.unconfirmed);
   }
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -1771,8 +1836,7 @@ function render() {
     : [`金币 ${p.cash}`, `口粮 ${(p.stock.ration || 0) + (p.stock.jerky || 0)}`,
       `行囊 ${occupied(p)}/${p.capacity}`];
   for (const text of resources) add(current.hud, "span", text);
-  current.report.textContent = current.pending ? "正在结算，可先查看行囊或世界动向。" :
-    current.error ? "" : (p.last_move || view.history.at(-1)?.text || "");
+  renderReport(current);
   current.breadcrumb.textContent = p.fight ? "交战中" : p.region ? "探索中" : view.towns[p.town].name;
   renderScene(current);
   renderWorldPulse(current);
@@ -1794,7 +1858,7 @@ function render() {
 
 async function mount(current) {
   try {
-    const view = await request(current.path);
+    const view = await readView(current);
     if (current !== session) return;
     current.view = view;
     current.openingFollowupSeen = Boolean(view.opening_followup);
@@ -1803,6 +1867,8 @@ async function mount(current) {
     current.breadcrumb = add(identity, "p", "", "frontier-breadcrumb");
     current.hud = add(header, "div", "", "frontier-hud");
     current.root.replaceChildren(header);
+    current.report = add(current.root, "div", "", "frontier-report");
+    current.report.setAttribute("role", "status");
     const main = add(current.root, "div", "", "frontier-main");
     const scene = add(main, "div", "", "frontier-location");
     const map = add(scene, "section", "", "frontier-map");
@@ -1829,8 +1895,6 @@ async function mount(current) {
     current.body = add(panel, "div", "", "frontier-body");
     current.pulse = add(sidebar, "aside", "", "frontier-pulse");
     current.pulse.setAttribute("aria-label", "近期世界变化");
-    current.report = add(current.root, "p", "", "frontier-report");
-    current.report.setAttribute("aria-live", "polite");
     render();
     for (const image of [current.landscape, current.creature]) {
       for (const event of ["load", "error"]) image.addEventListener(event, () => current.engine?.refresh());
@@ -1859,6 +1923,7 @@ export function refreshFrontier(view, previous) {
   root.classList.toggle("hidden", !enabled);
   const identity = `${state.entry?.instance_id}/${state.playerId}`;
   if (session && (!enabled || identity !== session.identity)) {
+    session.pending?.abort();
     session.engine?.destroy();
     root.replaceChildren();
     session = null;
@@ -1867,11 +1932,11 @@ export function refreshFrontier(view, previous) {
   if (!session) {
     session = {root, identity, mode:"auto", tab:"map", selected:"", path:`/api/v1/player/${encodeURIComponent(state.playerId)}/frontier`};
     void mount(session);
-  } else if (session.view && !session.pending && !session.syncing && view.revision !== previous?.revision) {
+  } else if (session.view && !session.pending && !session.unconfirmed && !session.syncing && view.revision !== previous?.revision) {
     const current = session;
     current.syncing = true;
-    void request(current.path).then(next => {
-      if (current !== session || current.pending || next.revision <= current.view.revision) return;
+    void readView(current).then(next => {
+      if (current !== session || current.pending || current.unconfirmed || next.revision <= current.view.revision) return;
       current.view = next;
       render();
     }).catch(() => {}).finally(() => { current.syncing = false; });

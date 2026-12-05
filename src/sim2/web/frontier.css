@@ -45,7 +45,8 @@
 .frontier-loot-uses { margin:6px 0 12px; }
 .frontier-row input { width:48px; color:var(--paper); background:#192a23; border:1px solid #536152; border-radius:4px; text-align:center; }
 .frontier-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
-.frontier-game .frontier-report { min-height:25px; margin:10px auto 0; max-width:1660px; color:var(--amber); font-size:.9rem; }
+.frontier-game .frontier-report { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 auto 10px; max-width:1660px; color:var(--amber); font-size:.9rem; }
+.frontier-game .frontier-report:empty { display:none; }
 .frontier-trail { max-width:1660px; margin:12px auto 0; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
 .frontier-stance { font-size:21px; color:var(--amber); }
 .frontier-bars { display:flex; gap:12px; margin:12px 0; }

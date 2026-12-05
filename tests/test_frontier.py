@@ -617,6 +617,62 @@ def test_web_hud_rest_is_available_from_any_town_tab(tmp_path):
         thread.join(timeout=5)
 
 
+@pytest.mark.parametrize("recovery", ["retry", "reload"])
+def test_web_recovers_a_lost_turn_response_without_repeating_it(tmp_path, recovery):
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    with closing(ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path)) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.control.enter_player("hero", "hunter", "续行猎人")["status"] == "accepted"
+            with playwright.sync_playwright() as browser_api:
+                executable = which("chromium") or which("google-chrome") or browser_api.chromium.executable_path
+                if not Path(executable).exists():
+                    pytest.skip("Chromium is required for frontier UI coverage")
+                with closing(browser_api.chromium.launch(executable_path=executable)) as browser:
+                    page = browser.new_page()
+                    sent = []
+
+                    def drop_first_reply(route):
+                        if route.request.method != "POST":
+                            route.continue_()
+                            return
+                        sent.append(route.request.headers["idempotency-key"])
+                        if len(sent) == 1:
+                            assert route.fetch().ok  # The server commits, but the browser loses its response.
+                        else:
+                            route.continue_()
+
+                    page.route("**/api/v1/player/**/frontier*", drop_first_reply)
+                    if recovery == "reload":
+                        page.add_init_script("""const normalTimer = window.setTimeout;
+                            window.setTimeout = (fn, delay, ...args) => normalTimer(fn, delay === 45000 ? 800 : delay, ...args);""")
+                    page.goto(f"http://127.0.0.1:{server.server_port}/#owner={server.operator_token}")
+                    page.get_by_role("button", name="继续 续行猎人", exact=True).click()
+                    zone = page.locator("#frontier-game")
+                    zone.get_by_role("button", name="Agent 自动", exact=True).click()
+                    turn = zone.get_by_role("button", name="休整一班", exact=True)
+                    turn.click()
+                    if recovery == "retry":
+                        zone.get_by_role("button", name="结束等待", exact=True).click()
+                    zone.get_by_text("暂未确认结算。", exact=False).wait_for()
+                    assert turn.is_disabled()
+                    assert not zone.get_by_role("button", name="装备与行囊", exact=True).is_disabled()
+                    label = "重试原操作" if recovery == "retry" else "读取存档继续"
+                    zone.get_by_role("button", name=label, exact=True).click()
+                    zone.get_by_text("第 1 班", exact=True).wait_for()
+                    assert server.control.frontier_view("hero")["turn"] == 1
+                    assert sent == ([sent[0], sent[0]] if recovery == "retry" else [sent[0]])
+                    turn.click()
+                    zone.get_by_text("第 2 班", exact=True).wait_for()
+        finally:
+            server.close()
+            thread.join(timeout=5)
+
+
 @pytest.mark.parametrize("plan", ["blade", "bell"])
 def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
     from shutil import which

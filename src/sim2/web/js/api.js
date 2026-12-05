@@ -33,7 +33,7 @@ export async function request(path, options = {}) {
         },
       });
     } catch (error) {
-      setOnline(false);
+      if (!options.signal?.aborted) setOnline(false);
       throw error;
     }
     const type = response.headers.get("content-type") || "";
@@ -60,16 +60,17 @@ export function newIdempotencyKey() {
   }
 
 
-export async function write(path, body = {}, key = newIdempotencyKey()) {
+export async function write(path, body = {}, key = newIdempotencyKey(), {signal} = {}) {
     const attempt = () => request(path, {
       method: "POST",
+      signal,
       headers: { "Idempotency-Key": key },
       body: JSON.stringify({ ...body, idempotency_key: key }),
     });
     try {
       return await attempt();
     } catch (error) {
-      if (error instanceof TypeError) return await attempt();
+      if (error instanceof TypeError && !signal?.aborted) return await attempt();
       throw error;
     }
   }
