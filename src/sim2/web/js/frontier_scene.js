@@ -119,15 +119,33 @@ function drawBeast(g, fight, backdrop) {
   if (backdrop) drawArena(g, tone, x, y);
   g.fillStyle(0x070f0d,.62).fillEllipse(x+18,y+95,438,62);
   if (fight.biome === "mist") {
-    const wing = [[0,0],[24,-77],[97,-116],[172,-84],[146,-23],[106,6],[127,51],[72,69],[22,33]];
+    const wing = [[0,4],[24,-64],[87,-103],[152,-115],[191,-89],[177,-54],[139,-22],[101,-2],
+      [125,21],[117,53],[97,75],[63,75],[39,57],[19,38]];
+    const ribs = [[[17,0],[68,-51],[108,-84],[159,-98]], [[14,3],[76,-25],[136,-47],[173,-71]],
+      [[16,8],[57,11],[95,26],[112,45]], [[17,11],[44,31],[64,57],[83,69]]];
     for (const side of [-1,1]) {
-      polygon(g, tone,wing.map(([dx,dy])=>[x+dx*side,y+dy]),veiled ? .34 : .9);
-      polygon(g,0x657b83,[[x,y],[x+side*115,y-72],[x+side*84,y-12],[x+side*102,y+39]],.8);
-      g.lineStyle(2,0xd6d4ab,.55).lineBetween(x,y-5,x+side*144,y-74);
-      g.fillStyle(0xcec790,.82).fillCircle(x+side*112,y-50,13);
+      const reflect = ([dx,dy]) => [x + dx * side,y + dy];
+      const alpha = veiled ? .5 : 1;
+      polygon(g, 0x283e43, wing.map(reflect), alpha);
+      polygon(g, tone, [[9,3],[37,-58],[98,-94],[154,-104],[179,-85],[162,-58],[108,-30],[57,-9]].map(reflect), alpha * .8);
+      polygon(g, 0x687b83, [[8,8],[66,2],[98,17],[114,39],[100,63],[67,70],[40,52]].map(reflect), alpha * .92);
+      for (const line of ribs) {
+        g.lineStyle(1.7, 0xe2dcc0, alpha * .58).strokePoints(line.map(reflect).map(([px,py]) => ({x:px,y:py})));
+      }
+      for (const [dx,dy,radius] of [[133,-68,16],[99,-55,8],[71,-34,5],[88,39,12],[58,23,5]]) {
+        const [px,py] = reflect([dx,dy]);
+        g.fillStyle(0x324c50,alpha).fillCircle(px,py,radius);
+        g.lineStyle(2,0xced7b9,alpha * .8).strokeCircle(px,py,radius-2);
+        g.fillStyle(0xece4bc,alpha * .78).fillEllipse(px-2*side,py-2,radius*.8,radius*1.12);
+      }
+      g.lineStyle(1.4,0xabbaa3,.9).lineBetween(x+side*5,y-38,x+side*28,y-69);
     }
-    g.fillStyle(0x2c3c41).fillEllipse(x,y,26,117);
-    g.fillStyle(0xf5d286).fillCircle(x-5,y-29,3).fillCircle(x+5,y-29,3);
+    g.fillStyle(0x253b3c).fillEllipse(x,y+11,28,102);
+    for (let segment = 0; segment < 6; segment++) {
+      g.fillStyle(segment % 2 ? 0x8e9d8b : 0x657a75,.82).fillEllipse(x,y-5+segment*9,24-segment*2,5);
+    }
+    g.fillStyle(0x526f6c).fillEllipse(x,y-26,36,40);
+    g.fillStyle(0xf5d286).fillCircle(x-7,y-31,4).fillCircle(x+7,y-31,4);
   } else if (fight.biome === "salt") {
     g.fillStyle(0x84765a).fillEllipse(x + 19,y+59,309,70);
     g.fillStyle(0xa16e51).fillCircle(x-28,y-8,116);
@@ -242,6 +260,12 @@ function drawDepot(g, rations) {
     g.fillStyle(0xc1a475).fillEllipse(x,y,11,14);
     g.fillStyle(0x80664b).fillEllipse(x,y-6,5,3);
   }
+  g.lineStyle(2,0x392b22).lineBetween(292,384,292,396);
+  if (rations) {
+    g.fillStyle(0xf9b65e,.17).fillCircle(292,398,24);
+    g.fillStyle(0xffcd7c,.23).fillCircle(292,398,13);
+  }
+  g.fillStyle(rations ? 0xffd08a : 0x695d4c).fillRoundedRect(288,393,8,11,2);
 }
 
 export async function createFrontierScene(host, read) {

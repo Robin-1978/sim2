@@ -49,6 +49,7 @@ frontier:
     riverbank:
       - {label: 阿禾的食铺, kind: shop, target: cook, point: [0.20, 0.52]}
       - {label: 石槐的工坊, kind: resident, target: smith, point: [0.36, 0.44]}
+      - {label: 柳岑, kind: resident, target: scout, point: [0.68, 0.47]}
       - {label: 芦荡小径, kind: region, target: reed, point: [0.86, 0.55]}
   freight: {capacity: 6, fee: 1, turns: 3, premium: 2}
   construction: {from_turn: 36, work_every: 3, reserve: 3}

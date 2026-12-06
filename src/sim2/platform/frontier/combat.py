@@ -48,6 +48,18 @@ def moves(region: dict, fight: dict, echo_cost: int = 2) -> list[str]:
     return allowed
 
 
+def move_outcomes(region: dict, gear: dict, condition: int, fight: dict, actions: list[str]) -> dict[str, dict]:
+    """Preview the same deterministic beat used when committing the move."""
+    outcomes = {}
+    for action in actions:
+        simulated = dict(fight)
+        result, _ = step(region, gear, condition, simulated, action)
+        outcomes[action] = {"damage": fight["hp"] - simulated["hp"],
+                            "injury": fight["health"] - simulated["health"],
+                            "focus": simulated["focus"] - fight["focus"], "result": result}
+    return outcomes
+
+
 def step(region: dict, gear: dict, condition: int, fight: dict, action: str) -> tuple[str, str]:
     stance = phase(region, fight)
     trait = gear["trait"] if condition else "plain"

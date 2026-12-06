@@ -1,4 +1,3 @@
-import re
 from contextlib import closing
 from pathlib import Path
 from threading import Thread
@@ -50,6 +49,18 @@ def test_hunt_sell_real_money_and_reopen(village):
         assert restored.frontier_view("hero") == after
     cmd(village, "sell", "smith/hide")
     assert cmd(village, "buy", "cook/ration")["actor"]["cash"] == 14
+
+
+def test_frontier_move_preview_matches_saved_combat_and_does_not_spend_focus(village):
+    cmd(village, "travel", "mist")
+    first = cmd(village, "hunt")["actor"]["fight"]
+    assert first["stance"] == "exposed" and first["move_outcomes"]["echo"]["damage"] == 3
+    veil = cmd(village, "move", "probe")["actor"]["fight"]
+    assert veil["stance"] == "veil"
+    assert veil["move_outcomes"]["echo"] == {"damage": 1, "injury": 1, "focus": -2, "result": ""}
+    assert village.frontier_view("hero")["actor"]["fight"] == veil
+    settled = cmd(village, "move", "echo")["actor"]["fight"]
+    assert (settled["hp"], settled["health"], settled["focus"]) == (veil["hp"] - 1, veil["health"] - 1, veil["focus"] - 2)
 
 
 def test_opening_sale_tracks_partial_delivery_and_retains_real_receipt(village):
@@ -763,7 +774,10 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
                         prep.get_by_role("button", name="装备苇牙短刃").click()
                         prep.get_by_role("button", name="前往芦荡", exact=False).click()
                         zone.get_by_role("button", name="追踪猎物", exact=True).click()
-                        stage.locator('button[data-move="probe"]').get_by_text("2 伤 · 回 1 专注").wait_for()
+                        probe = stage.locator('button[data-move="probe"]')
+                        probe.get_by_text("无法造成伤害").wait_for()
+                        probe.click()
+                        probe.get_by_text("2 伤 · 受伤 1").wait_for()
                         after = server.control.frontier_view("hero")["actor"]
                         assert after["gear"] == "reed_blade" and after["cash"] == 10
                         assert after["stock"]["hide"] == 1 and after["stock"]["reed_tusk"] == 1
@@ -777,6 +791,7 @@ def test_web_first_sale_leads_to_two_different_second_hunts(tmp_path, plan):
                         prep.get_by_role("button", name="前往雾井 · 2 班 · 1 份口粮").click()
                         zone.get_by_text("必掉物回收价 12 金", exact=True).wait_for()
                         zone.get_by_role("button", name="追踪猎物", exact=True).click()
+                        zone.locator(".frontier-scene-intent").get_by_text("显形", exact=True).wait_for()
                         stage.locator('button[data-move="echo"]').click()
                         zone.get_by_text("命中 −3", exact=True).wait_for()
                         after = server.control.frontier_view("hero")["actor"]
@@ -838,12 +853,16 @@ def test_web_opening_continues_with_recycling_when_the_food_stall_is_full(tmp_pa
                     stage.get_by_role("button", name="带收获回镇").click()
                     zone.locator('.frontier-map[data-mode="town"]').wait_for()
                     assert server.control.frontier_view("hero")["opening_followup"] is None
-                    next_goal = stage.get_by_role("button", name=re.compile(
-                        "去市集接委托|边境远行|边境路图|查看新猎场|查看下一轮开路研判"
-                    ))
-                    next_goal.wait_for(timeout=5000)
-                    next_goal.click()
-                    assert "下一趟 · 回镇门整备" not in stage.inner_text()
+                    stage.get_by_role("button", name="去芦荡勘察").click()
+                    zone.get_by_role("button", name="循迹出发", exact=False).click()
+                    zone.locator(".frontier-markers").get_by_role("button", name="勘察并记下脚印").click()
+                    zone.get_by_role("status").get_by_text("你在芦荡记录了新足迹。").wait_for()
+                    zone.get_by_role("button", name="返回镇上", exact=True).click()
+                    lead = zone.get_by_role("region", name="下一趟的线索")
+                    lead.get_by_text("足迹已记入路图").wait_for()
+                    lead.get_by_role("button", name="整备至第 6 班").click()
+                    stage.get_by_role("button", name="边境路图").click()
+                    zone.get_by_role("region", name="边境路图").get_by_role("button", name="接下绘图委托").wait_for()
         finally:
             server.close()
             thread.join(timeout=5)
@@ -968,7 +987,9 @@ def test_web_expedition_shows_inventory_and_personal_followthrough(tmp_path, bra
                     page.get_by_role("button", name="继续 盐阶旅人").click()
                     zone = page.locator("#frontier-game")
                     zone.get_by_role("button", name="Agent 自动").click()
-                    zone.get_by_role("button", name="边境远行", exact=True).click()
+                    notice = zone.locator(".frontier-gate-notice")
+                    notice.get_by_text("送粮 / 取样", exact=False).wait_for()
+                    zone.get_by_role("button", name="柳岑 · 招募远征", exact=True).click()
                     card = zone.get_by_role("region", name="边境远行")
                     card.get_by_text("两项共用这笔预算", exact=False).wait_for()
                     if branch == "resident":
@@ -997,7 +1018,7 @@ def test_web_expedition_shows_inventory_and_personal_followthrough(tmp_path, bra
                         assert not zone.locator(".frontier-depot-marker").count()
                         card.get_by_role("button", name="把粮留在路棚 · 领 7 金").click()
                         card.get_by_text("路棚还有 2 份干粮", exact=False).wait_for()
-                        zone.locator(".frontier-depot-marker").filter(has_text="2 份粮").wait_for()
+                        zone.locator('.frontier-depot-marker[data-supplied="true"]').filter(has_text="2 份粮").wait_for()
                         card.get_by_role("button", name="取一份干粮").click()
                         card.get_by_text("路棚还有 1 份干粮", exact=False).wait_for()
                         zone.get_by_role("button", name="返回镇上", exact=True).click()

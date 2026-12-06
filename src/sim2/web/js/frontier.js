@@ -236,16 +236,13 @@ function quantity(parent, label, max, action, target) {
 }
 
 function renderEncounter(panel, fight) {
-  add(panel, "h2", `${fight.beast} · 等级 ${fight.level}`);
+  add(panel, "h2", "应对招式");
   if (fight.trail_name) add(panel, "p", fight.trail_name);
-  const intent = add(panel, "section", "", "frontier-intent");
-  add(intent, "strong", fight.label, "frontier-stance");
-  add(intent, "p", fight.hint);
   const counters = {shell:["breaker", "当前武器的回响可以破壳。"], curl:["breaker", "当前武器的回响能穿透缩团。"],
     veil:["reveal", "当前武器的回响能揭开雾隐。"], shift:["tracker", "当前武器可以命中正在换位的猎物。"]};
   const counter = counters[fight.stance];
-  if (counter?.[0] === fight.weapon_trait) add(intent, "p", counter[1]);
-  if (fight.moves.observe) add(intent, "p", "这一拍可以取样后离开。悬赏需要的猎获请先核对。");
+  if (counter?.[0] === fight.weapon_trait) add(panel, "p", counter[1]);
+  if (fight.moves.observe) add(panel, "p", "这一拍可以取样后离开。悬赏需要的猎获请先核对。");
   if (fight.shadow) add(panel, "p", "有残影。下一次试探可清除它。");
   if (fight.ward || fight.echo_bonus) add(panel, "p", mealEffects(fight));
   if (session.view.actor.last_move) add(panel, "p", session.view.actor.last_move);
@@ -254,13 +251,25 @@ function renderEncounter(panel, fight) {
 }
 
 function renderBattleActions(panel, fight) {
-  const {weapon} = fight;
-  const hints = {probe:`${weapon.probe_damage} 伤 · 回 1 专注`, echo:`${weapon.echo_damage} 伤 · 耗 ${weapon.echo_cost} 专注`,
-    sidestep:"耗 1 专注 · 避开冲撞", rest:weapon.rest_guard && !fight.weapon_guard_used ? `首次护持 +${weapon.rest_guard}` : "回 2 专注，减伤 1"};
+  const outcomes = fight.move_outcomes || {};
+  const safeHits = ["probe", "echo"].filter(move => outcomes[move]?.damage && outcomes[move].result !== "down");
+  const bestHit = safeHits.sort((a, b) => outcomes[b].damage - outcomes[a].damage)[0];
+  const suggested = fight.moves.sidestep ? "sidestep" : bestHit || (fight.focus < 3 && outcomes.rest?.result !== "down" ? "rest" : null);
   for (const [move, name] of Object.entries(fight.moves).filter(([move]) => move !== "flee")) {
-    const action = command(panel, name, "move", move, fight.moves.sidestep ? move === "sidestep" : move === "echo");
-    if (hints[move]) add(action, "small", hints[move]);
+    const action = command(panel, name, "move", move, move === suggested);
     action.dataset.move = move;
+    const result = outcomes[move];
+    if (!result) continue;
+    const details = [];
+    if (["echo", "probe"].includes(move)) details.push(result.damage ? `${result.damage} 伤` : "无法造成伤害");
+    if (move === "sidestep") details.push("避开冲撞");
+    if (result.focus) details.push(`专注 ${result.focus > 0 ? "+" : "−"}${Math.abs(result.focus)}`);
+    if (move === "rest" && fight.weapon.rest_guard && !fight.weapon_guard_used) details.push(`护持 +${fight.weapon.rest_guard}`);
+    if (result.result === "victory") details.push("可击倒");
+    if (result.result === "observed") details.push("完成观察");
+    if (result.injury) details.push(`受伤 ${result.injury}`);
+    if (result.result === "down") details.push("会倒下");
+    add(action, "small", details.join(" · ") || "本拍无伤");
   }
 }
 
@@ -478,6 +487,33 @@ function localExpedition(view) {
     ["open", "accepted"].includes(row.status));
 }
 
+function openingTrailLead(view) {
+  const {actor, frontier_review: review} = view;
+  if (actor.town !== view.home || !actor.opening_sale || view.opening_order || view.opening_followup || review.latest) return null;
+  const found = Object.entries(view.regions).find(([key, site]) => site.town === actor.town &&
+    (actor.journal[`${key}/victory`] || actor.journal[`${key}/observed`]));
+  if (!found) return null;
+  const [key, site] = found;
+  return {key, site, surveyed: Object.hasOwn(actor.surveys || {}, key), nextReview: review.next_review};
+}
+
+function renderTrailLead(panel, view) {
+  const lead = openingTrailLead(view);
+  if (!lead) return;
+  const card = add(panel, "section", "", "frontier-chart frontier-trail-lead");
+  card.setAttribute("aria-label", "下一趟的线索");
+  if (!lead.surveyed) {
+    add(card, "h3", `${lead.site.name} · 把猎迹画进路图`);
+    add(card, "p", `回你已到过的猎场勘察，添一条开路依据。镇里在第 ${lead.nextReview} 班研判新的去处。`);
+    button(card, `去${lead.site.name}勘察`, () => selectMap(lead.key), true);
+  } else {
+    add(card, "h3", "足迹已记入路图");
+    const turns = lead.nextReview - view.turn;
+    add(card, "p", `第 ${lead.nextReview} 班研判。可以整备到那一班，再看镇里定下的去处。`);
+    worldButton(card, `整备至第 ${lead.nextReview} 班`, () => issue("watch", "", Math.min(turns, 99)), true);
+  }
+}
+
 function openRecipe(item, maker = null) {
   session.tab = "town";
   session.shop = null;
@@ -531,6 +567,8 @@ function renderExpedition(panel, view, siteKey = null) {
       add(card, "p", result.text);
       button(card, `看看${title(result.gear)}图样`, () => openRecipe(result.gear));
     }
+    const chronicle = view.history.findLast(event => event.kind === "expedition_chronicle" && event.commission === result.commission);
+    if (chronicle) add(card, "p", chronicle.text, "frontier-expedition-result");
     return;
   }
   const site = view.regions[siteKey || row.target];
@@ -546,27 +584,30 @@ function renderExpedition(panel, view, siteKey = null) {
     }
   }
   if (!row || (siteKey && row.target !== siteKey)) return;
+  add(card, "p", `${site.name} · 出发 ${site.travel_turns} 班 · 路上 ${site.cost} 份口粮`);
   add(card, "p", `镇库托管 ${row.reward} 金 · 第 ${row.due} 班截止`);
-  if (row.reason) add(card, "p", row.reason);
+  if (row.reason && row.reason !== row.detail) add(card, "p", row.reason);
   const allowed = row.allowed || ["supply", "sample"];
   const supplyNeeded = row.ration_count + site.cost;
   if (row.status === "open" && !siteKey) {
     const blocked = view.commissions.some(job => job.status === "accepted" && job.assignee === state.playerId && job.lane === row.lane);
+    const choices = add(card, "div", "", "frontier-expedition-choices");
     if (allowed.includes("supply")) {
-      const supply = add(card, "div", "", "frontier-trail-choice");
+      const supply = add(choices, "div", "", "frontier-trail-choice");
       add(supply, "strong", `送 ${row.ration_count} 份干粮${site.depot ? "补满路棚" : "开路棚"}`);
-      add(supply, "p", `从${view.towns[p.town].name}筹粮。连路上所需共备 ${supplyNeeded} 份，交后所有旅人都能补给。`);
+      add(supply, "p", `共备 ${supplyNeeded} 份干粮，行囊有 ${p.stock.ration || 0} 份。交付后旅人可在路棚补粮。`);
       command(supply, "接下送补给", "expedition_accept", `${row.id}/supply`, true).disabled ||= blocked;
     }
     if (allowed.includes("sample")) {
-      const sample = add(card, "div", "", "frontier-trail-choice");
+      const sample = add(choices, "div", "", "frontier-trail-choice");
       add(sample, "strong", `猎取${title(row.specimen)}`);
-      add(sample, "p", `要从${site.beast}带回一件样本。交给工坊后，制作${title(row.gear)}可减 ${row.credit} 金工钱。`);
+      add(sample, "p", `打赢${site.beast}带回样本。制作${title(row.gear)}可减 ${row.credit} 金工钱。`);
       command(sample, "接下取样", "expedition_accept", `${row.id}/sample`).disabled ||= blocked;
     }
     if (allowed.includes("trial")) {
-      add(card, "p", `装备${title(row.gear)}，在${site.name}${row.instruction}。`);
-      command(card, "接下实战验收", "expedition_accept", `${row.id}/trial`, true).disabled ||= blocked;
+      const trial = add(choices, "div", "", "frontier-trail-choice");
+      add(trial, "p", `装备${title(row.gear)}，在${site.name}${row.instruction}。`);
+      command(trial, "接下实战验收", "expedition_accept", `${row.id}/trial`, true).disabled ||= blocked;
     }
     if (blocked) add(card, "small", "已有在办的勘察或狩猎委托。");
     else if (allowed.length > 1) add(card, "small", "两项共用这笔预算，只能承接一项。");
@@ -718,8 +759,11 @@ function renderExplore(panel, view) {
         if (availableTrail(view, region)) command(row, "追踪猎物", "hunt", "", true);
         else add(row, "p", "本班的足迹已断。");
       }
-      if (Object.values(view.commissions).some(brief => brief.kind === "survey" && brief.target === key &&
-          brief.status === "accepted" && brief.assignee === state.playerId && !brief.progress)) {
+      const survey = openingTrailLead(view);
+      if (survey?.key === key && !survey.surveyed) {
+        add(row, "p", "在猎场画面上记下足迹，给镇里的路图添一条线索。");
+      } else if (view.commissions.some(brief => brief.kind === "survey" &&
+          brief.target === key && brief.status === "accepted" && brief.assignee === state.playerId && !brief.progress)) {
         command(row, "勘察并记下脚印", "field_survey", "", true);
       }
       if (view.ground?.region === key) command(row, `取回 ${goods(view.ground.items)}`, "recover");
@@ -754,6 +798,7 @@ function renderExplore(panel, view) {
   }
   renderOpeningOrder(panel, view);
   renderOpeningFollowup(panel, view);
+  renderTrailLead(panel, view);
   renderExpedition(panel, view);
   renderLocalChart(panel, view);
   renderSettlement(panel, view, key);
@@ -1634,6 +1679,7 @@ function renderTownActions(actions, view) {
   const target = offer && view.regions[offer.region];
   const chart = localChart(view);
   const expedition = localExpedition(view);
+  const lead = openingTrailLead(view);
   if (offer?.held) {
     const amount = Math.min(offer.count, offer.held);
     worldButton(actions, `交给${offer.buyer_name} · 收 ${amount * offer.price} 金`, () => {
@@ -1643,7 +1689,13 @@ function renderTownActions(actions, view) {
   } else if (view.opening_followup) {
     button(actions, "下一趟 · 回镇门整备", () => { showTown(session); render(); }, true);
   } else if (expedition?.status === "open" || expedition?.assignee === state.playerId) {
-    button(actions, "边境远行", showExpedition, true);
+    const site = view.regions[expedition.target];
+    const notice = add(actions, "section", "", "frontier-gate-notice");
+    add(notice, "h3", expedition.title);
+    const route = expedition.status === "accepted" ? {supply:"补给在办", sample:"取样在办", trial:"试装在办"}[expedition.option]
+      : (expedition.allowed || ["supply", "sample"]).map(option => ({supply:"送粮", sample:"取样", trial:"试装"})[option]).join(" / ");
+    add(notice, "p", `${site.name} · ${route} · ${expedition.reward} 金 · 第 ${expedition.due} 班截止`);
+    button(notice, "边境远行", showExpedition, true);
   } else if (chart?.status === "open" || (chart?.status === "accepted" && chart.assignee === state.playerId)) {
     button(actions, "边境路图", () => {
       showTown(session);
@@ -1652,6 +1704,12 @@ function renderTownActions(actions, view) {
     }, true);
   } else if (target?.town === view.actor.town && availableTrail(view, target)) {
     command(actions, `出镇循迹 · ${target.name} · ${target.travel_turns} 班`, "travel", offer.region, true);
+  } else if (lead) {
+    const label = lead.surveyed ? "到镇门看路图进展" : `去${lead.site.name}勘察`;
+    button(actions, label, () => {
+      if (lead.surveyed) { showTown(session); render(); }
+      else selectMap(lead.key);
+    }, true);
   } else {
     const actor = view.actor;
     const current = view.gear[actor.gear];
@@ -1706,6 +1764,7 @@ function renderScene(current) {
     : art[`field:${family?.terrain || biome}`] || art.field;
   current.map.dataset.mode = mode;
   current.map.dataset.stance = p.fight?.stance || "";
+  current.map.dataset.biome = biome || "";
   setArtwork(current.landscape, landscape);
   setArtwork(current.creature, mode === "battle" ? art[`beast:${family?.creature || biome}`] : "");
   current.sceneLabel.textContent = mode === "atlas" ? "河谷地图" : region?.name || view.towns[p.town].name;
@@ -1715,15 +1774,26 @@ function renderScene(current) {
   current.markers.replaceChildren();
   current.sceneActions.hidden = !["town", "battle"].includes(mode) && !(mode === "field" && current.huntResult);
   current.compass.hidden = mode !== "atlas";
+  current.sceneIntent.hidden = !p.fight;
   current.sceneFeedback.textContent = p.fight ? current.combatFeedback || "" : "";
   current.sceneFeedback.hidden = !current.sceneFeedback.textContent;
   if (p.fight) {
+    current.sceneIntent.replaceChildren();
+    add(current.sceneIntent, "h3", p.fight.beast);
+    add(current.sceneIntent, "strong", p.fight.label);
+    add(current.sceneIntent, "p", p.fight.hint);
+    const beat = `${p.fight.region}/${p.fight.beat}`;
+    if (current.fightBeat !== beat && current.combatFeedback && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      current.sceneFeedback.animate([{opacity:.35,translate:"-50% 7px"}, {opacity:1,translate:"-50% 0"}], 240);
+    }
+    current.fightBeat = beat;
     meter(current.stageHud, "猎物", p.fight.hp, p.fight.max_hp, "enemy");
     meter(current.stageHud, "生命", p.fight.health, 6, "health");
     meter(current.stageHud, "专注", p.fight.focus, 3, "focus");
     renderBattleActions(current.stageActions, p.fight);
     return;
   }
+  current.fightBeat = null;
 
   if (mode === "atlas") {
     if (townArtwork(view) || p.region) button(current.sceneTools, "返回在地", () => {
@@ -1755,15 +1825,19 @@ function renderScene(current) {
 function renderTownHotspots(current) {
   const view = current.view;
   const town = view.actor.town;
+  const expedition = localExpedition(view);
   const targets = {shop:view.shops, resident:view.residents, region:view.regions};
   for (const spot of view.presentation?.town_hotspots?.[town] || []) {
     if (targets[spot.kind]?.[spot.target]?.town !== town) continue;
-    const action = button(current.markers, spot.label, () => {
+    const notice = expedition?.status === "open" && spot.kind === "resident" && view.residents[spot.target].service === "guide";
+    const action = button(current.markers, notice ? `${spot.label} · 招募远征` : spot.label, () => {
+      if (notice) { showExpedition(); return; }
       if (spot.kind === "region") selectMap(spot.target);
       if (spot.kind === "shop") openPanel("shop", spot.target);
       if (spot.kind === "resident") selectResident(spot.target);
     });
     action.className = "frontier-town-hotspot";
+    if (notice) action.classList.add("frontier-guide-notice");
     action.style.left = `${spot.point[0] * 100}%`;
     action.style.top = `${spot.point[1] * 100}%`;
   }
@@ -1781,10 +1855,16 @@ function renderHuntResult(current, result) {
 }
 
 function renderFieldMarkers(current, region) {
+  const lead = openingTrailLead(current.view);
+  if (lead?.key === current.view.actor.region && !lead.surveyed) {
+    const survey = command(current.markers, "勘察并记下脚印", "field_survey", "", true);
+    survey.classList.add("frontier-trail-marker", "frontier-survey-marker");
+  }
   if (region.depot) {
     const cache = button(current.markers, `路棚 · ${region.depot.stock.ration || 0} 份粮`,
       () => current.body.querySelector(".frontier-expedition")?.scrollIntoView({block: "nearest"}));
     cache.classList.add("frontier-trail-marker", "frontier-depot-marker");
+    cache.dataset.supplied = String(Boolean(region.depot.stock.ration));
   }
   if (!availableTrail(current.view, region) || !Object.keys(region.trails).length) return;
   const paths = [["", "近岸泥印"], ...Object.entries(region.trails).map(([id, spec]) => [id, spec.trail_name])];
@@ -1799,7 +1879,8 @@ function renderFieldMarkers(current, region) {
 function renderAtlasMarkers(current) {
   const view = current.view;
   const p = view.actor;
-  const visible = new Set([...Object.keys(view.towns), ...Object.keys(view.regions).slice(0, 2),
+  const expedition = localExpedition(view);
+  const visible = new Set([...Object.keys(view.towns), ...Object.keys(view.regions).slice(0, 2), expedition?.target,
     p.region, current.selected, ...Object.keys(view.regions).slice(-5)]);
   for (const [key, row] of Object.entries({...view.towns, ...view.regions})) {
     if (visible.has(key)) marker(current.markers, key, row.point, row.name, current.selected || p.region || p.town);
@@ -1901,6 +1982,8 @@ async function mount(current) {
     const caption = add(map, "header", "", "frontier-stage-caption");
     current.sceneLabel = add(caption, "h2");
     current.sceneTools = add(caption, "div", "", "frontier-scene-tools");
+    current.sceneIntent = add(caption, "section", "", "frontier-scene-intent");
+    current.sceneIntent.setAttribute("aria-live", "polite");
     current.compass = add(map, "span", "北", "frontier-compass");
     current.markers = add(map, "div", "", "frontier-markers");
     current.sceneFeedback = add(map, "p", "", "frontier-scene-feedback");

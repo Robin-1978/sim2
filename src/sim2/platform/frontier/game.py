@@ -190,12 +190,16 @@ class Frontier:
             return None
         region = self.hunting_ground(fight["region"], fight.get("trail", ""), fight)
         stance = combat.phase(region, fight)
-        profile = combat.weapon_profile(self.data["gear"][actor["gear"]], actor["durability"])
+        gear = self.data["gear"][actor["gear"]]
+        condition = actor["durability"]
+        profile = combat.weapon_profile(gear, condition)
+        actions = combat.moves(region, fight, profile["echo_cost"])
         return {**fight, "weapon": profile, "biome": region["biome"], "beast": region["beast"],
                 "trail_name": region.get("trail_name"), "level": region["level"], "max_hp": region["hp"], "stance": stance,
                 "label": combat.PHASES[stance][0], "hint": combat.hint(region, stance),
-                "weapon_trait": self.data["gear"][actor["gear"]]["trait"] if actor["durability"] else "plain",
-                "moves": {key: combat.MOVES[key] for key in combat.moves(region, fight, profile["echo_cost"])}}
+                "weapon_trait": gear["trait"] if condition else "plain",
+                "moves": {key: combat.MOVES[key] for key in actions},
+                "move_outcomes": combat.move_outcomes(region, gear, condition, fight, actions)}
 
     def view(self) -> dict:
         d, p, c = self.data, self.actor, self.cfg
