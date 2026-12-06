@@ -24,6 +24,7 @@ from .instances import InstanceRegistry
 from .runtime_supervisor import RuntimeSupervisor
 from .service import ControlService
 from .v1.context import ApiError, JsonResponse, RawResponse, StreamResponse
+from .v1.frontier_operations import FrontierOperations
 from .v1.router import V1Router, new_request_id
 from .v1.stream import StreamHub
 from .v1.tasks import ManualTaskRunner
@@ -294,6 +295,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
         self.router = V1Router(self)
         self.stream = StreamHub(self)
         self.tasks = ManualTaskRunner(self)
+        self.frontier_operations = FrontierOperations(self)
         self._dialogue_reply_lock = RLock()
         self._dialogue_threads_lock = RLock()
         self._dialogue_threads: set[Thread] = set()

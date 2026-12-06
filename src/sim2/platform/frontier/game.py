@@ -215,10 +215,16 @@ class Frontier:
         regions = self.pack_regions()
         regional = c.get("regional")
         routes = freight.routes(self, self.player)
+        herbs = {region.get("aroma") for region in d["regions"].values()}
+        dishes = {issue.get("dish") for issue in d["issues"]}
+        materials = {
+            key: {"art_category": "harvest" if key in herbs else "meal" if key in dishes else "trophy", **spec}
+            for key, spec in d.get("materials", {}).items()
+        }
         return {"revision": self.revision, "turn": d["turn"], "season": d["season"], "towns": d["towns"], "shops": shops,
                 "regions": regions, "actor": {**p, "fight": self.fight_view(p), "level": level(p["xp"]),
                 "points": level(p["xp"]) - 1 - len(p["perks"])}, "home": c["home"], "gear": d["gear"],
-                "supplies": c["supplies"], "projects": c["projects"], "recipes": d["recipes"],
+                "supplies": {**c["supplies"], **materials}, "projects": c["projects"], "recipes": d["recipes"],
                 "recycling": recycling.view(self, p),
                 "basic_stock": {field: c.get("basic_stock", {}).get(field, {}) for field in ("workshops", "sources")},
                 "gathering": self.gathering_view(),

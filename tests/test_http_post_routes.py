@@ -52,6 +52,16 @@ class FakeRegistry:
         return [{"instance_id": "inst-1", "active": True}]
 
 
+class FakeFrontierOperations:
+    def submit(self, player, operation_id, body, instance_id):
+        assert (player, operation_id, body["action"], instance_id) == ("mira_id", "demo", "wait", "inst-1")
+        return {"state": "running"}
+
+    def get(self, player, operation_id):
+        assert (player, operation_id) == ("mira_id", "demo")
+        return {"state": "completed", "view": {}}
+
+
 class FakeServer:
     operator_token = "operator-secret"
     instance_id = "inst-1"
@@ -67,6 +77,7 @@ class FakeServer:
         self.issued = 0
         self.idem = {}
         self.tasks = FakeTasks()
+        self.frontier_operations = FakeFrontierOperations()
         self.registry = FakeRegistry()
         self.fail_with = None
         self.runtime = {"state": "paused", "running": False, "world_minute": 7, "world_revision": 3}
@@ -585,6 +596,7 @@ def test_every_declared_route_dispatches_through_the_middleware(route):
         "{event_id}": "9",
         "{offer_id}": "o1",
         "{task_id}": "task_1",
+        "{operation_id}": "demo",
         "{snapshot_id}": "snap1",
         "{instance_id}": "inst-1",
     }
@@ -615,5 +627,5 @@ def test_every_declared_route_dispatches_through_the_middleware(route):
     body = bodies.get(route.request_model or "", {})
     result = _call(router, route.method, path, token=token, body=body)
     assert isinstance(result, (JsonResponse, RawResponse, StreamResponse)), route.name
-    if route.request_model in {"frontier", "transport"}:
+    if route.name in {"frontier.command", "transport.command"}:
         assert (f"{route.request_model}_command", "mira_id", "wait", 3) in server.calls

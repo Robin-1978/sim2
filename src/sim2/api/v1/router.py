@@ -87,7 +87,7 @@ class V1Router:
             request_id=request_id,
             last_event_id=str(last_event_id or ""),
         )
-        if route.role == "player":
+        if route.role == "player" and not route.canonical_player_id:
             # Resolve an agent id or exact name before binding the session, so
             # a hand-written request cannot bypass ownership by using a name.
             resolved = self.server.resolve_agent_id(ctx.param("player_id"))

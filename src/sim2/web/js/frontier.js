@@ -41,6 +41,36 @@ function issue(action, target = "", quantity = 1) {
   });
 }
 
+function rememberTurn(current, operation) {
+  try {
+    const key = `sim2-frontier-action/${current.identity}`;
+    if (operation) sessionStorage.setItem(key, JSON.stringify(operation));
+    else sessionStorage.removeItem(key);
+  } catch { /* Session storage is optional. */ }
+}
+
+function rememberedTurn(current) {
+  try {
+    const operation = JSON.parse(sessionStorage.getItem(`sim2-frontier-action/${current.identity}`));
+    return operation?.key && operation.body?.mode ? operation : null;
+  } catch { return null; }
+}
+
+async function backgroundTurn(current, operation, signal) {
+  const path = `${current.path}/operations/${encodeURIComponent(operation.key)}`;
+  const deadline = () => AbortSignal.any([signal, AbortSignal.timeout(viewResponseLimit)]);
+  let receipt = await write(path, operation.body, operation.key, {signal:deadline()});
+  while (receipt.state === "running") {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    signal.throwIfAborted();
+    receipt = await request(path, {signal:deadline()});
+  }
+  if (receipt.state === "completed") return receipt.view;
+  const error = new Error(receipt.error?.message || "未能读取行动回执。");
+  Object.assign(error, {status:receipt.error?.status || 500, terminal:true});
+  throw error;
+}
+
 function readView(current, signal = AbortSignal.timeout(viewResponseLimit)) {
   return request(current.path, {signal});
 }
@@ -55,20 +85,25 @@ function startWait(current) {
 }
 
 async function settleTurn(current, operation) {
+  const remote = operation.body.mode !== "offline";
+  current.waitingInBackground = remote;
   const controller = startWait(current);
-  const timer = setTimeout(() => controller.abort(), turnResponseLimit);
+  if (remote) rememberTurn(current, operation);
+  const timer = remote ? null : setTimeout(() => controller.abort(), turnResponseLimit);
   try {
-    const view = await write(current.path, operation.body, operation.key, {signal: controller.signal});
+    const view = remote ? await backgroundTurn(current, operation, controller.signal)
+      : await write(current.path, operation.body, operation.key, {signal:controller.signal});
     if (current !== session) return;
     current.unconfirmed = null;
-    acceptTurnView(current, view, operation.body);
+    if (view.revision >= current.view.revision) acceptTurnView(current, view, operation.body);
   } catch (error) {
     if (current !== session) return;
-    if (controller.signal.aborted || !error.status || error.status >= 500) {
+    if (controller.signal.aborted || !error.status || (error.status >= 500 && !error.terminal)
+        || error.code === "frontier_busy") {
       current.unconfirmed = operation;
-    } else if (error.status === 409) {
+    } else if (error.status === 409 || error.terminal || (remote && error.status === 404)) {
       try {
-        current.view = await readView(current, controller.signal);
+        current.view = await readView(current, AbortSignal.any([controller.signal, AbortSignal.timeout(viewResponseLimit)]));
         current.unconfirmed = null;
         current.error = error.message;
       } catch { current.unconfirmed = operation; }
@@ -79,7 +114,11 @@ async function settleTurn(current, operation) {
   } finally {
     clearTimeout(timer);
     current.pending = null;
-    if (current === session) render();
+    current.waitingInBackground = false;
+    if (current === session) {
+      if (remote && !current.unconfirmed) rememberTurn(current, null);
+      render();
+    }
   }
 }
 
@@ -105,12 +144,17 @@ function renderReport(current) {
   const {report, pending, unconfirmed, error, view} = current;
   report.replaceChildren();
   if (pending) {
-    add(report, "span", "正在结算，可先查看行囊或世界动向。");
-    button(report, "结束等待", () => pending.abort());
+    add(report, "span", current.waitingInBackground ? "行动正在后台结算，可以先查看行囊或世界动向。" : "正在结算，可先查看行囊或世界动向。");
+    button(report, current.waitingInBackground ? "暂停查看" : "结束等待", () => pending.abort());
   } else if (unconfirmed) {
-    add(report, "span", "暂未确认结算。可以重试原操作，或读取最新存档继续。");
-    button(report, "重试原操作", () => { if (!current.pending) void settleTurn(current, unconfirmed); });
-    button(report, "读取存档继续", () => { if (!current.pending) void reconcileTurn(current); });
+    if (unconfirmed.body.mode !== "offline") {
+      add(report, "span", "结算回执待确认。可以继续查看这次行动。");
+      button(report, "继续查看结算", () => { if (!current.pending) void settleTurn(current, unconfirmed); });
+    } else {
+      add(report, "span", "暂未确认结算。可以重试原操作，或读取最新存档继续。");
+      button(report, "重试原操作", () => { if (!current.pending) void settleTurn(current, unconfirmed); });
+      button(report, "读取存档继续", () => { if (!current.pending) void reconcileTurn(current); });
+    }
   } else if (!error) {
     report.textContent = view.actor.last_move || view.history.at(-1)?.text || "";
   }
@@ -175,6 +219,25 @@ function command(parent, label, action, target = "", primary = false) {
 function title(item) {
   const view = session.view;
   return view.supplies[item]?.name || view.gear[item]?.name || item;
+}
+
+function inventoryArt(view, weapon, supply) {
+  const art = view.presentation?.art || {};
+  if (weapon) return art[`gear:${weapon.form || "staff"}`] || art["gear:staff"];
+  return art[`item:${supply?.art_category || "goods"}`] || art["item:goods"];
+}
+
+function inventoryLabel(parent, view, item, text, tag = "span") {
+  const url = inventoryArt(view, view.gear[item], view.supplies[item]);
+  const label = add(parent, tag, "", "frontier-item-label");
+  if (url) {
+    const icon = add(label, "img", "", "frontier-item-icon");
+    icon.alt = "";
+    icon.loading = "lazy";
+    setArtwork(icon, url);
+  }
+  add(label, "span", text);
+  return label;
 }
 
 function supplyDetails(parent, view, item) {
@@ -285,7 +348,14 @@ function gearCard(container, spec, equipped = null) {
   const card = add(container, "div", "", "frontier-kit");
   card.dataset.form = spec.form || "staff";
   card.dataset.grade = spec.grade || 1;
-  add(card, "span", forms[spec.form || "staff"], "frontier-kit-icon");
+  const art = inventoryArt(session.view, spec);
+  const icon = add(card, "span", art ? "" : forms[spec.form] || forms.staff, "frontier-kit-icon");
+  if (art) {
+    const image = add(icon, "img", "", "frontier-item-icon");
+    image.alt = "";
+    image.loading = "lazy";
+    setArtwork(image, art);
+  }
   const body = add(card, "div", "", "frontier-kit-copy");
   add(body, "h3", spec.name);
   const difference = equipped ? spec.damage - equipped.damage : 0;
@@ -508,9 +578,9 @@ function renderTrailLead(panel, view) {
     button(card, `去${lead.site.name}勘察`, () => selectMap(lead.key), true);
   } else {
     add(card, "h3", "足迹已记入路图");
-    const turns = lead.nextReview - view.turn;
-    add(card, "p", `第 ${lead.nextReview} 班研判。可以整备到那一班，再看镇里定下的去处。`);
-    worldButton(card, `整备至第 ${lead.nextReview} 班`, () => issue("watch", "", Math.min(turns, 99)), true);
+    const turns = Math.min(lead.nextReview - view.turn, 6);
+    add(card, "p", `第 ${lead.nextReview} 班研判。镇里届时会重新核对开路依据。`);
+    worldButton(card, `整备至第 ${view.turn + turns} 班`, () => issue("watch", "", turns), true);
   }
 }
 
@@ -1018,7 +1088,7 @@ function renderRecycling(panel, view) {
       const details = add(row, "div");
       if (view.gear[item]) gearCard(details, view.gear[item], view.gear[view.actor.gear]);
       else {
-        add(details, "strong", title(item));
+        inventoryLabel(details, view, item, title(item), "strong");
         supplyDetails(details, view, item);
       }
       const available = view.actor.cash >= offer.price && view.actor.capacity > occupied(view.actor);
@@ -1034,7 +1104,7 @@ function renderRecycling(panel, view) {
   for (const [item, offer] of quotes) {
     const row = add(intake, "div", "", "frontier-row");
     const details = add(row, "div");
-    add(details, "strong", `${title(item)} · ${offer.price} 金/件`);
+    inventoryLabel(details, view, item, `${title(item)} · ${offer.price} 金/件`, "strong");
     if (offer.salvage) {
       add(details, "small", `拆出 ${title(offer.salvage)}`, "frontier-item-use");
       command(row, `回收${title(item)} · 收 ${offer.price} 金`, "recycle", item);
@@ -1050,7 +1120,7 @@ function renderRecycling(panel, view) {
     add(shelf, "h3", "回收站现货");
     for (const [item, offer] of offers) {
       const row = add(shelf, "div", "", "frontier-row");
-      add(row, "span", `${title(item)} × ${offer.units} · ${offer.price} 金/件`);
+      inventoryLabel(row, view, item, `${title(item)} × ${offer.units} · ${offer.price} 金/件`);
       const available = Math.min(99, offer.units, view.actor.capacity - occupied(view.actor),
         Math.floor(view.actor.cash / offer.price));
       quantity(row, "购买", available, "buy_reclaimed", item);
@@ -1107,7 +1177,7 @@ function renderShops(panel, view) {
       add(card, "h3", "旧武器回收");
       for (const [item, offer] of buyback) {
         const row = add(card, "div", "", "frontier-row");
-        add(row, "span", `${title(item)} · 回收价 ${offer.price} 金`);
+        inventoryLabel(row, view, item, `${title(item)} · 回收价 ${offer.price} 金`);
         if (offer.available) command(row, `回收${title(item)} · 收 ${offer.price} 金`, "sell", `${key}/${item}`);
         else add(row, "small", "工坊采购金不足");
       }
@@ -1115,7 +1185,7 @@ function renderShops(panel, view) {
     for (const [item, [price, max]] of Object.entries(shop.quotes)) {
       const row = add(card, "div", "", "frontier-row");
       const details = add(row, "div");
-      add(details, "span", `收 ${title(item)} · ${price} 金/件 · 余量 ${max}`);
+      inventoryLabel(details, view, item, `收 ${title(item)} · ${price} 金/件 · 余量 ${max}`);
       const count = Math.min(max, p.stock[item] || 0);
       quantity(row, "出售", count, "sell", `${key}/${item}`);
       if (count > 1) worldButton(row, `卖 ${count} 件 · 收 ${price * count} 金`, () => issue("sell", `${key}/${item}`, count));
@@ -1129,7 +1199,7 @@ function renderShops(panel, view) {
     for (const [item, [max, price]] of Object.entries(shop.offers)) {
       const row = add(card, "div", "", "frontier-row");
       const details = add(row, "div");
-      add(details, "span", `售 ${title(item)} · ${price} 金/件 · ${max} 件`);
+      inventoryLabel(details, view, item, `售 ${title(item)} · ${price} 金/件 · ${max} 件`);
       const count = Math.min(max, Math.floor(p.cash / price), p.capacity - occupied(p));
       quantity(row, "购买", count, "buy", `${key}/${item}`);
       if (item === "ration") {
@@ -1189,7 +1259,7 @@ function renderGear(panel, view) {
   for (const [item, units] of Object.entries(p.stock).filter(([, n]) => n)) {
     const row = add(panel, "div", "", "frontier-row");
     const details = add(row, "div");
-    add(details, "span", `${title(item)} × ${units}`);
+    inventoryLabel(details, view, item, `${title(item)} × ${units}`);
     if (view.gear[item]) {
       command(row, "穿戴", "equip", item);
       const vendor = Object.entries(view.shops).find(([, shop]) => !p.region && shop.town === p.town && shop.buyback?.[item]);
@@ -1208,7 +1278,7 @@ function renderGear(panel, view) {
     for (const [item, units] of Object.entries(p.wagon.stock).filter(([, count]) => count)) {
       const line = add(panel, "div", "", "frontier-row");
       const details = add(line, "div");
-      add(details, "span", `${title(item)} × ${units}`);
+      inventoryLabel(details, view, item, `${title(item)} × ${units}`);
       supplyDetails(details, view, item);
       if (!p.region) command(line, "卸下 1 件", "unload", item);
     }
@@ -1484,6 +1554,7 @@ function renderTown(panel, view) {
     const card = add(panel, "section", "", "frontier-card");
     const spec = view.gear[item] || view.supplies[item];
     if (view.gear[item]) gearCard(card, spec, view.gear[p.gear]);
+    else inventoryLabel(card, view, item, title(item), "h3");
     const credit = Math.min(recipe.wage, p.workshop_credit?.[item] || 0);
     const wage = recipe.wage - credit;
     add(card, "p", `${title(item)} × ${recipe.yield} · ${goods(recipe.inputs)} · 工钱 ${wage} 金${credit ? `（样本减免 ${credit} 金）` : ""}`);
@@ -1846,8 +1917,12 @@ function renderTownHotspots(current) {
 function renderHuntResult(current, result) {
   const card = add(current.stageActions, "section", "", "frontier-hunt-receipt");
   add(card, "h3", result.kind === "victory" ? "猎获" : "观察完成");
-  const items = goods(result.items);
-  if (items || result.xp) add(card, "p", [items, result.xp ? `经验 +${result.xp}` : ""].filter(Boolean).join(" · "));
+  const items = Object.entries(result.items).filter(([, units]) => units);
+  if (items.length || result.xp) {
+    const loot = add(card, "div", "", "frontier-loot-icons");
+    for (const [item, units] of items) inventoryLabel(loot, current.view, item, `${title(item)} × ${units}`);
+    if (result.xp) add(loot, "span", `经验 +${result.xp}`);
+  }
   if (result.recyclingValue) add(card, "p", `本次入袋可回收 ${result.recyclingValue} 金`);
   const lost = current.view.ground;
   if (lost?.region === current.view.actor.region) add(card, "p", `地上还有 ${goods(lost.items)}。`);
@@ -1998,7 +2073,9 @@ async function mount(current) {
     current.body = add(panel, "div", "", "frontier-body");
     current.pulse = add(sidebar, "aside", "", "frontier-pulse");
     current.pulse.setAttribute("aria-label", "近期世界变化");
+    current.unconfirmed = rememberedTurn(current);
     render();
+    if (current.unconfirmed) void settleTurn(current, current.unconfirmed);
     for (const image of [current.landscape, current.creature]) {
       for (const event of ["load", "error"]) image.addEventListener(event, () => current.engine?.refresh());
     }

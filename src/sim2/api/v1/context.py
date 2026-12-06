@@ -81,6 +81,7 @@ class Route:
     idempotent: bool = False
     status: int = 200
     name: str = ""
+    canonical_player_id: bool = False
 
 
 class ApiError(Exception):

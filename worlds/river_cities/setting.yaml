@@ -16,6 +16,21 @@ ui:
     "field:ravine": assets/mist-well.webp
     "field:flats": assets/salt-flats.webp
     "field:highland": assets/wind-carved-highlands.webp
+    "gear:staff": assets/inventory-staff.webp
+    "gear:blade": assets/inventory-blade.webp
+    "gear:bow": assets/inventory-bow.webp
+    "gear:hammer": assets/inventory-hammer.webp
+    "gear:lantern": assets/inventory-lantern.webp
+    "item:ration": assets/inventory-ration.webp
+    "item:meal": assets/inventory-meal.webp
+    "item:harvest": assets/inventory-harvest.webp
+    "item:hide": assets/inventory-hide.webp
+    "item:timber": assets/inventory-timber.webp
+    "item:ore": assets/inventory-ore.webp
+    "item:trophy": assets/inventory-trophy.webp
+    "item:bag": assets/inventory-bag.webp
+    "item:camp": assets/inventory-camp.webp
+    "item:goods": assets/inventory-goods.webp
 frontier:
   cadence: 20
   growth_every: 6
@@ -137,33 +152,33 @@ frontier:
   expedition_continuation: {review_every: 6, town_reserve: 8, trial_reward: 6, min_camp_visits: 3}
   roles: {hunter: field_hunter, scout: scout, cook: cook, smith: smith, steward: steward, hearth_leader: hearth_leader, ridge_leader: ridge_leader}
   supplies:
-    ration: {name: 干粮, price: 2}
-    soup: {name: 热汤, price: 3, spoil: 3, heal: 3}
-    broth: {name: 蜜煨肉汤, price: 9, spoil: 4, heal: 4, ward: 2, description: 下一场遭遇吸收两点伤害。}
-    roast: {name: 风冠烤肉, price: 16, spoil: 5, heal: 5, ward: 1, echo_bonus: 2, description: 下一场遭遇吸收一点伤害，首次回响伤害加二。}
-    meat: {name: 鲜肉, price: 3, spoil: 2}
-    hide: {name: 软皮, price: 2}
-    dye: {name: 染纹, price: 5, rarity: 精良}
-    reed_tusk: {name: 芦脊尖牙, price: 5, rarity: 精良}
-    pearl: {name: 雾露珠, price: 6, rarity: 精良}
-    amber: {name: 凝光琥珀, price: 9, rarity: 稀有}
-    plume: {name: 逆风冠羽, price: 12, rarity: 珍稀}
-    essence: {name: 边境结晶, price: 15, rarity: 珍稀}
-    powder: {name: 翼粉, price: 3}
-    film: {name: 薄膜, price: 4}
-    mirror: {name: 镜片, price: 7, rarity: 稀有}
-    shell: {name: 壳片, price: 5}
-    honey: {name: 灯蜜, price: 6}
-    fiber: {name: 冠纤, price: 6}
-    crown: {name: 完整蜕冠, price: 10}
-    grain: {name: 粮袋, price: 1}
-    log: {name: 原木, price: 3}
-    plank: {name: 木板, price: 3}
-    stone: {name: 石料, price: 2}
-    salt: {name: 盐, price: 2}
-    jerky: {name: 肉干, price: 3, heal: 1}
-    bag: {name: 皮行囊, price: 14}
-    tent: {name: 防潮营帐, price: 17, camp_recovery: 2}
+    ration: {name: 干粮, price: 2, art_category: ration}
+    soup: {name: 热汤, price: 3, spoil: 3, heal: 3, art_category: meal}
+    broth: {name: 蜜煨肉汤, price: 9, spoil: 4, heal: 4, ward: 2, description: 下一场遭遇吸收两点伤害。, art_category: meal}
+    roast: {name: 风冠烤肉, price: 16, spoil: 5, heal: 5, ward: 1, echo_bonus: 2, description: 下一场遭遇吸收一点伤害，首次回响伤害加二。, art_category: meal}
+    meat: {name: 鲜肉, price: 3, spoil: 2, art_category: goods}
+    hide: {name: 软皮, price: 2, art_category: hide}
+    dye: {name: 染纹, price: 5, rarity: 精良, art_category: trophy}
+    reed_tusk: {name: 芦脊尖牙, price: 5, rarity: 精良, art_category: trophy}
+    pearl: {name: 雾露珠, price: 6, rarity: 精良, art_category: trophy}
+    amber: {name: 凝光琥珀, price: 9, rarity: 稀有, art_category: trophy}
+    plume: {name: 逆风冠羽, price: 12, rarity: 珍稀, art_category: trophy}
+    essence: {name: 边境结晶, price: 15, rarity: 珍稀, art_category: trophy}
+    powder: {name: 翼粉, price: 3, art_category: trophy}
+    film: {name: 薄膜, price: 4, art_category: hide}
+    mirror: {name: 镜片, price: 7, rarity: 稀有, art_category: trophy}
+    shell: {name: 壳片, price: 5, art_category: trophy}
+    honey: {name: 灯蜜, price: 6, art_category: harvest}
+    fiber: {name: 冠纤, price: 6, art_category: hide}
+    crown: {name: 完整蜕冠, price: 10, art_category: trophy}
+    grain: {name: 粮袋, price: 1, art_category: harvest}
+    log: {name: 原木, price: 3, art_category: timber}
+    plank: {name: 木板, price: 3, art_category: timber}
+    stone: {name: 石料, price: 2, art_category: ore}
+    salt: {name: 盐, price: 2, art_category: ore}
+    jerky: {name: 肉干, price: 3, heal: 1, art_category: ration}
+    bag: {name: 皮行囊, price: 14, art_category: bag}
+    tent: {name: 防潮营帐, price: 17, camp_recovery: 2, art_category: camp}
   towns:
     riverbank: {name: 河湾, leader: steward, point: [0.18, 0.52], treasury: 38, households: 12, homes: 12, grain: 36, build: {log: 8, plank: 6, stone: 4}}
     hearth: {name: 禾浦, leader: hearth_leader, point: [0.20, 0.81], treasury: 34, households: 10, homes: 11, grain: 45, build: {log: 3, plank: 3, stone: 2}}

@@ -1,6 +1,6 @@
 from contextlib import closing
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 
@@ -79,6 +79,21 @@ def test_opening_sale_tracks_partial_delivery_and_retains_real_receipt(village):
     assert game.view()["opening_followup"]["receipt"] is None
     game.actor["journal"]["mist/victory"] = 1
     assert game.view()["opening_followup"] is None
+
+
+def test_generated_and_authored_inventory_reuses_resolved_art_families(village):
+    for _ in range(3):
+        view = cmd(village, "watch", quantity=6)
+    art = view["presentation"]["art"]
+    supplies = view["supplies"]
+    first = view["issues"][0]
+    herb = view["regions"][first["region"]]["aroma"]
+    assert supplies[herb]["art_category"] == "harvest"
+    assert supplies[first["dish"]]["art_category"] == "meal"
+    assert supplies["sample-3"]["art_category"] == "trophy"
+    assert supplies["tent"]["art_category"] == "camp"
+    assert art["gear:staff"] != art["gear:blade"] and art["item:harvest"] != art["item:meal"]
+    assert art["item:trophy"].startswith("/world-art/")
 
 
 def test_unattended_world_repeatedly_adds_live_regions_and_recipes(village):
@@ -727,6 +742,76 @@ def test_web_recovers_a_lost_turn_response_without_repeating_it(tmp_path, recove
                     turn.click()
                     zone.get_by_text("第 2 班", exact=True).wait_for()
         finally:
+            server.close()
+            thread.join(timeout=5)
+
+
+def test_web_remote_frontier_uses_same_receipt_while_provider_is_still_running(tmp_path):
+    import json
+    from shutil import which
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    entered, release = Event(), Event()
+
+    class SlowProvider:
+        def complete_json(self, *, system, context):
+            entered.set()
+            assert release.wait(20)
+            return {"choice": json.loads(context)["facts"]["options"][0]}
+
+    db = create_instance(world_path("river_cities"), "river", tmp_path)
+    with closing(ControlHTTPServer(("127.0.0.1", 0), db, runtime_root=tmp_path,
+                                   runtime_provider_factory=lambda _: {"agent_decision": SlowProvider()})) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.control.enter_player("hero", "hunter", "续行猎人")["status"] == "accepted"
+            origin = f"http://127.0.0.1:{server.server_port}"
+            with playwright.sync_playwright() as api:
+                executable = which("chromium") or which("google-chrome") or api.chromium.executable_path
+                if not Path(executable).exists():
+                    pytest.skip("Chromium is required for Frontier UI coverage")
+                with closing(api.chromium.launch(executable_path=executable)) as browser:
+                    page = browser.new_page()
+                    page.add_init_script("""const timer = setTimeout;
+                        window.setTimeout = (fn, delay, ...args) => timer(fn, delay === 45000 ? 100 : delay, ...args);""")
+                    page.goto(f"{origin}/#owner={server.operator_token}")
+                    page.get_by_role("button", name="继续 续行猎人").click()
+                    zone = page.locator("#frontier-game")
+
+                    def submitted(response):
+                        return response.request.method == "POST" and "/frontier/operations/" in response.url
+
+                    watch = zone.get_by_role("button", name="交给居民 · 6 班", exact=True)
+                    with page.expect_response(submitted) as started:
+                        watch.click()
+                    response = started.value
+                    assert response.status == 202 and response.json()["state"] == "running"
+                    assert entered.wait(3)
+                    outsider = server.issue_session("player", player_id="other")
+                    assert page.request.get(response.url, headers={"x-sim2-session": outsider}, timeout=2000).status == 403
+                    owner = server.issue_session("player", player_id="hero")
+                    headers = {"x-sim2-session": owner}
+                    assert page.request.get(response.url, headers=headers, timeout=2000).json()["state"] == "running"
+                    assert page.request.post(response.url + "-another", headers=headers,
+                                             data={"action": "wait", "revision": 0}, timeout=2000).status == 409
+                    zone.get_by_role("button", name="暂停查看").click()
+                    assert watch.is_disabled()
+                    zone.get_by_role("button", name="装备与行囊").click()
+                    equipped = zone.locator(".frontier-kit img")
+                    equipped.wait_for()
+                    assert equipped.get_attribute("src") == server.control.frontier_view("hero")["presentation"]["art"]["gear:staff"]
+                    zone.locator(".frontier-item-label").filter(has_text="干粮").locator("img").wait_for()
+                    with page.expect_response(submitted) as resumed:
+                        zone.get_by_role("button", name="继续查看结算").click()
+                    assert resumed.value.url == response.url and resumed.value.status == 202
+                    release.set()
+                    zone.get_by_text("第 6 班", exact=True).wait_for()
+                    result = page.request.get(response.url, headers=headers).json()
+                    assert result["state"] == "completed" and result["view"]["turn"] == 6
+                    assert server.control.frontier_view("hero")["revision"] == result["view"]["revision"]
+        finally:
+            release.set()
             server.close()
             thread.join(timeout=5)
 
