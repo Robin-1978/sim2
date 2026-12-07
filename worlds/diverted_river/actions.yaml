@@ -1,0 +1,20 @@
+# Shared executor contracts. Amounts, authority and outcomes are bound by the world offers.
+common_actions:
+  travel_to: {}
+  build_facility: {}
+  buy_goods: {}
+  craft_goods: {}
+  cross_route: {}
+  deposit_account: {}
+  freight_receive: {}
+  gather: {}
+  refund_order: {}
+  reserve_order: {}
+  sell_goods: {}
+  settle_order: {}
+  work_shift: {}
+variant_includes:
+- {intent_terms: intents.yaml}
+- {family: contract_steps.yaml#bridge_sections}
+- {family: contract_steps.yaml#warehouse_intake}
+- {family: contract_steps.yaml#land_shipments}

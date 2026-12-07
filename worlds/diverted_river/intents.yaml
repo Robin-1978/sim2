@@ -1,0 +1,613 @@
+# Player and resident offers. A sequence names registered terms and lets the executor settle each step.
+travel_action: travel_to
+includes:
+- {family: contract_steps.yaml#bridge_sections}
+- {family: contract_steps.yaml#warehouse_intake}
+- {family: contract_steps.yaml#land_shipments}
+offers:
+- id: first_ferry
+  label: 试航送粮 · 净赚 24 币
+  summary: 在旧码头用 48 币买十二袋稻谷、付 12 币船工费及 20 币可退押金。柳岸验货收 84 币。约 32 分钟，完工后留在西岸。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  estimated_minutes: 32
+  goals: [trade, transport]
+  args:
+    steps:
+    - {action: reserve_order, params: {kind: ferry_buy}}
+    - {when: world.ferry_holder == actor.id}
+    - {action: deposit_account, params: {kind: ferry_pledge}}
+    - {action: work_shift, params: {kind: ferry_hire}}
+    - {action: cross_route, params: {kind: ferry_cross}}
+    - {action: freight_receive, params: {kind: ferry_deliver}}
+    - {action: refund_order, params: {kind: ferry_return_deposit}}
+  purpose: 让西岸收到首班粮并回收可退押金。
+  success_results: [柳岸入库并支付货款，归还船签后押金到账。]
+  failure_results: [停在首个无法履约的步骤，未用的预留释放。]
+- id: first_bridge
+  label: 承揽便桥 · 净赚 20 币并开路
+  summary: 到晾仓签单、买桥板，然后去断桥施工验车。板材 24 币、绞盘 10 币、工钱 14 币；验收收 68 币，地图新增便桥。旧码头出发约 52 分钟。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  estimated_minutes: 52
+  goals: [repair, trade]
+  args:
+    steps:
+    - {action: travel_to, params: {location_id: east_warehouse}}
+    - {action: reserve_order, params: {kind: bridge_sign}}
+    - {when: world.bridge_holder == actor.id}
+    - {action: buy_goods, params: {kind: bridge_buy_boards}}
+    - {action: travel_to, params: {location_id: bridge_site}}
+    - {action: buy_goods, params: {kind: bridge_hire_rig}}
+    - {action: build_facility, params: {kind: bridge_work_3}}
+    - {action: build_facility, params: {kind: bridge_work_4}}
+    - {action: build_facility, params: {kind: bridge_work_5}}
+    - {action: build_facility, params: {kind: bridge_work_6}}
+    - {action: settle_order, params: {kind: bridge_verify}}
+  purpose: 用已出资的便桥施工换取公开通路。
+  success_results: [验车款到账，地图开放双向便桥。]
+  failure_results: [未验车的便桥不开放，已完成工段仍有回执。]
+- id: first_warehouse
+  label: 租仓集货 · 净赚 16 币
+  summary: 租金 12 币、垫板 24 币、清仓 8 币。两位客户各放 10 件并各付 30 币，仓方只收保管费。旧码头出发约 42 分钟。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  estimated_minutes: 42
+  goals: [trade, craft]
+  args:
+    steps:
+    - {action: travel_to, params: {location_id: east_warehouse}}
+    - {action: reserve_order, params: {kind: warehouse_lease}}
+    - {when: world.warehouse_holder == actor.id}
+    - {action: build_facility, params: {kind: warehouse_boards}}
+    - {action: work_shift, params: {kind: warehouse_prepare}}
+    - {action: settle_order, params: {kind: warehouse_a}}
+    - {action: settle_order, params: {kind: warehouse_b}}
+  purpose: 为两位货主备仓并分别验收。
+  success_results: [两份保管费分别到账，货物归各自货主。]
+  failure_results: [已结的仓单保留，未履约托款按各自订单返还。]
+- id: land_freight
+  label: 走陆路运粮 · 净赚 12 币
+  summary: 稻埠按 16 币买 4 袋粮，柳岸按 28 币收货。地图会使用最快已通行路线，完工后留在柳岸。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  estimated_minutes: 44
+  goals: [trade, transport]
+  entry_conditions:
+  - world.west_grain <= 20
+  - world.west_shop_cash >= 28
+  args:
+    steps:
+    - {action: travel_to, params: {location_id: east_farm}}
+    - {action: buy_goods, params: {kind: walk_freight}}
+    - {action: travel_to, params: {location_id: west_market}}
+    - {action: sell_goods, params: {kind: walk_freight}}
+  purpose: 用现有最快道路给柳岸补粮并收取货款。
+  success_results: [柳岸入库四袋，承运人收到二十八币。]
+  failure_results: [若到达时无法交割，已购粮仍归承运人。]
+- id: runner_freight
+  label: 拿运脚钱补柳岸四袋谷
+  summary: 从自己的钱账出 16 币买粮，卖给柳岸收 28 币。开桥后陆路会自然缩短。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  estimated_minutes: 44
+  goals: [trade, transport]
+  entry_conditions:
+  - world.west_grain <= 20
+  - world.west_shop_cash >= 28
+  args:
+    steps:
+    - {action: travel_to, params: {location_id: east_farm}}
+    - {action: buy_goods, params: {kind: runner_freight}}
+    - {action: travel_to, params: {location_id: west_market}}
+    - {action: sell_goods, params: {kind: runner_freight}}
+  purpose: 用阮川的运脚资金周转一趟陆运。
+  success_results: [柳岸收货后将二十八币付进运脚账户。]
+  failure_results: [无法交割的粮仍随阮川保管。]
+tables:
+- extends: local_intents
+  rows:
+    ferry_buy:
+      label: 签试航单并买下 12 袋粮 · 48 币
+      action: reserve_order
+      terms:
+        minutes: 8
+        requires:
+        - actor.state.location_id == 'east_pier'
+        - world.ferry_stage == 0
+        - world.ferry_slot >= 1
+        - world.east_grain >= 12
+        - world.west_shop_cash >= 84
+        - actor.inventory.coin >= 80
+        - actor.inventory.grain <= actor.state.carry_limit - 12
+        - context.world_minute <= 20
+        reserve: {ferry_slot: 1, coin: 48, west_shop_cash: 84, east_grain: 12}
+        effects:
+        - {type: world_property_set, property: ferry_holder, value: actor.id}
+        - {type: world_property_set, property: ferry_stage, value: 1}
+        - {type: resource_transfer, resource_id: east_farm_cash, source_item: coin, quantity: 48}
+        - {type: resource_transfer, resource_id: ferry_escrow, source_resource: west_shop_cash, quantity: 84}
+        - {type: inventory_add, item: grain, quantity: reserved.east_grain}
+        - {type: public_event, event: river.contract.signed, summary: 柳岸封存了试航货款。十二袋粮已在旧码头整装。, data: {contract_id: F1, revision: 1,
+            units: 12, escrow: 84, deadline: 54}}
+        result: ferry_buy
+        description: 签试航单并买下 12 袋粮 · 48 币
+      details:
+        summary: 买家先预留货款，装粮结束后转移粮食和粮钱。
+        purpose: 锁定试航单与这批待运粮。
+        success_results: [买家托款保留在本单，十二袋粮交给承运人。]
+        failure_results: [未装成时粮款、托款和货量均退回。]
+    ferry_pledge:
+      label: 出示运单，交船班押金 · 20 币
+      action: deposit_account
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'east_pier'
+        - world.ferry_holder == actor.id
+        - world.ferry_stage == 1
+        - world.window_54_closed == 0
+        reserve: {coin: 20}
+        effects:
+        - {type: resource_transfer, resource_id: ferry_deposit, source_item: coin, quantity: 20}
+        - {type: world_property_set, property: ferry_stage, value: 2}
+        success_condition: actor.alive and world.window_54_closed == 0
+        result: ferry_pledge
+        description: 出示运单，交船班押金 · 20 币
+      details:
+        summary: 押金随船签托管，交船签后退。
+        purpose: 取得船班的押金凭据。
+        success_results: [二十币进入船班押金账。]
+        failure_results: [本步预留的钱仍归承运人。]
+    ferry_hire:
+      label: 付登船船工工资 · 12 币
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'east_pier'
+        - world.ferry_holder == actor.id
+        - world.ferry_stage == 2
+        - world.window_54_closed == 0
+        reserve: {coin: 12}
+        effects:
+        - {type: resource_transfer, resource_id: boat_cash, source_item: coin, quantity: 12}
+        - {type: world_property_set, property: ferry_stage, value: 3}
+        success_condition: actor.alive and world.window_54_closed == 0
+        result: ferry_hire
+        description: 付登船船工工资 · 12 币
+      details:
+        summary: 按已签试航单支付本班船工。
+        purpose: 备妥可以离岸的试航船班。
+        success_results: [船工工资到账。]
+        failure_results: [船班未结的工资退回付款方。]
+    ferry_cross:
+      label: 驾试航船到柳岸粮市
+      action: cross_route
+      terms:
+        minutes: 14
+        requires:
+        - actor.state.location_id == 'east_pier'
+        - world.ferry_holder == actor.id
+        - world.ferry_stage == 3
+        - actor.inventory.grain >= 12
+        - actor.inventory.grain <= 14
+        - world.window_54_closed == 0
+        effects:
+        - {type: location_set, location_id: west_market}
+        - {type: world_property_set, property: ferry_stage, value: 4}
+        - {type: public_event, event: river.shipment.arrived, summary: 试航船到了柳岸，柜台正在等十二袋粮。, data: {contract_id: F1, units: 12, route_id: trial_ferry}}
+        success_condition: actor.alive and world.window_54_closed == 0
+        result: ferry_cross
+        description: 驾试航船到柳岸粮市
+      details:
+        summary: 带着十二袋试航货离开旧岸，直接抵达柳岸。
+        purpose: 把货送到可以验收的粮市。
+        success_results: [承运人抵达柳岸，粮仍在手里。]
+        failure_results: [没有到岸回执，货未交付。]
+    ferry_deliver:
+      label: 交付 12 袋试航粮 · 收 84 币
+      action: freight_receive
+      terms:
+        minutes: 4
+        requires:
+        - actor.state.location_id == 'west_market'
+        - world.ferry_holder == actor.id
+        - world.ferry_stage == 4
+        - world.west_grain <= 12
+        - world.window_54_closed == 0
+        reserve: {ferry_escrow: 84, grain: 12}
+        effects:
+        - {type: resource_transfer, resource_id: west_grain, source_item: grain, quantity: 12}
+        - {type: inventory_add, item: coin, quantity: reserved.ferry_escrow}
+        - {type: world_property_set, property: ferry_stage, value: 5}
+        - {type: world_property_delta, property: grain_delivered, delta: 12}
+        - {type: public_event, event: river.delivery.settled, summary: 柳岸第一次收到了渡船送来的十二袋粮。货款已经到账。, data: {contract_id: F1, revision: 1,
+            delivered: 12, promised: 12, paid: 84, location_id: west_market, route_id: trial_ferry}}
+        success_condition: actor.alive and world.window_54_closed == 0
+        result: ferry_deliver
+        description: 交付 12 袋试航粮 · 收 84 币
+      details:
+        summary: 柳岸有库位且试航仍在验收期限内时结账。
+        purpose: 按试航运单把粮交给买方。
+        success_results: [十二袋进柳岸粮柜，托款付给承运人。]
+        failure_results: [交割失败时粮食及本步预留退回。]
+    ferry_return_deposit:
+      label: 在柳岸交回船签 · 退 20 币押金
+      action: refund_order
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'west_market'
+        - world.ferry_holder == actor.id
+        - world.ferry_stage == 5
+        reserve: {ferry_deposit: 20}
+        effects:
+        - {type: inventory_add, item: coin, quantity: reserved.ferry_deposit}
+        - {type: world_property_set, property: ferry_stage, value: 6}
+        - {type: public_event, event: river.ferry.returned, summary: 船签交回了柳岸柜台，押金已退。, data: {contract_id: F1, paid: 20}}
+        result: ferry_return_deposit
+        description: 在柳岸交回船签 · 退 20 币押金
+      details:
+        summary: 柳岸柜台办理已交付试航的船签交还。
+        purpose: 取回试航押金。
+        success_results: [押金回到承运人钱袋。]
+        failure_results: [未交还时押金仍在原账户。]
+    bridge_sign:
+      label: 签便桥单 · 公账托存 68 币
+      action: reserve_order
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.bridge_stage == 0
+        - world.bridge_slot >= 1
+        - world.river_public_cash >= 68
+        - world.boards >= 2
+        - actor.inventory.coin >= 48
+        - context.world_minute <= 24
+        reserve: {bridge_slot: 1, river_public_cash: 68}
+        effects:
+        - {type: resource_transfer, resource_id: bridge_escrow, source_resource: river_public_cash, quantity: 68}
+        - {type: world_property_set, property: bridge_holder, value: actor.id}
+        - {type: world_property_set, property: bridge_stage, value: 1}
+        - {type: public_event, event: river.contract.signed, summary: 工地封存了便桥验收款，东仓工坊可领桥板。, data: {contract_id: B1, revision: 1,
+            escrow: 68, deadline: 70}}
+        result: bridge_sign
+        description: 签便桥单 · 公账托存 68 币
+      details:
+        summary: 公账托存验车款，并登记当前承揽人。
+        purpose: 取得继续备料和施工的资格。
+        success_results: [公账锁定便桥验收款。]
+        failure_results: [未签成时公账和名额均释放。]
+    bridge_buy_boards:
+      label: 买 2 块合规格的桥板 · 24 币
+      action: buy_goods
+      terms:
+        minutes: 8
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.bridge_holder == actor.id
+        - world.bridge_stage == 1
+        - world.window_70_closed == 0
+        reserve: {coin: 24, boards: 2}
+        effects:
+        - {type: resource_transfer, resource_id: workshop_cash, source_item: coin, quantity: 24}
+        - {type: inventory_add, item: board, quantity: reserved.boards}
+        - {type: world_property_set, property: bridge_stage, value: 2}
+        success_condition: actor.alive and world.window_70_closed == 0
+        result: bridge_buy_boards
+        description: 买 2 块合规格的桥板 · 24 币
+      details:
+        summary: 从工坊实买两块板，桥单到期后停止采购。
+        purpose: 为下一段施工备料。
+        success_results: [木板进入行囊，板款到账。]
+        failure_results: [未完成采购的钱板退回原方。]
+    bridge_hire_rig:
+      label: 借便桥绞盘 · 10 币
+      action: buy_goods
+      terms:
+        minutes: 4
+        requires:
+        - actor.state.location_id == 'bridge_site'
+        - world.bridge_holder == actor.id
+        - world.bridge_stage == 2
+        - world.window_70_closed == 0
+        reserve: {coin: 10}
+        effects:
+        - {type: resource_transfer, resource_id: workshop_cash, source_item: coin, quantity: 10}
+        - {type: world_property_set, property: bridge_stage, value: 3}
+        success_condition: actor.alive and world.window_70_closed == 0
+        result: bridge_hire_rig
+        description: 借便桥绞盘 · 10 币
+      details:
+        summary: 在工地租绞盘，费用实际付给工坊。
+        purpose: 让已备板的工班进入施工段。
+        success_results: [租具费用结算，工班可开工。]
+        failure_results: [未生效的租用费用退回。]
+    bridge_verify:
+      label: 便桥验车开路 · 收 68 币
+      action: settle_order
+      terms:
+        minutes: 10
+        requires:
+        - actor.state.location_id == 'bridge_site'
+        - world.bridge_holder == actor.id
+        - world.bridge_stage == 7
+        - world.window_70_closed == 0
+        reserve: {bridge_escrow: 68}
+        effects:
+        - {type: route_edit, from: bridge_site, to: west_market, distance: 12}
+        - {type: inventory_add, item: coin, quantity: reserved.bridge_escrow}
+        - {type: world_property_set, property: bridge_stage, value: 8}
+        - {type: world_property_set, property: bridge_open, value: 1}
+        - {type: public_event, event: river.bridge.commissioned, summary: 验车通过，断桥与柳岸粮市之间开放了十二分钟的便桥通道。, data: {contract_id: B1,
+            site_id: bridge_site, location_id: bridge_site, paid: 68, route_id: light_bridge}}
+        success_condition: actor.alive and world.window_70_closed == 0
+        result: bridge_verify
+        description: 便桥验车开路 · 收 68 币
+      details:
+        summary: 四段都完成才可验车，路权和验收款同步结算。
+        purpose: 把已施工的便桥投入使用。
+        success_results: [路线开放，公账托款付给承揽人。]
+        failure_results: [验车未过时不开放路线。]
+    warehouse_lease:
+      label: 租下晾仓两个货位 · 12 币
+      action: reserve_order
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.warehouse_stage == 0
+        - world.warehouse_slot >= 1
+        - world.grower_cash >= 30
+        - world.ropeworks_cash >= 30
+        - world.boards >= 2
+        - actor.inventory.coin >= 44
+        - context.world_minute <= 24
+        reserve: {warehouse_slot: 1, coin: 12, grower_cash: 30, ropeworks_cash: 30}
+        effects:
+        - {type: resource_transfer, resource_id: river_public_cash, source_item: coin, quantity: 12}
+        - {type: resource_transfer, resource_id: warehouse_a_escrow, source_resource: grower_cash, quantity: 30}
+        - {type: resource_transfer, resource_id: warehouse_b_escrow, source_resource: ropeworks_cash, quantity: 30}
+        - {type: world_property_set, property: warehouse_holder, value: actor.id}
+        - {type: world_property_set, property: warehouse_stage, value: 1}
+        - {type: public_event, event: river.contract.signed, summary: 两位货主已为各自的仓位托款，晾仓等铺板清理。, data: {contract_id: W1+W2, revision: 1,
+            escrow: 60, deadline: 64}}
+        result: warehouse_lease
+        description: 租下晾仓两个货位 · 12 币
+      details:
+        summary: 先付仓租并分别锁定两份保管费。
+        purpose: 获得东岸晾仓的两笔待收货。
+        success_results: [租赁登记，两位客户各保留一份托款。]
+        failure_results: [租约未成时退回全部预留。]
+    warehouse_boards:
+      label: 购板并垫高 24 格仓位 · 24 币
+      action: build_facility
+      terms:
+        minutes: 8
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.warehouse_holder == actor.id
+        - world.warehouse_stage == 1
+        - world.window_64_closed == 0
+        reserve: {coin: 24, boards: 2}
+        effects:
+        - {type: resource_transfer, resource_id: workshop_cash, source_item: coin, quantity: 24}
+        - {type: world_property_set, property: warehouse_stage, value: 2}
+        success_condition: actor.alive and world.window_64_closed == 0
+        result: warehouse_boards
+        description: 购板并垫高 24 格仓位 · 24 币
+      details:
+        summary: 从工坊购板并安装，设置可保管客户货的垫板。
+        purpose: 提供两个已铺板的独立货位。
+        success_results: [板款到账，仓位等候清点。]
+        failure_results: [未完成的用料与款项退回。]
+    warehouse_prepare:
+      label: 雇人清仓和点货 · 8 币
+      action: work_shift
+      terms:
+        minutes: 8
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.warehouse_holder == actor.id
+        - world.warehouse_stage == 2
+        - world.window_64_closed == 0
+        reserve: {coin: 8}
+        effects:
+        - {type: resource_transfer, resource_id: runner_cash, source_item: coin, quantity: 8}
+        - {type: world_property_set, property: warehouse_stage, value: 3}
+        success_condition: actor.alive and world.window_64_closed == 0
+        result: warehouse_prepare
+        description: 雇人清仓和点货 · 8 币
+      details:
+        summary: 付清清点工钱，之后两个货位可以分别收货。
+        purpose: 使两位客户可以独立验收。
+        success_results: [清仓完成，两个托款等待交割。]
+        failure_results: [清仓未完成时本步工钱释放。]
+    ferry_withdraw:
+      label: 撤回试航单 · 退回买家托款，保留已买粮
+      action: refund_order
+      terms:
+        minutes: 1
+        requires:
+        - world.ferry_holder == actor.id
+        - world.ferry_stage == 1
+        - world.ferry_escrow >= 84
+        reserve: {ferry_escrow: 84}
+        effects:
+        - {type: resource_transfer, resource_id: west_shop_cash, source_resource: ferry_escrow, quantity: 84}
+        - {type: world_property_set, property: ferry_stage, value: 9}
+        - {type: public_event, event: river.contract.released, summary: 试航承运人撤了单。买方收回托款；已购粮仍归承运人。, data: {contract_id: F1, revision: 1,
+            reason: withdrawn, refunded: 84}}
+        result: ferry_withdraw
+        description: 撤回试航单 · 退回买家托款，保留已买粮
+      details:
+        summary: 登船前撤掉试航，已买的粮仍可另作安排。
+        purpose: 退回买家的货款占用。
+        success_results: [买家收回托款，承运人仍持有已购粮。]
+        failure_results: [未撤回时仍以原合同的期限为准。]
+    ferry_recover_deposit:
+      label: 退回逾期试航船签 · 领回 20 币
+      action: refund_order
+      terms:
+        minutes: 2
+        requires:
+        - world.ferry_holder == actor.id
+        - world.window_54_closed == 1
+        - world.ferry_escrow == 0
+        - world.ferry_stage != 5
+        - world.ferry_stage != 6
+        - world.ferry_deposit == 20
+        reserve: {ferry_deposit: 20}
+        effects:
+        - {type: inventory_add, item: coin, quantity: reserved.ferry_deposit}
+        - {type: public_event, event: river.ferry.returned, summary: 船班确认退签，逾期未用押金已返还。, data: {contract_id: F1, paid: 20}}
+        result: ferry_recover_deposit
+        description: 退回逾期试航船签 · 领回 20 币
+      details:
+        summary: 买家托款已经释放后交还逾期船签。
+        purpose: 回收可退押金。
+        success_results: [押金到账，已购粮权不动。]
+        failure_results: [没有可退押金时不会生成退款。]
+    gather_grain:
+      label: 放水收晒一批稻谷 · 留 1 袋种，入库 6 袋
+      action: gather
+      terms:
+        minutes: 24
+        requires:
+        - actor.state.location_id == 'east_farm'
+        - actor.id == 'cen_he'
+        - world.east_grain <= 54
+        - world.grower_seed_lot >= 1
+        reserve: {grower_seed_lot: 1, east_farm_cash: 6}
+        effects:
+        - {type: world_resource_delta, resource_id: east_grain, delta: 6}
+        - {type: resource_transfer, resource_id: household_cash, source_resource: east_farm_cash, quantity: 6}
+        - {type: public_event, event: river.grain.harvested, summary: 稻埠晒好一批新粮，东岸有六袋粮可装。, data: {units: 6, wage: 6, location_id: east_farm}}
+        result: gather_grain
+        description: 放水收晒一批稻谷 · 留 1 袋种，入库 6 袋
+      details:
+        summary: 岑禾按留种和东岸库容安排一批收晒。
+        purpose: 补充可用于承运的粮食。
+        success_results: [东岸粮仓净增六袋。]
+        failure_results: [留种或库容不足时无法开工。]
+    saw_boards:
+      label: 锯开 1 根原木，添 2 块板
+      action: craft_goods
+      terms:
+        minutes: 16
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - actor.id == 'pei_shi'
+        - world.wood >= 1
+        - world.fuel >= 1
+        - world.boards <= 22
+        reserve: {wood: 1, fuel: 1, workshop_cash: 4}
+        effects:
+        - {type: world_resource_delta, resource_id: boards, delta: 2}
+        - {type: resource_transfer, resource_id: household_cash, source_resource: workshop_cash, quantity: 4}
+        - {type: public_event, event: river.boards.cut, summary: 工坊添了两块新桥板。, data: {units: 2, wage: 4}}
+        result: saw_boards
+        description: 锯开 1 根原木，添 2 块板
+      details:
+        summary: 裴石从工坊扣除一根原木和一份炉柴。
+        purpose: 给施工和东岸集货补木板。
+        success_results: [两块新板进入工坊库存。]
+        failure_results: [投入不足或库存已满时不开工。]
+    sort_market:
+      label: 替粮柜分拣住户零售用粮
+      action: work_shift
+      terms:
+        minutes: 6
+        requires:
+        - actor.state.location_id == 'west_market'
+        - actor.id == 'song_hui'
+        - world.west_grain >= 4
+        - world.west_shop_cash >= 36
+        - world.household_cash <= 124
+        reserve: {west_shop_cash: 18}
+        effects:
+        - {type: resource_transfer, resource_id: household_cash, source_resource: west_shop_cash, quantity: 18}
+        - {type: public_event, event: river.market.wages, summary: 粮柜从已到账的柜面资金发出一份住户分拣工钱。, data: {paid: 18, location_id: west_market}}
+        result: sort_market
+        description: 替粮柜分拣住户零售用粮
+      details:
+        summary: 粮柜用已有营业资金雇人分拣零售用粮。
+        purpose: 让已付工资回到住户的购粮账户。
+        success_results: [住户账户收到柜台工资。]
+        failure_results: [粮柜资金或存粮不足时不发工钱。]
+    service_ferry:
+      label: 检查试航船并换一个磨损件
+      action: build_facility
+      terms:
+        minutes: 9
+        requires:
+        - actor.state.location_id == 'east_pier'
+        - actor.id == 'lin_xi'
+        - world.ferry_stage == 6
+        - world.boat_serviced == 0
+        reserve: {boat_parts: 1, boat_cash: 4}
+        effects:
+        - {type: world_property_set, property: boat_serviced, value: 1}
+        - {type: resource_transfer, resource_id: household_cash, source_resource: boat_cash, quantity: 4}
+        - {type: public_event, event: river.ferry.serviced, summary: 林汐换下了试航船的磨损件，记录可用于评估下一班。, data: {wage: 4, location_id: east_pier}}
+        result: service_ferry
+        description: 检查试航船并换一个磨损件
+      details:
+        summary: 首航成功并还船后，由林汐更换实际磨损件。
+        purpose: 核验船班具备继续维护的条件。
+        success_results: [消耗一个备用件，登记维修记录。]
+        failure_results: [首航未结或缺件时不会写入维修记录。]
+    twist_rope:
+      label: 择芦苇搓出两卷藤绳
+      action: craft_goods
+      terms:
+        minutes: 14
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - actor.id == 'ye_xing'
+        - world.river_reeds >= 1
+        - world.rope_stock <= 8
+        reserve: {river_reeds: 1, ropeworks_cash: 4}
+        effects:
+        - {type: world_resource_delta, resource_id: rope_stock, delta: 2}
+        - {type: resource_transfer, resource_id: household_cash, source_resource: ropeworks_cash, quantity: 4}
+        - {type: public_event, event: river.rope.twisted, summary: 晾仓边的绳架添了两卷藤绳。, data: {units: 2, wage: 4, location_id: east_warehouse}}
+        result: twist_rope
+        description: 择芦苇搓出两卷藤绳
+      details:
+        summary: 叶杏消耗可再生河滩芦苇，绳架有空位时制作。
+        purpose: 备出可供后续集货的绳材。
+        success_results: [晾仓边的绳架增加两卷。]
+        failure_results: [材料或库容不足时不出货。]
+    fund_relief:
+      label: 用河账核准一批应急口粮钱 · 最高 40 币
+      action: work_shift
+      terms:
+        minutes: 6
+        requires:
+        - actor.state.location_id == 'bridge_site'
+        - actor.id == 'peng_qu'
+        - world.unfunded_sales > world.public_relief_batches
+        - world.retail_units >= 4
+        - world.household_cash < world.grain_price * 4
+        - world.west_grain >= 4
+        - world.river_public_cash >= 40
+        reserve: {river_public_cash: 40}
+        effects:
+        - {type: resource_transfer, resource_id: household_cash, source_resource: river_public_cash, quantity: 40}
+        - {type: world_property_delta, property: public_relief_batches, delta: 1}
+        - {type: public_event, event: river.market.relief_funded, summary: 河账核对了粮食存货和住户余额，按现价拨付一批购粮款。, data: {paid: 40, price: world.grain_price, location_id: west_market}}
+        result: fund_relief
+        description: 用河账核准一批应急口粮钱 · 最高 40 币
+      details:
+        summary: 有粮却缺购粮款时，由彭渠从可用公账支付一批，余额留在住户账户。
+        purpose: 让下一次住户购粮可以兑现。
+        success_results: [四十币从公账转到住户账户。]
+        failure_results: [没有可信需求或有效预算时不拨款。]

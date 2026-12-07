@@ -1,0 +1,262 @@
+agent_roles:
+  river_operator:
+    workflow: resident_turn
+    objective: 依据人物配置和自己到手的库存、工期与工位安排生产或运输；先预览花费；现金、货权和地点须按已结算凭据认定。
+    tools:
+    - observe_nearby
+    - inspect_entity
+    - read_public_record
+    - query_known_fact
+    - recall_memory
+    - query_behavior_catalog
+    - preview_behavior
+    - send_message
+    - request_behavior
+    - manage_project
+    - wait
+    planning:
+      scope: actor
+      public: true
+      max_minutes: 360
+      urgent_within: 24
+      receipts:
+        river.delivery.settled:
+        - contract_id
+        - delivered
+        - location_id
+        river.bridge.commissioned:
+        - site_id
+        behavior.completed:
+        - behavior_id
+  river_trader:
+    workflow: resident_turn
+    objective: 履行当前可交付的交易并经营后续生计。比较可达路线、付款方资金、容量、截止和利润；缺条件时建立一个可执行的补足计划。
+    tools:
+    - observe_nearby
+    - inspect_entity
+    - read_public_record
+    - query_known_fact
+    - recall_memory
+    - query_behavior_catalog
+    - preview_behavior
+    - send_message
+    - request_behavior
+    - manage_project
+    - wait
+    planning:
+      scope: actor
+      public: true
+      max_minutes: 360
+      urgent_within: 24
+      receipts:
+        river.delivery.settled:
+        - contract_id
+        - delivered
+        - location_id
+        river.bridge.commissioned:
+        - site_id
+        behavior.completed:
+        - behavior_id
+  river_steward:
+    workflow: resident_turn
+    objective: 依据可见合同和真实验收跟踪公款、通路与缺粮。优先处理即将到期的承诺；跟踪连续的变化。
+    tools:
+    - observe_nearby
+    - inspect_entity
+    - read_public_record
+    - query_known_fact
+    - recall_memory
+    - query_behavior_catalog
+    - preview_behavior
+    - send_message
+    - request_behavior
+    - manage_project
+    - wait
+    planning:
+      scope: actor
+      public: true
+      max_minutes: 360
+      urgent_within: 24
+      receipts:
+        river.delivery.settled:
+        - contract_id
+        - delivered
+        - location_id
+        river.bridge.commissioned:
+        - site_id
+        behavior.completed:
+        - behavior_id
+  river_reflection:
+    workflow: resident_review
+    tools:
+    - recall_memory
+    - query_known_fact
+    - record_experience
+    - update_belief
+    - wait
+    objective: 用自己最近一次收货、付款、短工或行动受阻的证据，更新一条对下次有用的经验。
+  river_agenda:
+    workflow: world_agenda
+    tools:
+    - review_history
+    - submit_review
+    - submit_growth_plan
+    objective: 推进两岸从应急到分工。依据重复缺货、持续交付或已验工路线，形成一个能由居民实际完成并留下回执的公共议题。
+    task_tools:
+      director_plan:
+      - submit_growth_plan
+      director_agenda:
+      - review_history
+      - submit_review
+  river_buildout:
+    workflow: world_buildout
+    tools:
+    - query_history
+    - query_world_index
+    - inspect_definition
+    - query_knowledge_gaps
+    - propose_entity
+    - propose_definition
+    - propose_world_change
+    - record_world_progress
+    - wait
+    objective: 围绕真实路网和履约证据补足持续存在的缺口。为新地点或生意给出可达路径、产出来源、付款来源与可执行动作，尽量复用现有配置。
+    task_runtime:
+      god_structural:
+        completion: structural
+        default_iterations: 20
+  river_chronicle:
+    workflow: world_chronicle
+    tools:
+    - query_history
+    - query_knowledge_gaps
+    - propose_story_beat
+    - wait
+    objective: 把真实收货、验车或断供串成因果。说明哪个人的行动变了哪些库存、钱或通路，给玩家一个下一步可做的选择。
+    source_policy: eligible_story_event
+    evidence:
+      chapter_notices: true
+  river_audit:
+    objective: 用结构化交付回执核验履约数量，不更改钱或货权。
+    tasks:
+      review_delivery:
+        objective: 核验收到的货是否达到本次回执的承诺。
+        completion: 比较 delivered 与 promised，引用这张真实交割回执。
+        events:
+        - river.delivery.settled
+        - river.warehouse.received
+        inputs:
+          source:
+            delivered: integer
+            promised: integer
+            paid: integer
+            contract_id: string
+        outputs:
+          fulfilled:
+            description: 交割数量达到承诺。
+            when: source.delivered >= source.promised
+          shortfall:
+            description: 还有承诺货物未交。
+            when: source.delivered < source.promised
+cadence:
+  reflection: 120m
+  innovation: 360m
+wakes:
+- id: opening_chronicle
+  for: river_chronicle
+  'on':
+  - river.delivery.settled
+  - river.bridge.commissioned
+  - river.warehouse.received
+contracts:
+  agenda_god:
+    projection: agenda_obstacle
+    tools:
+    - query_world_index
+    - query_history
+    - inspect_definition
+    - propose_definition
+    - propose_entity
+    - propose_world_change
+    - wait
+    require_resident_assignee: true
+    max_read_tool_calls: 2
+    max_proposals: 1
+    purpose: 从实际工期、材料和付款方入手，解决河账中已证实的障碍。
+    result: >-
+      先查议题所涉的现有报价、资金和可行动的居民。已有可执行做法时调用 wait，
+      assessment.state 为 existing_path，填入查到的 actor_id 与 behavior_id。
+      明确缺一个条件且暂时无法解决时，用 wait 提交 blocked 并写明该条件。
+      确须建设时只提交一项资金、货源和承作者均已落实的补足。
+  agenda_story:
+    purpose: 将河账中已证实的成果写进两岸志。
+    result: 依据引用的收货、缺货或验工回执，简述一个已发生的改变和接下来能做的事。
+director:
+  autonomous_agenda: true
+  narrative_direction: true
+  context_events:
+  - river.delivery.settled
+  - river.bridge.commissioned
+  - river.warehouse.received
+  - river.market.shortage
+  - river.market.unfunded
+  - river.market.wages
+  - river.market.relief_funded
+  - river.retail.settled
+  cadence: 30m
+  window: 360m
+  agenda_max_active: 2
+  targets:
+  - place
+  - verb
+  - social
+  - rule
+  agenda_followups:
+    intervention:
+      role: river_buildout
+      task: agenda_god
+    chronicle:
+      role: river_chronicle
+      task: agenda_story
+  gaps:
+  - id: sustained_west_supply
+    label: 柳岸有待买粮的住户。观察几种路线的真实交付，履约不足时再补可运行的服务。
+    events:
+    - river.market.shortage
+    when: world.missed_sales >= 2
+    targets:
+    - verb
+    - social
+    observe:
+      event: river.delivery.settled
+      count: 2
+  - id: west_purchase_power
+    label: 柳岸柜台有粮但住户付不起。核对可出资的本地工作、已承诺工资和应急额度，以零售重新成交确认恢复。
+    events:
+    - river.market.unfunded
+    count: 2
+    within: 120m
+    when: world.household_cash < world.grain_price * 4 and world.west_grain >= 4
+    targets:
+    - social
+    - rule
+    observe:
+      event: river.retail.settled
+      match:
+        location_id: west_market
+        units: 4
+  - id: light_bridge_traffic
+    label: 便桥已开。观察柳岸再收到一批陆运粮，确认开路被实际使用。
+    events:
+    - river.bridge.commissioned
+    targets:
+    - place
+    observe:
+      event: route.used
+      match:
+        from: east_farm
+        location_id: west_market
+      then:
+      - event: river.delivery.settled
+        match:
+          route_id: land

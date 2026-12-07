@@ -1,0 +1,17 @@
+objects:
+- id: coin
+  name: 河币
+  type: item
+  initial_state: {}
+- id: grain
+  name: 袋装稻谷
+  type: item
+  initial_state: {}
+- id: board
+  name: 工坊木板
+  type: item
+  initial_state: {}
+- id: meal
+  name: 行粮
+  type: item
+  initial_state: {}

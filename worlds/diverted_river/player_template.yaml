@@ -1,0 +1,41 @@
+entry_location_id: east_pier
+controller: manual
+inventory:
+  coin: 120
+initial_bt_ids:
+- first_ferry
+- first_bridge
+- first_warehouse
+- land_freight
+- travel
+- ferry_buy
+- ferry_pledge
+- ferry_hire
+- ferry_cross
+- ferry_deliver
+- ferry_return_deposit
+- bridge_sign
+- bridge_buy_boards
+- bridge_hire_rig
+- bridge_work_3
+- bridge_work_4
+- bridge_work_5
+- bridge_work_6
+- bridge_verify
+- warehouse_lease
+- warehouse_boards
+- warehouse_prepare
+- warehouse_receive_a
+- warehouse_receive_b
+- ferry_withdraw
+- ferry_recover_deposit
+- buy_grain_foot
+- sell_grain_foot
+origins:
+- id: carrier
+  name: 归乡承运人
+  description: 洪水过后回到东堤。带着 120 币，来看看哪条跨河生意值得先做。
+  starting_goal: 用一份有真实验收记录的订单恢复两岸流通。
+  opening:
+    event_type: origin.returned
+    summary: 东堤木牌贴着试航、便桥、晾仓三单。选一单开工，完工后在河账看收货与到账。

@@ -1,0 +1,72 @@
+name: 改道
+genre: 河运经营与演化沙盒
+locale: zh-CN
+premise: 洪水冲断便桥，东岸的粮送不到西岸。你带着 120 币，从试航、承揽便桥、租仓集货三张报价里挑一笔生意。接哪一单，会决定哪条路、哪间仓、谁手里的粮先有变化。
+calendar:
+  minutes_per_day: 120
+  day_phases:
+  - id: dawn
+    start_minute: 0
+    end_minute: 20
+  - id: workday
+    start_minute: 20
+    end_minute: 90
+  - id: dusk
+    start_minute: 90
+    end_minute: 120
+world_clock:
+  start_day: 1
+  start_minute: 0
+  season: 退水季
+ui:
+  tagline: 洪水改了河道。两岸如何再通，由每一份兑现的订单决定。
+  palette:
+    ink: '#172e2a'
+    panel: '#28463e'
+    gold: '#dcb878'
+    paper: '#e9dec0'
+    seal: '#a94d39'
+  cast_order:
+  - lin_xi
+  - cen_he
+  - song_hui
+  - pei_shi
+  - ye_xing
+  - ruan_chuan
+  - peng_qu
+  pulse_prefixes:
+  - river.
+  - director.issue.
+  - role.result.
+  - story.
+  - world.change
+  event_kinds:
+    river_trade:
+    - river.delivery.
+    - river.retail.
+    - river.market.
+    - role.result.river_audit.
+    river_works:
+    - river.bridge.
+    - river.warehouse.
+    - river.contract.
+  event_titles:
+    river_trade: 两岸交易与对账
+    river_works: 工地、晾仓与签约
+  crisis_metrics:
+  - property: west_grain
+    label: 柳岸粮柜
+    format: amount
+    max: 24
+    danger_below: 4
+    hint: 每 30 分钟有一笔四袋的住户需求
+  - property: bridge_open
+    label: 便桥通行
+    format: amount
+    max: 1
+    hint: 施工通过验车后开通
+  - property: warehouse_received
+    label: 晾仓已收
+    format: amount
+    max: 24
+    hint: 两位货主各有独立货位

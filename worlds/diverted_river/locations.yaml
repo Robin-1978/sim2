@@ -1,0 +1,349 @@
+locations:
+- id: east_pier
+  name: 东堤旧码头
+  description: 半截旧栈桥伸向涨水后的河面。木牌上写着试航、便桥和晾仓的三张报价。
+  public: true
+  safe: true
+  tags:
+  - public
+  - safe
+  routes:
+  - east_farm
+  route_distances:
+    east_farm: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 44
+    y: 50
+- id: east_farm
+  name: 稻埠
+  description: 东岸稻谷堆得起垛，过不了河就卖不出价。
+  public: true
+  safe: true
+  tags:
+  - public
+  - safe
+  routes:
+  - east_pier
+  - east_warehouse
+  - levee_path
+  route_distances:
+    east_pier: 2
+    east_warehouse: 3
+    levee_path: 18
+  initial_state:
+    open: true
+  map_position:
+    x: 63
+    y: 65
+- id: east_warehouse
+  name: 东岸晾仓
+  description: 旧仓的垫板泡烂了。铺好两块新板，就能为两位货主分别收货。
+  public: true
+  safe: true
+  tags:
+  - public
+  - safe
+  routes:
+  - east_farm
+  - bridge_site
+  route_distances:
+    east_farm: 3
+    bridge_site: 4
+  initial_state:
+    open: true
+  map_position:
+    x: 72
+    y: 39
+- id: bridge_site
+  name: 断桥
+  description: 冲开的缺口只能架一座轻便桥。新跨线验过工之后才会出现在地图上。
+  public: true
+  safe: true
+  tags:
+  - public
+  - safe
+  routes:
+  - east_warehouse
+  route_distances:
+    east_warehouse: 4
+  initial_state:
+    open: true
+  map_position:
+    x: 54
+    y: 27
+- id: west_market
+  name: 柳岸粮市
+  description: 西岸粮柜可装二十四袋。等渡船和走堤的粮都要在这里验收。
+  public: true
+  safe: true
+  tags:
+  - public
+  - safe
+  routes:
+  - levee_path
+  route_distances:
+    levee_path: 18
+  initial_state:
+    open: true
+  map_position:
+    x: 24
+    y: 42
+- id: levee_path
+  name: 绕堤步道
+  description: 脚夫的干路。路窄，只能拆成四袋一趟，往西还要走十八分钟。
+  public: true
+  safe: true
+  tags:
+  - public
+  - safe
+  routes:
+  - east_farm
+  - west_market
+  route_distances:
+    east_farm: 18
+    west_market: 18
+  initial_state:
+    open: true
+  map_position:
+    x: 39
+    y: 82
+resources:
+- id: west_shop_cash
+  name: 粮柜钱匣
+  type: resource
+  initial: 168
+  project: true
+- id: east_farm_cash
+  name: 稻埠货款
+  type: resource
+  initial: 60
+  project: true
+- id: boat_cash
+  name: 船班工资账
+  type: resource
+  initial: 48
+  project: true
+- id: workshop_cash
+  name: 工坊货款
+  type: resource
+  initial: 64
+  project: true
+- id: grower_cash
+  name: 岑禾的钱匣
+  type: resource
+  initial: 40
+  project: true
+- id: ropeworks_cash
+  name: 叶杏的钱匣
+  type: resource
+  initial: 40
+  project: true
+- id: household_cash
+  name: 西岸住户口粮钱
+  type: resource
+  initial: 160
+  project: true
+- id: river_public_cash
+  name: 河账公款
+  type: resource
+  initial: 200
+  project: true
+- id: runner_cash
+  name: 阮川的运脚钱
+  type: resource
+  initial: 28
+  project: true
+- id: steward_cash
+  name: 彭渠的钱匣
+  type: resource
+  initial: 22
+  project: true
+- id: ferry_escrow
+  name: 试航托款
+  type: resource
+  initial: 0
+  project: true
+- id: ferry_deposit
+  name: 船班押金
+  type: resource
+  initial: 0
+  project: true
+- id: bridge_escrow
+  name: 便桥验收款
+  type: resource
+  initial: 0
+  project: true
+- id: warehouse_a_escrow
+  name: 岑禾的入仓托款
+  type: resource
+  initial: 0
+  project: true
+- id: warehouse_b_escrow
+  name: 叶杏的入仓托款
+  type: resource
+  initial: 0
+  project: true
+- id: east_grain
+  name: 东岸稻谷
+  type: resource
+  initial: 36
+  project: true
+  at: east_farm
+  limits:
+    min: 0
+    max: 54
+- id: west_grain
+  name: 柳岸粮柜
+  type: resource
+  initial: 10
+  project: true
+  at: west_market
+  limits:
+    min: 0
+    max: 24
+- id: grower_seed_lot
+  name: 稻埠留种
+  type: resource
+  initial: 8
+  project: true
+  at: east_farm
+  limits:
+    min: 0
+    max: 8
+- id: boards
+  name: 工坊木板
+  type: resource
+  initial: 8
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 24
+- id: wood
+  name: 工坊原木
+  type: resource
+  initial: 4
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 16
+- id: repair_kits
+  name: 修理套件
+  type: resource
+  initial: 4
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 12
+- id: boat_parts
+  name: 备用船件
+  type: resource
+  initial: 6
+  project: true
+  at: east_pier
+  limits:
+    min: 0
+    max: 12
+- id: fuel
+  name: 炉柴
+  type: resource
+  initial: 8
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 24
+- id: river_reeds
+  name: 河滩可割的芦苇
+  type: resource
+  initial: 6
+  project: true
+  at: east_farm
+  limits:
+    min: 0
+    max: 12
+- id: rope_stock
+  name: 叶杏的藤绳成品
+  type: resource
+  initial: 4
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 10
+- id: rations
+  name: 行粮架
+  type: resource
+  initial: 0
+  project: true
+  at: west_market
+  limits:
+    min: 0
+    max: 24
+- id: grower_goods
+  name: 岑禾待入仓的稻谷
+  type: resource
+  initial: 10
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 10
+- id: ropeworks_goods
+  name: 叶杏待入仓的绳材
+  type: resource
+  initial: 10
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 10
+- id: warehouse_a_stock
+  name: 一号仓位 · 岑禾的谷
+  type: resource
+  initial: 0
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 12
+- id: warehouse_b_stock
+  name: 二号仓位 · 叶杏的绳
+  type: resource
+  initial: 0
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 12
+- id: ferry_slot
+  name: 试航名额
+  type: resource
+  initial: 1
+  project: true
+  at: east_pier
+  limits:
+    min: 0
+    max: 1
+- id: bridge_slot
+  name: 便桥承揽名额
+  type: resource
+  initial: 1
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 1
+- id: warehouse_slot
+  name: 晾仓一期租额
+  type: resource
+  initial: 1
+  project: true
+  at: east_warehouse
+  limits:
+    min: 0
+    max: 1

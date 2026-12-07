@@ -1,0 +1,22 @@
+world_state:
+  properties:
+    ferry_holder: ''
+    bridge_holder: ''
+    warehouse_holder: ''
+    ferry_stage: 0
+    bridge_stage: 0
+    warehouse_stage: 0
+    bridge_open: 0
+    grain_delivered: 0
+    warehouse_received: 0
+    retail_units: 0
+    missed_sales: 0
+    unfunded_sales: 0
+    boat_serviced: 0
+    public_relief_batches: 0
+    grain_price: 9
+    window_20_closed: 0
+    window_24_closed: 0
+    window_54_closed: 0
+    window_64_closed: 0
+    window_70_closed: 0

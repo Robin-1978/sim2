@@ -1,0 +1,8 @@
+story:
+  emergent_source_event_types:
+  - river.delivery.settled
+  - river.bridge.commissioned
+  - river.warehouse.received
+  - river.market.shortage
+  - director.issue.opened
+  - director.issue.resolved

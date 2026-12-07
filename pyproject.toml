@@ -46,6 +46,7 @@ sim2 = ["world/*.yaml", "world/library/*.yaml", "world_builder/*.yaml", "web/*.h
 "worlds.gate_cities" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 "worlds.gate_cities_sandbox" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 "worlds.gate_town" = ["*.yaml", "economy/*.yaml", "society/*.yaml", "story/*.yaml", "assets/*.webp"]
+"worlds.diverted_river" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

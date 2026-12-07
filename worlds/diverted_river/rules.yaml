@@ -1,0 +1,342 @@
+currency:
+  item: coin
+  minor_per_major: 1
+  label: 币
+  accounts:
+  - west_shop_cash
+  - east_farm_cash
+  - boat_cash
+  - workshop_cash
+  - grower_cash
+  - ropeworks_cash
+  - household_cash
+  - river_public_cash
+  - runner_cash
+  - steward_cash
+  - ferry_escrow
+  - ferry_deposit
+  - bridge_escrow
+  - warehouse_a_escrow
+  - warehouse_b_escrow
+vital_attribute: integrity
+resource_regeneration:
+- resource_id: river_reeds
+  every_minutes: 40
+  amount: 2
+  cap: 12
+market_quotes:
+  grain_price:
+    base: 9
+    stock: west_grain
+    opening_demand: 4
+    sales_event: river.retail.settled
+    every_minutes: 30
+    reserve: 4
+    history_days: 1
+    responsiveness: 0.1
+    minimum_ratio: 0.88
+    maximum_ratio: 1.12
+    max_change_ratio: 0.12
+model_request_budget:
+  limits: {resident: 28, director: 4, god: 12, story: 4, interaction: 4}
+  emergency: 4
+  emergency_tasks: [director_agenda, agenda_god, agenda_story]
+travel:
+  observed_routes:
+  - from: east_farm
+    to: west_market
+    max_minutes: 19
+    when: world.bridge_open == 1
+    summary: 有人借便桥到柳岸粮市，走了{minutes}分钟。
+  - from: bridge_site
+    to: west_market
+    max_minutes: 12
+    when: world.bridge_open == 1
+    summary: 有人借便桥到柳岸粮市，走了{minutes}分钟。
+item_labels:
+  coin: 河币
+  grain: 袋装稻谷
+  board: 工坊木板
+  meal: 行粮
+item_uses:
+  coin:
+  - 买粮、领板和签约
+  grain:
+  - 柳岸粮柜按合同验收
+  board:
+  - 承揽便桥的工序耗材
+world_property_labels:
+  east_grain:
+    label: 稻埠待运粮
+    unit: amount
+    group: 两岸账板
+    max: 54
+  west_grain:
+    label: 柳岸粮柜
+    unit: amount
+    group: 两岸账板
+    max: 24
+  grain_delivered:
+    label: 累计交付的粮
+    unit: amount
+    group: 两岸账板
+  bridge_open:
+    label: 便桥通行
+    unit: bool
+    group: 两岸账板
+    max: 1
+  warehouse_received:
+    label: 晾仓已收货物
+    unit: amount
+    group: 两岸账板
+    max: 24
+  missed_sales:
+    label: 缺粮窗口
+    unit: amount
+    group: 两岸账板
+  unfunded_sales:
+    label: 缺购粮款窗口
+    unit: amount
+    group: 两岸账板
+  retail_units:
+    label: 住户已买粮
+    unit: amount
+    group: 两岸账板
+  ferry_stage:
+    label: ferry_stage
+    hidden: true
+  ferry_holder:
+    label: ferry_holder
+    hidden: true
+  bridge_stage:
+    label: bridge_stage
+    hidden: true
+  bridge_holder:
+    label: bridge_holder
+    hidden: true
+  warehouse_stage:
+    label: warehouse_stage
+    hidden: true
+  warehouse_holder:
+    label: warehouse_holder
+    hidden: true
+minute_effects:
+- id: close_window_20
+  scope: world
+  every_minutes: 21
+  condition: world.window_20_closed == 0
+  effects:
+  - type: world_property_set
+    property: window_20_closed
+    value: 1
+- id: close_window_24
+  scope: world
+  every_minutes: 25
+  condition: world.window_24_closed == 0
+  effects:
+  - type: world_property_set
+    property: window_24_closed
+    value: 1
+- id: close_window_54
+  scope: world
+  every_minutes: 55
+  condition: world.window_54_closed == 0
+  effects:
+  - type: world_property_set
+    property: window_54_closed
+    value: 1
+- id: close_window_64
+  scope: world
+  every_minutes: 65
+  condition: world.window_64_closed == 0
+  effects:
+  - type: world_property_set
+    property: window_64_closed
+    value: 1
+- id: close_window_70
+  scope: world
+  every_minutes: 71
+  condition: world.window_70_closed == 0
+  effects:
+  - type: world_property_set
+    property: window_70_closed
+    value: 1
+- id: opening_ferry_refund
+  scope: world
+  every_minutes: 1
+  condition: world.window_54_closed == 1 and world.ferry_escrow == 84
+  effects:
+  - type: world_resource_delta
+    resource_id: ferry_escrow
+    delta: -84
+  - type: world_resource_delta
+    resource_id: west_shop_cash
+    delta: 84
+  - type: world_property_set
+    property: ferry_stage
+    value: 9
+  event_type: river.contract.released
+  event_summary: 试航验收时限已过，买家收回八十四币。
+  event_data:
+    contract_id: F1
+    refunded: 84
+    reason: deadline
+- id: opening_bridge_refund
+  scope: world
+  every_minutes: 1
+  condition: world.window_70_closed == 1 and world.bridge_escrow == 68
+  effects:
+  - type: world_resource_delta
+    resource_id: bridge_escrow
+    delta: -68
+  - type: world_resource_delta
+    resource_id: river_public_cash
+    delta: 68
+  event_type: river.contract.released
+  event_summary: 便桥验工时限已过，未支付的验工款退回河账。
+  event_data:
+    contract_id: B1
+    refunded: 68
+    reason: deadline
+- id: opening_warehouse_a_refund
+  scope: world
+  every_minutes: 1
+  condition: world.window_64_closed == 1 and world.warehouse_a_escrow == 30
+  effects:
+  - type: world_resource_delta
+    resource_id: warehouse_a_escrow
+    delta: -30
+  - type: world_resource_delta
+    resource_id: grower_cash
+    delta: 30
+  event_type: river.contract.released
+  event_summary: 逾期尚未入仓，未验货位的费用退回原货主。
+  event_data:
+    contract_id: W1
+    refunded: 30
+    reason: deadline
+- id: opening_warehouse_b_refund
+  scope: world
+  every_minutes: 1
+  condition: world.window_64_closed == 1 and world.warehouse_b_escrow == 30
+  effects:
+  - type: world_resource_delta
+    resource_id: warehouse_b_escrow
+    delta: -30
+  - type: world_resource_delta
+    resource_id: ropeworks_cash
+    delta: 30
+  event_type: river.contract.released
+  event_summary: 逾期尚未入仓，未验货位的费用退回原货主。
+  event_data:
+    contract_id: W2
+    refunded: 30
+    reason: deadline
+# Evaluate unmet requests before a successful sale changes the cash and stock.
+# The grain quote moves inside the documented 8-10 band. Each price has its own
+# settled amount so a receipt always equals what the household actually paid.
+- id: retail_no_stock
+  scope: world
+  every_minutes: 30
+  condition: world.west_grain < 4
+  effects:
+  - type: world_property_delta
+    property: missed_sales
+    delta: 1
+  event_type: river.market.shortage
+  event_summary: 柳岸粮柜凑不出四袋谷。
+  event_data:
+    units: 4
+    price: world.grain_price
+    available: world.household_cash
+    location_id: west_market
+    resource_id: west_grain
+- id: retail_no_funds
+  scope: world
+  every_minutes: 30
+  condition: world.west_grain >= 4 and world.household_cash < world.grain_price * 4
+  effects:
+  - type: world_property_delta
+    property: unfunded_sales
+    delta: 1
+  event_type: river.market.unfunded
+  event_summary: 住户本轮的购粮款不足一批，请核对粮柜库存和最近的工资回款。
+  event_data:
+    units: 4
+    price: world.grain_price
+    available: world.household_cash
+    stock: world.west_grain
+    location_id: west_market
+    resource_id: west_grain
+- id: retail_grain_8
+  scope: world
+  every_minutes: 30
+  condition: world.grain_price == 8 and world.west_grain >= 4 and world.household_cash >= 32
+  effects:
+  - type: world_resource_delta
+    resource_id: west_grain
+    delta: -4
+  - type: world_resource_delta
+    resource_id: household_cash
+    delta: -32
+  - type: world_resource_delta
+    resource_id: west_shop_cash
+    delta: 32
+  - type: world_property_delta
+    property: retail_units
+    delta: 4
+  event_type: river.retail.settled
+  event_summary: 西岸住户从粮柜买走四袋谷，柜台收三十二币。
+  event_data:
+    units: 4
+    paid: 32
+    price: 8
+    location_id: west_market
+- id: retail_grain_9
+  scope: world
+  every_minutes: 30
+  condition: world.grain_price == 9 and world.west_grain >= 4 and world.household_cash >= 36
+  effects:
+  - type: world_resource_delta
+    resource_id: west_grain
+    delta: -4
+  - type: world_resource_delta
+    resource_id: household_cash
+    delta: -36
+  - type: world_resource_delta
+    resource_id: west_shop_cash
+    delta: 36
+  - type: world_property_delta
+    property: retail_units
+    delta: 4
+  event_type: river.retail.settled
+  event_summary: 西岸住户从粮柜买走四袋谷，柜台收三十六币。
+  event_data:
+    units: 4
+    paid: 36
+    price: 9
+    location_id: west_market
+- id: retail_grain_10
+  scope: world
+  every_minutes: 30
+  condition: world.grain_price == 10 and world.west_grain >= 4 and world.household_cash >= 40
+  effects:
+  - type: world_resource_delta
+    resource_id: west_grain
+    delta: -4
+  - type: world_resource_delta
+    resource_id: household_cash
+    delta: -40
+  - type: world_resource_delta
+    resource_id: west_shop_cash
+    delta: 40
+  - type: world_property_delta
+    property: retail_units
+    delta: 4
+  event_type: river.retail.settled
+  event_summary: 西岸住户从粮柜买走四袋谷，柜台收四十币。
+  event_data:
+    units: 4
+    paid: 40
+    price: 10
+    location_id: west_market

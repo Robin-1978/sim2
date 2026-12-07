@@ -1,0 +1,11 @@
+# All named activities bind a shared template. Travel keeps a destination chosen from the map.
+templates:
+- {id: common.act, from: common}
+- {id: common.action_sequence, from: common}
+behavior_bindings:
+- id: travel
+  agent_label: 步行前往
+  action: travel_to
+  parameters: {location_id: context.location_id}
+  goal_tags: [movement]
+  inherit_action_conditions: true

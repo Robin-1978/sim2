@@ -1,0 +1,25 @@
+world_id: diverted_river
+name: 改道
+order: 24
+config_version: diverted-river-0.3
+content_version: diverted-river-0.3
+time_unit: minute
+start_world_minute: 0
+random_seed: 17
+format_version: 2
+sources:
+- actions.yaml
+- agents.yaml
+- attributes.yaml
+- behavior_trees.yaml
+- contract_steps.yaml
+- evolution.yaml
+- intents.yaml
+- locations.yaml
+- objects.yaml
+- opening_events.yaml
+- player_template.yaml
+- rules.yaml
+- setting.yaml
+- story.yaml
+- world_state.yaml

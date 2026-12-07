@@ -1,0 +1,6 @@
+opening_events:
+- id: high_water_recedes
+  type: river.opening
+  world_minute: 0
+  payload:
+    summary: 洪水退了一尺。东堤有粮，柳岸有买家，断桥上还过不了车。

@@ -1,0 +1,175 @@
+# One authored row per section, consignment or funding route.
+bridge_sections:
+  parameters: {label: string, title: string, section: positive_integer, wage: positive_integer, materials: mapping, site: id, holder: id,
+    stage_property: id, closed: id, account: id, contract: id, minutes: positive_integer}
+  defaults: {materials: {}, site: bridge_site, holder: bridge_holder, stage_property: bridge_stage, closed: window_70_closed, account: workshop_cash,
+    contract: B1, minutes: 5}
+  computed: {stage: row.section + 2, next_stage: row.stage + 1}
+  rows:
+    bridge_work_3: {label: 铺近岸桥面 · 工钱 3 币, title: 铺近岸桥面, section: 1, wage: 3, materials: {board: 1}}
+    bridge_work_4: {label: 锁紧近岸桥索 · 工钱 3 币, title: 锁紧近岸桥索, section: 2, wage: 3}
+    bridge_work_5: {label: 铺对岸桥面 · 工钱 4 币, title: 铺对岸桥面, section: 3, wage: 4, materials: {board: 1}}
+    bridge_work_6: {label: 收紧跨河桥索 · 工钱 4 币, title: 收紧跨河桥索, section: 4, wage: 4}
+  action_variants:
+    build_facility:
+      description: ${label}
+      result: ${key}
+      minutes: ${minutes}
+      requires:
+      - actor.state.location_id == '${site}'
+      - world.${holder} == actor.id
+      - world.${stage_property} == ${stage}
+      - world.${closed} == 0
+      reserve: {merge: materials, coin: '${wage}'}
+      effects:
+      - {type: resource_transfer, resource_id: '${account}', quantity: '${wage}', source_item: coin}
+      - {type: world_property_set, property: '${stage_property}', value: '${next_stage}'}
+      - {type: public_event, event: river.bridge.progress, summary: '便桥工地完成了${title}。', data: {contract_id: '${contract}', section: '${section}'}}
+      success_condition: actor.alive and world.${closed} == 0
+  offers:
+  - id: ${key}
+    label: ${label}
+    bt: common.act
+    version: 1
+    cooldown_minutes: 0
+    inherit_action_conditions: true
+    args: {operation: {action: build_facility, params: {kind: '${key}'}}}
+    summary: 使用项目工钱与实际板材完成第 ${section} 段。
+    purpose: 推进已获资的工程，留下可验收的工段。
+    success_results: ['第 ${section} 段已完工，工钱已经到账。']
+    failure_results: [本段未完工，未使用的预留已释放。]
+warehouse_intake:
+  parameters: {offer: id, buyer: id, owner_name: string, contract: id, slot: id, lot: id, storage: id, escrow: id, units: positive_integer,
+    fee: positive_integer, site: id, holder: id, stage_property: id, ready_stage: positive_integer, closed: id, minutes: positive_integer,
+    throughput: id}
+  rows:
+    warehouse_a: {offer: warehouse_receive_a, buyer: cen_he, owner_name: 岑禾, contract: W1, slot: a, lot: grower_goods, storage: warehouse_a_stock,
+      escrow: warehouse_a_escrow, units: 10, fee: 30}
+    warehouse_b: {offer: warehouse_receive_b, buyer: ye_xing, owner_name: 叶杏, contract: W2, slot: b, lot: ropeworks_goods, storage: warehouse_b_stock,
+      escrow: warehouse_b_escrow, units: 10, fee: 30}
+  action_variants:
+    settle_order:
+      description: 验收${owner_name}的 ${units} 件货 · 收 ${fee} 币
+      result: ${offer}
+      minutes: ${minutes}
+      requires:
+      - actor.state.location_id == '${site}'
+      - world.${holder} == actor.id
+      - world.${stage_property} >= ${ready_stage}
+      - world.${escrow} >= ${fee}
+      - world.${closed} == 0
+      reserve: {'${escrow}': '${fee}', '${lot}': '${units}'}
+      effects:
+      - {type: resource_transfer, resource_id: '${storage}', quantity: '${units}', source_resource: '${lot}'}
+      - {type: inventory_add, item: coin, quantity: 'reserved.${escrow}'}
+      - {type: world_property_delta, property: '${stage_property}', delta: 1}
+      - {type: world_property_delta, property: '${throughput}', delta: '${units}'}
+      - {type: public_event, event: river.warehouse.received, summary: '${owner_name}的货已独立入仓，货权仍归${owner_name}。', data: {contract_id: '${contract}',
+          revision: 1, owner_id: '${buyer}', slot_id: '${slot}', delivered: '${units}', promised: '${units}', paid: '${fee}', location_id: '${site}'}}
+      success_condition: actor.alive and world.${closed} == 0
+  offers:
+  - id: ${offer}
+    label: 验收${owner_name}的 ${units} 件货 · 收 ${fee} 币
+    bt: common.act
+    version: 1
+    cooldown_minutes: 0
+    inherit_action_conditions: true
+    args: {operation: {action: settle_order, params: {kind: '${key}'}}}
+    summary: 此批货有独立托款，进专属仓位后才支付保管费。
+    purpose: 收下${owner_name}的已托管货物并保留其货权。
+    success_results: ['入仓 ${units} 件，保管费 ${fee} 币到账。']
+    failure_results: [这份入仓单未结算，资金和货权不变。]
+  defaults: {site: east_warehouse, holder: warehouse_holder, stage_property: warehouse_stage, ready_stage: 3, closed: window_64_closed,
+    minutes: 10, throughput: warehouse_received}
+land_shipments:
+  parameters: {load: id, unload: id, load_label: string, unload_label: string, wallet: id, load_requires: list, unload_requires: list,
+    account_paid: boolean, payment_source: mapping, contract: id, summary: string, player_paid: boolean, origin: id, destination: id,
+    source: id, storage: id, item: id, supplier: id, payer: id, units: positive_integer, acquisition: positive_integer, payment: positive_integer,
+    capacity: positive_integer}
+  defaults: {load_requires: [], unload_requires: [], wallet: coin, account_paid: false, payment_source: {source_item: coin}, player_paid: true,
+    origin: east_farm, destination: west_market, source: east_grain, storage: west_grain, item: grain, supplier: east_farm_cash,
+    payer: west_shop_cash, units: 4, acquisition: 16, payment: 28, capacity: 24}
+  rows:
+    walk_freight:
+      load: buy_grain_foot
+      unload: sell_grain_foot
+      load_label: 买 4 袋步道粮 · 16 币
+      unload_label: 在柳岸卸 4 袋散粮 · 收 28 币
+      contract: local_freight
+      unload_requires:
+      - (world.ferry_holder != actor.id or world.ferry_stage >= 5)
+      - actor.id != 'ruan_chuan'
+      summary: 柳岸验收了四袋散粮并付清货款。
+    runner_freight:
+      load: runner_load
+      unload: runner_deliver
+      load_label: 阮川用运脚钱买 4 袋粮
+      unload_label: 阮川交 4 袋粮 · 运脚钱收 28 币
+      contract: runner_freight
+      wallet: runner_cash
+      account_paid: true
+      payment_source: {source_resource: runner_cash}
+      load_requires:
+      - actor.id == 'ruan_chuan'
+      unload_requires:
+      - actor.id == 'ruan_chuan'
+      summary: 阮川送到四袋粮，柳岸粮柜验货结账。
+      player_paid: false
+  action_variants:
+    buy_goods:
+      description: ${load_label}
+      result: ${load}
+      minutes: 4
+      requires:
+      - actor.state.location_id == '${origin}'
+      - actor.inventory.${item} <= actor.state.carry_limit - ${units}
+      - {splice: load_requires}
+      reserve: {'${wallet}': '${acquisition}', '${source}': '${units}'}
+      effects:
+      - {merge: payment_source, type: resource_transfer, resource_id: '${supplier}', quantity: '${acquisition}'}
+      - {type: inventory_add, item: '${item}', quantity: 'reserved.${source}'}
+    sell_goods:
+      description: ${unload_label}
+      result: ${unload}
+      minutes: 4
+      requires:
+      - actor.state.location_id == '${destination}'
+      - actor.inventory.${item} >= ${units}
+      - world.${storage} <= ${receive_limit}
+      - world.${payer} >= ${payment}
+      - {splice: unload_requires}
+      reserve: {'${item}': '${units}', '${payer}': '${payment}'}
+      effects:
+      - {type: resource_transfer, resource_id: '${storage}', quantity: '${units}', source_item: '${item}'}
+      - {when: account_paid, emit: {type: resource_transfer, resource_id: '${wallet}', quantity: '${payment}', source_resource: '${payer}'}}
+      - {when: player_paid, emit: {type: inventory_add, item: coin, quantity: 'reserved.${payer}'}}
+      - {type: world_property_delta, property: grain_delivered, delta: '${units}'}
+      - {type: public_event, event: river.delivery.settled, summary: '${summary}', data: {contract_id: '${contract}', revision: 1,
+          delivered: '${units}', promised: '${units}', paid: '${payment}', location_id: '${destination}', route_id: land}}
+  offers:
+  - id: ${load}
+    label: ${load_label}
+    bt: common.act
+    version: 1
+    cooldown_minutes: 0
+    inherit_action_conditions: true
+    args: {operation: {action: buy_goods, params: {kind: '${key}'}}}
+    summary: 从本单的付款账户支出 ${acquisition} 币，拿 ${units} 件货在身上。
+    purpose: 为已找到收货方的陆运备货。
+    success_results: [已买好的货进入承运人行囊。]
+    failure_results: [未买到货，不扣货款。]
+  - id: ${unload}
+    label: ${unload_label}
+    bt: common.act
+    version: 1
+    cooldown_minutes: 0
+    inherit_action_conditions: true
+    args: {operation: {action: sell_goods, params: {kind: '${key}'}}}
+    summary: 货到买方的库位后，按本线路条款支付 ${payment} 币。
+    purpose: 交割陆运货，并向正确的口袋或运营账户付钱。
+    success_results: [货物入库，货款到账。]
+    failure_results: [货未入库，仍归当前承运人。]
+  checks:
+  - row.account_paid != row.player_paid
+  - row.receive_limit >= 0
+  computed: {receive_limit: row.capacity - row.units}
