@@ -7,6 +7,7 @@ from typing import Any, BinaryIO
 
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from ..world.evolution.agent_roles import role_enabled
+from ..world.evolution.agent_roles import task_binding, workflow_key
 from ..world.time import world_time_view
 from .services import PlatformContext, PlatformService
 
@@ -159,16 +160,22 @@ class EvolutionService(PlatformService):
             data.update(goal_id=goal["id"], summary=goal.get("statement"), goal_status=goal.get("status"))
         event_type = "evolution.triggered"
         event_id = self._context.services["events"].append(event_type, actor_id, minute, data)
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         for index, target in enumerate(consumers):
-            role, resolved_actor = self._context.services["api"].resolve_evolution_consumer(str(target), actor_id)
-            if role in {"agent_decision", "agent_reflection"}:
-                if not resolved_actor:
+            if binding := task_binding(evolution, str(target)):
+                role, task_type = binding
+                resolved_actor = actor_id
+                if not resolved_actor and workflow_key(evolution, role) in {"agent_decision", "agent_reflection"}:
                     continue
-                task_type = f"trigger:{trigger_id}"
-            elif role in {"god", "story"}:
-                task_type = str(target)
             else:
-                continue
+                role, resolved_actor = self._context.services["api"].resolve_evolution_consumer(str(target), actor_id)
+                workflow = workflow_key(evolution, role)
+                if workflow in {"agent_decision", "agent_reflection"} and resolved_actor:
+                    task_type = f"trigger:{trigger_id}"
+                elif workflow in {"god", "story"}:
+                    task_type = str(target)
+                else:
+                    continue
             self.uow.evolution.put_task(
                 f"trigger:{trigger_id}:{event_id}:{index}", role, resolved_actor, task_type, minute, 0,
                 data={"trigger_id": trigger_id, "source_event_id": event_id, "source_event_type": event_type},

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import hashlib
 import json
-import sqlite3
 from typing import Any
 
 from ....world.behavior.controllers import controller_mode
-from ....world.evolution.agent_roles import role_enabled, workflow_roles
+from ....world.evolution.agent_roles import actor_workflow, role_enabled, workflow_instance
 from ..store import json_dumps
 
 
@@ -37,27 +35,30 @@ class EvolutionRepository:
             self.put_evolution_task(task_id, role, actor_id, task_type, minute + cadence, cadence)
         elif row["status"] == "cancelled":
             self.store.connection.execute(
-                "UPDATE evolution_task SET status='scheduled',due_minute=?,cadence_minutes=? WHERE task_id=?",
-                (minute + cadence, cadence, task_id),
+                "UPDATE evolution_task SET status='scheduled',due_minute=?,cadence_minutes=?,role=? WHERE task_id=?",
+                (minute + cadence, cadence, role, task_id),
             )
         else:
-            self.store.connection.execute("UPDATE evolution_task SET cadence_minutes=? WHERE task_id=?", (cadence, task_id))
+            self.store.connection.execute("UPDATE evolution_task SET cadence_minutes=?,role=? WHERE task_id=?", (cadence, role, task_id))
 
     def sync_resident_cadence(self, agent: dict[str, Any], minute: int, schedule: dict[str, Any]) -> None:
         llm_resident = controller_mode(agent) == "llm"
         agent_id = str(agent["id"])
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        role = actor_workflow(evolution, agent, "resident_review")
         for prefix, task_type, key in (
             ("reflection", "daily_reflection", "agent_reflection_minutes"),
             ("innovation", "weekly_innovation", "agent_innovation_minutes"),
         ):
             cadence = int(schedule.get(key, 0) or 0) if llm_resident else 0
-            self.sync_recurring_task(f"{prefix}:{agent_id}", "agent_reflection", agent_id, task_type, minute, cadence)
+            self.sync_recurring_task(f"{prefix}:{agent_id}", role, agent_id, task_type, minute, cadence)
 
     def sync_world_cadence(self, evolution: dict[str, Any], minute: int) -> None:
         profiles = evolution.get("evolution", evolution).get("agent_roles", {})
         scheduled_ids = set()
-        for role, name in workflow_roles(evolution).items():
-            for task, runtime in profiles[name].get("task_runtime", {}).items():
+        for name, profile in profiles.items():
+            role = workflow_instance(evolution, name)
+            for task, runtime in profile.get("task_runtime", {}).items():
                 if cadence := runtime.get("every"):
                     task_id = f"cadence:{name}:{task}"
                     self.sync_recurring_task(task_id, role, None, task, minute, cadence)

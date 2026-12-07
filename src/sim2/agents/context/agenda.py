@@ -4,6 +4,7 @@ from collections import Counter
 import re
 from typing import Any
 
+from ...world.evolution.agenda_evidence import public_evidence as public_evidence
 from ...world.evolution.observation import bind_observation_match
 
 LIVE_RECEIPTS = (
@@ -19,12 +20,6 @@ EVENT_FIELDS = (
 )
 SIMPLE_GUARD = re.compile(r"precondition failed: (world\.[a-zA-Z_]\w*)\s*(<=|>=|==|!=|<|>)\s*(-?\d+(?:\.\d+)?)$")
 INVERSE_COMPARISON = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
-def public_evidence(event: dict) -> bool:
-    return event.get("visibility") in (None, "public") and not any(
-        event.get(key) for key in ("audience", "private", "recipient_id", "target_agent_id")
-    ) and not event["event_type"].startswith(("memory.", "agent.", "interaction.", "director.issue."))
-
-
 def project_event(event: dict) -> dict:
     projected = {key: (event[key][:260] if isinstance(event[key], str) else event[key])
                  for key in EVENT_FIELDS if type(event.get(key)) in (str, int, float)}

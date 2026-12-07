@@ -5,10 +5,10 @@ from typing import Any, Callable
 
 from ..world.actions.conditions import ConditionEngine
 from ..world.actions.effects import EffectPipeline
-from ..world.actions.resources import ResourceLedger
+from .resources import ResourceLedger
 from ..world.actions.targets import TargetResolver
 from ..agents.context.compiler import AgentViewCompiler
-from ..world.evolution import WorldProposalEvaluator
+from .proposal_evaluation import WorldProposalEvaluator
 from ..agents.memory.service import MemoryService
 from ..agents.perception.service import PerceptionService
 from ..infra.storage.store import WorldStore
@@ -100,6 +100,15 @@ class Platform:
 
     def submit_configured_role(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["configured_roles"].submit(*args, **kwargs)
+
+    def project_view(self, role: str, actor: str) -> dict | None:
+        return self._services["projects"].view_for(role, actor)
+
+    def submit_project(self, role: str, actor: str, task: str, data: dict) -> dict:
+        return self._services["projects"].submit(role, actor, task, data)
+
+    def public_projects(self) -> list[dict]:
+        return self._services["projects"].public_projects()
 
     def enter_player(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["api"].enter_player(*args, **kwargs)

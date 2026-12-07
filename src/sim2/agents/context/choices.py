@@ -141,6 +141,23 @@ class ChoiceMixin:
             "available_choices": available,
         }
 
+    def project_behavior_options(self, view: dict[str, Any]) -> list[dict[str, Any]]:
+        """Project catalog choices and bounded preparation obstacles without granting execution."""
+        options = [*view.get("executable_behaviors", []), *view.get("blocked_behaviors", [])]
+        names = {choice_key(row["choice"]) for row in options if row.get("choice")}
+        catalog = self.entities_repo.behavior_catalog().entries
+        for diagnostic in view.get("unavailable_behavior_diagnostics", [])[:12]:
+            identifier = str(diagnostic["behavior_id"])
+            definition = catalog.get(identifier) or {}
+            label = definition.get("agent_label") or definition.get("name")
+            key = choice_key(label)
+            if not label or key in names or definition.get("controller_only"):
+                continue
+            names.add(key)
+            options.append({"choice": label, "ref": f"behavior:{identifier}",
+                            "requirements": [str(reason)[:160] for reason in diagnostic["failed"][:3]]})
+        return options
+
     def _trade_offer_view(self, agent_id: str, *, offer_id: str | None = None) -> list[dict[str, Any]]:
         offers: list[dict[str, Any]] = []
         if offer_id is None:

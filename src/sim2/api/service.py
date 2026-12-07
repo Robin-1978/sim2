@@ -12,13 +12,14 @@ from ..platform.runtime import Platform
 from ..world.navigation import generic_player_travel_enabled, route_distance
 from ..world.player_template import PlayerTemplateError, parse_player_template
 from ..world.ui_text import UiText
+from ..world.visibility import public_event
 from .action_guide import build_action_guide
 from .authoring import AuthoringService
 from .holding_reports import holding_reports
 from .player_requirements import explain_requirement, player_goal_blocker
 from .encounters import player_encounters
 from .scene_life import WATCH_EVENT_TYPES, city_watch, player_return_visits, player_pursuits, portrait_url, scene_opportunities, scene_people, street_scene
-from .timeline import build_timeline, chronicle_event_types
+from ..platform.timeline import build_timeline, chronicle_event_types
 
 
 def _player_chapter(platform: Platform, player_id: str) -> dict[str, Any] | None:
@@ -347,7 +348,8 @@ def _player_recap(platform: Platform) -> dict[str, Any]:
     """Return the last day's public events as a compact return-session recap."""
 
     current = int(platform.store.repositories.metadata.get("world_minute", 0) or 0)
-    timeline = build_timeline(platform.store, limit=80, latest=True, event_types=chronicle_event_types(platform.store))
+    timeline = build_timeline(platform.store, limit=80, latest=True, event_types=chronicle_event_types(platform.store),
+                              public_only=True)
     events = [
         item for item in timeline.get("events", [])
         if current - 1440 <= int(item.get("world_minute", 0) or 0) <= current
@@ -596,6 +598,13 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
     if ui_settings.get("city_watch") and current_id:
         nearby = platform.perception.nearby_entities(player_id, current_id)
     resident_count, participants = scene_people(platform, agent, nearby, nodes, rules, ui_settings)
+    projects = platform.public_projects()
+    by_actor = {}
+    for project in projects:
+        if project["actor"]:
+            by_actor.setdefault(project["actor"], project)
+    participants = [{**person, "project": by_actor[person["id"]]} if person["id"] in by_actor else person
+                    for person in participants]
     stock_ids = street_view.get("stock_ids")
     nearby = [
         item for item in nearby if item["id"] != player_id
@@ -805,6 +814,7 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "recent_outcomes": decision.get("recent_outcomes", [])[:6],
         "nearby_entities": nearby[:12],
         "nearby_participants": participants[:12],
+        "public_projects": [project for project in projects if not project["actor"]],
         "recent_dialogue": platform.store.repositories.social.list_dialogue_exchanges(player_id, limit=4),
     }
 
@@ -1045,7 +1055,8 @@ class ControlService:
 
     def timeline(self, event_limit: int = 100, after_event_id: int = 0, include_ticks: bool = False, latest: bool = False) -> dict[str, Any]:
         with self.platform.store.read_transaction():
-            return self.platform.timeline(limit=event_limit, after_event_id=after_event_id, include_ticks=include_ticks, latest=latest)
+            return build_timeline(self.platform.store, limit=event_limit, after_event_id=after_event_id,
+                                  include_ticks=include_ticks, latest=latest, public_only=True)
 
     def player_chronicle(self, limit: int, after: int, latest: bool, player_ids: tuple[str, ...] = ()) -> dict[str, Any]:
         store = self.platform.store
@@ -1056,7 +1067,7 @@ class ControlService:
                 event_types = (*public_types, *WATCH_EVENT_TYPES, "artwork.ready", "dialogue.completed", "story.beat.activated", "story.beat.completed", "story.ending",
                                "trade.offer_created", "trade.countered", "trade.completed", "trade.rejected")
             timeline = build_timeline(store, limit=limit, after_event_id=after, latest=latest,
-                                      event_types=event_types, player_ids=player_ids)
+                                      event_types=event_types, player_ids=player_ids, public_only=True)
             if player_ids:
                 timeline["revision"] = int(store.repositories.metadata.get("world_revision", 0) or 0)
                 timeline["public_types"] = public_types
@@ -1121,7 +1132,9 @@ class ControlService:
         wanted = ("behavior.started", "behavior.completed", "behavior.failed", "behavior.interrupted")
         with self.platform.store.read_transaction():
             world_label = self._world_label()
-            events = self.platform.store.repositories.events.recent_events_by_types(wanted, limit=max(1, min(int(limit), 100)))
+            events = self.platform.store.repositories.events.recent_events_by_types(
+                wanted, limit=max(1, min(int(limit), 100)), public_only=True,
+            )
             labels = {
                 str(item.get("id")): str(item.get("agent_label") or item.get("summary") or item.get("description") or item.get("id"))
                 for item in self.platform.store.repositories.entities.get_definitions("bt_def")
@@ -1178,14 +1191,14 @@ class ControlService:
             return {"status": "rejected", "message": "event_id must be an integer", "failed_check": "event_id"}
         with self.platform.store.read_transaction():
             found = self.platform.store.repositories.events.events_by_ids([target_id])
-            if not found:
+            if not found or not public_event(found[0]):
                 return {"status": "rejected", "message": f"event does not exist: {target_id}", "failed_check": "event_id"}
             event = found[0]
             world_label = self._world_label()
             links = {str(event.get(key)) for key in ("causation_id", "correlation_id", "intent_id") if event.get(key)}
             related = []
             if links:
-                for item in self.platform.store.repositories.events.recent_events(limit=500):
+                for item in self.platform.store.repositories.events.recent_events(limit=500, public_only=True):
                     if int(item.get("event_id", -1)) == target_id:
                         continue
                     item_links = {str(item.get(key)) for key in ("causation_id", "correlation_id", "intent_id") if item.get(key)}

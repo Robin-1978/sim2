@@ -9,11 +9,11 @@ from typing import Any
 from uuid import uuid4
 
 from ..world.actions.catalogs import entry_requirements, resolve_catalog_entry
+from ..world.actions.effects import PROPERTY_EFFECTS, held_amounts, property_effect_value, resolve_effect, resolve_effect_target
 from ..world.actions.institutions import allocation_preflight
 from ..world.actions.pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
 from ..world.behavior.controllers import controller_mode
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ..world.evolution.memory import update_role_memory_status
 from ..world.context import action_condition_context, calendar_context, configured_context_values, conflict_context
 from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
 from ..world.execution_recipes import execution_recipe, pin_execution_recipe
@@ -642,44 +642,24 @@ class ActivityRuntimeMixin:
         )
         if not location_ok:
             return [location_reason]
-        reserved_quantities: dict[str, float] = {}
-        for row in reservations or []:
-            key = row["key"]
-            reserved_quantities[key] = reserved_quantities.get(key, 0) + row["amount"]
+        reserved_quantities = held_amounts(reservations or [])
         effects = list(action.get("effects", []) or [])
         for effect in effects:
             effect = bind_legacy_inventory_effect(effect, action.get("parameters") or {}, parameters)
             if error := effect_payload_error(effect):
                 return [*errors, error]
-            resolved_effect = {
-                key: parameters.get(value.removeprefix("context."), value) if isinstance(value, str) and value.startswith("context.") else value
-                for key, value in effect.items()
-            }
-            quantity = effect.get("quantity")
-            if isinstance(quantity, str) and quantity.startswith("reserved."):
-                resource = quantity.removeprefix("reserved.")
-                source = ("world", resource)
-                amount = sum(row["amount"] for row in reservations or [] if row["scope"] == "world" and row["key"] == resource)
-                if (effect.get("type") or effect.get("op")) != "inventory_add" or source in transferred_reservations or amount <= 0:
-                    errors.append("an inventory credit must use an unspent world reservation")
-                    continue
-                resolved_effect["quantity"] = amount
-                transferred_reservations.add(source)
-            if effect.get("value") == "actor.id":
-                resolved_effect["value"] = agent["id"]
-            elif effect.get("value") == "clock.minute":
-                resolved_effect["value"] = minute
-            effect_target = target or parameters
+            try:
+                resolved_effect = resolve_effect(effect, parameters, agent, minute, reservations or [], transferred_reservations)
+            except ValueError as error:
+                errors.append(str(error))
+                continue
+            effect_target = resolve_effect_target(agent, parameters, target, effect)
             receiver = agent
             if effect.get("target") == "target" and target and target.get("id"):
                 try:
                     receiver = self.store.repositories.entities.get_agent(str(target["id"]))
                 except KeyError:
                     receiver = agent
-            if effect.get("formula") and parameters.get("weapon_id"):
-                combat = agent.get("combat_stats", {}) or {}
-                weapon_damage = (combat.get("weapon_damage", {}) or {}).get(str(parameters["weapon_id"]), 0)
-                effect_target = {**effect_target, "weapon": {"damage": weapon_damage}}
             effect_type = str(effect.get("type") or effect.get("op") or "")
             if effect_type == "relationship_delta":
                 related = target or effect_target
@@ -742,52 +722,29 @@ class ActivityRuntimeMixin:
                     payload["summary"] = summary
                 wake = {"configured": True, "followups": effect["wake"]} if effect.get("wake") else "configured"
                 self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake=wake)
-            elif effect_type == "world_property_delta":
-                # A living-world Action may bind the target property as a
-                # parameter (for example a generated case slot).  Resolve it
-                # through the same context binding used by inventory and
-                # resource effects instead of creating a literal
-                # ``context.case_slot`` property.
-                property_id = str(resolved_effect.get("property") or resolved_effect.get("world_property") or "")
-                if property_id:
-                    property_id = self._context.services["tick"].world_property_key(property_id)
-                    properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
-                    before_value = properties.get(property_id)
-                    delta = resolved_effect.get("delta", resolved_effect.get("value", 0))
-                    source = effect.get("delta")
-                    if isinstance(source, str) and source.startswith("reserved."):
-                        key = source.removeprefix("reserved.")
-                        if key not in reserved_quantities or type(before_value) not in (float, int):
-                            return [*errors, "a reservation statistic requires a held amount and a numeric property"]
-                        if self.resources._world_resource(property_id) is not None:
-                            return [*errors, "use resource_transfer to credit a reserved amount to stock"]
-                        delta = reserved_quantities[key]
-                    value = float(before_value or 0) + float(delta or 0)
-                    if isinstance(resolved_effect.get("minimum"), (int, float)):
-                        value = max(float(resolved_effect["minimum"]), value)
-                    if isinstance(resolved_effect.get("maximum"), (int, float)):
-                        value = min(float(resolved_effect["maximum"]), value)
-                    value = self._context.services["tick"].set_world_property(property_id, value)["after"]
-                    self._context.services["events"].append(
-                        "world.property_changed", agent["id"], minute,
-                        {"property": property_id, "before": before_value, "after": value, "delta": value - float(before_value or 0), "source": action.get("id")},
-                    )
-            elif effect_type == "world_property_set":
-                property_id = str(resolved_effect.get("property") or resolved_effect.get("world_property") or "")
-                if property_id:
-                    property_id = self._context.services["tick"].world_property_key(property_id)
-                    properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
-                    before_value = properties.get(property_id)
-                    value = resolved_effect.get("value")
-                    if "value_from" in resolved_effect:
-                        value = parameters.get(str(resolved_effect.get("value_from") or ""))
-                    if isinstance(value, str) and value.startswith("context."):
-                        value = parameters.get(value.removeprefix("context."), value)
-                    value = self._context.services["tick"].set_world_property(property_id, value)["after"]
-                    self._context.services["events"].append(
-                        "world.property_changed", agent["id"], minute,
-                        {"property": property_id, "before": before_value, "after": value, "delta": None, "source": action.get("id"), "mode": "set"},
-                    )
+            elif effect_type in PROPERTY_EFFECTS:
+                ref = str(resolved_effect.get("property") or resolved_effect.get("world_property") or "")
+                if not ref:
+                    continue
+                tick = self._context.services["tick"]
+                property_id = tick.world_property_key(ref)
+                properties = self.store.repositories.metadata.world_properties()
+                before = properties.get(property_id)
+                is_set = effect_type == "world_property_set"
+                delta = resolved_effect.get("delta", resolved_effect.get("value"))
+                if not is_set and isinstance(delta, str) and delta.startswith("reserved."):
+                    if self.resources._world_resource(property_id) is not None:
+                        return [*errors, "use resource_transfer to credit a reserved amount to stock"]
+                try:
+                    value = property_effect_value(resolved_effect, before, parameters, reserved_quantities)
+                except (TypeError, ValueError) as error:
+                    return [*errors, str(error)]
+                after = tick.set_world_property(property_id, value)["after"]
+                self._context.services["events"].append(
+                    "world.property_changed", agent["id"], minute,
+                    {"property": property_id, "before": before, "after": after, "source": action.get("id"),
+                     **({"mode": "set", "delta": None} if is_set else {"delta": after - float(before or 0)})},
+                )
             elif effect_type == "world_resource_delta":
                 # Public work may deliberately move a shared stock (for
                 # example, a daily rationing decision).  This is distinct from
@@ -1792,6 +1749,11 @@ class ActivityRuntimeMixin:
             execution_id, status=status, current_node=int(state.get("active_action_index", 0)),
             data=bt_data, result_event_id=behavior_event_id, updated_minute=minute,
         )
+        self._context.services["projects"].finish_behavior(
+            f"behavior.{status}", agent["id"], minute, behavior_event_id, behavior_id,
+            bt_data.get("parameters") or {}, int(bt_data.get("start_event_cursor", 0)),
+            completed=status == "completed", reason=str(result),
+        )
         _LOGGER.debug(
             "Behavior execution %s for %s at minute %d: before=%s outcome=%s",
             execution_id, agent["id"], minute, before, outcome,
@@ -1864,8 +1826,7 @@ class ActivityRuntimeMixin:
             entry = dict(entry)
             entry.update({"status": "blocked", "blocked_minute": int(minute), "blocked_by_behavior": str(behavior_id), "blocked_result": str(result)})
             state[beat_id] = entry
-            update_role_memory_status(
-                self.store,
+            self.store.repositories.memory.update_role_memory_status(
                 "story",
                 beat_id=str(beat_id),
                 status="blocked",
@@ -1969,8 +1930,7 @@ class ActivityRuntimeMixin:
             entry["completed_minute"] = int(minute)
             entry["completed_by_behavior"] = str(behavior_id)
             state[beat_id] = entry
-            update_role_memory_status(
-                self.store,
+            self.store.repositories.memory.update_role_memory_status(
                 "story",
                 beat_id=str(beat_id),
                 status="completed",

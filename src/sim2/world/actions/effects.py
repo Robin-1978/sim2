@@ -9,6 +9,70 @@ from ...dsl.expressions import ExpressionSyntaxError, numeric_formula
 from ..schema import AttributeSchema
 
 
+ACTOR_EFFECTS = frozenset({
+    "need_delta", "state_delta", "attribute_delta", "attribute_set", "inventory_add", "inventory_remove",
+    "inventory.consume_item", "status_add", "status_remove", "location_set",
+})
+PROPERTY_EFFECTS = frozenset({"world_property_delta", "world_property_set"})
+
+
+def held_amounts(reservations: list[dict]) -> dict[str, float]:
+    amounts: dict[str, float] = {}
+    for row in reservations:
+        key = row["key"]
+        amounts[key] = amounts.get(key, 0) + row["amount"]
+    return amounts
+
+
+def property_effect_value(effect: dict, before: Any, parameters: dict, reservations: dict[str, float]) -> Any:
+    if (effect.get("type") or effect.get("op")) == "world_property_set":
+        value = parameters.get(str(effect["value_from"] or "")) if "value_from" in effect else effect.get("value")
+        return parameters.get(value.removeprefix("context."), value) if isinstance(value, str) and value.startswith("context.") else value
+    delta = effect.get("delta", effect.get("value", 0))
+    if isinstance(delta, str) and delta.startswith("reserved."):
+        key = delta.removeprefix("reserved.")
+        if key not in reservations or type(before) not in (float, int):
+            raise ValueError("a reservation statistic requires a held amount and a numeric property")
+        delta = reservations[key]
+    value = float(before or 0) + float(delta or 0)
+    if isinstance(effect.get("minimum"), (float, int)):
+        value = max(float(effect["minimum"]), value)
+    if isinstance(effect.get("maximum"), (float, int)):
+        value = min(float(effect["maximum"]), value)
+    return value
+
+
+def resolve_effect(effect: dict, parameters: dict, actor: dict, minute: int, reservations: list[dict],
+                   consumed: set[tuple[str, str]]) -> dict:
+    """Bind context and a held inventory credit identically in preview and settlement."""
+    bound = {
+        key: parameters.get(value.removeprefix("context."), value)
+        if isinstance(value, str) and value.startswith("context.") else value
+        for key, value in effect.items()
+    }
+    quantity = effect.get("quantity")
+    if isinstance(quantity, str) and quantity.startswith("reserved."):
+        source = ("world", quantity.removeprefix("reserved."))
+        amount = sum(row["amount"] for row in reservations if (row["scope"], row["key"]) == source)
+        if (effect.get("type") or effect.get("op")) != "inventory_add" or source in consumed or amount <= 0:
+            raise ValueError("an inventory credit must use an unspent world reservation")
+        bound["quantity"] = amount
+        consumed.add(source)
+    if effect.get("value") == "actor.id":
+        bound["value"] = actor["id"]
+    elif effect.get("value") == "clock.minute":
+        bound["value"] = minute
+    return bound
+
+
+def resolve_effect_target(actor: dict, parameters: dict, target: dict | None, effect: dict) -> dict:
+    subject = target or parameters
+    if effect.get("formula") and parameters.get("weapon_id"):
+        damage = ((actor.get("combat_stats") or {}).get("weapon_damage") or {}).get(str(parameters["weapon_id"]), 0)
+        return {**subject, "weapon": {"damage": damage}}
+    return subject
+
+
 class EffectPipeline:
     """Apply declarative effects to an in-memory projection.
 
@@ -17,9 +81,10 @@ class EffectPipeline:
     can execute arbitrary code through an effect definition.
     """
 
-    def __init__(self, attributes: list[dict[str, Any]] | None = None, *, resolve_location: Callable[[Any], str | None] | None = None):
+    def __init__(self, attributes: list[dict[str, Any]] | None = None, *, resolve_location: Callable[[Any], str | None] | None = None,
+                 schema: AttributeSchema | None = None):
         self.resolve_location = resolve_location
-        self.schema = AttributeSchema(attributes or [])
+        self.schema = schema if schema is not None else AttributeSchema(attributes or [])
 
     def apply(self, agent: dict[str, Any], effect: dict[str, Any], *, target: dict[str, Any] | None = None, formula_agent: dict[str, Any] | None = None) -> dict[str, Any]:
         target = target or {}

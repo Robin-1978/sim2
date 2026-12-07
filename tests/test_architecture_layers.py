@@ -89,7 +89,23 @@ def test_module_level_imports_between_packages_are_acyclic():
 
 
 def test_world_configuration_package_depends_on_nothing_above_the_dsl():
-    assert _package_edges().get("world", set()) <= {"dsl"}
+    for path in (SRC / "world").rglob("*.py"):
+        for node in _runtime_imports(path):
+            target = _target_package(path, node)
+            assert not target or not (SRC / target).is_dir() or target in {"world", "dsl"}, (path, node.lineno)
+
+
+def test_platform_does_not_import_api_presentations():
+    for path in (SRC / "platform").rglob("*.py"):
+        assert all(_target_package(path, node) != "api" for node in _runtime_imports(path)), path
+
+
+def _runtime_imports(path: Path):
+    tree = ast.parse(path.read_text())
+    typing_only = {node for block in ast.walk(tree) if isinstance(block, ast.If)
+                   and isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING"
+                   for statement in block.body for node in ast.walk(statement)}
+    return (node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node not in typing_only)
 
 
 def test_agent_projection_does_not_import_the_agent_runtime():

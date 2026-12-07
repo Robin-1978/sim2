@@ -6,7 +6,6 @@ from typing import Any
 
 from ...world.actions.institutions import describe_institution_terms
 from ...dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ...world.evolution.memory import role_memory_query
 from ...world.growth import build_growth_ledger
 from ...world.index import build_world_index
 from .action_text import _display_number, label
@@ -46,9 +45,9 @@ class WorldViewMixin:
 
         limit = max(1, min(int(limit), 32))
         if event_types:
-            events = self.events_repo.recent_events_by_types(event_types, limit=limit)
+            events = self.events_repo.recent_events_by_types(event_types, limit=limit, public_only=True)
         else:
-            events = self.events_repo.recent_events(limit=limit, exclude_types=_TICK_EVENT_TYPES)
+            events = self.events_repo.recent_events(limit=limit, exclude_types=_TICK_EVENT_TYPES, public_only=True)
         bt_labels = {
             str(item.get("id")): str(item.get("agent_label") or item.get("summary") or item.get("id"))
             for item in self._definitions("bt_def")
@@ -184,15 +183,15 @@ class WorldViewMixin:
 
     def _build_world_view(self, actor_id: str, role: str) -> dict[str, Any]:
         minute = self.store.repositories.metadata.get("world_minute", 0)
-        all_events = self.events_repo.recent_events(limit=20)
-        recent_world_changes = self.events_repo.recent_world_change_events(limit=6)
+        all_events = self.events_repo.recent_events(limit=20, public_only=True)
+        recent_world_changes = self.events_repo.recent_world_change_events(limit=6, public_only=True)
         world_proposals = self.evolution_repo.list_world_proposals(limit=8)
-        recent_agent_outcomes = self.events_repo.recent_behavior_outcomes(limit=6)
+        recent_agent_outcomes = self.events_repo.recent_behavior_outcomes(limit=6, public_only=True)
         world_trends = self.events_repo.world_trends(current_minute=int(minute))
         god_memory_query = "world diagnosis proposal outcome trend " + " ".join(
             str(item.get("event_type") or "") for item in recent_world_changes[:4]
         )
-        god_memories = [self._humanize_record(item) for item in role_memory_query(self.store, "god", god_memory_query, limit=6)]
+        god_memories = [self._humanize_record(item) for item in self.memory.role_context("god", god_memory_query)]
         bt_defs = self.entities_repo.behavior_catalog()
         for outcome in recent_agent_outcomes:
             behavior = bt_defs.get(str(outcome.get("behavior_id", "")), {})

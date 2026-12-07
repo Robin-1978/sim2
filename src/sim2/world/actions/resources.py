@@ -11,13 +11,14 @@ if TYPE_CHECKING:  # pragma: no cover
     from ...infra.storage.store import WorldStore
 
 
-class ResourceLedger:
-    """Reserve configured resources from an Agent or a shared world entity."""
+class ResourceAvailability:
+    """Quote configured resource costs against the current read-only state."""
 
     def __init__(self, store: "WorldStore"):
         self.store = store
 
-    def reserve(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], *, commit: bool = True, group_outputs: Counter[str] | None = None) -> tuple[bool, str, list[dict[str, Any]]]:
+    def quote(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], *,
+              group_outputs: Counter[str] | None = None, projected_world: dict[str, Any] | None = None) -> tuple[bool, str, list[dict[str, Any]]]:
         # ``agent`` means carried inventory only, ``world`` means the selected
         # world node only, and ``auto`` preserves the explicit shared-resource
         # convention used by keys such as currency + market stock.
@@ -71,7 +72,7 @@ class ResourceLedger:
                 if source not in reserve:
                     return False, f"{key} requires {source}", []
             elif isinstance(value, dict) and "formula" in value:
-                world = self.store.repositories.metadata.get("world_properties", {}) or {}
+                world = projected_world if projected_world is not None else self.store.repositories.metadata.world_properties()
                 arguments = (action.get("parameter_defaults") or {}) | parameters
                 amount = reserve_amount(value["formula"], world, arguments, action.get("parameters"))
                 if amount is None:
@@ -82,7 +83,7 @@ class ResourceLedger:
                 required.append((str(key), amount, scope))
             elif isinstance(value, str) and value.startswith("world."):
                 property_id = value.removeprefix("world.")
-                world = self.store.repositories.metadata.get("world_properties", {}) or {}
+                world = projected_world if projected_world is not None else self.store.repositories.metadata.world_properties()
                 price = world.get(property_id)
                 if not valid_reserve_quantity(price) or int(price) != price:
                     return False, f"invalid price for {property_id}", []
@@ -108,14 +109,6 @@ class ResourceLedger:
                 return False, f"required resource {key} is unavailable", []
             held_world[world["entity_id"]] += amount
             reservation.append({"scope": "world", "entity_id": world["entity_id"], "key": key, "amount": amount})
-        if commit:
-            for item in reservation:
-                if item["scope"] == "agent":
-                    key = item["key"]
-                    value = inventory[key]
-                    agent.setdefault("inventory", {})[key] = int(value) if float(value).is_integer() else value
-                else:
-                    self.change_for_behavior(agent, item["entity_id"], -float(item["amount"]))
         return True, "", reservation
 
     def recipe_output_limit_error(
@@ -178,47 +171,3 @@ class ResourceLedger:
         if not isinstance(amount, (int, float)):
             return None
         return {"entity_id": resource_id, "amount": float(amount)}
-
-    def change_for_behavior(self, agent: dict[str, Any], entity_id: str, delta: float) -> None:
-        execution_id = (agent.get("initial_state") or {}).get("active_bt_instance")
-        self._change_world_resource(entity_id, delta, actor_id=agent.get("id"), execution_id=execution_id)
-
-    def _change_world_resource(
-        self, entity_id: str, delta: float, *, actor_id: str | None = None, execution_id: str | None = None,
-    ) -> None:
-        entity = self.store.repositories.entities.get_entity(entity_id)
-        before = self._world_resource(entity_id)
-        if isinstance(entity.get("amount"), (int, float)):
-            entity["amount"] = float(entity["amount"]) + delta
-            self.store.repositories.entities.put_entity(entity_id, entity["entity_type"], entity["name"], {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}})
-        else:
-            state = dict(entity.get("initial_state") or {})
-            key = "quantity" if isinstance(state.get("quantity"), (int, float)) else "amount"
-            state[key] = float(state.get(key, 0)) + delta
-            entity["initial_state"] = state
-            self.store.repositories.entities.put_entity(entity_id, entity["entity_type"], entity["name"], {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}})
-        after = self._world_resource(entity_id)
-        if after is not None:
-            self.store.repositories.entities.sync_world_property_from_resource(entity_id, after["amount"])
-        self.store.repositories.events.append_event(
-            "resource.changed", actor_id, int(self.store.repositories.metadata.get("world_minute", 0)),
-            {
-                "resource_id": entity_id, "delta": float(delta), "before": (before or {}).get("amount"),
-                "after": (after or {}).get("amount"), "source": "reservation_or_release",
-                **({"execution_id": execution_id} if execution_id else {}),
-            },
-        )
-
-    def release(self, agent: dict[str, Any], reservations: list[dict[str, Any]]) -> None:
-        """Return resources held by a paused action that is cancelled or fails."""
-
-        for item in reservations:
-            amount = float(item.get("amount", 0) or 0)
-            if amount <= 0:
-                continue
-            if item.get("scope") == "agent":
-                key = str(item.get("key"))
-                value = float((agent.setdefault("inventory", {}).get(key, 0) or 0)) + amount
-                agent["inventory"][key] = int(value) if value.is_integer() else value
-            elif item.get("scope") == "world" and item.get("entity_id"):
-                self._change_world_resource(str(item["entity_id"]), amount, actor_id=agent.get("id"))

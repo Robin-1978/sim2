@@ -2,6 +2,12 @@
 
 from typing import Any
 
+from ..visibility import public_event
+
+
+def public_evidence(event: dict) -> bool:
+    return public_event(event) and not event["event_type"].startswith("director.issue.")
+
 
 def verified_agenda_resolution(repo: Any, event: dict, issue: dict | None = None) -> bool:
     if event.get("event_type") != "director.issue.resolved":
@@ -20,8 +26,6 @@ def verified_agenda_resolution(repo: Any, event: dict, issue: dict | None = None
     if not any(row.get("decision") == "resolve" and row.get("receipt_ids") == ids
                for row in issue.get("candidate_history", [])):
         return False
-    from ...agents.context.agenda import public_evidence
-
     receipts = repo.events.events_by_ids(ids)
     return (len(receipts) == len(set(ids)) and all(map(public_evidence, receipts))
             and any(type(row.get("paid")) in (int, float) and row["paid"] > 0 for row in receipts))

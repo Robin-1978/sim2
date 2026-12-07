@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from ...world.visibility import visible_evidence
 
 from ...world.evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
-from ...world.evolution.memory import role_memory_query
 
 
 class StoryViewMixin:
@@ -60,8 +60,8 @@ class StoryViewMixin:
         story_root = self.store.repositories.metadata.get("story", {}) or {}
         story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
         story_state = self.store.repositories.metadata.get("story_state", {}) or {}
-        recent_events = self.events_repo.recent_events(limit=80)
-        source_event = self._story_source_event(recent_events, source_event_id, story_root)
+        recent_events = self.events_repo.recent_events(limit=80, public_only=True)
+        source_event = self._story_source_event(recent_events, source_event_id, story_root, actor_id)
         source_type = str((source_event or {}).get("event_type") or "")
         source_contexts = story_root.get("source_context")
         source_context = source_contexts.get(source_type) if isinstance(source_contexts, dict) else None
@@ -78,7 +78,7 @@ class StoryViewMixin:
             validated_source.pop("summary", None)
         story_memory_query = "" if closing else self._story_memory_query(source_event, story_state)
         story_memories = [] if closing else [
-            self._humanize_record(item) for item in role_memory_query(self.store, "story", story_memory_query, limit=6)]
+            self._humanize_record(item) for item in self.memory.role_context("story", story_memory_query)]
         audience_events = recent_events
         if source_event_id and source_event and not closing:
             audience_events = [source_event, *(row for row in recent_events if row["event_id"] != source_event_id)]
@@ -146,10 +146,11 @@ class StoryViewMixin:
         ]
 
     def _story_source_event(
-        self, recent_events: list[dict[str, Any]], source_event_id: int | None, story: dict[str, Any],
+        self, recent_events: list[dict[str, Any]], source_event_id: int | None, story: dict[str, Any], reader: str,
     ) -> dict[str, Any] | None:
         if source_event_id is not None:
-            return next(iter(self.events_repo.events_by_ids([source_event_id])), None)
+            rows = self.events_repo.events_by_ids([source_event_id])
+            return visible_evidence(rows[0], reader, chapter_notice=True) if rows else None
         return select_story_source(recent_events, story)
 
     def _story_memory_query(self, source_event: dict[str, Any] | None, story_state: dict[str, Any]) -> str:

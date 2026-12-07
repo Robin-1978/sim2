@@ -294,7 +294,7 @@ def test_registered_behavior_is_unlocked_and_assigned_to_each_named_character(tm
 
 @pytest.mark.parametrize("invalid", ["context.price", "30", False, 0, -1, float("nan"), [30]])
 def test_invalid_reservation_never_turns_into_free_work(invalid):
-    from sim2.world.actions.resources import ResourceLedger
+    from sim2.platform.resources import ResourceLedger
 
     action = {"costs": {"reserve": {"grain": 1, "coin": invalid}}, "duration": {"minutes": 1}}
     _, errors = compile_definition_shape("action", "paid_job", action)
@@ -307,7 +307,7 @@ def test_invalid_reservation_never_turns_into_free_work(invalid):
 
 
 def test_one_reservation_checks_combined_claims_on_the_same_world_stock(tmp_path):
-    from sim2.world.actions.resources import ResourceLedger
+    from sim2.platform.resources import ResourceLedger
 
     platform = Platform(create_instance(WORLD, "shared-stock-cost", tmp_path))
     try:

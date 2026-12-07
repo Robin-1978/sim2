@@ -12,7 +12,9 @@ from ...agents.agenda import run_agenda_turn
 from ...agents.engine import AgentEngine, AgentTurn
 from ...agents.memory.reflection import daily_reflection_evidence
 from ...world.behavior.controllers import controller_mode
-from ...world.evolution.agent_roles import agenda_followup, bind_workflow_providers, configured_roles, growth_task, role_task_runtime
+from ...world.evolution.agent_roles import (
+    actor_workflow, agenda_followup, bind_workflow_providers, configured_roles, growth_task, role_task_runtime, workflow_key,
+)
 from ...world.intents.models import BehaviorIntent
 from ...infra.models.request_budget import model_request_available
 from ..runtime import Platform
@@ -326,7 +328,10 @@ class SimulationRunner:
         if not self.resolve_interactions or not actor_id or actor_id == recipient_id or not self._uses_model_controller(recipient_id):
             self._finish_interaction(event_id, minute)
             return "handled"
-        provider = self.providers.get("agent_decision")
+        evolution = store.repositories.metadata.get("evolution", {}) or {}
+        recipient = store.repositories.entities.get_agent(recipient_id)
+        role = actor_workflow(evolution, recipient, "resident_turn")
+        provider = self.providers.get(role)
         if provider is None or self._provider_cooling_down(provider):
             return "retry"
 
@@ -386,7 +391,7 @@ class SimulationRunner:
                 return result
 
         turn = AgentEngine(self.platform, provider).run(
-            role="agent_decision", actor_id=recipient_id, task_type=task_type, interaction=interaction,
+            role=role, actor_id=recipient_id, task_type=task_type, interaction=interaction,
             commit_intent=commit_intent,
         )
         self._observe_turn(turn, recipient_id)
@@ -454,9 +459,10 @@ class SimulationRunner:
             return actor_id
 
     def _run_idle_decisions(self, report: SimulationReport) -> None:
-        provider = self.providers.get("agent_decision")
-        policy = (self.platform.store.repositories.metadata.get("rules", {}) or {}).get("decision_policy") or {}
-        minute = int(self.platform.store.repositories.metadata.get("world_minute", 0))
+        metadata = self.platform.store.repositories.metadata
+        evolution = metadata.get("evolution", {}) or {}
+        policy = (metadata.get("rules", {}) or {}).get("decision_policy") or {}
+        minute = metadata.world_minute()
         self._refresh_decision_wakes(minute)
         for agent in self.platform.store.repositories.entities.list_agents():
             controller = controller_mode(agent)
@@ -471,7 +477,13 @@ class SimulationRunner:
                 # Human-controlled characters act only through player intents;
                 # the autonomous runtime must not spend an LLM turn or overrule them.
                 continue
-            if policy.get("resident_model_wakes_only") or provider is None or self._provider_cooling_down(provider):
+            role = actor_workflow(evolution, agent, "resident_turn")
+            provider = self.providers.get(role)
+            event_only = policy.get("resident_model_wakes_only")
+            if event_only:
+                project = (self.platform.project_view(role, agent["id"]) or {}).get("project") or {}
+                event_only = project.get("status") not in ("active", "blocked", "queued")
+            if event_only or provider is None or self._provider_cooling_down(provider):
                 if not policy.get("resident_requires_model") and agent.get("controller_fallback") == "bt":
                     self._run_bt_only_decision(agent, report, minute)
                 continue
@@ -493,7 +505,7 @@ class SimulationRunner:
             if not model_request_available(self.platform.store, "agent_decision", task_type):
                 continue
             turn = AgentEngine(self.platform, provider, max_iterations=policy.get("resident_session_iterations")).run(
-                role="agent_decision", actor_id=agent_id, task_type=task_type,
+                role=role, actor_id=agent_id, task_type=task_type,
             )
             self._observe_turn(turn, agent_id)
             report.decisions += 1
@@ -735,7 +747,8 @@ class SimulationRunner:
             task["due_minute"], task["task_id"],
         ))
         for task in ordered:
-            role = task.get("role")
+            registered = task["role"]
+            role = workflow_key(evolution, registered)
             configured = role in configured_roles(evolution)
             task_type = str(task.get("task_type", "evolution"))
             agenda_phase = task.get("agenda_phase")
@@ -743,7 +756,7 @@ class SimulationRunner:
                 if not self.autonomous_agenda:
                     continue
                 binding = agenda_followup(evolution, agenda_phase)
-                if binding is None or (binding["role"], binding["task"]) != (role, task_type):
+                if binding is None or (binding["role"], binding["task"]) != (registered, task_type):
                     self.platform.complete_evolution_task(task["task_id"])
                     continue
             if agenda_phase == "intervention":
@@ -756,7 +769,7 @@ class SimulationRunner:
                     self.platform.complete_evolution_task(task["task_id"])
                     continue
             task_plan = task.get("season_plan") or {}
-            structural_task = role_task_runtime(evolution, role, task_type).get("completion") == "structural"
+            structural_task = role_task_runtime(evolution, registered, task_type).get("completion") == "structural"
             if structural_task and (task_plan or task.get("event_group")):
                 active_plan = self.platform.store.repositories.metadata.get("season_plan", {}) or {}
                 action_id = active_plan.get("behavior_action")
@@ -780,13 +793,14 @@ class SimulationRunner:
                 # queued for the next minute instead of fanning out an
                 # unbounded number of provider calls at once.
                 continue
-            provider = self.providers.get(role)
-            actor_id = task.get("actor_id") or (
-                "god" if role == "god" else "story" if role == "story" else None
-            )
+            actor_id = task.get("actor_id") or (role if role in {"god", "story"} else None)
             if role in {"agent_decision", "agent_reflection"} and actor_id and not self._uses_model_controller(str(actor_id)):
                 self.platform.complete_evolution_task(task["task_id"])
                 continue
+            if role in {"agent_decision", "agent_reflection"} and actor_id and registered == role:
+                actor = self.platform.store.repositories.entities.get_agent(str(actor_id))
+                registered = actor_workflow(evolution, actor, "resident_turn" if role == "agent_decision" else "resident_review")
+            provider = self.providers.get(registered)
             if role == "agent_reflection" and task_type == "daily_reflection" and actor_id:
                 _, _, fresh = daily_reflection_evidence(self.platform.store, str(actor_id))
                 if not fresh:
@@ -813,10 +827,6 @@ class SimulationRunner:
                 if state.get("status") in BUSY_STATUSES or is_inactive(state):
                     continue
             if provider is None or actor_id is None:
-                if role == "story":
-                    # Story feedback is asynchronous. A missing provider must
-                    # leave the task pending without freezing the world.
-                    continue
                 continue
             if self._provider_cooling_down(provider):
                 if self.continue_during_cooldown:
@@ -854,7 +864,7 @@ class SimulationRunner:
                 engine_kwargs["max_iterations"] = iterations
             try:
                 turn = AgentEngine(self.platform, provider, **engine_kwargs).run(
-                    role=role,
+                    role=registered,
                     actor_id=actor_id,
                     task_type=task_type,
                     source_event_id=int(source_event_id) if source_event_id is not None else None,

@@ -9,12 +9,11 @@ import shutil
 import socket
 import sqlite3
 import time
-from collections.abc import Callable
 from threading import Event, RLock, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 from ..infra.storage.repositories.metadata import MetadataRepository
 
 from .authoring import AuthoringService

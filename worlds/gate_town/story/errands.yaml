@@ -145,7 +145,14 @@ evolution:
   agent_roles:
     agent_decision:
       workflow: resident_turn
-      tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, recall_memory, query_behavior_catalog, preview_behavior, send_message, create_trade_offer, accept_trade_offer, counter_trade_offer, reject_trade_offer, request_behavior, wait]
+      tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, recall_memory, query_behavior_catalog, preview_behavior, send_message, create_trade_offer, accept_trade_offer, counter_trade_offer, reject_trade_offer, request_behavior, manage_project, wait]
+      planning:
+        scope: actor
+        public: true
+        max_minutes: 1440
+        urgent_within: 120
+        receipts:
+          behavior.completed: [parameters.quantity, parameters.item_id, parameters.location_id, parameters.target_id, parameters.order_id]
       objective: Choose one action that advances this character's needs, commitments,
         or goals.
     agent_reflection:
@@ -157,7 +164,18 @@ evolution:
         settled outcome.
     director:
       workflow: world_agenda
-      tools: [review_history, submit_review, submit_growth_plan]
+      tools: [review_history, submit_review, submit_growth_plan, manage_project]
+      planning:
+        scope: world
+        public: true
+        review_task: review_supply_projects
+        review_delay: 60
+        max_minutes: 2880
+        wake_on: [town.shortage]
+        receipts:
+          town.shortage: [location_id, resource_id]
+          town.relief_fulfilled: [location_id, units, actor_id]
+          town.market_supply_used: [location_id, actor_id]
       task_tools:
         director_plan: [submit_growth_plan]
         director_agenda: [review_history, submit_review]
@@ -169,9 +187,20 @@ evolution:
     god:
       workflow: world_buildout
       allow_multiple_submissions: true
+      planning:
+        scope: world
+        public: true
+        review_task: review_buildout_projects
+        review_delay: 60
+        max_minutes: 2880
+        wake_on: [director.issue.opened]
+        receipts:
+          director.issue.opened: [agenda_id, location_id, question]
+          director.issue.resolved: [agenda_id, location_id]
+          behavior.completed: [behavior_id, actor_id]
       task_runtime:
         god_structural: {completion: structural, default_iterations: 20}
-      tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, query_history, query_knowledge_gaps, query_world_index, inspect_definition, recall_memory, preview_behavior, record_world_progress, propose_entity, propose_definition, propose_world_change, propose_institution, approve_institution, revise_institution, wait]
+      tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, query_history, query_knowledge_gaps, query_world_index, inspect_definition, recall_memory, preview_behavior, record_world_progress, propose_entity, propose_definition, propose_world_change, propose_institution, approve_institution, revise_institution, manage_project, wait]
       world_read_tools: [inspect_entity, read_public_record, query_history, query_knowledge_gaps, preview_behavior]
       objective: Supply the smallest usable world capability needed by the active plan
         or verified obstacle.
@@ -179,7 +208,18 @@ evolution:
       workflow: world_chronicle
       allow_multiple_submissions: true
       source_policy: eligible_story_event
-      tools: [query_history, query_knowledge_gaps, record_world_progress, propose_story_beat, wait]
+      tools: [query_history, query_knowledge_gaps, record_world_progress, propose_story_beat, manage_project, wait]
+      planning:
+        scope: world
+        public: true
+        review_task: review_story_projects
+        review_delay: 60
+        max_minutes: 2880
+        wake_on: [director.issue.opened]
+        receipts:
+          director.issue.opened: [agenda_id, question, location_id]
+          director.issue.progress: [agenda_id, location_id]
+          director.issue.resolved: [agenda_id, location_id]
       world_read_tools: [query_history, query_knowledge_gaps]
       objective: Connect a verified change to the ongoing story and give the audience
         a meaningful next choice.

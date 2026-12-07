@@ -1,5 +1,4 @@
 import { request, write } from "./admin_api.js";
-import { init } from "./admin_app.js";
 import { $, ensureOperator, make, state, withPending } from "./admin_core.js";
 
 

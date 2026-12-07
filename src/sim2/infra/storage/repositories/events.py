@@ -4,13 +4,21 @@ import json
 import re
 from typing import Any
 
-from ....world.visibility import PARTICIPANT_FIELDS
+from ....world.visibility import PARTICIPANT_FIELDS, PRIVATE_EVENT_FIELDS, PRIVATE_EVENT_PREFIXES
 from ..store import json_dumps
 
 
 UNRESTRICTED_AUDIENCE = (
     "(COALESCE(json_type(data_json,'$.audience'),'null')='null' OR json_extract(data_json,'$.audience')='[]')"
 )
+PUBLIC_PAYLOAD = " AND ".join((
+    "COALESCE(json_extract(data_json,'$.visibility'),'public')='public'",
+    *(f"COALESCE(json_extract(data_json,'$.{field}'), '') IN ('', 0)" for field in PRIVATE_EVENT_FIELDS),
+))
+PUBLIC_EVENT = " AND ".join((
+    UNRESTRICTED_AUDIENCE, PUBLIC_PAYLOAD,
+    *(f"event_type NOT GLOB '{prefix}*'" for prefix in PRIVATE_EVENT_PREFIXES),
+))
 
 
 
@@ -45,10 +53,13 @@ class EventsRepository:
         )
         return int(cur.lastrowid)
 
-    def recent_events(self, *, limit: int = 20, exclude_types: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    def recent_events(self, *, limit: int = 20, exclude_types: tuple[str, ...] = (), public_only: bool = False) -> list[dict[str, Any]]:
         """Return the newest events, optionally skipping bookkeeping types such as the minute tick."""
 
-        event_filter = f"WHERE event_type NOT IN ({','.join('?' for _ in exclude_types)}) " if exclude_types else ""
+        filters = [PUBLIC_EVENT] if public_only else []
+        if exclude_types:
+            filters.append(f"event_type NOT IN ({','.join('?' for _ in exclude_types)})")
+        event_filter = "WHERE " + " AND ".join(filters) + " " if filters else ""
         rows = self.store.connection.execute(
             f"SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log {event_filter}ORDER BY event_id DESC LIMIT ?",
             (*exclude_types, max(1, min(int(limit), 10000))),
@@ -185,7 +196,8 @@ class EventsRepository:
         ]
 
     def timeline_events(self, *, after_event_id: int = 0, limit: int = 100, include_ticks: bool = False, latest: bool = False,
-                        event_types: tuple[str, ...] | None = None, player_ids: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+                        event_types: tuple[str, ...] | None = None, player_ids: tuple[str, ...] = (),
+                        public_only: bool = False) -> list[dict[str, Any]]:
         event_filter = "" if include_ticks else " AND event_type <> 'world_minute.advanced'"
         parameters: list[Any] = [max(0, int(after_event_id))]
         if event_types is not None:
@@ -202,6 +214,13 @@ class EventsRepository:
             if not scopes:
                 return []
             event_filter += " AND (" + " OR ".join(scopes) + ")"
+        if public_only:
+            scopes = [f"({PUBLIC_EVENT})"]
+            for player in player_ids:
+                clause, people = _personal_event_filter(player)
+                scopes.append(clause)
+                parameters.extend(people)
+            event_filter += " AND (" + " OR ".join(scopes) + ")"
         order = "DESC" if latest else "ASC"
         rows = self.store.connection.execute(
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
@@ -215,6 +234,19 @@ class EventsRepository:
     def event_type_counts(self) -> dict[str, int]:
         rows = self.store.connection.execute("SELECT event_type,COUNT(*) AS count FROM event_log GROUP BY event_type").fetchall()
         return {str(row["event_type"]): int(row["count"]) for row in rows}
+
+    def wake_candidates(self, after: int, event_types: list[str], actor_id: str | None) -> list[Any]:
+        placeholders = ",".join("?" for _ in event_types)
+        if actor_id is None:
+            scope = f"({PUBLIC_EVENT} OR (event_type='story.beat.activated' AND {PUBLIC_PAYLOAD}))"
+            args = [after, *event_types]
+        else:
+            scope = "actor_id=?"
+            args = [after, *event_types, actor_id]
+        return self.store.connection.execute(
+            "SELECT event_id,event_type,actor_id,data_json FROM event_log "
+            f"WHERE event_id>? AND event_type IN ({placeholders}) AND {scope} ORDER BY event_id", args,
+        ).fetchall()
 
     def recent_event_types(self, minute: int, limit: int = 120) -> list[str]:
         """Find the latest visible receipt of each kind, newest receipt first."""
@@ -344,7 +376,7 @@ class EventsRepository:
         self, event_types: list[str] | tuple[str, ...], *, limit: int = 20, actor_id: str | None = None,
         location_id: str | None = None, action_ids: list[str | dict] | tuple[str | dict, ...] = (),
         since_minute: int | None = None, after_event_id: int | None = None, before_event_id: int | None = None,
-        payload_fields: dict[str, str | int | float] | None = None, oldest_first: bool = False,
+        payload_fields: dict[str, str | int | float | bool] | None = None, oldest_first: bool = False,
         participant_id: str | None = None,
         through_minute: int | None = None, public_only: bool = False,
     ) -> list[dict[str, Any]]:
@@ -362,11 +394,7 @@ class EventsRepository:
             clauses.append("world_minute<=?")
             parameters.append(through_minute)
         if public_only:
-            clauses.append("""COALESCE(json_extract(data_json,'$.visibility'),'public')='public'
-                AND COALESCE(json_array_length(data_json,'$.audience'),0)=0
-                AND NOT COALESCE(json_extract(data_json,'$.private'),0)
-                AND json_extract(data_json,'$.recipient_id') IS NULL
-                AND json_extract(data_json,'$.target_agent_id') IS NULL""")
+            clauses.append(PUBLIC_EVENT)
         if after_event_id is not None:
             clauses.append("event_id>?")
             parameters.append(after_event_id)
@@ -388,8 +416,16 @@ class EventsRepository:
                 clauses.append("COALESCE(json_extract(data_json,'$.location_id'), json_extract(data_json,'$.outcome.actual.location'))=?")
                 parameters.append(value)
             else:
+                path = f"$.{key}"
+                if type(value) is bool:
+                    clauses.append("json_type(data_json,?)=?")
+                    parameters.extend((path, "true" if value else "false"))
+                    continue
+                if type(value) in (int, float):
+                    clauses.append("json_type(data_json,?) IN ('integer','real')")
+                    parameters.append(path)
                 clauses.append("json_extract(data_json,?)=?")
-                parameters.extend((f"$.{key}", value))
+                parameters.extend((path, value))
         if action_ids:
             filters = []
             for ref in action_ids:
@@ -460,25 +496,21 @@ class EventsRepository:
         ).fetchall()
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "world_minute": row["world_minute"]} for row in rows]
 
-    def recent_world_change_events(self, *, limit: int = 8) -> list[dict[str, Any]]:
+    def recent_world_change_events(self, *, limit: int = 8, public_only: bool = False) -> list[dict[str, Any]]:
         """Return durable world proposal results for the God view."""
 
+        visibility = f" AND ({PUBLIC_EVENT})" if public_only else ""
         rows = self.store.connection.execute(
             "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
-            "WHERE event_type LIKE 'world.change.%' OR event_type IN ('entity.created','world.rule.followed') "
-            "ORDER BY event_id DESC LIMIT ?",
+            "WHERE (event_type LIKE 'world.change.%' OR event_type IN ('entity.created','world.rule.followed'))"
+            f"{visibility} ORDER BY event_id DESC LIMIT ?",
             (max(1, min(int(limit), 30)),),
         ).fetchall()
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
-    def recent_behavior_outcomes(self, *, limit: int = 8) -> list[dict[str, Any]]:
-        rows = self.store.connection.execute(
-            "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log "
-            "WHERE event_type IN ('behavior.completed','behavior.failed','behavior.interrupted') "
-            "ORDER BY event_id DESC LIMIT ?",
-            (max(1, min(int(limit), 30)),),
-        ).fetchall()
-        return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
+    def recent_behavior_outcomes(self, *, limit: int = 8, public_only: bool = False) -> list[dict[str, Any]]:
+        return self.recent_events_by_types(("behavior.completed", "behavior.failed", "behavior.interrupted"),
+                                           limit=max(1, min(int(limit), 30)), public_only=public_only)
 
     def behavior_history(self, actor_id: str, minute: int, *, window: int = 1440) -> dict[str, dict]:
         """Summarize an actor's own outcomes before limiting any display samples."""

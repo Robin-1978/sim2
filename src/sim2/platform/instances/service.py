@@ -4,29 +4,21 @@ import base64
 import shutil
 import tempfile
 from collections.abc import Callable
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from ...world.action_variants import bind_action_kind
-from ...world.actions.conditions import ConditionEngine
 from ...world.behavior.bindings import departure_conditions, expand_behavior_binding
-from ...world.behavior.controllers import routine_error
 from ...world.evolution.config import normalize_evolution_config
 from ...world.evolution.agent_roles import WORKFLOWS, result_event_type, role_task_id, role_wake_targets, workflow_key
 from ...infra.storage.repositories.metadata import MetadataRepository
 from ...infra.storage.store import WorldStore
-from ...world.action_tools import validate_tool_duration
-from ...world.lifecycle import validate_incapacitation_rule
 from ...world.player_template import PlayerTemplateError, parse_player_template
 from ...world.definition_compiler import EFFECT_TYPES
-from ...world.schema import AttributeSchema, attribute_field_errors
-from ...world.time import validate_day_phase_duration
-from ...world.ui_text import validate_ui_text
+from ...world.schema import AttributeSchema
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
-from .catalog_validation import validate_action_catalogs
 from .content import TARGETS, ContentError, _read_fragment, expand_content, read_package_yaml
 from .family_support import append_family_rows, family_support
 from .upgrade_guards import check_upgrade_guards
@@ -247,6 +239,9 @@ def world_template_schema() -> dict[str, Any]:
             "initial_bt_ids": {"type": "array", "items": {"type": "string"}},
             "controller": {"type": "string", "enum": ["llm", "bt", "bt_only", "behavior_tree"]},
             "controller_fallback": {"type": "string", "enum": ["bt"]},
+            "agent_roles": {"type": "object", "properties": {
+                "resident_turn": {"type": "string"}, "resident_review": {"type": "string"},
+            }, "additionalProperties": False},
             "bt_priority": {"type": "array", "items": {"type": "string"}},
             "routine_bt_id": {"type": ["string", "null"], "minLength": 1},
             "initial_state": {"type": "object"},
@@ -397,6 +392,19 @@ def world_template_schema() -> dict[str, Any]:
                         "world_read_tools": {"type": "array", "items": {"type": "string"}},
                         "source_policy": {"enum": ["eligible_story_event"]},
                         "allow_multiple_submissions": {"type": "boolean"},
+                        "planning": {"type": "object", "required": ["scope", "receipts"], "properties": {
+                            "scope": {"enum": ["actor", "world"]},
+                            "receipts": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+                            "max_steps": {"type": "integer", "minimum": 1, "maximum": 8},
+                            "max_projects": {"type": "integer", "minimum": 1, "maximum": 8},
+                            "max_minutes": {"type": "integer", "minimum": 1, "maximum": 43200},
+                            "urgent_within": {"type": "integer", "minimum": 1},
+                            "important_at": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+                            "review_task": {"type": "string"},
+                            "review_delay": {"type": "integer", "minimum": 1, "maximum": 1440},
+                            "wake_on": {"type": "array", "items": {"type": "string"}},
+                            "public": {"type": "boolean"},
+                        }, "additionalProperties": False},
                         "task_runtime": {"type": "object", "additionalProperties": {
                             "type": "object", "properties": {
                                 "completion": {"enum": ["single", "structural"]},
@@ -1012,23 +1020,18 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     manifest = load_yaml(config_dir, "manifest.yaml", {})
     if not isinstance(manifest, dict):
         return {"valid": False, "errors": ["manifest.yaml must contain an object"]}
-    version = manifest.get("format_version", 1)
-    if type(version) is not int or version not in {1, 2}:
-        return {"valid": False, "errors": ["manifest.format_version must be 1 or 2"], "manifest": manifest}
+    version = manifest.get("format_version")
+    if type(version) is not int or version != 2:
+        return {"valid": False, "errors": ["manifest.format_version must be 2"], "manifest": manifest}
     if not manifest.get("content_version") and not manifest.get("config_version"):
         errors.append("manifest.content_version is required")
     declared = manifest.get("files", [])
     sources = manifest.get("sources", [])
-    if version >= 2:
-        if not isinstance(sources, list) or not sources:
-            errors.append("manifest.sources must list the YAML source files for format_version 2")
-        if declared and not isinstance(declared, list):
-            errors.append("manifest.files must be a list")
-        for name in declared if isinstance(declared, list) else []:
-            if isinstance(name, str) and Path(name).suffix in {".yaml", ".yml"}:
-                errors.append(f"manifest.files holds assets; declare YAML in manifest.sources: {name}")
-    elif sources:
-        errors.append("manifest.sources requires format_version 2")
+    if not isinstance(sources, list) or not sources:
+        errors.append("manifest.sources must list the YAML source files for format_version 2")
+    for name in declared if isinstance(declared, list) else []:
+        if isinstance(name, str) and Path(name).suffix in {".yaml", ".yml"}:
+            errors.append(f"manifest.files holds assets; declare YAML in manifest.sources: {name}")
 
     paths: dict[Path, str] = {}
     for field, values in (("files", declared), ("sources", sources)):
@@ -1054,16 +1057,14 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
                     errors.append(f"duplicate declaration for {name}: {paths[resolved]} and {entry}")
                 else:
                     paths[resolved] = entry
-    if version == 2:
-        for path in sorted(config_dir.rglob("*")):
-            if path.suffix in {".yaml", ".yml"} and path != config_dir / "manifest.yaml" and path.resolve() not in paths:
-                errors.append(f"undeclared_sources: {path.relative_to(config_dir)}")
+    for path in sorted(config_dir.rglob("*")):
+        if path.suffix in {".yaml", ".yml"} and path != config_dir / "manifest.yaml" and path.resolve() not in paths:
+            errors.append(f"undeclared_sources: {path.relative_to(config_dir)}")
     errors.extend(validate_layout(config_dir, manifest))
     if errors:
         return {"valid": False, "errors": errors, "manifest": manifest}
-    if version == 2:
-        for name in yaml_sources(manifest, config_dir):
-            read_package_yaml(config_dir / name)
+    for name in yaml_sources(manifest, config_dir):
+        read_package_yaml(config_dir / name)
     package_assets = set(asset_files(manifest))
 
     data: dict[str, list[dict[str, Any]]] = {}
@@ -1082,10 +1083,6 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
         *(expand_behavior_binding(row) if isinstance(row, dict) else row for row in definitions[:legacy_count]),
         *catalog.values(),
     ]
-    for attribute in data["attributes"]:
-        if not isinstance(attribute, dict) or not attribute.get("id"):
-            continue
-        errors.extend(attribute_field_errors(attribute))
     ids_by_key = {key: _ids(values, key, errors) for key, values in data.items()}
 
     rules = load_yaml(config_dir, "rules.yaml", {}) or {}
@@ -1124,44 +1121,6 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     faction_ids = ids_by_key["factions"]
     known_entities = location_ids | object_ids | agent_ids | faction_ids | resource_ids
 
-    attributes = [item for item in data["attributes"] if isinstance(item, dict)]
-    state_ids = {str(item.get("id")) for item in attributes if item.get("kind") == "state" and item.get("id")}
-    need_ids = {str(item.get("id")) for item in attributes if item.get("kind") == "need" and item.get("id")}
-    need_ids.update(
-        str(item.get("id"))
-        for item in (rules.get("needs") or [])
-        if isinstance(item, dict) and item.get("id")
-    )
-    world_state = load_yaml(config_dir, "world_state.yaml", {}) or {}
-    world_state_root = world_state.get("world_state") if isinstance(world_state, dict) else {}
-    world_properties = set(
-        (((world_state_root or {}).get("properties") or {}) if isinstance(world_state_root, dict) else {}).keys()
-    )
-    errors.extend(validate_action_catalogs(
-        rules,
-        resources=resources,
-        location_ids=location_ids,
-        condition_engine=ConditionEngine(rules),
-        state_ids=state_ids,
-        need_ids=need_ids,
-        world_properties={str(item) for item in world_properties},
-        item_labels=rules.get("item_labels") if isinstance(rules.get("item_labels"), dict) else {},
-    ))
-
-    for location in data["locations"]:
-        for route in location.get("routes", []):
-            if route not in location_ids:
-                errors.append(f"location {location.get('id')} references unknown route {route}")
-        route_distances = location.get("route_distances", {})
-        if route_distances is not None and not isinstance(route_distances, dict):
-            errors.append(f"location {location.get('id')} route_distances must be an object")
-        elif isinstance(route_distances, dict):
-            route_ids = {str(item) for item in (location.get("routes", []) or [])}
-            for route, distance in route_distances.items():
-                if str(route) not in route_ids:
-                    errors.append(f"location {location.get('id')} route_distances references non-route {route}")
-                if isinstance(distance, bool) or not isinstance(distance, (int, float)) or float(distance) <= 0:
-                    errors.append(f"location {location.get('id')} route distance for {route} must be positive")
     for obj in data["objects"]:
         location_id = obj.get("initial_state", {}).get("location_id")
         if location_id and location_id not in location_ids:
@@ -1169,36 +1128,10 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     for action in data["actions"]:
         if not isinstance(action.get("id"), str):
             continue
-        if error := validate_day_phase_duration(action, setting):
-            errors.append(error)
-        if error := validate_tool_duration(action):
-            errors.append(error)
         for parameter in (action.get("parameters") or {}).values():
             if isinstance(parameter, dict) and parameter.get("entity_ref") and parameter["entity_ref"] not in known_entities:
                 errors.append(f"action {action.get('id')} references unknown entity {parameter['entity_ref']}")
-    for behavior in data["behavior_trees"]:
-        for node in behavior.get("nodes", []):
-            if not isinstance(node, dict):
-                errors.append(f"behavior {behavior.get('id')} contains a non-object node")
-                continue
-            if node.get("type") == "action" and node.get("action_id") not in action_ids:
-                errors.append(f"behavior {behavior.get('id')} references unknown action {node.get('action_id')}")
-            if node.get("type") in {"subtree", "behavior"} and node.get("behavior_id") not in behavior_ids:
-                errors.append(f"behavior {behavior.get('id')} references unknown behavior {node.get('behavior_id')}")
-            if node.get("type") in {"selector", "sequence", "parallel"}:
-                for child in node.get("children", []):
-                    if isinstance(child, str) and child not in behavior_ids:
-                        errors.append(f"behavior {behavior.get('id')} references unknown child behavior {child}")
     for agent in data["agents"]:
-        if agent.get("controller_fallback") is not None and (
-            agent.get("controller_fallback") != "bt" or agent.get("controller", "llm") != "llm"
-        ):
-            errors.append(f"agent {agent.get('id')} controller_fallback must be bt on an llm controller")
-        if error := routine_error(agent):
-            errors.append(f"agent {agent.get('id')} {error}")
-        for behavior_id in agent.get("initial_bt_ids", []):
-            if behavior_id not in behavior_ids:
-                errors.append(f"agent {agent.get('id')} references unknown behavior {behavior_id}")
         for faction_id in agent.get("faction_ids", []):
             if faction_id not in faction_ids:
                 errors.append(f"agent {agent.get('id')} references unknown faction {faction_id}")
@@ -1227,8 +1160,6 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
         if relation.get("to") not in agent_ids and relation.get("to") != "player":
             errors.append(f"relationship references unknown target {relation.get('to')}")
 
-    errors.extend(validate_incapacitation_rule(rules))
-    errors.extend(validate_ui_text(setting.get("ui_text") if isinstance(setting, dict) else None))
     try:
         evolution = normalize_evolution_config(load_yaml(config_dir, "evolution.yaml", {}) or {})
     except (TypeError, ValueError) as exc:
@@ -1280,9 +1211,6 @@ def _package_prompts(config_dir: Path) -> dict[str, Any]:
         manifest.get("documents", {}).keys() if manifest.get("layout") == "domains"
         else yaml_sources(manifest, config_dir)
     )
-    names = set(names)
-    if manifest.get("format_version", 1) == 1:
-        names.update(path.relative_to(config_dir).as_posix() for path in (config_dir / "prompts").glob("*.yaml"))
     return {
         Path(name).stem: load_yaml(config_dir, name, {}) or {}
         for name in sorted(names)
@@ -1786,7 +1714,7 @@ def upgrade_instance(
             agents_updated = 0
             retired_routine_ids: set[str] = set()
             controller_keys = ("bt_priority", "routine_bt_id") if preserve_controllers else (
-                "controller", "controller_fallback", "bt_priority", "routine_bt_id",
+                "controller", "controller_fallback", "bt_priority", "routine_bt_id", "agent_roles",
             )
             people = package.people
             previous_roles = store.repositories.metadata.get("package_positions")

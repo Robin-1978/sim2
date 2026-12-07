@@ -76,6 +76,14 @@ export function renderStories(focus) {
         threads.get(chapter.agenda_id).chapters.push(chapter);
     }
     list.replaceChildren();
+    for (const project of state.view?.public_projects || []) {
+        const article = el("article", "story-chapter");
+        article.append(el("h3", "", project.title), el("p", "", project.objective));
+        const verified = project.completed.at(-1)?.label;
+        if (verified) article.append(el("p", "hint", `已核实 · ${verified}`));
+        if (project.next_step?.label) article.append(el("p", "hint", `待核实 · ${project.next_step.label}`));
+        list.append(article);
+    }
     for (const [id, {issue, chapters}] of threads) {
         const title = issue?.objective || chapters[0]?.question || chapters[0]?.title;
         if (!title) continue;

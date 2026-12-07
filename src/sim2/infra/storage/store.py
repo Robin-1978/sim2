@@ -89,6 +89,27 @@ CREATE TABLE IF NOT EXISTS event_log (
   data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS event_log_type_idx ON event_log(event_type);
+CREATE TABLE IF NOT EXISTS agent_project (
+  role TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  project_key TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  next_event TEXT,
+  deadline INTEGER,
+  review_at INTEGER,
+  data_json TEXT NOT NULL,
+  PRIMARY KEY(role, owner, project_key)
+);
+CREATE INDEX IF NOT EXISTS project_owner_revision_idx ON agent_project(role, owner, revision DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS project_focus_idx ON agent_project(role, owner)
+  WHERE status IN ('active','blocked');
+CREATE INDEX IF NOT EXISTS project_next_event_idx ON agent_project(next_event, owner)
+  WHERE status IN ('active','blocked');
+CREATE INDEX IF NOT EXISTS project_deadline_idx ON agent_project(deadline)
+  WHERE status IN ('active','blocked','paused','queued');
+CREATE INDEX IF NOT EXISTS project_review_idx ON agent_project(review_at)
+  WHERE status IN ('active','blocked');
 CREATE INDEX IF NOT EXISTS event_log_access_denials_idx ON event_log(actor_id, event_id)
   WHERE event_type='behavior.denied';
 CREATE INDEX IF NOT EXISTS event_log_behavior_outcomes_idx ON event_log(actor_id, world_minute, event_id)
@@ -421,6 +442,7 @@ class WorldStore:
         from .repositories.contested import ContestedRepository
         from .repositories.metadata import MetadataRepository
         from .repositories.artwork import ArtworkRepository
+        from .repositories.projects import ProjectRepository
         self.repositories = SimpleNamespace(
             metadata=MetadataRepository(self),
             artwork=ArtworkRepository(self),
@@ -433,6 +455,7 @@ class WorldStore:
             llm=LlmRepository(self),
             authorization=AuthorizationRepository(self),
             contested=ContestedRepository(self),
+            projects=ProjectRepository(self),
         )
 
     @contextmanager

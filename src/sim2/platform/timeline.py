@@ -10,7 +10,8 @@ def chronicle_event_types(store: Any) -> tuple[str, ...] | None:
 
 
 def build_timeline(store: Any, *, limit: int = 100, after_event_id: int = 0, include_ticks: bool = False, latest: bool = False,
-                   event_types: tuple[str, ...] | None = None, player_ids: tuple[str, ...] = ()) -> dict[str, Any]:
+                   event_types: tuple[str, ...] | None = None, player_ids: tuple[str, ...] = (),
+                   public_only: bool = False) -> dict[str, Any]:
     """Return a public, chronological third-person event projection."""
 
     def clip(text: Any, size: int = 140) -> str:
@@ -42,7 +43,8 @@ def build_timeline(store: Any, *, limit: int = 100, after_event_id: int = 0, inc
         return ", ".join(f"{key}×{value:g}" if isinstance(value, (int, float)) else str(key) for key, value in bundle.items())
 
     events = store.repositories.events.timeline_events(after_event_id=after_event_id, limit=limit, include_ticks=include_ticks,
-                                                       latest=latest, event_types=event_types, player_ids=player_ids)
+                                                       latest=latest, event_types=event_types, player_ids=player_ids,
+                                                       public_only=public_only)
     behavior_labels = {}
     if any(event["event_type"].startswith("behavior.") or event["event_type"] in {"story.beat.completed", "world.rule.followed"} for event in events):
         behavior_labels = {

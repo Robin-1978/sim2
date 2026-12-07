@@ -7,6 +7,7 @@ from typing import Any, Callable, TYPE_CHECKING
 from .context.action_text import choice_key
 from .context.tool_registry import TOOL_DEFINITIONS, validate_tool_arguments
 from ..world.evolution.agent_roles import ROLE_RESULT_TOOL, role_task, role_tools, workflow_key
+from ..world.evolution.project import PROJECT_TOOL
 from ..world.intents.models import BehaviorIntent
 from .intent_normalization import normalize_provider_intent
 from .memory.reflection import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
@@ -55,6 +56,7 @@ PROVIDER_COMMAND_ALIASES = {
     "propose_institution": "propose_institution",
     "approve_institution": "approve_institution",
     "revise_institution": "revise_institution",
+    PROJECT_TOOL: PROJECT_TOOL,
     "wait": "wait",
 }
 # Fields that make an otherwise typeless answer a real proposal, so a bare
@@ -111,6 +113,7 @@ class AgentIntentGateway:
             "revise_institution": self._revise_institution,
             "update_belief": self._update_belief,
             "update_goal": self._update_goal,
+            PROJECT_TOOL: self._manage_project,
             "propose_behavior": self._propose_behavior,
             "propose_entity": self._propose_entity,
             "propose_definition": self._propose_definition,
@@ -119,6 +122,10 @@ class AgentIntentGateway:
         }
 
     # ------------------------------------------------------------ reflection
+
+    def _manage_project(self, call: IntentCall) -> dict[str, Any]:
+        registered = (call.context or {}).get("registered_role", call.role)
+        return self.platform.submit_project(registered, call.actor_id, call.task_type, call.data)
 
     @staticmethod
     def reflection_has_evidence(context: dict[str, Any]) -> bool:
@@ -169,9 +176,10 @@ class AgentIntentGateway:
             return {"status": "rejected", "failed_check": "intent_schema", "retryable": True, "message": "Intent must be an object."}
         data = response["intent"] if isinstance(response.get("intent"), dict) else response
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        configured = role_task(evolution, role, task_type)
-        grants = role_tools(evolution, role, task_type)
-        role = workflow_key(evolution, role)
+        registered = (context or {}).get("registered_role", role)
+        configured = role_task(evolution, registered, task_type)
+        grants = role_tools(evolution, registered, task_type)
+        role = workflow_key(evolution, registered)
         if configured is not None:
             brief = (context or {}).get("role_brief") or {}
             args = {key: value for key, value in data.items() if key != "intent_type"}
@@ -277,13 +285,15 @@ class AgentIntentGateway:
 
     @staticmethod
     def _shape_intent_type(role: str, data: dict[str, Any]) -> str | None:
-        """Infer a missing intent name from the role-specific required shape.
+        """Infer a missing intent name from the required payload shape.
 
         Native tool-capable models sometimes return the proposal fields
         directly instead of repeating the tool name; Platform still validates
         the proposal.
         """
 
+        if "operation" in data and "revision" in data and data.keys() <= TOOL_DEFINITIONS[PROJECT_TOOL]["parameters"]["properties"].keys():
+            return PROJECT_TOOL
         if role == "god":
             if data.get("change_type"):
                 return "propose_world_change"

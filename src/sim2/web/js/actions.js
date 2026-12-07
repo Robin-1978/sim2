@@ -1,16 +1,6 @@
+import { $, OPERATOR_KEY, PLAYER_KEY, SKIP_EVENTS, bundleText, describeError, el, nearbyParticipants, parseBundle, personName, setOnline, state, storageGet, storageSet, toast, viewEffects, withPending, worldIsOpen } from "./core.js";
 import { entryCredential } from "./player_claim.js";
 import { newIdempotencyKey, request, write } from "./api.js";
-import { renderViewChanges } from "./app.js";
-import { $, OPERATOR_KEY, PLAYER_KEY, describeError, el, setOnline, state, storageGet, storageSet, toast, withPending, worldIsOpen } from "./core.js";
-import { openActionDialog, placeActionFeedback, renderActions, renderMobileActionBar, renderResultBeat, renderTask, renderVentureMode } from "./render_actions.js";
-import { maybeCelebrateEvents } from "./celebration.js";
-import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
-import { renderHoldings } from "./render_holdings.js";
-import { renderNeighborhood } from "./render_neighborhood.js";
-import { renderWorksite } from "./render_scene.js";
-import { SKIP_EVENTS, bundleText, closeCharacter, closePlayerSheet, nearbyParticipants, parseBundle, personName, renderFeed, renderMap, renderRouteProgress, showMapDialog, updateCharacterSheet } from "./render_panels.js";
-import { renderGoals } from "./render_world.js";
-import { renderLocalNews } from "./place_news.js";
 
 
 export async function loadEntryContext() {
@@ -28,13 +18,13 @@ export async function loadEntryContext() {
       state.activeDb = instances.value.active_db || "";
     }
     if (runtime.status === "fulfilled") state.runtime = runtime.value;
-    renderEntry();
+    viewEffects.renderEntry();
     renderRuntimeStatus();
     const updateCatalog = catalog.then(result => {
       if (!result) return;
       state.worlds = Array.isArray(result.worlds) ? result.worlds : [];
-      if (worldIsOpen()) renderWorldTemplates();
-      else renderEntry();
+      if (worldIsOpen()) viewEffects.renderWorldTemplates();
+      else viewEffects.renderEntry();
     });
     if (!worldIsOpen()) await updateCatalog;
   }
@@ -43,12 +33,12 @@ export async function loadEntryContext() {
 export function openWorldHub(message = "") {
     $("game").classList.add("hidden");
     $("mobile-action-bar").classList.add("hidden");
-    closePlayerSheet();
-    closeCharacter();
+    viewEffects.closePlayerSheet();
+    viewEffects.closeCharacter();
     $("entry-screen").classList.remove("hidden");
     $("entry-error").textContent = message || "";
     $("entry-return").classList.toggle("hidden", !state.playerId);
-    renderEntry();
+    viewEffects.renderEntry();
   }
 
 
@@ -70,7 +60,7 @@ export function returnToGame() {
       return;
     }
     enterGame();
-    if (state.view) renderMobileActionBar();
+    if (state.view) viewEffects.renderMobileActionBar();
     else loadView().catch(() => {});
   }
 
@@ -81,9 +71,9 @@ export function showGameScreen(name) {
     for (const button of game.querySelectorAll(".game-nav button")) {
       button.setAttribute("aria-pressed", String(button.dataset.screen === name));
     }
-    if (name === "holdings") renderHoldings();
-    if (name === "handbook") renderActions();
-    else placeActionFeedback();
+    if (name === "holdings") viewEffects.renderHoldings();
+    if (name === "handbook") viewEffects.renderActions();
+    else viewEffects.placeActionFeedback();
     window.scrollTo({ top: 0, behavior: "instant" });
     if (name === "handbook" || name === "holdings") {
       return loadView().catch(error => toast(describeError(error, "暂时无法加载详情"), "error"));
@@ -159,7 +149,7 @@ export async function submitEntry(button, forcedPlayerId = null) {
 export async function activateWorldInstance(instanceId, button = null) {
     if (!instanceId) return;
     if (!state.operatorToken) {
-      openCreatePanel();
+      viewEffects.openCreatePanel();
       $("entry-admin").open = true;
       $("new-instance-error").textContent = "切换已有世界需要先在下方“管理权限”解锁。";
       return;
@@ -172,7 +162,7 @@ export async function activateWorldInstance(instanceId, button = null) {
         window.location.reload();
       } catch (error) {
         const message = describeError(error, "切换世界失败");
-        openCreatePanel();
+        viewEffects.openCreatePanel();
         $("new-instance-error").textContent = message;
         toast(message, "error");
       }
@@ -183,7 +173,7 @@ export async function activateWorldInstance(instanceId, button = null) {
 export async function deleteWorldInstance(instanceId, button = null) {
     if (!instanceId) return;
     if (!state.operatorToken) {
-      openCreatePanel();
+      viewEffects.openCreatePanel();
       $("entry-admin").open = true;
       $("new-instance-error").textContent = "删除存档需要先在“管理权限”解锁。";
       return;
@@ -226,7 +216,7 @@ export async function createWorldInstance(button) {
         window.setTimeout(() => window.location.reload(), 500);
       } catch (error) {
         if (error.status === 403) {
-          openCreatePanel();
+          viewEffects.openCreatePanel();
           $("entry-admin").open = true;
           $("new-instance-error").textContent = "创建成功需要一个已解锁的管理会话。请展开“管理权限”填入启动服务器时显示的口令。";
         } else {
@@ -372,7 +362,7 @@ export function startStream() {
       state.dialogueTyping = false;
       if (state.dialogueReplyTimer) window.clearTimeout(state.dialogueReplyTimer);
       state.dialogueReplyTimer = null;
-      renderFeed();
+      viewEffects.renderFeed();
       loadView().then((view) => {
         if (view) return Promise.allSettled([loadFeed(), loadDialogue(), loadTrades(), loadRuntime()]);
       }).catch((error) => {
@@ -387,7 +377,7 @@ export function startStream() {
       try { payload = JSON.parse(event.data || "{}"); } catch (error) { return; }
       if (payload.data?.player_id && payload.data.player_id !== state.playerId) return;
       state.taskProgress = payload.data?.task || null;
-      renderTask();
+      viewEffects.renderTask();
     });
     source.addEventListener("task.completed", (event) => {
       let payload = {};
@@ -440,7 +430,7 @@ export function startStream() {
         const payload = JSON.parse(event.data || "{}");
         const events = Array.isArray(payload.data?.events) ? payload.data.events : [];
         if (!state.advancing && !document.hidden) updateFeed(events, true);
-        maybeCelebrateEvents(events);
+        viewEffects.maybeCelebrateEvents(events);
       } catch (error) { /* polling fallback */ }
     });
     source.addEventListener("trade.changed", () => {
@@ -547,7 +537,7 @@ export async function loadView(minimumMinute = 0) {
       if (saved?.token) storageSet(PLAYER_KEY, { ...saved, id: state.playerId, name: state.playerName });
     }
     syncTaskProgress(view.active_task || {});
-    renderViewChanges(previous);
+    viewEffects.renderViewChanges(previous);
     return view;
   }
 
@@ -592,7 +582,7 @@ export async function beginAction(action, button) {
     let parameters = action.parameters && !Array.isArray(action.parameters) ? { ...action.parameters } : {};
     let target = action.target && typeof action.target === "object" ? action.target : {};
     if (action.target_required || (Array.isArray(action.parameters) && action.parameters.length)) {
-      const choice = await openActionDialog(action);
+      const choice = await viewEffects.openActionDialog(action);
       if (!choice) return;
       parameters = { ...parameters, ...(choice.parameters || {}) };
       target = choice.target || target;
@@ -642,14 +632,14 @@ export async function submitAction(action, extra = {}, button = null) {
         toast(describeError(error, "行动未提交"), "error", 6500);
       } finally {
         state.busy = false;
-        if (state.view) renderNeighborhood();
-        renderWorksite();
-        renderRouteProgress();
-        if (state.view) renderLocalNews();
-        renderTask();
-        renderResultBeat();
-        renderActions();
-        renderGoals();
+        if (state.view) viewEffects.renderNeighborhood();
+        viewEffects.renderWorksite();
+        viewEffects.renderRouteProgress();
+        if (state.view) viewEffects.renderLocalNews();
+        viewEffects.renderTask();
+        viewEffects.renderResultBeat();
+        viewEffects.renderActions();
+        viewEffects.renderGoals();
       }
     });
   }
@@ -735,7 +725,7 @@ export async function awaitWaitTask(task, { onProgress } = {}) {
 export async function advanceTask(prefix = "") {
     if (!state.playerId || state.advancing) return;
     state.advancing = true;
-    renderTask();
+    viewEffects.renderTask();
     try {
       const active = state.view?.active_task || {};
       if (!active.bt && !active.action) return;
@@ -745,7 +735,7 @@ export async function advanceTask(prefix = "") {
       const task = await awaitWaitTask(started, {
         onProgress: (progress) => {
           state.taskProgress = progress;
-          renderTask();
+          viewEffects.renderTask();
         },
       });
       if (!await loadSettledView(task)) return;
@@ -771,12 +761,12 @@ export async function advanceTask(prefix = "") {
     } finally {
       state.taskProgress = null;
       state.advancing = false;
-      if (state.view && !state.busy) renderNeighborhood();
-      renderWorksite();
-      renderRouteProgress();
-      if (state.view && !state.busy) renderLocalNews();
-      renderTask();
-      renderResultBeat();
+      if (state.view && !state.busy) viewEffects.renderNeighborhood();
+      viewEffects.renderWorksite();
+      viewEffects.renderRouteProgress();
+      if (state.view && !state.busy) viewEffects.renderLocalNews();
+      viewEffects.renderTask();
+      viewEffects.renderResultBeat();
     }
   }
 
@@ -829,7 +819,7 @@ export async function waitFor(minutes, button) {
       });
     } finally {
       state.advancing = false;
-      renderResultBeat();
+      viewEffects.renderResultBeat();
       bar?.classList.add("hidden");
       if (fill) fill.style.width = "0%";
     }
@@ -934,7 +924,7 @@ export async function sendDialogue({
         await Promise.allSettled([loadView(), loadFeed()]);
         if (reply.offer_id) await loadTrades();
         const selected = nearbyParticipants().find((item) => item.id === target);
-        if (selected && state.selectedCharacter?.id === target) updateCharacterSheet(selected);
+        if (selected && state.selectedCharacter?.id === target) viewEffects.updateCharacterSheet(selected);
         await loadDialogue(target);
       } catch (error) {
         state.dialogueTyping = false;
@@ -1062,7 +1052,7 @@ function updateFeed(events, append = false) {
     if (signature(feed) === signature(state.feedEvents) && signature(intentions) === signature(state.agentEvents || [])) return;
     state.feedEvents = feed;
     state.agentEvents = intentions;
-    renderFeed();
+    viewEffects.renderFeed();
   }
 
 
@@ -1084,15 +1074,15 @@ export async function openMap(locationId = null) {
     state.map = state.view?.map || state.map;
     const openedFromCache = Boolean(state.map);
     if (openedFromCache) {
-      renderMap();
-      showMapDialog();
+      viewEffects.renderMap();
+      viewEffects.showMapDialog();
     }
     try {
       const map = await request(`/api/v1/map?viewer_id=${encodeURIComponent(playerId)}&observer=0`);
       if (playerId !== state.playerId || map.world_minute < (state.view?.map?.world_minute ?? 0)) return;
       state.map = map;
-      if ($("map-dialog").open || !openedFromCache) renderMap();
-      if (!openedFromCache) showMapDialog();
+      if ($("map-dialog").open || !openedFromCache) viewEffects.renderMap();
+      if (!openedFromCache) viewEffects.showMapDialog();
     } catch (error) {
       if (!state.map) toast(describeError(error, "地图暂不可用"), "error");
     }
@@ -1140,7 +1130,7 @@ export function renderProviderSelect() {
 export function renderRuntimeStatus() {
     const runtime = state.runtime || {};
     renderProviderSelect();
-    renderVentureMode();
+    viewEffects.renderVentureMode();
     const running = Boolean(runtime.running);
     const providerDetail = $("provider-detail");
     if (providerDetail) {
@@ -1176,7 +1166,7 @@ export function renderRuntimeStatus() {
       quota.classList.toggle("hidden", !counts?.day);
       quota.textContent = counts?.day ? `今日自动请求 ${counts.automatic}${counts.automatic_limit == null ? "" : `/${counts.automatic_limit}`} · 玩家主动对话 ${counts.interaction}${counts.interaction_limit == null ? "" : `/${counts.interaction_limit}`}` : "";
     }
-    renderTask();
+    viewEffects.renderTask();
   }
 
 
@@ -1210,7 +1200,7 @@ export async function loadInstances() {
       state.instances = response.instances || [];
       state.activeDb = response.active_db || "";
       renderInstanceSelects();
-      renderEntryInstances();
+      viewEffects.renderEntryInstances();
     } catch (error) {
       toast(describeError(error, "无法读取实例列表"), "error");
     }

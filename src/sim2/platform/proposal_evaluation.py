@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .memory import remember_role
 
 
 class WorldProposalEvaluator:
@@ -100,7 +99,7 @@ class WorldProposalEvaluator:
             self.store.repositories.evolution.update_world_proposal(proposal["proposal_id"], status, observed, result, int(minute))
             event_id = self.store.repositories.events.append_event("world.proposal.evaluated", proposal.get("actor_id"), int(minute), result)
             if str(proposal.get("actor_id") or "") == "god":
-                remember_role(self.store, "god", "proposal_review", {
+                self.store.repositories.memory.remember_role("god", "proposal_review", {
                     "summary": f"Proposal {proposal['proposal_id']} evaluated as {status}: {match_reason}.",
                     "proposal_id": proposal["proposal_id"],
                     "proposal_status": status,

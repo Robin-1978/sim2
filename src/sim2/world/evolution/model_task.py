@@ -15,3 +15,4 @@ class ModelTask:
     briefing: dict[str, Any] | str
     submit_tool: str
     reads: dict[str, Callable[[dict[str, Any]], dict[str, Any]]]
+    submit: Callable[[dict[str, Any]], dict[str, Any]] | None = None

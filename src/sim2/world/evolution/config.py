@@ -13,7 +13,7 @@ from typing import Any
 
 from ...dsl.expressions import parse_expression, reference_paths
 from ..growth_evidence import validate_evidence
-from .agent_roles import normalize_agent_roles, role_enabled, workflow_roles
+from .agent_roles import normalize_agent_roles, role_enabled, workflow_instance, workflow_key, workflow_profile
 from .observation import validate_observation_stage
 
 
@@ -430,8 +430,6 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                 runtime["every"] = duration_minutes(runtime["every"])
                 if runtime["every"] <= 0:
                     raise ValueError(f"agent_roles.{name}.task_runtime.{task}.every must be positive")
-    workflows = workflow_roles(root)
-    workflow_aliases = {name: workflow for workflow, name in workflows.items()}
     if "stagnation" in root:
         root["stagnation"] = _stagnation(root["stagnation"])
     if "director" in root:
@@ -441,17 +439,17 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             if not isinstance(contract, dict) or not contract.get("tools") or not contract.get("result"):
                 raise ValueError("director followup must name a contract with tools and result")
         if binding := root["director"].get("growth_task"):
-            role = workflow_aliases.get(binding["role"], binding["role"])
-            profile = root["agent_roles"].get(workflows.get(role), {})
+            role = workflow_instance(root, binding["role"])
+            _, profile = workflow_profile(root, role)
             if profile.get("task_runtime", {}).get(binding["task"], {}).get("completion") != "structural":
                 raise ValueError("director.growth_task must refer to a configured structural completion profile")
             binding["role"] = role
         for phase, binding in root["director"].get("agenda_followups", {}).items():
             expected = {"intervention": "god", "chronicle": "story"}[phase]
-            role = workflow_aliases.get(binding["role"], binding["role"])
+            role = workflow_instance(root, binding["role"])
             contracts = root.get("contracts") or {}
             contract = contracts.get(binding["task"]) if isinstance(contracts, dict) else None
-            if role != expected or role not in workflows or not isinstance(contract, dict):
+            if workflow_key(root, role) != expected or not role_enabled(root, role) or not isinstance(contract, dict):
                 raise ValueError(f"director.agenda_followups.{phase} requires a declared {expected} workflow and task contract")
             binding["role"] = role
     if "limits" in root:
@@ -550,7 +548,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                     + "; use id, on, for, count, every, distinct_by, tools, purpose, result, evidence_sources, manual_only, require_story_outcome"
                 )
             role = str(raw_spec.get("for", "") or "").strip()
-            role = workflow_aliases.get(role, role)
+            role = workflow_instance(root, role)
             if role in root["agent_roles"] and "tasks" in root["agent_roles"][role]:
                 raise ValueError(f"wake {index + 1} for {role} must be declared in that role's task events")
             # YAML 1.1 parsers (including PyYAML's safe loader) treat an
@@ -564,7 +562,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             if not event_types:
                 raise ValueError(f"wake {index + 1} is missing on")
             consumer = dict(consumers.get(role) or {})
-            if role in {"agent_decision", "agent_reflection"}:
+            if workflow_key(root, role) in {"agent_decision", "agent_reflection"}:
                 consumer["actor_scoped"] = True
             direct = list(consumer.get("direct_event_types") or [])
             groups = list(consumer.get("event_groups") or [])

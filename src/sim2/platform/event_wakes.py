@@ -35,19 +35,6 @@ class EventWakeScheduler:
     # behavior for a long-running world.
     _SEEN_KEY_LIMIT = 512
 
-    def _evidence_rows(self, after: int, event_types: list[str], actor_id: str | None) -> list[Any]:
-        placeholders = ",".join("?" for _ in event_types)
-        parameters = [after, *event_types]
-        actor_filter = ""
-        if actor_id is not None:
-            actor_filter = " AND actor_id=?"
-            parameters.append(actor_id)
-        return self.store.connection.execute(
-            "SELECT event_id,event_type,actor_id,data_json FROM event_log "
-            f"WHERE event_id>? AND event_type IN ({placeholders}){actor_filter} ORDER BY event_id",
-            parameters,
-        ).fetchall()
-
     def _novel_rows(
         self,
         group_state: dict[str, Any],
@@ -68,7 +55,7 @@ class EventWakeScheduler:
         seen = [str(item) for item in (group_state.get("seen_keys") or [])]
         pending = [item for item in (group_state.get("pending") or []) if isinstance(item, dict) and "key" in item]
         known = set(seen) | {str(item["key"]) for item in pending}
-        for row in self._evidence_rows(scanned, event_types, actor_id):
+        for row in self.store.repositories.events.wake_candidates(scanned, event_types, actor_id):
             key = self._distinct_key(row, distinct_by)
             scanned = int(row["event_id"])
             if key in known:
@@ -200,7 +187,7 @@ class EventWakeScheduler:
                         "pending": [],
                     }
                 else:
-                    rows = self._evidence_rows(last_event_id, event_types, evidence_actor)
+                    rows = self.store.repositories.events.wake_candidates(last_event_id, event_types, evidence_actor)
                     if len(rows) < minimum:
                         continue
                 states[group_id] = {

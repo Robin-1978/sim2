@@ -454,3 +454,60 @@ export function describeError(error, fallback = "操作失败") {
 export function worldIsOpen() {
     return Boolean(state.activeDb) && state.world?.status !== "no_world";
   }
+
+// Entry point supplies the side effects required by the client modules.
+export const viewEffects = {};
+
+export const SKIP_EVENTS = new Set([
+    "world_minute.advanced",
+    "action.started",
+    "action.completed",
+    "outcome.evaluated",
+    "runtime.started",
+    "runtime.stopped",
+    "runtime.paused",
+    "runtime.resumed",
+    "snapshot.created",
+    "snapshot.restored",
+    "resource.changed",
+    "resource.regenerated",
+    "resource.withdrawal.completed",
+    "world.property_changed",
+    "entity.state_changed",
+    "player.entered",
+    "player.resumed",
+    "behavior.started",
+    "capability.updated",
+    "capability.evidence",
+    "memory.experience_recorded",
+    "definition.registered",
+    "director.plan.started",
+    "behavior.registered",
+    "evolution.task_due",
+  ]);
+
+export function bundleText(bundle) {
+    const parts = Object.entries(bundle || {}).map(([key, value]) => `${itemLabel(key)}×${value}`);
+    return parts.length ? parts.join("、") : "—";
+  }
+
+export function nearbyParticipants() {
+    return (state.view?.nearby_participants || []).filter((item) => item.id !== state.playerId);
+  }
+
+export function parseBundle(text) {
+    const bundle = {};
+    for (const token of String(text || "").split(/[\s,，;；]+/)) {
+      if (!token) continue;
+      const [key, raw] = token.split("=");
+      const amount = Number(raw);
+      if (!key || !Number.isFinite(amount) || amount <= 0) return null;
+      bundle[key] = amount;
+    }
+    return Object.keys(bundle).length ? bundle : null;
+  }
+
+export function personName(personId) {
+    const person = nearbyParticipants().find((item) => item.id === personId);
+    return person?.name || personId;
+  }

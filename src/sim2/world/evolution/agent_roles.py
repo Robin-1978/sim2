@@ -8,6 +8,8 @@ from typing import Any
 
 from ...dsl.expressions import parse_expression, reference_paths
 from ..agent_tools import AGENDA_TOOLS, ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL, TOOL_DEFINITIONS
+from ..visibility import public_event as public_role_source
+from .project import PROJECT_TOOL, normalize_project_profile
 
 WORKFLOWS = {
     "resident_turn": "agent_decision", "resident_review": "agent_reflection", "world_agenda": "director",
@@ -22,7 +24,6 @@ TASK_LIMITS = {
     "max_context_chars": (512, 131072), "default_iterations": (1, 64),
 }
 WORLD_READ_TOOLS = frozenset({"inspect_entity", "read_public_record", "query_history", "query_knowledge_gaps", "preview_behavior"})
-_PRIVATE_PREFIXES = ("memory.", "agent.", "interaction.")
 
 
 def _declarations(evolution: dict[str, Any]) -> dict[str, Any]:
@@ -34,35 +35,86 @@ def configured_roles(evolution: dict[str, Any]) -> dict[str, Any]:
 
 
 def workflow_roles(evolution: dict[str, Any]) -> dict[str, str]:
-    return {WORKFLOWS[entry["workflow"]]: name for name, entry in _declarations(evolution).items() if "workflow" in entry}
+    defaults: dict[str, str] = {}
+    for name, entry in _declarations(evolution).items():
+        if key := WORKFLOWS.get(entry.get("workflow")):
+            if name == key or key not in defaults:
+                defaults[key] = name
+    return defaults
 
 
 def workflow_key(evolution: dict[str, Any], name: str) -> str:
-    return next((workflow for workflow, role in workflow_roles(evolution).items() if role == name), name)
+    return WORKFLOWS.get(_declarations(evolution).get(name, {}).get("workflow"), name)
+
+
+def workflow_instance(evolution: dict[str, Any], name: str) -> str:
+    key = workflow_key(evolution, name)
+    return key if workflow_roles(evolution).get(key) == name else name
 
 
 def workflow_profile(evolution: dict[str, Any], workflow_role: str) -> tuple[str, dict[str, Any]]:
-    name = workflow_roles(evolution).get(workflow_role, workflow_role)
+    declarations = _declarations(evolution)
+    name = workflow_role if workflow_role in declarations else workflow_roles(evolution).get(workflow_role, workflow_role)
     return name, _declarations(evolution).get(name, {})
+
+
+def actor_workflow(evolution: dict[str, Any], actor: dict[str, Any], workflow: str) -> str:
+    key = WORKFLOWS[workflow]
+    name = (actor.get("agent_roles") or {}).get(workflow, key)
+    return workflow_instance(evolution, name)
+
+
+def actor_role_errors(evolution: dict[str, Any], actor: dict[str, Any]) -> list[str]:
+    bindings = actor.get("agent_roles", {})
+    if not isinstance(bindings, dict):
+        return ["agent_roles must map resident workflows to role IDs"]
+    declarations = _declarations(evolution)
+    return [f"agent_roles.{workflow} must name a declared {workflow} role"
+            for workflow, role in bindings.items()
+            if workflow not in ("resident_turn", "resident_review") or not isinstance(role, str)
+            or declarations.get(role, {}).get("workflow") != workflow]
+
+
+def task_binding(evolution: dict[str, Any], reference: str) -> tuple[str, str] | None:
+    named_role, separator, task = reference.partition("/")
+    if not separator:
+        task = reference
+    candidates = [name for name, profile in _declarations(evolution).items()
+                  if (not separator or named_role == name) and "workflow" in profile
+                  and (task in profile.get("task_runtime", {}) or task in profile.get("task_tools", {}))]
+    return (workflow_instance(evolution, candidates[0]), task) if len(candidates) == 1 else None
 
 
 def role_tools(evolution: dict[str, Any], role: str, task_type: str = "") -> list[str]:
     workflow = workflow_key(evolution, role)
     if workflow in WORKFLOWS.values():
-        profile = workflow_profile(evolution, workflow)[1]
+        profile = workflow_profile(evolution, role)[1]
         tools = profile.get("tools", [])
         restricted = profile.get("task_tools", {}).get(task_type)
-        return tools if restricted is None else [name for name in tools if name in restricted]
+        granted = tools if restricted is None else [name for name in tools if name in restricted]
+        planning = profile.get("planning") or {}
+        if planning.get("review_task") == task_type and PROJECT_TOOL in granted:
+            return [PROJECT_TOOL]
+        return [name for name in granted if name != PROJECT_TOOL or planning.get("scope") == "actor"]
+    profile = configured_roles(evolution).get(role, {})
+    planning = profile.get("planning") or {}
+    if planning.get("review_task") == task_type:
+        return [PROJECT_TOOL]
     return role_task_tools(role_task(evolution, role, task_type))
 
 
+def project_profiles(evolution: dict[str, Any]) -> dict[str, dict]:
+    return {workflow_instance(evolution, name): profile["planning"]
+            for name, profile in _declarations(evolution).items() if "planning" in profile}
+
+
 def world_read_tools(evolution: dict[str, Any], role: str) -> list[str]:
-    profile = workflow_profile(evolution, workflow_key(evolution, role))[1]
+    profile = workflow_profile(evolution, role)[1]
     return profile.get("world_read_tools", [])
 
 
 def role_task_runtime(evolution: dict[str, Any], role: str, task_type: str) -> dict[str, Any]:
-    profile = workflow_profile(evolution, workflow_key(evolution, role))[1]
+    profile = workflow_profile(evolution, role)[1]
     return profile.get("task_runtime", {}).get(task_type, {})
 
 
@@ -73,7 +125,7 @@ def growth_task(evolution: dict[str, Any]) -> dict[str, str] | None:
         return declared if role_enabled(evolution, declared["role"]) else None
     # A single configured structural task is an unambiguous recipient.
     candidates = [
-        {"role": workflow_key(evolution, role), "task": task}
+        {"role": workflow_instance(evolution, role), "task": task}
         for role, profile in _declarations(evolution).items()
         for task, options in profile.get("task_runtime", {}).items()
         if profile.get("workflow") == "world_buildout" and options.get("completion") == "structural"
@@ -93,15 +145,15 @@ def runtime_provider_roles(evolution: dict[str, Any]) -> tuple[str, ...]:
 
 def bind_workflow_providers(evolution: dict[str, Any], providers: dict[str, Any]) -> dict[str, Any]:
     return {
-        WORKFLOWS[entry["workflow"]] if "workflow" in entry else name: providers[name]
-        for name, entry in _declarations(evolution).items() if name in providers
+        workflow_instance(evolution, name): providers[name]
+        for name in _declarations(evolution) if name in providers
     }
 
 
 def role_enabled(evolution: dict[str, Any], role: str) -> bool:
     """Check a runtime workflow key or a declared event-driven role ID."""
 
-    return role in workflow_roles(evolution) or role in configured_roles(evolution)
+    return bool(workflow_profile(evolution, role)[1])
 
 
 def result_event_type(role: str, task: str) -> str:
@@ -116,12 +168,6 @@ def role_task_tools(task: dict[str, Any] | None) -> list[str]:
     if task is None:
         return []
     return [ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL] if task["history_limit"] else [ROLE_RESULT_TOOL]
-
-
-def public_role_source(event: dict[str, Any]) -> bool:
-    return (event.get("visibility") in (None, "public")
-            and not event["event_type"].startswith(_PRIVATE_PREFIXES)
-            and not any(event.get(key) for key in ("audience", "private", "recipient_id", "target_agent_id")))
 
 
 def role_wake_targets(evolution: dict[str, Any], event_type: str, payload: dict[str, Any]) -> list[tuple[str, str]]:
@@ -156,24 +202,33 @@ def _text(value: Any, path: str, limit: int) -> str:
 def normalize_agent_roles(value: Any) -> dict[str, Any]:
     roles = _mapping(value, "agent_roles", limit=24, empty=True)
     graph = TopologicalSorter()
-    workflows = set()
     for role, definition in roles.items():
         path = f"agent_roles.{role}"
         if role in {"world_builder", "player", "system"}:
             raise ValueError(f"{path} is reserved by the Platform")
         if not isinstance(definition, dict):
             raise ValueError(f"{path} must be an object")
+        if "planning" in definition:
+            planning = normalize_project_profile(definition["planning"])
+            definition["planning"] = planning
+            has_actor = definition.get("workflow") in ("resident_turn", "resident_review")
+            if has_actor != (planning["scope"] == "actor"):
+                raise ValueError(f"{path}.planning.scope must match the workflow's actor scope")
+            if planning.get("review_task") in (definition.get("tasks") or {}):
+                raise ValueError(f"{path}.planning.review_task conflicts with an event task")
         if "workflow" in definition:
-            _object(definition, path, {"objective", "instructions", "workflow", "tools", "task_tools", "world_read_tools", "task_runtime", "source_policy", "allow_multiple_submissions"}, {"objective", "workflow", "tools"})
+            _object(definition, path, {"objective", "instructions", "workflow", "tools", "task_tools", "world_read_tools", "task_runtime", "source_policy", "allow_multiple_submissions", "planning"}, {"objective", "workflow", "tools"})
             workflow = definition["workflow"]
-            if not isinstance(workflow, str) or workflow not in WORKFLOWS or workflow in workflows:
-                raise ValueError(f"{path}.workflow must name an unused registered workflow")
+            if not isinstance(workflow, str) or workflow not in WORKFLOWS:
+                raise ValueError(f"{path}.workflow must name a registered workflow")
             if role in WORKFLOWS.values() and role != WORKFLOWS[workflow]:
                 raise ValueError(f"{path} conflicts with a different workflow key")
             names = definition["tools"]
-            available = AGENDA_TOOLS if workflow == "world_agenda" else TOOL_DEFINITIONS.keys() - AGENDA_TOOLS - {ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL}
+            available = AGENDA_TOOLS | {PROJECT_TOOL} if workflow == "world_agenda" else TOOL_DEFINITIONS.keys() - AGENDA_TOOLS - {ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL}
             if not isinstance(names, list) or any(not isinstance(name, str) or name not in available for name in names):
                 raise ValueError(f"{path}.tools must list operations supported by its workflow")
+            if (PROJECT_TOOL in names) != ("planning" in definition):
+                raise ValueError(f"{path}.planning and the {PROJECT_TOOL} grant must be declared together")
             definition["tools"] = list(dict.fromkeys(names))
             world_reads = definition.get("world_read_tools", [])
             if (not isinstance(world_reads, list) or
@@ -217,12 +272,11 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
                 raise ValueError(f"{path}.allow_multiple_submissions must be a boolean")
             if "instructions" in definition:
                 definition["instructions"] = _text(definition["instructions"], f"{path}.instructions", 600)
-            workflows.add(workflow)
             definition["objective"] = _text(definition["objective"], f"{path}.objective", 400)
             continue
         if role in WORKFLOWS.values():
             raise ValueError(f"{path} conflicts with a workflow key")
-        _object(definition, path, {"objective", "instructions", "tasks"}, {"objective", "tasks"})
+        _object(definition, path, {"objective", "instructions", "tasks", "planning"}, {"objective", "tasks"})
         definition["objective"] = _text(definition["objective"], f"{path}.objective", 400)
         if "instructions" in definition:
             definition["instructions"] = _text(definition["instructions"], f"{path}.instructions", 600)
@@ -249,7 +303,7 @@ def _normalize_task(spec: Any, path: str) -> None:
     events = spec["events"]
     if (not isinstance(events, list) or not 1 <= len(events) <= 12 or any(
         not isinstance(event, str) or len(event) > 128 or not _EVENT.fullmatch(event)
-        or event.startswith(_PRIVATE_PREFIXES) for event in events
+        or not public_role_source({"event_type": event}) for event in events
     )):
         raise ValueError(f"{path}.events must list 1–12 exact public event types")
     spec["events"] = list(dict.fromkeys(events))

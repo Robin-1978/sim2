@@ -50,6 +50,8 @@ Use `python scripts/run_long_simulation.py --minutes 10080` for a deterministic 
 
 Use Python 3.10+, four-space indentation, type hints, and small focused modules. Keep names in `snake_case`, classes in `PascalCase`, and constants in `UPPER_SNAKE_CASE`. Prefer standard-library code and existing dependencies. Format prompts as compact, readable projections; keep tool schemas in JSON Schema. Do not add per-world `if/else` branches to Platform: actions, behavior trees, rules, and effects must remain configuration-driven. Agents submit intents; Platform alone mutates SQLite state.
 
+Put architecture and shared design documents in `docs/design/` and feature specifications in `docs/specs/`. This repository uses its own documentation conventions. Do not use the `standardized-design-skill` or create a `gs-records/` directory for this project.
+
 ## Testing Guidelines
 
 Add a focused regression test for each behavior change and keep tests deterministic with fixed configuration and provider responses. Cover transaction rollback, intent rejection, long-action progress, and Agent context boundaries when relevant. A green unit suite is not sufficient for Agent changes; inspect model outputs with the verification scripts without printing secrets or raw reasoning.

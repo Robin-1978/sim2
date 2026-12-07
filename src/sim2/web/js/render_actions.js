@@ -1,6 +1,5 @@
-import { renderReturnVisit } from "./render_world.js";
+import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, storageGet, storageSet, toast, translateCost, translateImpact, translateTime, uiConfig, viewEffects } from "./core.js";
 import { beginAction, openMap, selectedProvider, showGameScreen } from "./actions.js";
-import { $, clamp, el, formatMinute, formatWorldProperty, humanizeKey, icon, itemLabel, resolveWorldTemplate, resultLabel, state, storageGet, storageSet, toast, translateCost, translateImpact, translateTime, uiConfig } from "./core.js";
 
 
 export function renderTask() {
@@ -572,7 +571,7 @@ export function renderActions() {
     const actions = Array.isArray(view?.actions) ? view.actions : [];
     const opportunity = activeOpportunity();
     renderOpportunity(opportunity);
-    renderReturnVisit();
+    viewEffects.renderReturnVisit();
     const inHandbook = $("game").dataset.screen === "handbook";
     const loadingGuide = scoped && inHandbook && view.guide_complete === false;
     $("handbook-loading").classList.toggle("hidden", !loadingGuide);

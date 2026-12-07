@@ -18,7 +18,7 @@ from typing import Any, Iterable
 
 import yaml
 
-from .manifest import asset_files, package_sources, source_hash as manifest_source_hash
+from .manifest import asset_files, source_hash as manifest_source_hash, yaml_sources
 from .people import People, package_people
 from .snapshot import generated_origins, package_bytes, package_snapshot
 
@@ -277,12 +277,14 @@ def compile_package(config_dir: Path, *, include_artwork: bool = False) -> Compi
         validation = {"valid": False, "errors": [str(exc)], "manifest": {}}
     else:
         validation = validate_config(root)
-    files = package_sources(root, manifest if isinstance(manifest, dict) else {})
+    files = yaml_sources(manifest, root)
     template = None
     runtime = None
     if validation.get("valid"):
         try:
-            template = world_package_template(root, include_artwork=include_artwork)
+            template = world_package_template(root)
+            if not include_artwork and "artwork" in template["world"]:
+                template = {**template, "world": {key: value for key, value in template["world"].items() if key != "artwork"}}
             setting = load_yaml(root, "setting.yaml", {})
             runtime = RuntimePackage(
                 setting=setting,
@@ -350,20 +352,19 @@ def convert_legacy_package(source: Path, destination: Path) -> Path:
     destination = destination.resolve()
     if destination.exists():
         raise FileExistsError(f"destination already exists: {destination}")
-    before = compile_package(source)
-    if not before.valid:
-        raise ValueError("; ".join(before.validation["errors"]))
-    manifest = dict(before.manifest)
-    if manifest.get("format_version", 1) != 1:
+    manifest = yaml.safe_load((source / "manifest.yaml").read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("format_version", 1) != 1:
         raise ValueError("conversion expects format_version 1")
+    if not (content_version := manifest.get("content_version") or manifest.get("config_version")):
+        raise ValueError("conversion requires a content version")
     manifest["format_version"] = 2
-    manifest["content_version"] = manifest.get("content_version") or manifest["config_version"]
+    manifest["content_version"] = content_version
     manifest["sources"] = sorted(
         path.relative_to(source).as_posix()
         for path in source.rglob("*")
         if path.is_file() and path.suffix in {".yaml", ".yml"} and path != source / "manifest.yaml"
     )
-    manifest["files"] = asset_files(before.manifest)
+    manifest["files"] = asset_files(manifest)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="sim2-convert-", dir=destination.parent) as staging:
         package = Path(staging) / "package"
@@ -373,7 +374,5 @@ def convert_legacy_package(source: Path, destination: Path) -> Path:
         after = compile_package(package)
         if not after.valid:
             raise ValueError("; ".join(after.validation["errors"]))
-        if before.semantic_hash != after.semantic_hash:
-            raise ValueError("conversion changed world semantics")
         package.rename(destination)
     return destination

@@ -1,6 +1,4 @@
-import { $, clearOperatorSession, newIdempotencyKey, openOperatorDialog, setConnection, state } from "./admin_core.js";
-import { renderNpcDecisions, renderNpcDialogue, renderRuntime, renderTimeline } from "./admin_render.js";
-import { loadPlayerView, refreshRuntime } from "./admin_actions.js";
+import { $, adminUpdates, clearOperatorSession, newIdempotencyKey, openOperatorDialog, setConnection, state } from "./admin_core.js";
 
 
 export async function request(path, options = {}) {
@@ -65,7 +63,7 @@ export function mergeTimelineEvents(events) {
       state.events.set(event.event_id, event);
       state.after = Math.max(state.after, Number(event.event_id || state.after));
     }
-    if (advanced) renderTimeline();
+    if (advanced) adminUpdates.renderTimeline();
   }
 
 
@@ -83,9 +81,9 @@ export function startStream() {
       state.worldReadGeneration += 1;
       state.events.clear();
       state.after = 0;
-      renderTimeline();
-      refreshRuntime();
-      if (state.playerId) loadPlayerView();
+      adminUpdates.renderTimeline();
+      adminUpdates.refreshRuntime();
+      if (state.playerId) adminUpdates.loadPlayerView();
     };
     source.addEventListener("world.restored", reloadWorld);
     source.addEventListener("stream.reset", reloadWorld);
@@ -104,7 +102,7 @@ export function startStream() {
         const envelope = JSON.parse(event.data || "{}");
         state.streamCursor = Math.max(Number(state.streamCursor || 0), Number(envelope.cursor || 0));
         const runtime = envelope.data || {};
-        renderRuntime(runtime);
+        adminUpdates.renderRuntime(runtime);
         if (runtime.world_minute !== undefined) $("world-clock").textContent = `minute ${runtime.world_minute}`;
         $("last-update").textContent = `updated ${new Date().toLocaleTimeString()}`;
         setConnection(true, "实时连接");
@@ -112,11 +110,11 @@ export function startStream() {
     });
     source.addEventListener("dialogue", (event) => {
       try { state.streamCursor = Math.max(Number(state.streamCursor || 0), Number(JSON.parse(event.data || "{}").cursor || 0)); } catch (error) { /* ignore */ }
-      renderNpcDialogue();
+      adminUpdates.renderNpcDialogue();
     });
     source.addEventListener("decisions", (event) => {
       try { state.streamCursor = Math.max(Number(state.streamCursor || 0), Number(JSON.parse(event.data || "{}").cursor || 0)); } catch (error) { /* ignore */ }
-      renderNpcDecisions();
+      adminUpdates.renderNpcDecisions();
     });
     source.onerror = () => {
       state.streamFailures = (state.streamFailures || 0) + 1;

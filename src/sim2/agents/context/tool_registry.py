@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import copy
-import json
-import re
 from typing import Any
-from uuid import uuid4
 
 from ...infra.models.tool_schema import validate_arguments
 from ...world.agent_tools import TOOL_DEFINITIONS

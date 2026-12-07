@@ -1329,6 +1329,7 @@ def test_gate_town_map_labels_fit_on_resize_and_still_travel(tmp_path, browser):
             target = page.locator("#map-canvas .map-node.reachable").first
             destination = target.locator("strong").inner_text()
             target.click()
+            page.locator("#map-selection").get_by_role("button", name=f"前往{destination}").click()
             pw.expect(page.locator("#map-dialog")).to_be_hidden()
             pw.expect(page.locator("#scene-title")).to_have_text(destination, timeout=30000)
         finally:

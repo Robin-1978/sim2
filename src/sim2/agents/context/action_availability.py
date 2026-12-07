@@ -46,7 +46,7 @@ class ActionAvailabilityMixin:
     def _action_available(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None) -> bool:
         return self._action_unavailable_reason(agent, action, parameters, location, duration_minutes) is None
 
-    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None, frame: DecisionFrame | None = None) -> str | None:
+    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None, frame: DecisionFrame | None = None, projected_world: dict[str, Any] | None = None) -> str | None:
         """Return why one Action cannot start for this actor, or ``None`` when it can.
 
         The reason names the failing check in the Action's own terms so a
@@ -122,7 +122,9 @@ class ActionAvailabilityMixin:
         actor_location = str((agent.get("initial_state") or {}).get("location_id") or "")
         if error := stock_location_error(action, parameters, actor_location, self.store.repositories, self.targets):
             return error
-        world = frame.world if frame is not None else self.store.repositories.metadata.world_properties()
+        world = projected_world if projected_world is not None else (
+            frame.world if frame is not None else self.store.repositories.metadata.world_properties()
+        )
         if self.rule_compiler.denial(
             action=action,
             agent=agent,
@@ -142,7 +144,7 @@ class ActionAvailabilityMixin:
         )
         if not capacity_ok:
             return str(capacity_detail or "the actor lacks the capacity for its duration")
-        allowed, reserve_detail, reserved = self.resources.reserve(agent, action, parameters, commit=False)
+        allowed, reserve_detail, reserved = self.resources.quote(agent, action, parameters, projected_world=projected_world)
         if allowed and reservations is not None:
             reservations.extend(reserved)
         return None if allowed else str(reserve_detail or "required resources are unavailable")

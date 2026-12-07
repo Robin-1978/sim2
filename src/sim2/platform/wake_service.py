@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..world.evolution.wakes import EventWakeScheduler
-from ..world.evolution.agent_roles import role_enabled
+from .event_wakes import EventWakeScheduler
+from ..world.evolution.agent_roles import role_enabled, workflow_key
+from ..world.visibility import visible_evidence
 
 
 class WakeService:
@@ -22,7 +23,7 @@ class WakeService:
         self._resolve_consumer = resolve_consumer
         self.scheduler = EventWakeScheduler(self.store)
 
-    def _validate_event(self, event_id: int, event_type: str) -> None:
+    def _validate_event(self, event_id: int, event_type: str) -> dict:
         """Reject wakes that do not point at a persisted source event."""
 
         rows = self.store.repositories.events.events_by_ids([int(event_id)])
@@ -33,6 +34,7 @@ class WakeService:
             raise ValueError(
                 f"wake event type mismatch for {event_id}: expected {actual}, got {event_type}"
             )
+        return rows[0]
 
     def queue(
         self,
@@ -45,7 +47,7 @@ class WakeService:
         task_type: str | None = None,
         explicit: bool = False,
     ) -> str | None:
-        self._validate_event(event_id, event_type)
+        evidence = self._validate_event(event_id, event_type)
         role, resolved_actor = self._resolve_consumer(str(consumer), actor_id)
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         evolution = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
@@ -54,8 +56,12 @@ class WakeService:
         consumers = ((evolution.get("event_wake_policy", {}) or {}).get("consumers", {}) or {}) if isinstance(evolution, dict) else {}
         policy_name = str(consumer) if str(consumer) in consumers else role
         policy = consumers.get(policy_name, {}) or {}
-        resident = role in {"agent_decision", "agent_reflection"}
+        workflow = workflow_key(evolution, role)
+        resident = workflow in {"agent_decision", "agent_reflection"}
         if resident and not resolved_actor:
+            return None
+        if visible_evidence(evidence, str(resolved_actor or "") if resident else role,
+                            chapter_notice=workflow in {"god", "story"}) is None:
             return None
         manual_events = {
             str(item)

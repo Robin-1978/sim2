@@ -945,7 +945,7 @@ class BehaviorIntentService(PlatformService):
                             "minute": minute,
                         },
                     )
-                self._context.services["events"].append(
+                started_event_id = self._context.services["events"].append(
                     "behavior.started",
                     intent.actor_id,
                     minute,
@@ -994,6 +994,10 @@ class BehaviorIntentService(PlatformService):
                     intent.intent_id, status="completed", current_node=0,
                     data={"parameters": submission.runtime_parameters}, result_event_id=event_id,
                     updated_minute=minute,
+                )
+                self._context.services["projects"].finish_behavior(
+                    "behavior.completed", intent.actor_id, minute, event_id, submission.behavior_id,
+                    submission.runtime_parameters, started_event_id, completed=True, reason="authorization_completed",
                 )
                 result = {
                     "status": "accepted",
@@ -1187,6 +1191,7 @@ class BehaviorIntentService(PlatformService):
                 "behavior_version": expected["behavior_version"],
                 "expected": expected,
                 "decision": self._decision_receipt(submission),
+                "start_event_cursor": self.store.repositories.events.latest_event_id(),
                 "before": self._context.services["execution"].execution_snapshot(submission.agent),
             },
             submission.world_minute,

@@ -3,6 +3,7 @@
 from typing import Any
 
 from .definition_schema import propose_definition_schema
+from .evolution.project import PROJECT_TOOL
 
 
 ROLE_HISTORY_TOOL = "read_role_history"
@@ -58,6 +59,36 @@ SUBMIT_TOOL = {"type": "function", "function": {
 
 
 TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
+    PROJECT_TOOL: {
+        "kind": "intent",
+        "purpose": "Save, revise, pause, resume or abandon a project. Platform advances steps using actual receipts.",
+        "parameters": {
+            "type": "object", "additionalProperties": False,
+            "required": ["operation", "revision"],
+            "properties": {
+                "operation": {
+                    "enum": ["save", "revise", "pause", "resume", "abandon", "wait"],
+                    "description": "Save creates a new project. Revise edits an existing one. Resume selects a queued, paused or blocked project.",
+                },
+                "revision": {"type": "integer", "minimum": 0, "description": "Exact current revision, or zero before the first project."},
+                "project_key": {"type": "string", "maxLength": 32, "description": "Exact displayed key for an existing project. Omit when saving a new project."},
+                "title": {"type": "string", "maxLength": 120},
+                "objective": {"type": "string", "maxLength": 260, "description": "One measurable outcome supporting the long-term direction."},
+                "reason": {"type": "string", "maxLength": 220},
+                "minutes": {"type": "integer", "minimum": 1},
+                "importance": {"type": "number", "minimum": 0, "maximum": 1, "description": "How strongly this outcome serves the long-term direction."},
+                "steps": {"type": "array", "maxItems": 8, "items": {
+                    "type": "object", "additionalProperties": False, "required": ["label", "event"],
+                    "properties": {
+                        "label": {"type": "string", "maxLength": 120},
+                        "event": {"type": "string"},
+                        "choice": {"type": "string", "description": "For behavior.completed, copy an exact executable or blocked choice."},
+                        "match": {"type": "object", "description": "Match configured fields only. For behavior.completed, the choice supplies the behavior identifier."},
+                    },
+                }},
+            },
+        },
+    },
     AGENDA_HISTORY_TOOL: {
         "kind": "read",
         "purpose": HISTORY_TOOL["function"]["description"],

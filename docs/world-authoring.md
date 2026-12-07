@@ -60,6 +60,25 @@ Agenda tasks use `submit_review` to open, revise or resolve observed issues, opt
 
 `task_runtime.<task>` declares default iterations, request and tool limits, and the completion mode. A buildout task with `completion: structural` is validated against its authored stages and the current plan. Set `director.growth_task` to its role and task ID when choosing among several structural tasks. When one structural task is declared, it is the default recipient. Buildout and chronicle tasks can set `every` for a recurring world-level task.
 
+### Agent projects across turns
+
+Add a `planning` profile and grant `manage_project` on a workflow role. Resident workflows use `scope: actor`. Other roles use `scope: world` and may set `review_task` and `wake_on` to schedule a separate review on named public events. Use `review_delay` to coalesce signals within a world-time window. A custom event role can opt in with a world-scoped `planning.review_task`. Its ordinary event tasks retain their own submission contract.
+
+```yaml
+planning:
+  scope: actor
+  max_steps: 4
+  max_projects: 3
+  max_minutes: 1440
+  important_at: 0.65
+  urgent_within: 120
+  public: true
+  receipts:
+    behavior.completed: [parameters.item_id, parameters.quantity]
+```
+
+The model reads its long-term direction, current project revision, candidate summaries, next step and matching fields. It can name an exact visible preparation target whose prerequisites are currently missing. For a personal behavior step, use `event: behavior.completed`, an exact `choice`, and any needed configured parameter fields in `match`. For a world step, use an authorized event and exact identifying fields such as a shipment or actor. The actual receipt advances one step. A revision retains completed steps. Use `project_key` to edit or resume a queued project. Resuming pauses the existing focus. `max_projects` counts all unfinished projects, including paused and queued ones. The importance threshold and due window provide a priority signal. Availability, safety, and current commitments remain part of the decision. Publish project titles and progress only for roles whose projects are meant to be visible. [Agent goal horizons](design/agent-goal-horizons.md)
+
 ## Authoring actions and behavior trees in a larger package
 
 The proposed package contract is available in the
@@ -289,8 +308,8 @@ To retire a route, also remove any resident routines that reference it.
 
 `sim2 world plan BEFORE_DIR AFTER_DIR` reports changes to compiled definitions,
 including nested settings and assets. Use `sim2 world convert SOURCE DESTINATION`
-to copy a format 1 package into format 2 and check that its compiled content
-matches. Existing format 1 packages are still readable.
+to copy a format 1 package into format 2 and validate the result. Instance creation
+and upgrades require format 2.
 
 NPCs choose from projected executable behaviors. A shared Action can therefore
 have several labeled BT choices with different entry conditions or audiences.

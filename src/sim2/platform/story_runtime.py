@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from ..world.evolution.memory import remember_role, update_role_memory_status
 from ..world.evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
@@ -191,8 +190,8 @@ class StoryRuntimeMixin:
             entry["status"] = status
             entry["completed_minute"] = int(minute)
             state[beat_id] = entry
-            update_role_memory_status(
-                self.store, "story", beat_id=beat_id, status=entry["status"], world_minute=minute,
+            self.store.repositories.memory.update_role_memory_status(
+                "story", beat_id=beat_id, status=entry["status"], world_minute=minute,
             )
             changed = True
         if changed:
@@ -595,7 +594,7 @@ class StoryRuntimeMixin:
                 chapters[agenda_id] = {"event_id": event_id, "beat_id": beat_id, "source_event_id": source_event["event_id"],
                                        "summary": beat.get("summary", ""), "question": thread["question"]}
                 self.store.repositories.metadata.set("story_state", state)
-            remember_role(self.store, "story", "story_thread", {
+            self.store.repositories.memory.remember_role("story", "story_thread", {
                 "summary": str(beat.get("summary") or beat.get("fact") or ""),
                 "beat_id": beat_id,
                 "goal_hint": str(beat.get("goal_hint") or proposal.get("goal_hint") or ""),

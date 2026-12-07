@@ -177,11 +177,11 @@ def test_the_memory_query_adds_the_source_event_and_the_latest_three_beats(platf
 def test_story_memories_come_from_the_story_role_with_the_view_query(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str, int]] = []
 
-    def fake_memory_query(store: Any, role: str, query: str, *, limit: int = 6) -> list[dict[str, Any]]:
+    def fake_memory_query(role: str, query: str, *, limit: int = 6) -> list[dict[str, Any]]:
         calls.append((role, query, limit))
         return [{"summary": "Remember the channel"}]
 
-    monkeypatch.setattr("sim2.agents.context.story_view.role_memory_query", fake_memory_query)
+    monkeypatch.setattr(platform.view.memory, "role_context", fake_memory_query)
     _event(platform, "research.completed", "fei_lan", 5)
     view = _view(platform)
     assert calls == [("story", view["memory_query"], 6)]
@@ -558,7 +558,7 @@ def test_a_world_without_progress_tracks_lists_none(platform: Platform, tracks: 
 def test_the_view_keeps_its_sections_in_order(platform: Platform) -> None:
     assert list(_view(platform)) == [
         "context_version", "role", "prompt_protocol", "platform_rules", "world_time", "self", "identity", "needs",
-        "inventory", "injuries", "drives", "observation", "validated_source", "nearby_entities", "known_facts",
+        "inventory", "injuries", "drives", "observation", "validated_source", "story_receipts_only", "nearby_entities", "known_facts",
         "audience_candidates", "recent_actions", "recent_story_events", "recent_history", "story_world_state",
         "active_story_threads", "season_plan", "knowledge_gaps",
         "research_sources", "memories", "long_term_memories", "short_term_memories", "memory_query",

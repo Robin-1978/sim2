@@ -2,7 +2,36 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
+
+
+def receipt_value(data: dict[str, Any], path: str) -> Any:
+    value: Any = data
+    for part in path.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    if path == "location_id" and value is None:
+        return receipt_value(data, "outcome.actual.location")
+    return value
+
+
+def observable_scalar(value: Any) -> bool:
+    return (type(value) in (str, int, float, bool) and (type(value) is not float or isfinite(value))
+            and (not isinstance(value, str) or 0 < len(value) <= 180))
+
+
+def receipt_matches(data: dict[str, Any], match: dict[str, Any]) -> bool:
+    for key, expected in match.items():
+        actual = receipt_value(data, key)
+        if type(actual) is not type(expected) and not (type(actual) in (int, float) and type(expected) in (int, float)):
+            return False
+        if actual != expected:
+            return False
+    return True
+
+
+def matches_receipt_window(row: dict, *, after: int, through_minute: int) -> bool:
+    return row["event_id"] > after and row["world_minute"] <= through_minute
 
 
 def bind_observation_match(stage: dict, source: dict) -> dict | None:
@@ -60,3 +89,11 @@ def observation_receipts(
             return ids, False
         cursor = ids[-1]
     return ids, True
+
+
+def observed_completion(progress: dict, stage: dict) -> list[int] | None:
+    """Reuse a complete observation's ordered receipts while all of them are retained."""
+    ids = progress.get("receipt_ids", [])
+    if not progress.get("complete") or len(ids) != progress["count"]:
+        return None
+    return ids if stage.get("then") else ids[:stage.get("count", 1)]

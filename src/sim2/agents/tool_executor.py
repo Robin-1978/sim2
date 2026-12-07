@@ -35,6 +35,7 @@ class AgentToolExecutor:
     ):
         self.platform = platform
         self.role = role
+        self.registered_role = (context or {}).get("registered_role", role)
         self.actor_id = actor_id
         self.source_event_ids = [int(value) for value in (source_event_ids or []) if int(value) > 0]
         self.observed_world_revision = observed_world_revision
@@ -50,8 +51,8 @@ class AgentToolExecutor:
         self.model_call_id: int | None = None
         self.raw_intent_result: dict[str, Any] | None = None
         evolution = platform.store.repositories.metadata.get("evolution", {}) or {}
-        self.configured_task = role_task(evolution, role, task_type)
-        self.allowed = set(role_tools(evolution, role, task_type))
+        self.configured_task = role_task(evolution, self.registered_role, task_type)
+        self.allowed = set(role_tools(evolution, self.registered_role, task_type))
         task_tools = self.evolution_contract.get("allowed_tools", self.evolution_contract.get("tools"))
         if isinstance(task_tools, list):
             self.allowed.intersection_update(task_tools)
@@ -63,7 +64,7 @@ class AgentToolExecutor:
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         self.raw_intent_result = None
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        if name not in self.allowed or name not in role_tools(evolution, self.role, self.task_type):
+        if name not in self.allowed or name not in role_tools(evolution, self.registered_role, self.task_type):
             return {"status": "rejected", "tool": name, "message": "This tool is not allowed for this role."}
         if name not in TOOL_DEFINITIONS:
             return {"status": "rejected", "tool": name, "message": "Unknown tool."}
@@ -152,7 +153,7 @@ class AgentToolExecutor:
 
     def _has_world_scope(self, name: str) -> bool:
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        return name in world_read_tools(evolution, self.role)
+        return name in world_read_tools(evolution, self.registered_role)
 
     def _observe_nearby(self, question: str = "") -> dict[str, Any]:
         return self.platform.perception.observe_nearby(self.actor_id, question)

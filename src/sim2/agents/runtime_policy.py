@@ -8,9 +8,9 @@ if TYPE_CHECKING:
     from ..platform.runtime import Platform
 
 
-def role_policy(platform: Platform, role: str) -> str:
+def role_policy(platform: Platform, role: str, *, profile: str | None = None) -> str:
     prompt = platform.store.repositories.memory.get_prompt("agent", {}) or {}
-    return role_policy_text(prompt, role)
+    return role_policy_text(prompt, role, profile=profile)
 
 
 def configured_evolution_trigger(platform: Platform, task_type: str) -> dict[str, Any] | None:

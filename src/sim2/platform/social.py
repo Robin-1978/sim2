@@ -6,7 +6,6 @@ from typing import Any
 from uuid import uuid4
 
 from ..world.actions.institutions import describe_institution_terms, entity_quantity
-from ..world.evolution.memory import remember_role
 from ..world.behavior.controllers import controller_mode
 from ..world.lifecycle import is_inactive
 from .resident_conversations import conversation_line
@@ -236,7 +235,7 @@ class SocialRuntimeMixin:
             self.store.repositories.social.put_institution(institution_id, "proposed", data, minute)
             event_id = self._context.services["events"].publish("institution.proposed", actor_id, minute, {"institution": {"name": name, "purpose": purpose, "scope": data["scope"]}, "status": "proposed"}, wake="configured")
             if actor_id == "god":
-                remember_role(self.store, "god", "institution_decision", {
+                self.store.repositories.memory.remember_role("god", "institution_decision", {
                     "summary": f"Proposed institution {name}: {purpose}.",
                     "institution": name,
                     "status": "proposed",
@@ -274,7 +273,7 @@ class SocialRuntimeMixin:
             self.store.repositories.social.put_institution(str(selected["institution_id"]), "active", institution_data, int(selected.get("created_minute", minute)), minute)
             event_id = self._context.services["events"].publish("institution.activated", actor_id, minute, {"institution": {"name": selected.get("name"), "purpose": selected.get("purpose")}, "reason": reason, "status": "active"}, wake="configured")
             if actor_id == "god":
-                remember_role(self.store, "god", "institution_decision", {
+                self.store.repositories.memory.remember_role("god", "institution_decision", {
                     "summary": f"Activated institution {selected.get('name')}: {selected.get('purpose') or ''}.",
                     "institution": selected.get("name"),
                     "status": "active",
@@ -439,7 +438,7 @@ class SocialRuntimeMixin:
                 int(selected.get("created_minute", minute)), int(selected["activated_minute"]) if selected.get("activated_minute") is not None else minute,
             )
             self._context.services["events"].wake(event_id, "institution.revised", actor_id, minute, wake="configured")
-            remember_role(self.store, "god", "institution_decision", {
+            self.store.repositories.memory.remember_role("god", "institution_decision", {
                 "summary": f"Revised institution {selected.get('name')}: {reason_text}",
                 "institution": selected.get("name"),
                 "status": "active",

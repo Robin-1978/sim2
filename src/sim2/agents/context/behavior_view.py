@@ -10,7 +10,10 @@ from typing import Any
 from ...world.behavior.estimator import BehaviorDurationEstimator
 from ...world.behavior.plan import compile_behavior_plan
 from ...world.behavior.recovery import failure_block_recovered
-from ...world.actions.effects import EffectPipeline
+from ...world.actions.effects import (
+    ACTOR_EFFECTS, PROPERTY_EFFECTS, EffectPipeline, held_amounts, property_effect_value, resolve_effect, resolve_effect_target,
+)
+from ...world.properties import clamp_world_property, property_key
 from ...world.action_tools import best_time_tool
 from ...world.navigation import (
     active_route_stop,
@@ -387,6 +390,7 @@ class BehaviorViewMixin:
         sim = Simulation(
             agent=copy.deepcopy(frame.agent),
             location=dict(frame.current_location),
+            world=dict(frame.world),
             project_business=bool({"trade", "work"} & set(behavior.get("goal_tags") or []))
             and facts is None,
             decision_facts=facts,
@@ -476,7 +480,7 @@ class BehaviorViewMixin:
         context.update(frame.interaction_context)
         return bool(expression) and self.conditions.evaluate(
             expression, agent=sim.agent, target={**parameters, **(target or {})},
-            context=context, world=frame.world,
+            context=context, world=sim.world,
         )
 
     def _step_parameters(self, frame: DecisionFrame, sim: Simulation, node: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -514,7 +518,7 @@ class BehaviorViewMixin:
         reservations: list[dict[str, Any]] = []
         unavailable_reason = self._action_unavailable_reason(
             simulated_agent, action, parameters, simulated_location, action_minutes, reservations=reservations,
-            frame=frame,
+            frame=frame, projected_world=sim.world,
         )
         if unavailable_reason is not None:
             sim.unavailable = True
@@ -598,34 +602,41 @@ class BehaviorViewMixin:
                 inventory[key] -= reservation["amount"]
         # Only replay effects on this copy of the actor. Shared stocks and
         # other participants are checked again when the Platform executes it.
-        pipeline = EffectPipeline(resolve_location=self.targets.canonical_id)
+        pipeline = EffectPipeline(resolve_location=self.targets.location_id, schema=schema)
+        consumed: set[tuple[str, str]] = set()
+        property_labels = frame.rules.get("world_property_labels") or {}
+        held = held_amounts(reservations)
+        minute = frame.calendar["world_minute"] + sim.elapsed_minutes + action_minutes
         for effect in action.get("effects") or []:
             if not isinstance(effect, dict):
                 continue
             effect_type = effect.get("type") or effect.get("op")
-            if effect_type not in {
-                "inventory_add", "inventory_remove", "inventory.consume_item", "location_set",
-            }:
+            if effect_type not in ACTOR_EFFECTS and effect_type not in PROPERTY_EFFECTS:
                 continue
-            if effect.get("target") == "target" and validation_target and validation_target.get("id") != simulated_agent.get("id"):
+            if effect_type in ACTOR_EFFECTS and effect.get("target") == "target" and validation_target and validation_target.get("id") != simulated_agent.get("id"):
                 continue
             effect = bind_legacy_inventory_effect(effect, action.get("parameters") or {}, parameters)
-            resolved = {
-                key: parameters.get(value.removeprefix("context."), value)
-                if isinstance(value, str) and value.startswith("context.") else value
-                for key, value in effect.items()
-            }
-            if effect_type != "location_set":
+            try:
+                resolved = resolve_effect(effect, parameters, simulated_agent, minute, reservations, consumed)
+            except ValueError:
+                continue
+            if effect_type.startswith("inventory"):
                 item = resolved.get("item")
-                quantity = effect.get("quantity")
-                if effect_type == "inventory_add" and isinstance(quantity, str) and quantity.startswith("reserved."):
-                    source = quantity.removeprefix("reserved.")
-                    resolved["quantity"] = sum(hold["amount"] for hold in reservations
-                                               if hold["scope"] == "world" and hold["key"] == source)
                 amount = resolved.get("quantity", resolved.get("amount", 1))
                 if not isinstance(item, str) or not item or item.startswith("context.") or not isinstance(amount, (int, float)):
                     continue
-            pipeline.apply(simulated_agent, resolved, target=parameters)
+            try:
+                if effect_type in PROPERTY_EFFECTS:
+                    ref = resolved.get("property") or resolved.get("world_property")
+                    if isinstance(ref, str) and ref and not ref.startswith("context."):
+                        key = property_key(property_labels, ref)
+                        value = property_effect_value(resolved, sim.world.get(key), parameters, held)
+                        sim.world[key] = clamp_world_property(property_labels.get(key), value)
+                else:
+                    pipeline.apply(simulated_agent, resolved, target=resolve_effect_target(simulated_agent, parameters, validation_target, effect))
+            except (TypeError, ValueError):
+                # Some choices still require parameters the caller has not supplied.
+                continue
         estimator.inventory = simulated_agent.get("inventory") or {}
         location_id = (simulated_agent.get("initial_state") or {}).get("location_id")
         if location_id and location_id != simulated_location.get("id"):

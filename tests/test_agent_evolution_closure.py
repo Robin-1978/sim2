@@ -190,6 +190,45 @@ def test_accepted_chapter_wakes_god_with_activation_evidence(open_world):
     (task,) = platform.ready_evolution_tasks()
     assert task["role"] == "god"
     assert task["source_event_id"] == result["event_id"]
+    private_marker = "A chapter detail reserved for the named reader."
+    emit(platform, "inspection.recorded", visibility="private", summary=private_marker)
+    turn = AgentEngine(platform, Wait()).run(role="god", actor_id="god", source_event_id=result["event_id"])
+    assert private_marker not in turn.prompt_history[0]
+    assert text not in str(turn.initial_context["triggering_evidence"][0]["summary"])
+    assert turn.initial_context["triggering_evidence"][0]["event_type"] == "story.beat.activated"
+
+
+def test_private_receipts_do_not_count_toward_a_world_wake(open_world):
+    platform = open_world()
+    configure(platform, wakes=[{"on": "inspect.proof", "for": "god", "count": 2}])
+    emit(platform, "inspect.proof", publish=True, visibility="private", summary="private inspection")
+    first = emit(platform, "inspect.proof", publish=True, summary="first public inspection")
+    assert not platform.ready_evolution_tasks()
+    second = emit(platform, "inspect.proof", publish=True, summary="second public inspection")
+    (task,) = platform.ready_evolution_tasks()
+    assert [row["event_id"] for row in task["source_events"]] == [first, second]
+
+
+def test_world_trigger_dispatches_the_named_task_to_its_configured_role(open_world):
+    from copy import deepcopy
+
+    platform = open_world()
+    metadata = platform.store.repositories.metadata
+    with platform.store.transaction():
+        roles = metadata.get("evolution")["agent_roles"]
+        roles["district_builder"] = {**deepcopy(roles["god"]), "tools": ["wait"], "world_read_tools": [],
+                                     "objective": "Wait until surveyors publish results.",
+                                     "task_runtime": {"inspect_capacity": {"max_iterations": 1}}}
+        roles["god"]["task_runtime"]["inspect_capacity"] = {}
+        metadata.set("evolution", normalize_evolution_config({"agent_roles": roles, "triggers": [
+            {"id": "district_survey", "when": "true", "invoke": ["district_builder/inspect_capacity"]},
+        ]}))
+    turns = []
+    platform.run(1, providers={"district_builder": Wait()}, turn_observer=lambda turn, _: turns.append(turn))
+    turn, = turns
+    assert turn.task_type == "inspect_capacity" and turn.result["status"] == "wait"
+    assert "Wait until surveyors publish results." in turn.prompt_history[0]
+    assert [tool["name"] for tool in turn.initial_context["tools"]] == ["wait"]
 
 
 def test_concurrent_story_submissions_publish_one_activation(open_world):

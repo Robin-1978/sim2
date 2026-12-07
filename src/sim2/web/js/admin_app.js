@@ -1,8 +1,8 @@
-import { activateInstance, control, enterPlayer, loadInstances, loadPlayerEntry, loadPlayerView, parseBundle, publishWorld, refreshConsoleInstances, refreshRuntime, runConsole, sendDialogue, sendPlayerDialogue, startRuntime, submitPlayerTrade, updateOriginPreview } from "./admin_actions.js";
+import { $, adminUpdates, make, openOperatorDialog, operatorAction, readHandoff, readStoredOperatorToken, rememberOperatorToken, resolveView, setConsoleResult, setOperatorState, setPlayerResult, showNotice, state, storageWritable, unlockOperator } from "./admin_core.js";
+import { renderEvolution, renderNpcDecisions, renderNpcDialogue, renderPlayerTrades, renderRuntime, renderTimeline } from "./admin_render.js";
+import { actOnPlayerOffer, activateInstance, advancePlayerAction, control, enterPlayer, loadInstances, loadPlayerEntry, loadPlayerView, parseBundle, playerProvider, playerWait, publishWorld, refreshConsoleInstances, refreshRuntime, runConsole, sendDialogue, sendPlayerDialogue, startRuntime, submitPlayerAction, submitPlayerTrade, toggleCausal, updateOriginPreview } from "./admin_actions.js";
 import { request, startStream, write } from "./admin_api.js";
-import { $, make, openOperatorDialog, operatorAction, readHandoff, readStoredOperatorToken, rememberOperatorToken, resolveView, setConsoleResult, setOperatorState, setPlayerResult, showNotice, state, storageWritable, unlockOperator } from "./admin_core.js";
 import { buildWorldFromBrief, compileDraft, confirmDraftReplace, copyTemplateFromPackage, createNewInstance, defaultTemplate, editPackageSourceFile, exportDraft, fillPublishDefaults, gotoAuthoring, loadPackageCatalog, openPackage, openStartTools, parseDraft, renderDiagnostics, renderSchema, setDraft, setEditorMode, showPackageSourceFile, smokeDraft, switchView } from "./admin_editor.js";
-import { renderNpcDecisions, renderNpcDialogue, renderPlayerTrades } from "./admin_render.js";
 
 
 export async function init() {
@@ -186,5 +186,23 @@ export async function init() {
     state.poll = window.setInterval(() => { if ($("runtime-view").classList.contains("active-view")) refreshRuntime(false); else if ($("play-view").classList.contains("active-view") && state.playerId) loadPlayerView(); }, 4000);
   }
 
+
+Object.assign(adminUpdates, {
+  actOnPlayerOffer,
+  advancePlayerAction,
+  loadPackageCatalog,
+  loadPlayerView,
+  playerProvider,
+  playerWait,
+  refreshRuntime,
+  renderEvolution,
+  renderNpcDecisions,
+  renderNpcDialogue,
+  renderRuntime,
+  renderTimeline,
+  request,
+  submitPlayerAction,
+  toggleCausal,
+});
 
   window.addEventListener("DOMContentLoaded", init);

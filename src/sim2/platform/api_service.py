@@ -1,28 +1,18 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import secrets
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
-from ..world.actions.capacity import check_action_capacity
-from ..world.behavior.estimator import BehaviorDurationEstimator
-from ..world.behavior.recovery import failure_block_recovered
-from ..world.intents.models import BehaviorIntent
 from ..infra.storage.store import WorldStore
-from ..world.context import configured_context_values
 from ..world.player_template import PlayerTemplateError, parse_player_template
-from ..world.navigation import (
-    configured_location_tags,
-    nearest_location_with_tag,
-    nearest_resource_node,
-    nearest_safe_location,
-    reachable_locations,
-)
 from ..world.time import world_time_view
+from ..world.evolution.agent_roles import actor_workflow, role_enabled, workflow_instance
+from .map_view import build_map_view
+from .timeline import build_timeline
 from ..world.rules import RuleCompiler
 from ..world.schema import AttributeSchema
 from ..world.actions.conditions import ConditionEngine
@@ -69,15 +59,9 @@ class RuntimeApiService(PlatformService):
         """
 
         value = str(consumer or "").strip()
-        from ..world.evolution.agent_roles import workflow_key
-
-        value = workflow_key(self.store.repositories.metadata.get("evolution", {}) or {}, value)
-        if value in {"god", "story", "agent_decision", "agent_reflection"}:
-            return value, actor_id
-        if value.startswith("god_"):
-            return "god", actor_id
-        if value.startswith("story_"):
-            return "story", actor_id
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        if role_enabled(evolution, value):
+            return workflow_instance(evolution, value), actor_id
         canonical = self.targets.canonical_id(value)
         if canonical:
             try:
@@ -85,7 +69,8 @@ class RuntimeApiService(PlatformService):
             except KeyError:
                 entity = None
             if entity and str(entity.get("entity_type")) == "agent":
-                return "agent_decision", canonical
+                actor = self.store.repositories.entities.get_agent(canonical)
+                return actor_workflow(evolution, actor, "resident_turn"), canonical
         return value, actor_id
 
     def run(
@@ -179,7 +164,7 @@ class RuntimeApiService(PlatformService):
             raise ValueError("event_type is required")
         minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
-            event_id = self._context.services["events"].append(event_type, actor_id, minute, payload)
+            event_id = self._context.services["events"].append(event_type, actor_id, minute, payload, project_evidence=False)
         return {"status": "accepted", "event_id": event_id, "world_minute": minute}
 
     def enter_owned_player(self, player_id: str, origin_id: str, name: str | None, *,
@@ -491,7 +476,7 @@ class RuntimeApiService(PlatformService):
                 "remaining_minutes": state.get("remaining_minutes", 0),
             })
         public_events = []
-        for event in self.store.repositories.events.recent_events(limit=max(1, min(int(event_limit), 100))):
+        for event in self.store.repositories.events.recent_events(limit=max(1, min(int(event_limit), 100)), public_only=True):
             public = {key: event.get(key) for key in ("event_id", "event_type", "actor_id", "world_minute")}
             for key in ("summary", "behavior_id", "action_id", "result", "change_type", "effect", "activation"):
                 if event.get(key) is not None:
@@ -506,19 +491,16 @@ class RuntimeApiService(PlatformService):
             "agents": agents,
             "entity_counts": {entity_type: len(self.store.repositories.entities.entities_of_type(entity_type)) for entity_type in ("location", "agent", "faction", "resource", "object")},
             "recent_events": public_events,
+            "projects": self._context.services["projects"].public_projects(),
             "private_data": "excluded",
         }
 
     def map_view(self, *, viewer_id: str | None = None, observer: bool = False) -> dict[str, Any]:
         """Return the visible location topology for text, TUI or HTTP clients."""
 
-        from ..api.map_view import build_map_view
-
         return build_map_view(self.store, viewer_id=viewer_id, observer=observer)
 
     def timeline(self, *, limit: int = 100, after_event_id: int = 0, include_ticks: bool = False, latest: bool = False) -> dict[str, Any]:
-        from ..api.timeline import build_timeline
-
         return build_timeline(self.store, limit=limit, after_event_id=after_event_id, include_ticks=include_ticks, latest=latest)
 
     def tick_snapshot(self) -> dict[str, Any]:

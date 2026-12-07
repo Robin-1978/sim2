@@ -54,6 +54,7 @@ class Simulation:
 
     agent: dict[str, Any]
     location: dict[str, Any]
+    world: dict[str, Any]
     steps: list[str] = field(default_factory=list)
     costs: list[str] = field(default_factory=list)
     impacts: list[str] = field(default_factory=list)

@@ -764,14 +764,24 @@ def test_web_event_related_traces_causal_chain(tmp_path: Path):
     try:
         first = _json_request(base + "/api/v1/operator/events", {"event_type": "behavior.started", "payload": {"behavior_id": "travel", "correlation_id": "chain-9"}}, headers=operator)
         second = _json_request(base + "/api/v1/operator/events", {"event_type": "behavior.completed", "payload": {"behavior_id": "travel", "result": "ok", "correlation_id": "chain-9"}}, headers=operator)
-        with urlopen(Request(base + f"/api/v1/events/{second['event_id']}/related", headers=_observer_headers(server))) as response:
+        hidden = _json_request(base + "/api/v1/operator/events", {
+            "event_type": "behavior.completed",
+            "payload": {"visibility": "private", "summary": "hidden receipt", "correlation_id": "chain-9"},
+        }, headers=operator)
+        observer = _observer_headers(server)
+        with urlopen(Request(base + f"/api/v1/events/{second['event_id']}/related", headers=observer)) as response:
             chain = json.loads(response.read())
         assert chain["status"] == "ok"
         assert chain["event"]["event_id"] == second["event_id"]
         assert first["event_id"] in [item["event_id"] for item in chain["related"]]
-        with urlopen(Request(base + "/api/v1/events/999999999/related", headers=_observer_headers(server))) as response:
-            missing = json.loads(response.read())
-        assert missing["status"] == "rejected"
+        assert hidden["event_id"] not in [item["event_id"] for item in chain["related"]]
+        for event_id in (hidden["event_id"], 999999999):
+            with urlopen(Request(base + f"/api/v1/events/{event_id}/related", headers=observer)) as response:
+                assert json.loads(response.read())["status"] == "rejected"
+        for path, field in (("summary", "recent_events"), ("timeline", "events"), ("decisions", "decisions")):
+            with urlopen(Request(base + f"/api/v1/observer/{path}?limit=1", headers=observer)) as response:
+                observed = json.loads(response.read())[field]
+            assert observed and all(item["event_id"] != hidden["event_id"] for item in observed)
     finally:
         server.close()
         thread.join(timeout=3)
@@ -1300,7 +1310,7 @@ def test_task_polling_stops_on_expired_player_session_and_recovers():
 
 
 def test_evolution_retry_is_explained_in_the_timeline_not_leaked_as_raw_bookkeeping(tmp_path: Path):
-    from sim2.api.timeline import build_timeline
+    from sim2.platform.timeline import build_timeline
     from sim2.platform.runtime import Platform
 
     config = Path(__file__).parents[1] / "worlds" / "starter_village"

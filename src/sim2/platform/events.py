@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..world.evolution.agent_roles import role_task_id, role_wake_targets
+from ..world.evolution.agent_roles import project_profiles, role_task_id, role_wake_targets
+from ..world.evolution.project import BEHAVIOR_RECEIPT
 from ..agents.memory.receipts import receipt_fields, receipt_recipients, receipt_summary
 from .services import PlatformService
 
@@ -25,6 +26,7 @@ class EventService(PlatformService):
         *,
         causation_id: str | None = None,
         correlation_id: str | None = None,
+        project_evidence: bool = True,
     ) -> int:
         data = dict(payload or {})
         if causation_id is not None:
@@ -33,20 +35,26 @@ class EventService(PlatformService):
             data["correlation_id"] = str(correlation_id)
         if str(event_type).startswith("role.result."):
             raise ValueError("role.result events are issued by the configured role service")
-        return self._append_and_dispatch_roles(str(event_type), actor_id, int(minute), data)
+        return self._append_and_dispatch_roles(str(event_type), actor_id, int(minute), data, project_evidence=project_evidence)
 
     def append_role_result(self, event_type: str, role: str, minute: int, data: dict[str, Any]) -> int:
         event_id = self._append_and_dispatch_roles(event_type, role, minute, data)
         self.wake(event_id, event_type, role, minute, wake="configured")
         return event_id
 
-    def _append_and_dispatch_roles(self, event_type: str, actor_id: str | None, minute: int, data: dict[str, Any]) -> int:
+    def _append_and_dispatch_roles(self, event_type: str, actor_id: str | None, minute: int, data: dict[str, Any],
+                                   *, project_evidence: bool = True) -> int:
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         targets = role_wake_targets(evolution, event_type, data)
-        if not targets:
+        projects = {} if event_type == BEHAVIOR_RECEIPT or not project_evidence else {
+            role: profile for role, profile in project_profiles(evolution).items() if event_type in profile["receipts"]
+        }
+        if not targets and not projects:
             return self.uow.events.append(event_type, actor_id, minute, data)
         with self.store.transaction():
             event_id = self.uow.events.append(event_type, actor_id, minute, data)
+            if projects:
+                self._context.services["projects"].observe(event_type, actor_id, minute, event_id, data, projects)
             for role, task in targets:
                 self.uow.evolution.put_task(
                     role_task_id(role, task, event_id), role, role, task, minute, 0, status="ready",

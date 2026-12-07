@@ -33,6 +33,9 @@ def _render_sections(context: dict[str, Any], task: str) -> str:
     role = context.get("role", "agent_decision")
     lines = protocol_lines(context)
     lines.extend(world_state_lines(context))
+    if project := context.get("project_view"):
+        brief = json.dumps(project, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+        lines.extend(["<project_view>", brief, "</project_view>"])
     if "task_briefing" in context:
         briefing = context["task_briefing"]
         brief = briefing if isinstance(briefing, str) else json.dumps(briefing, ensure_ascii=False, separators=(",", ":"))
@@ -101,7 +104,7 @@ def render_context_with_metrics(
             "triggering_evidence", "decision_briefs", "evolution_trigger", "season_plan", "platform_correction",
             "executable_behaviors", "access_authority", "denial_memory", "active_execution",
             "outcome_review", "incoming_interaction", "interaction", "story_state", "rule_condition_fields",
-            "role_brief", "role_profile", "task_briefing",
+            "role_brief", "role_profile", "task_briefing", "project_view",
         ))
         if role == "god":
             required.add("world_proposal_contract")

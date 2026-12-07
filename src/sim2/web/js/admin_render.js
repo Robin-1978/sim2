@@ -1,6 +1,5 @@
-import { actOnPlayerOffer, advancePlayerAction, playerProvider, playerWait, submitPlayerAction, toggleCausal } from "./admin_actions.js";
+import { $, adminUpdates, make, state } from "./admin_core.js";
 import { request } from "./admin_api.js";
-import { $, make, state } from "./admin_core.js";
 
 
 export function renderMetrics(status, observer, runtime = {}) {
@@ -344,7 +343,7 @@ export async function renderNpcDecisions() {
           const toggle = make("button", "text-button", "因果链");
           toggle.type = "button";
           toggle.setAttribute("aria-expanded", "false");
-          toggle.addEventListener("click", () => toggleCausal(row, toggle, item.event_id));
+          toggle.addEventListener("click", () => adminUpdates.toggleCausal(row, toggle, item.event_id));
           row.append(toggle);
         }
         list.append(row);
@@ -414,14 +413,14 @@ export async function renderPlayerTrades() {
           const actions = make("div", "trade-card-actions");
           const accept = make("button", "button ghost", "接受");
           accept.type = "button";
-          accept.addEventListener("click", () => actOnPlayerOffer("accept", offer, accept));
+          accept.addEventListener("click", () => adminUpdates.actOnPlayerOffer("accept", offer, accept));
           const counter = make("button", "button ghost", "用表单反报价");
           counter.type = "button";
           counter.title = "使用下方给出/想要输入框的内容反报价";
-          counter.addEventListener("click", () => actOnPlayerOffer("counter", offer, counter));
+          counter.addEventListener("click", () => adminUpdates.actOnPlayerOffer("counter", offer, counter));
           const reject = make("button", "button ghost", "拒绝");
           reject.type = "button";
-          reject.addEventListener("click", () => actOnPlayerOffer("reject", offer, reject));
+          reject.addEventListener("click", () => adminUpdates.actOnPlayerOffer("reject", offer, reject));
           actions.append(accept, counter, reject);
           card.append(actions);
         }
@@ -485,11 +484,11 @@ export function renderPlayerActions(actions, activeTask = {}, unavailable = []) 
     };
     if (activeTask.action || activeTask.bt) {
       const running = make("div", "active-task-card"); running.append(make("strong", "", `正在执行：${activeTask.action || activeTask.bt}`)); running.append(make("p", "", `还需要 ${activeTask.remaining_minutes ?? 0} 分钟。行为完成后，Platform 会记录结果并刷新下一步选择。`)); root.append(running);
-      if (!state.runtime?.running) { const wait = make("button", "button ghost player-wait", "等待一分钟"); wait.type = "button"; wait.addEventListener("click", playerWait); root.append(wait); }
-      if (!state.runtime?.running) { const advance = make("button", "button primary", "推进到完成"); advance.type = "button"; advance.addEventListener("click", () => advancePlayerAction()); root.append(advance); }
+      if (!state.runtime?.running) { const wait = make("button", "button ghost player-wait", "等待一分钟"); wait.type = "button"; wait.addEventListener("click", adminUpdates.playerWait); root.append(wait); }
+      if (!state.runtime?.running) { const advance = make("button", "button primary", "推进到完成"); advance.type = "button"; advance.addEventListener("click", () => adminUpdates.advancePlayerAction()); root.append(advance); }
       else root.append(make("p", "empty-state", "世界正在自动推进。"));
       if (!state.runtime?.running) root.append(make("p", "empty-state", "手动推进使用与自动运行相同的世界 tick：NPC 也会在同一分钟决策并行动（会调用 LLM），不是只推进玩家。"));
-      if (!state.runtime?.running) root.append(make("p", "empty-state", `同步推进模型：${playerProvider() || "默认角色模型（可在“观察世界”选择 remote/DeepSeek）"}`));
+      if (!state.runtime?.running) root.append(make("p", "empty-state", `同步推进模型：${adminUpdates.playerProvider() || "默认角色模型（可在“观察世界”选择 remote/DeepSeek）"}`));
       return;
     }
     if (!actions.length) { root.append(make("div", "empty-state", "暂时没有可执行行动；看看地图或稍后再来。")); appendUnavailable(); return; }
@@ -497,10 +496,10 @@ export function renderPlayerActions(actions, activeTask = {}, unavailable = []) 
       const card = make("article", "action-card"); const head = make("div", "action-card-head"); head.append(make("strong", "action-card-title", action.choice || action.name || "行动")); head.append(make("span", "action-card-time", action.time || "Platform 计算时间")); card.append(head);
       card.append(make("p", "", action.summary || action.purpose || "按照当前世界规则执行一个行动。"));
       const meta = make("div", "action-card-meta"); for (const value of [...(action.cost || []), ...(action.impact || []).slice(0, 2)]) meta.append(make("span", "action-chip", value)); card.append(meta);
-      const button = make("button", "button ghost", action.kind === "travel" ? "出发" : "执行行动"); button.type = "button"; button.addEventListener("click", () => submitPlayerAction(action)); card.append(button); root.append(card);
+      const button = make("button", "button ghost", action.kind === "travel" ? "出发" : "执行行动"); button.type = "button"; button.addEventListener("click", () => adminUpdates.submitPlayerAction(action)); card.append(button); root.append(card);
     }
     appendUnavailable();
-    if (!state.runtime?.running) { const wait = make("button", "button ghost player-wait", "等待一分钟"); wait.type = "button"; wait.addEventListener("click", playerWait); root.append(wait); }
+    if (!state.runtime?.running) { const wait = make("button", "button ghost player-wait", "等待一分钟"); wait.type = "button"; wait.addEventListener("click", adminUpdates.playerWait); root.append(wait); }
     else root.append(make("p", "empty-state", "世界正在自动推进，你仍然可以提交当前行动。"));
   }
 

@@ -6,7 +6,7 @@ from typing import Any
 
 from ..memory.reflection import recent_reflection_events
 from ...world.actions.conditions import ConditionEngine
-from ...world.actions.resources import ResourceLedger
+from ...world.actions.resources import ResourceAvailability
 from ...world.actions.targets import TargetResolver
 from ..memory.service import MemoryService
 from ..perception.service import PerceptionService
@@ -60,7 +60,7 @@ class AgentViewCompiler(
         self._visible_entity_revision: int | None = None
         self._visible_entity_replacements: list[tuple[str, str]] = []
         self._definition_cache: dict[tuple[int, str], list[dict[str, Any]]] = {}
-        self.resources = ResourceLedger(store)
+        self.resources = ResourceAvailability(store)
         self.targets = TargetResolver(store)
         self.memory = MemoryService(store)
         self.perception = PerceptionService(store)

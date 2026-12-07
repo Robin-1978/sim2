@@ -1,13 +1,7 @@
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from ..world.actions.capacity import check_action_capacity
-from ..world.behavior.estimator import BehaviorDurationEstimator
-from ..world.behavior.recovery import failure_block_recovered
-from ..world.intents.models import BehaviorIntent
 from ..world.context import calendar_context, configured_context_values
 from ..world.bindings import resolve_binding
 from ..world.lifecycle import (
@@ -19,17 +13,7 @@ from ..world.lifecycle import (
     recovery_rule,
 )
 from ..world.market import market_quote
-from ..world.navigation import (
-    configured_location_tags,
-    nearest_location_with_tag,
-    nearest_resource_node,
-    nearest_safe_location,
-    reachable_locations,
-)
-from ..world.properties import world_property_key
-from ..world.rules import RuleCompiler
-from ..world.schema import AttributeSchema
-from ..world.actions.conditions import ConditionEngine
+from ..world.properties import clamp_world_property, world_property_key
 from .services import PlatformService
 
 
@@ -497,12 +481,7 @@ class WorldTickService(PlatformService):
         properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
         before = properties.get(str(key))
         labels = (self.store.repositories.metadata.get("rules", {}) or {}).get("world_property_labels", {})
-        spec = labels.get(key)
-        if isinstance(spec, dict) and spec.get("unit") == "percent" and type(value) in (float, int):
-            if isinstance(spec.get("max"), (float, int)):
-                value = min(value, spec["max"])
-            if isinstance(spec.get("min"), (float, int)):
-                value = max(value, spec["min"])
+        value = clamp_world_property(labels.get(key), value)
         properties[str(key)] = value
         self.store.repositories.metadata.set("world_properties", properties)
         projection = self._sync_world_resource_projection(str(key), value)
@@ -581,6 +560,7 @@ class WorldTickService(PlatformService):
             self._context.services["evolution"].emit_evolution_triggers(minute)
             self._context.services["stagnation"].emit_stagnation_signal(minute, agents=agents)
             self._context.services["agenda"].tick(minute)
+            self._context.services["projects"].expire(minute)
             self._context.services["evolution"].emit_due_evolution_tasks(minute)
         return {
             "status": "advanced",

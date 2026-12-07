@@ -1,6 +1,3 @@
-import { request } from "./admin_api.js";
-import { loadPackageCatalog } from "./admin_editor.js";
-import { renderEvolution } from "./admin_render.js";
 
 
 export const state = {
@@ -171,13 +168,13 @@ export function openOperatorDialog(force = false) {
 export async function unlockOperator(rawToken) {
     const token = String(rawToken || "").trim();
     if (!token) throw new Error("请输入 Operator Token");
-    const result = await request("/api/v1/session", { method: "POST", body: JSON.stringify({ role: "operator", operator_token: token }) });
+    const result = await adminUpdates.request("/api/v1/session", { method: "POST", body: JSON.stringify({ role: "operator", operator_token: token }) });
     if (result.status !== "ok" || result.role !== "operator") throw new Error(result.message || "解锁失败");
     state.operatorToken = result.session_token;
     rememberOperatorToken(result.session_token);
     setOperatorState(true);
-    loadPackageCatalog();
-    if (typeof renderEvolution === "function") renderEvolution();
+    adminUpdates.loadPackageCatalog();
+    if (typeof adminUpdates.renderEvolution === "function") adminUpdates.renderEvolution();
     const resolve = state.operatorResolve;
     state.operatorResolve = null;
     if (resolve) resolve(true);
@@ -257,3 +254,6 @@ export function consoleNotice(message, ok) {
     notice.className = `notice ${ok ? "notice-ok" : ""}`;
     notice.classList.toggle("hidden", !message);
   }
+
+// Entry point supplies the side effects required by the client modules.
+export const adminUpdates = {};

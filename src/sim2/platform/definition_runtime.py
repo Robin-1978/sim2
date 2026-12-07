@@ -10,7 +10,6 @@ from uuid import uuid4
 
 from ..world.actions.conditions import ConditionEngine
 from ..world.actions.effects import EffectPipeline
-from ..world.evolution.memory import remember_role
 from ..world.bindings import iter_behavior_effects
 from ..world.authorization import ACCESS_DENIAL_REQUIRED
 from ..world.schema import AttributeSchema
@@ -228,7 +227,7 @@ class DefinitionRuntimeMixin:
                 event_ids = self._publish_definition_events(plan, actor_id, world_minute, str(proposal.get("evidence") or ""))
                 self._assign_new_behavior(plan, event_ids, world_minute)
                 if actor_id == "god":
-                    remember_role(self.store, "god", "world_definition", {
+                    self.store.repositories.memory.remember_role("god", "world_definition", {
                         "summary": f"Registered {plan.definition_type}: {plan.name}.",
                         "definition_type": plan.definition_type,
                         "definition_id": plan.definition.get("id"),

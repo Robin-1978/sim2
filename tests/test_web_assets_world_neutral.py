@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
+from graphlib import TopologicalSorter
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -59,6 +62,23 @@ def _world_names() -> dict[str, list[str]]:
         values = [setting.get("name"), setting.get("genre"), (setting.get("world_clock") or {}).get("season")]
         names[setting_path.parent.name] = [str(value) for value in values if value and len(str(value)) >= 3]
     return names
+
+
+def test_browser_modules_are_reachable_without_import_cycles():
+    assets = _read_assets()
+    modules = {name: source for name, source in assets.items() if name.endswith(".js")}
+    graph = {
+        name: {str((WEB / name).parent.joinpath(ref).resolve().relative_to(WEB))
+               for ref in re.findall(r'''["'](\./[^"'\s]+\.js)["']''', source)}
+        for name, source in modules.items()
+    }
+    entries = {urlsplit(ref).path.lstrip("/") for name, source in assets.items() if name.endswith(".html")
+               for ref in re.findall(r'<script[^>]+src="([^"]+)"', source)}
+    reachable = set(entries)
+    for name in reversed(tuple(TopologicalSorter(graph).static_order())):
+        if name in reachable:
+            reachable.update(graph[name])
+    assert reachable == modules.keys()
 
 
 def test_static_client_assets_name_no_shipped_world():

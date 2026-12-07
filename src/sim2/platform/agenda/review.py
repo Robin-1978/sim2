@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from ...agents.context.agenda import EVENT_FIELDS, director_briefing, project_event, public_evidence, receipt_links
 from ...agents.prompts.agenda import SYSTEM
-from ...world.evolution.observation import observation_receipts, validate_observation_stage
+from ...world.evolution.observation import observation_receipts, observed_completion, validate_observation_stage
 from ...world.agent_tools import AGENDA_HISTORY_TOOL, AGENDA_SUBMIT_TOOL
 from ...world.evolution.model_task import ModelTask
 from ...world.evolution.agent_roles import agenda_followup, role_tools, workflow_profile
@@ -70,11 +70,14 @@ class AgendaReview:
                     if key in candidates or observation.get("phase") == "progress":
                         continue
                     origin = max(cursor, issue.get("dismissed_through", {}).get(key, 0))
-                    ids, finished = observation_receipts(
-                        self.repo.events, observation, {"event_id": origin},
-                        through_minute=min(minute, issue["expires"]), public_only=True,
-                    )
-                    if finished:
+                    ids = observed_completion(progress, observation) if origin == cursor else None
+                    if ids is None and progress.get("complete"):
+                        ids, finished = observation_receipts(
+                            self.repo.events, observation, {"event_id": origin}, through_minute=boundary, public_only=True,
+                        )
+                        if not finished:
+                            ids = None
+                    if ids:
                         receipt, = self.repo.events.events_by_ids(ids[-1:])
                         result = receipt.get("summary") or receipt.get("fact") or receipt.get("result") or receipt["event_type"]
                         candidate = {"label": observation["label"], "receipt_ids": ids, "fact": str(result)[:260]}
@@ -177,8 +180,6 @@ class AgendaReview:
                    for index, stage in enumerate(issue["observations"]) if stage.get("required"))
 
     def _end_chapter(self, issue: dict, minute: int) -> None:
-        from ...world.evolution.memory import update_role_memory_status
-
         state = self.repo.metadata.get("story_state", {}) or {}
         chapter = (state.get("agenda_chapters") or {}).get(issue["id"], {})
         beat_id = chapter.get("beat_id")
@@ -186,7 +187,7 @@ class AgendaReview:
             status = "completed" if issue["status"] == "resolved" else "expired"
             state[beat_id].update(status=status, agenda_status=issue["status"], resolved_by_event_id=issue["event_id"])
             self.repo.metadata.set("story_state", state)
-            update_role_memory_status(self.store, "story", beat_id=beat_id, status=status, world_minute=minute)
+            self.store.repositories.memory.update_role_memory_status("story", beat_id=beat_id, status=status, world_minute=minute)
 
     def _queue_interventions(self, issues: dict, minute: int) -> None:
         binding = self._followup("intervention")

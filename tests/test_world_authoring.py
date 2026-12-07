@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from sim2.agents.engine import AgentEngine, role_policy
 from sim2.platform.instances.service import (
     create_instance,
+    create_instance_from_template,
     describe_config,
     validate_world_template,
     write_world_package_from_template,
@@ -176,6 +179,71 @@ def test_completely_different_world_builds_and_runs_without_platform_changes(tmp
         assert any(event["event_type"] == "behavior.completed" for event in platform.store.repositories.events.recent_events(limit=50))
     finally:
         platform.close()
+
+
+def test_behavior_preview_applies_attribute_effects_before_the_next_action(tmp_path: Path):
+    template = orbital_template()
+    stabilize = template["actions"][0]
+    template["world"]["properties"]["capacitor_routed"] = False
+    stabilize.update(preconditions=["actor.state.charge >= 50", "world.capacitor_routed == true"], duration={"minutes": 1})
+    stabilize["costs"]["per_minute"] = {}
+    charge = {**deepcopy(stabilize), "id": "charge_capacitor", "preconditions": ["actor.alive"],
+              "effects": [{"type": "attribute_delta", "attribute": "charge", "delta": 20},
+                          {"type": "world_property_set", "property": "capacitor_routed", "value": True}]}
+    template["actions"].append(charge)
+    template["behavior_trees"][0]["nodes"].insert(0, {"type": "action", "action_id": charge["id"]})
+    actor = template["agents"][0]
+    actor["initial_state"]["charge"] = 40
+    with closing(Platform(create_instance_from_template(template, "effect-preview", tmp_path))) as platform:
+        view = platform.decision_view(actor["id"])
+        assert "Stabilize Reactor" in [entry["choice"] for entry in view["executable_behaviors"]]
+        assert platform.store.repositories.entities.get_agent(actor["id"])["initial_state"]["charge"] == 40
+        assert platform.store.repositories.metadata.world_properties()["capacitor_routed"] is False
+        turn = AgentEngine(platform, OneChoiceProvider()).run(role="agent_decision", actor_id=actor["id"])
+        assert turn.result["status"] == "accepted", turn.result
+        for _ in range(turn.result["remaining_minutes"]):
+            platform.step()
+        assert platform.store.repositories.entities.get_agent(actor["id"])["initial_state"]["charge"] == 60
+        assert platform.store.repositories.metadata.world_properties()["reactor_stability"] == 0.5
+        assert platform.store.repositories.metadata.world_properties()["capacitor_routed"] is True
+
+
+def test_residents_can_run_different_configured_instances_of_the_same_workflow(tmp_path: Path):
+    class Provider:
+        def __init__(self, response):
+            self.response = response
+            self.prompts = []
+            self.tool_names = []
+
+        def complete_json(self, *, system, context, tools=None, messages=None):
+            self.prompts.append(context)
+            self.tool_names.append([tool["function"]["name"] for tool in tools or []])
+            return self.response
+
+    template = orbital_template()
+    repair, watch = template["agents"][0], deepcopy(template["agents"][0])
+    watch.update(id="unit_eight", name="Unit Eight", agent_roles={"resident_turn": "reserve_watch"})
+    template["agents"].append(watch)
+    template["evolution"]["agent_roles"]["reserve_watch"] = {
+        "workflow": "resident_turn", "objective": "Monitor the reserve and conserve charge.", "tools": ["wait"],
+    }
+    template["prompts"] = {"agent": {"agent_prompt": {"objectives": {"tasks": {
+        "reserve_watch": {"agent_plan_selection": {"objective": "Keep the backup reserve available.",
+                                                  "completion_evidence": "Reserve charge stays available."}},
+    }}}}}
+    repair_provider = Provider({"choice": "Stabilize Reactor", "reason": "Restore the relay."})
+    watch_provider = Provider({"intent_type": "wait", "reason": "Hold reserve."})
+    db = create_instance_from_template(template, "multiple-worker-roles", tmp_path)
+    with closing(Platform(db)) as platform:
+        report = platform.run(1, providers={"agent_decision": repair_provider, "reserve_watch": watch_provider})
+        assert report.decisions == 2
+        assert "Keep the orbital laboratory stable." in repair_provider.prompts[0]
+        assert "Monitor the reserve and conserve charge." in watch_provider.prompts[0]
+        assert "Keep the backup reserve available." in watch_provider.prompts[0]
+        assert repair_provider.tool_names == [["request_behavior", "wait"]]
+        assert watch_provider.tool_names == [["wait"]]
+        assert platform.store.repositories.entities.get_agent(repair["id"])["initial_state"]["active_bt_instance"]
+        assert not platform.store.repositories.entities.get_agent(watch["id"])["initial_state"].get("active_bt_instance")
 
 
 def test_world_pack_objective_changes_task_prompt_without_changing_permissions(tmp_path: Path):

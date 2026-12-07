@@ -1,7 +1,5 @@
+import { $, el, formatMinute, state, storageGet, storageSet, viewEffects } from "./core.js";
 import { beginAction, openMap } from "./actions.js";
-import { $, el, formatMinute, state, storageGet, storageSet } from "./core.js";
-import { openStory, renderStories } from "./render_stories.js";
-import { renderMiniMap } from "./render_panels.js";
 
 function trackingKey() {
   if (!state.entry?.instance_id || !state.playerId) return null;
@@ -17,9 +15,9 @@ export function toggleStoryTracking(id) {
   const key = trackingKey();
   if (!key) return;
   storageSet(key, tracksStory(id) ? null : id);
-  renderStories(id);
+  viewEffects.renderStories(id);
   renderLocalNews();
-  renderMiniMap();
+  viewEffects.renderMiniMap();
   [...$("journal-story-list").querySelectorAll("[data-track-story]")]
     .find(button => button.dataset.trackStory === id)?.focus({preventScroll: true});
 }
@@ -90,7 +88,7 @@ export function renderLocalNews() {
     } else trail.append(el("span", "", "线索就在这里"));
     const journal = el("button", "text-button", "打开这篇手记");
     journal.type = "button";
-    journal.onclick = () => openStory(tracked.id);
+    journal.onclick = () => viewEffects.openStory(tracked.id);
     trail.append(journal);
     root.append(trail);
   }
@@ -111,7 +109,7 @@ export function renderLocalNews() {
     if (row.agenda_id) {
       const more = el("button", "text-button", "读这件事的前后经过");
       more.type = "button";
-      more.onclick = () => openStory(row.agenda_id);
+      more.onclick = () => viewEffects.openStory(row.agenda_id);
       line.append(more);
     }
     root.append(line);

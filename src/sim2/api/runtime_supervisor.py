@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import uuid4
 
-from ..world.evolution.agent_roles import runtime_provider_roles, workflow_roles
+from ..world.evolution.agent_roles import runtime_provider_roles, workflow_key
 from ..infra.models.config import LLMConfig
 from ..infra.models.gateway import LLMRouter
 from ..infra.models.request_budget import model_request_usage
@@ -89,8 +89,7 @@ class RuntimeSupervisor:
 
     def _has_resident_provider(self, providers: dict[str, Any]) -> bool:
         evolution = self.service.platform.store.repositories.metadata.get("evolution", {}) or {}
-        name = workflow_roles(evolution).get("agent_decision")
-        return bool(providers.get(name))
+        return any(provider and workflow_key(evolution, role) == "agent_decision" for role, provider in providers.items())
 
     @staticmethod
     def llm_configured() -> bool:

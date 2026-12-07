@@ -18,12 +18,14 @@ from ...world.behavior.controllers import routine_error
 from ...world.action_variants import bind_action_kind, resolve_action_reference
 from ...world.behavior.offers import BehaviorCatalog
 from ...world.behavior.plan import compile_behavior_plan, wait_minutes
-from ...world.action_tools import validate_tool_duration
 from ...world.lifecycle import validate_incapacitation_rule
 from ...dsl.expressions import parse_expression, reference_paths
-from ...world.definition_compiler import EFFECT_TYPES, action_conditions, condition_syntax_error, effect_payload_error, settlement_reference_errors
+from ...world.definition_compiler import (
+    EFFECT_TYPES, action_conditions, action_structure_errors, condition_syntax_error, effect_payload_error, settlement_reference_errors,
+)
 from ...world.decision_facts import decision_facts_errors
 from ...world.evolution.config import normalize_evolution_config
+from ...world.evolution.agent_roles import actor_role_errors
 from ...world.reservation_amounts import cost_section_errors, reservation_errors
 from ...world.schema import attribute_field_errors
 from ...world.time import validate_day_phase_duration
@@ -133,7 +135,9 @@ class _TemplateChecks:
         self.check_relationships()
         self.check_initial_events()
         try:
-            normalize_evolution_config(self.template.get("evolution"))
+            evolution = normalize_evolution_config(self.template.get("evolution"))
+            for actor in self.collections["agents"]:
+                self.errors.extend(f"agent {actor.get('id')} {error}" for error in actor_role_errors(evolution, actor))
         except (TypeError, ValueError) as exc:
             self.errors.append(f"evolution: {exc}")
         return {"valid": not self.errors, "errors": list(dict.fromkeys(self.errors))}
@@ -288,8 +292,12 @@ class _TemplateChecks:
     def check_role_protocols(self) -> None:
         prompts = self.template.get("prompts", {})
         agent = prompts.get("agent", {}) if isinstance(prompts, dict) else {}
+        evolution = self.template.get("evolution") or {}
+        root = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
+        configured = root.get("agent_roles", {}) if isinstance(root, dict) else {}
+        roles = configured.keys() if isinstance(configured, dict) else ()
         if isinstance(agent, dict):
-            self.errors.extend(agent_objective_errors(agent))
+            self.errors.extend(agent_objective_errors(agent, roles))
         settings = agent.get("agent_prompt", agent) if isinstance(agent, dict) else {}
         if isinstance(settings, dict) and "tool_policy" in settings:
             self.errors.append("agent_prompt.tool_policy is retired; declare tools in evolution.agent_roles")
@@ -935,20 +943,10 @@ class _TemplateChecks:
 
     def _check_action(self, action: dict[str, Any]) -> None:
         errors = self.errors
-        duration = action.get("duration")
-        if "preconditions" in action and not isinstance(action["preconditions"], list):
-            errors.append(f"action {action.get('id')}.preconditions must be a list")
+        errors.extend(f"action {action.get('id')}.{error}" for error in action_structure_errors(action, authored=True))
         if "_recipe_snapshot" in action:
             errors.append(f"action {action.get('id')} must not declare execution snapshots")
-        if not isinstance(duration, dict):
-            errors.append(f"action {action.get('id')} requires a duration object")
-        elif not (
-            isinstance(duration.get("minutes"), (int, float)) and float(duration.get("minutes")) >= 0
-        ) and str(duration.get("mode") or "") not in {"route_distance", "recipe", "recipe_duration", "until_day_phase"}:
-            errors.append(f"action {action.get('id')} duration needs non-negative minutes or a supported mode")
         if error := validate_day_phase_duration(action, self.world or {}):
-            errors.append(error)
-        if error := validate_tool_duration(action):
             errors.append(error)
         parameters = action.get("parameters")
         for field, condition in action_conditions(action):
@@ -963,10 +961,6 @@ class _TemplateChecks:
             errors.append(f"action {action.get('id')} requires at least one typed effect")
         self.check_effect_list(effects, f"action {action.get('id')}.effects")
         self.check_effect_list(action.get("progress_effects", []), f"action {action.get('id')}.progress_effects", "progress_effects")
-        if not isinstance(action.get("success"), dict) or not isinstance(action.get("success", {}).get("condition"), str) or not isinstance(action.get("success", {}).get("result"), str):
-            errors.append(f"action {action.get('id')} requires a success condition and result")
-        if not isinstance(action.get("failure"), dict) or not isinstance(action.get("failure", {}).get("condition"), str) or not isinstance(action.get("failure", {}).get("result"), str):
-            errors.append(f"action {action.get('id')} requires a failure condition and result")
 
     def check_action_catalogs(self) -> None:
         self.errors.extend(validate_action_catalogs(

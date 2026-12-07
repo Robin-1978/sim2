@@ -186,6 +186,7 @@ def build_platform_services(context: PlatformContext) -> dict[str, PlatformServi
     from .configured_role_service import ConfiguredRoleService
     from .events import EventService
     from .evolution_service import EvolutionService
+    from .projects import ProjectService
     from .world_tick_service import WorldTickService
 
     services: dict[str, PlatformService] = {
@@ -198,6 +199,7 @@ def build_platform_services(context: PlatformContext) -> dict[str, PlatformServi
         "tick": WorldTickService(context),
         "evolution": EvolutionService(context),
         "configured_roles": ConfiguredRoleService(context),
+        "projects": ProjectService(context),
         "activity": ActivityService(context),
         "definitions": DefinitionService(context),
         "entities": EntityProposalService(context),

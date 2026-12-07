@@ -1,20 +1,21 @@
-import { renderFirstShopSale } from "./render_neighborhood.js";
+import { $, OPERATOR_KEY, SKIP_EVENTS, SOUND_KEY, bundleText, icon, nearbyParticipants, parseBundle, personName, state, storageGet, toast, viewEffects } from "./core.js";
+import { openActionDialog, openPursuitPicker, placeActionFeedback, renderActions, renderMobileActionBar, renderResultBeat, renderTask, renderTaskHint, renderVenture, renderVentureMode } from "./render_actions.js";
+import { maybeCelebrateEvents, shareChapter } from "./celebration.js";
+import { openCreatePanel, renderEntry, renderEntryInstances, renderWorldTemplates } from "./render_entry.js";
+import { renderFirstShopSale, renderNeighborhood } from "./render_neighborhood.js";
+import { renderCrisisStrip, renderScene, renderWorksite } from "./render_scene.js";
+import { closeCharacter, closePlayerSheet, openPlayerSheet, renderFeed, renderMap, renderMiniMap, renderNpcIntentions, renderPeople, renderRouteProgress, renderTalkTargets, showMapDialog, switchTab, updateCharacterSheet } from "./render_panels.js";
+import { renderLocalNews } from "./place_news.js";
+import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals, renderOnboarding, renderRecap, renderReturnVisit, renderWorldProperties } from "./render_world.js";
+import { openStory, renderStories } from "./render_stories.js";
 import { activateInstance, advanceTask, beginAction, closeEditor, closeSettings, createWorldInstance, loadDialogue, loadEntryContext, loadFeed, loadInstances, loadRuntime, loadTrades, loadView, openAdmin, openEditor, openMap, openSettings, openWorldHub, providerPreferenceKey, refreshAll, renderRuntimeStatus, restorePlayer, returnToGame, runtimeCommand, selectedProvider, sendDialogue, sendTrade, showEntry, showGameScreen, startStream, submitEntry, unlockOperator, unlockOperatorFromEntry, waitFor, waitOneMinute } from "./actions.js";
 import { unlockFromOwnerLink } from "./api.js";
 import { applyPlayerPalette } from "./art.js";
 import { armSoundOnGesture, renderSoundButton, toggleSound } from "./audio.js";
-import { shareChapter } from "./celebration.js";
-import { $, OPERATOR_KEY, SOUND_KEY, icon, state, storageGet, toast } from "./core.js";
-import { openPursuitPicker, renderActions, renderMobileActionBar, renderResultBeat, renderTask, renderTaskHint, renderVenture } from "./render_actions.js";
 import { renderCharacter, renderClock } from "./render_character.js";
 import { closeLedger, openLedger, renderLedger } from "./render_ledger.js";
-import { openCreatePanel } from "./render_entry.js";
-import { closeCharacter, closePlayerSheet, nearbyParticipants, openPlayerSheet, renderFeed, renderMiniMap, renderNpcIntentions, renderPeople, renderRouteProgress, renderTalkTargets, switchTab, updateCharacterSheet } from "./render_panels.js";
-import { renderCrisisStrip, renderScene } from "./render_scene.js";
 import { renderHoldings } from "./render_holdings.js";
 import { renderEncounters } from "./render_encounters.js";
-import { renderStories } from "./render_stories.js";
-import { closeEnding, dismissRecap, renderEnding, renderFacilities, renderGoals, renderOnboarding, renderRecap, renderWorldProperties } from "./render_world.js";
 
 
 export function renderViewChanges(previous = null) {
@@ -65,7 +66,7 @@ export function renderViewChanges(previous = null) {
     if (changed("goals", "chapter", "ui")) renderGoals();
     if (changed("world_properties", "world_property_labels", "ui")) renderWorldProperties();
     if (changed("facilities")) renderFacilities();
-    if (changed("city_watch")) renderStories();
+    if (changed("city_watch", "public_projects")) renderStories();
     if (changed("encounters", "location", "nearby_participants", "active_task", "actions")
         || (view.encounters?.some(item => item.deadline != null) && changed("server_minute"))) renderEncounters();
     if (!$("ledger-drawer").classList.contains("hidden") && changed("facilities", "recipes", "goals", "ui")) renderLedger();
@@ -310,6 +311,38 @@ export async function boot() {
     }, 30000);
   }
 
+
+Object.assign(viewEffects, {
+  closeCharacter,
+  closePlayerSheet,
+  maybeCelebrateEvents,
+  openActionDialog,
+  openCreatePanel,
+  openStory,
+  placeActionFeedback,
+  renderActions,
+  renderEntry,
+  renderEntryInstances,
+  renderFeed,
+  renderGoals,
+  renderHoldings,
+  renderLocalNews,
+  renderMap,
+  renderMiniMap,
+  renderMobileActionBar,
+  renderNeighborhood,
+  renderResultBeat,
+  renderReturnVisit,
+  renderRouteProgress,
+  renderStories,
+  renderTask,
+  renderVentureMode,
+  renderViewChanges,
+  renderWorksite,
+  renderWorldTemplates,
+  showMapDialog,
+  updateCharacterSheet,
+});
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

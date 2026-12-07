@@ -9,11 +9,13 @@ from .context.configured_role import compile_role_evidence
 from .context.task_inputs import TASK_PROJECTIONS
 from .context.tool_registry import describe_tools, model_tool_schemas
 from ..world.evolution.agent_roles import WORKFLOWS, configured_roles, role_enabled, role_task_id, role_task_tools, role_task_runtime, role_tools, workflow_key, workflow_profile
+from ..world.evolution.agent_roles import workflow_instance, world_read_tools
 from ..world.evolution.story import select_story_source
 from ..infra.models.budget import ContextBudgetExceeded
 from ..infra.models.request_budget import ModelRequestBudgetExhausted, model_requests_remaining
 from .prompts.renderer import default_context_chars, render_context_with_metrics
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
+from ..world.visibility import visible_evidence
 from .runtime_policy import (
     configured_evolution_group, configured_evolution_trigger, interaction_tools, role_policy,
 )
@@ -24,6 +26,8 @@ from ..infra.models.protocol import ProviderProtocol, readable_model_response
 from .structural_contract import StructuralContract
 from .memory.reflection import daily_reflection_evidence
 from ..world.evolution.model_task import ModelTask
+from ..world.evolution.observation import observable_scalar, receipt_value
+from ..world.evolution.project import PROJECT_TOOL, public_receipt
 from .session import AgentTurn, ReactSession, TaskContext, model_tool_result
 from .tool_guards import read_signature, screen_tool_call
 from .tools import AgentToolExecutor, TOOL_DEFINITIONS
@@ -84,11 +88,15 @@ class AgentEngine:
     ) -> AgentTurn:
         repo = self.platform.store.repositories
         evolution = repo.metadata.get("evolution", {}) or {}
+        registered = workflow_instance(evolution, role)
         role = workflow_key(evolution, role)
+        name, profile = workflow_profile(evolution, registered)
+        if (profile.get("planning") or {}).get("review_task") == task_type:
+            return self._review_project(registered, task_type, profile, evolution_task_id)
         declared = configured_roles(evolution).get(role)
         if (role not in WORKFLOWS.values() or role == "director") and declared is None:
             raise ValueError(f"unknown agent role: {role}")
-        if not role_enabled(evolution, role):
+        if not role_enabled(evolution, registered):
             return _closed_turn(role, task_type, "guard", {"status": "skipped", "reason": "role_disabled"})
         skipped = self._skip_unavailable_character(role, actor_id, task_type)
         if skipped is not None:
@@ -107,11 +115,20 @@ class AgentEngine:
                 return _closed_turn(role, task_type, "guard", result)
         else:
             compiled = self._compile_task_context(
-                role, actor_id, task_type, interaction, source_event_id, source_events, evolution_trigger_id,
+                role, registered, actor_id, task_type, interaction, source_event_id, source_events, evolution_trigger_id,
             )
-            name, profile = workflow_profile(evolution, role)
             if profile:
                 compiled.context["role_profile"] = {"name": name, "objective": profile["objective"]}
+        compiled.context["registered_role"] = registered
+        if not task_type.startswith("instant:") and (project := self.platform.project_view(registered, actor_id)):
+            if PROJECT_TOOL in (compiled.session_tools or []) and role in ("agent_decision", "agent_reflection"):
+                project["blocked_targets"] = [
+                    {"choice": item["choice"], "requires": item["requirements"]}
+                    for item in self.view.project_behavior_options(compiled.context) if item.get("requirements")
+                ][:8]
+            compiled.context["project_view"] = project
+            compiled.context.pop("unavailable_behavior_diagnostics", None)
+            compiled.context.pop("behavior_diagnostics", None)
         unprepared = self._reflection_without_evidence(role, task_type, compiled.context)
         if unprepared is not None:
             return unprepared
@@ -126,6 +143,29 @@ class AgentEngine:
                 repo.metadata.set(review_key, max(receipt, repo.metadata.get(review_key, 0)))
         return turn
 
+    def _review_project(self, role: str, task_type: str, profile: dict, task_id: str | None) -> AgentTurn:
+        repo = self.platform.store.repositories
+        claimed = repo.evolution.get_task(task_id or "")
+        if not claimed or claimed.get("status") != "claimed" or (claimed["role"], claimed["task_type"]) != (role, task_type):
+            return _closed_turn(role, task_type, "guard", {"status": "skipped", "reason": "task_not_claimed"})
+        rows = repo.events.events_by_ids([claimed["source_event_id"]])
+        source = rows[0] if rows else {}
+        event = source.get("event_type", "")
+        brief = self.platform.project_view(role, role) or {}
+        brief["world_language"] = (repo.metadata.get("setting", {}) or {}).get("locale", "en")
+        if public_receipt(event, source):
+            brief["source"] = {"type": event, **{
+                key: value for key in profile["planning"]["receipts"].get(event, [])
+                if observable_scalar(value := receipt_value(source, key))
+            }}
+
+        return self.run_prepared(ModelTask(
+            role, task_type,
+            "Review the role's direction and projects. Consider importance to the direction, urgency and feasibility. Keep useful commitments. "
+            "Use the world's language. Choose observable receipts for outstanding steps. Return wait when the current project needs no change.",
+            brief, PROJECT_TOOL, {}, lambda data: self.platform.submit_project(role, role, task_type, data),
+        ))
+
     def run_prepared(self, task: ModelTask) -> AgentTurn:
         """Run a world service's prepared evidence and operations through ReAct."""
 
@@ -134,25 +174,28 @@ class AgentEngine:
         if task.submit_tool not in grants:
             return _closed_turn(task.role, task.task_type, "guard", {"status": "skipped", "reason": "no_granted_tools"})
         names = [name for name in grants if name == task.submit_tool or name in task.reads]
-        context = {"role": task.role, "task_briefing": task.briefing, "tools": describe_tools(names)}
+        workflow = workflow_key(evolution, task.role)
+        context = {"role": workflow, "registered_role": task.role, "task_briefing": task.briefing, "tools": describe_tools(names)}
+        if task.submit_tool != PROJECT_TOOL and (project := self.platform.project_view(task.role, task.role)):
+            context["project_view"] = project
         compiled = TaskContext(context, [], [], None, None, names)
         instructions = (
             f"Use the supplied evidence to finish this task with {task.submit_tool}. "
             "With a JSON response, return the submission arguments as the result object."
         )
         session = self._start_session(
-            task.role, task.role, task.task_type, compiled, prepared=(instructions, task.system),
+            workflow, task.role, task.task_type, compiled, prepared=(instructions, task.system),
         )
         session.prepared_submission = task.submit_tool
         session.executor.task_handlers = {
             **task.reads,
-            task.submit_tool: lambda data: {"status": "accepted", "submission": data},
+            task.submit_tool: task.submit or (lambda data: {"status": "accepted", "submission": data}),
         }
         return self._run_session(session)
 
     def _run_session(self, session: ReactSession) -> AgentTurn:
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        limits = role_task_runtime(evolution, session.role, session.task_type)
+        limits = role_task_runtime(evolution, session.executor.registered_role, session.task_type)
         contract = session.context.get("evolution_trigger") or {}
         iteration_limit = self.max_iterations
         if not self._explicit_max_iterations:
@@ -221,6 +264,7 @@ class AgentEngine:
     def _compile_task_context(
         self,
         role: str,
+        registered: str,
         actor_id: str,
         task_type: str,
         interaction: dict[str, Any] | None,
@@ -232,7 +276,7 @@ class AgentEngine:
 
         state_attributes = self.platform.attribute_schema.state_ids()
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        _, profile = workflow_profile(evolution, role)
+        _, profile = workflow_profile(evolution, registered)
         with self.platform.store.read_transaction():
             if profile.get("source_policy") == "eligible_story_event" and source_event_id is None:
                 if source_events:
@@ -243,19 +287,24 @@ class AgentEngine:
                 else:
                     store = self.platform.store
                     story = store.repositories.metadata.get("story", {}) or {}
-                    source = select_story_source(store.repositories.events.recent_events(limit=80), story.get("story", story))
+                    source = select_story_source(store.repositories.events.recent_events(limit=80, public_only=True), story.get("story", story))
                     if source:
                         source_event_id = source["event_id"]
             if role == "agent_decision" and interaction_tools(task_type) is not None:
                 context = self.view.build_interaction_view(actor_id, interaction or {}, trade="trade" in task_type)
             else:
-                context = self.view.build_decision_view(actor_id, role=role, source_event_id=source_event_id)
+                planning = (profile.get("planning") or {}).get("scope") == "actor"
+                context = self.view.build_decision_view(actor_id, role=role, source_event_id=source_event_id,
+                                                        include_diagnostics=planning)
         context["role"] = role
+        grants = role_tools(evolution, registered, task_type)
+        if registered != role:
+            context["tools"] = describe_tools(grants, world_reads=world_read_tools(evolution, registered))
         repo = self.platform.store.repositories
         source_rows = repo.events.events_by_ids([source_event_id]) if source_event_id is not None else []
-        source = source_rows[0] if source_rows else {}
+        source = (visible_evidence(source_rows[0], actor_id, chapter_notice=role in {"god", "story"}) or {}) if source_rows else {}
         trigger_contract = self._attach_evolution_trigger(context, task_type, evolution_trigger_id, source)
-        event_ids = self._attach_triggering_evidence(context, source_event_id, source_events)
+        event_ids = self._attach_triggering_evidence(context, actor_id, source_event_id, source_events)
         if projection := (trigger_contract or {}).get("projection"):
             facts = TASK_PROJECTIONS[projection](repo, source)
             if facts is None:
@@ -268,12 +317,12 @@ class AgentEngine:
                 ]
                 context["season_plan"] = {}
         if role == "story" and source_event_id is not None:
-            event_ids = [source_event_id]
+            event_ids = [source_event_id] if source else []
         if interaction:
             context["interaction"] = dict(interaction)
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
         interaction_allowlist, session_tools = self._select_session_tools(
-            context, task_type, trigger_contract, role_tools(evolution, role, task_type),
+            context, task_type, trigger_contract, grants,
         )
         # Event tasks carry the exact validated source. They still may read a
         # small, budgeted amount of related world state: a God reviewer often
@@ -328,6 +377,7 @@ class AgentEngine:
     def _attach_triggering_evidence(
         self,
         context: dict[str, Any],
+        actor_id: str,
         source_event_id: int | None,
         source_events: list[dict[str, Any]] | None,
     ) -> list[int]:
@@ -345,7 +395,10 @@ class AgentEngine:
             if isinstance(item, dict) and int(item.get("event_id", 0) or 0) > 0
         ]
         if event_ids:
-            verified_events = self.platform.store.repositories.events.events_by_ids(event_ids)
+            rows = self.platform.store.repositories.events.events_by_ids(event_ids)
+            chapter_notice = context.get("role") in {"god", "story"}
+            verified_events = [event for row in rows if (event := visible_evidence(row, actor_id, chapter_notice=chapter_notice))]
+            event_ids = [event["event_id"] for event in verified_events]
             context["triggering_evidence"] = []
             if "recent_history" in context:
                 # The validated trigger is shown once as evidence; repeating
@@ -445,8 +498,9 @@ class AgentEngine:
     ) -> ReactSession:
         context = compiled.context
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        _, role_profile = workflow_profile(evolution, role)
-        runtime = role_task_runtime(evolution, role, task_type)
+        registered = context.get("registered_role", role)
+        profile_name, role_profile = workflow_profile(evolution, registered)
+        runtime = role_task_runtime(evolution, registered, task_type)
         completion = "single" if prepared else runtime.get("completion", "single")
         task = task_text(role, task_type, completion=completion)
         plan = context.get("season_plan") or {}
@@ -463,13 +517,31 @@ class AgentEngine:
                     'or return JSON with intent_type "submit_role_result", choice and source_event_id.')
         else:
             prompt = self.platform.store.repositories.memory.get_prompt("agent", {}) or {}
-            objective = objective_contract(prompt, role, task_type, completion=completion)
+            objective = objective_contract(prompt, role, task_type, completion=completion, profile=profile_name)
             if profile := context.get("role_profile"):
                 if objective["objective"] == objective["role_objective"]:
                     objective["objective"] = profile["objective"]
                 objective["role_objective"] = profile["objective"]
+            project_only = compiled.session_tools == [PROJECT_TOOL]
+            if project_only and objective["objective"] == objective["role_objective"]:
+                objective.update(objective="Review which projects to start, keep, change or pursue next.",
+                                 completion_evidence="Submit one portfolio operation within its current limits.")
             context["task_objective"] = objective
+            if project_only:
+                task = ('Review the project portfolio with manage_project. For a plain JSON response, include '
+                        'intent_type "manage_project", operation, and the portfolio revision.')
             task = f"{objective_instructions(objective)}\n  {task}"
+            if "project_view" in context and not project_only:
+                task += ("\n  Use the current step and verified receipts to continue the project. "
+                         "Handle urgent safety or physical needs before comparing importance to your direction, "
+                         "time left, cost, risk and feasible steps. Prefer important, urgent commitments if a "
+                         "step can materially help in time. Avoid switching without a meaningful benefit. "
+                         "Make time for important work before it becomes urgent.")
+            if "project_view" in context and PROJECT_TOOL in (compiled.session_tools or []):
+                task += (" With manage_project, save starts a new project without a key. Revise changes unfinished steps. "
+                         "Pause, resume and abandon use a displayed key. Resume switches focus to a waiting project. "
+                         "Wait keeps the portfolio as it is. Copy the portfolio revision, choose known preparation "
+                         "before a blocked target, and use actual receipts as evidence.")
         executor = AgentToolExecutor(
             self.platform,
             role=role,
@@ -497,7 +569,7 @@ class AgentEngine:
             if instructions := context["role_instructions"]:
                 system_policy += "\n" + instructions
         else:
-            system_policy = role_policy(self.platform, role)
+            system_policy = role_policy(self.platform, role, profile=profile_name)
         if instructions := role_profile.get("instructions"):
             system_policy += "\n" + instructions
         contract = compiled.trigger_contract or {}
@@ -630,7 +702,7 @@ class AgentEngine:
             task += f"\n  Structural stage {session.stage_index + 1}/{len(stages)}: {stage.get('instruction') or ''}"
         max_chars, max_tokens = self._context_limits(session.role)
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        max_chars = role_task_runtime(evolution, session.role, session.task_type).get("max_context_chars", max_chars)
+        max_chars = role_task_runtime(evolution, session.executor.registered_role, session.task_type).get("max_context_chars", max_chars)
         prompt, metrics = render_context_with_metrics(request_context, task, max_chars=max_chars, max_tokens=max_tokens, protect_required=True)
         messages = self._messages_for_prompt(session.messages, prompt)
         request = self.protocol.prepare(

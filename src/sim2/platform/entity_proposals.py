@@ -11,8 +11,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from ..world.actions.resources import ResourceLedger
-from ..world.evolution.memory import remember_role
 from ..world.navigation import location_is_open
 from .entity_intents import EntityIntentError, register_entity_intents
 from .entity_proposal_validation import EntitySubmission, entity_failed_check
@@ -137,7 +135,7 @@ class EntityProposalRuntimeMixin:
                         wake="configured",
                     )
                 if actor_id == "god":
-                    remember_role(self.store, "god", "world_entity", {
+                    self.store.repositories.memory.remember_role("god", "world_entity", {
                         "summary": f"Created {plan.entity_type}: {proposal.get('name', entity_id)}.",
                         "entity_type": plan.entity_type,
                         "entity_id": entity_id,
@@ -166,7 +164,7 @@ class EntityProposalRuntimeMixin:
         if not selected or not location_is_open(location):
             raise _ResidentAdmissionError("Choose an open configured resident arrival site.")
         resident["inventory"] = {}
-        permitted, reason, _ = ResourceLedger(self.store).reserve(
+        permitted, reason, _ = self.resources.quote(
             resident, {"costs": {"reserve": selected["reserve"]}}, {},
         )
         if not permitted:

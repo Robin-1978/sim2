@@ -16,6 +16,7 @@ from typing import Any, Iterator
 
 from ..dsl.expressions import ExpressionSyntaxError, numeric_formula, parse_expression, reference_paths
 from .action_tools import validate_tool_duration
+from .actions.effects import ACTOR_EFFECTS, PROPERTY_EFFECTS
 from .reservation_amounts import cost_section_errors, reservation_errors
 
 
@@ -30,15 +31,12 @@ DEFINITION_TYPES: tuple[str, ...] = (
 
 SCALAR_PARAMETER_TYPES = frozenset({"string", "number", "integer", "boolean", "object", "array"})
 
-PROGRESS_EFFECT_TYPES = frozenset({
-    "need_delta", "state_delta", "attribute_delta", "attribute_set", "inventory_add",
-    "inventory_remove", "inventory.consume_item", "status_add", "status_remove", "location_set",
-})
+PROGRESS_EFFECT_TYPES = ACTOR_EFFECTS
 RECIPE_EFFECT_TYPES = frozenset({"entity_state_set", "capability.add_xp", "capability_xp"})
 
-EFFECT_TYPES = PROGRESS_EFFECT_TYPES | frozenset(
+EFFECT_TYPES = PROGRESS_EFFECT_TYPES | PROPERTY_EFFECTS | frozenset(
     {
-        "relationship_delta", "public_event", "world_property_delta", "world_property_set",
+        "relationship_delta", "public_event",
         "entity_state_set",
         "world_resource_delta", "resource_transfer", "resource_withdrawal", "resource_take", "catalog_action", "capability_xp", "capability.add_xp",
         "institution_allocation",
@@ -205,11 +203,31 @@ def _validate_effects(definition: dict[str, Any], errors: list[str], *fields: st
                 errors.append(f"{field}[{index}] {error}")
 
 
-def _validate_result_contracts(definition: dict[str, Any], errors: list[str]) -> None:
+def action_structure_errors(definition: dict[str, Any], *, authored: bool = False) -> list[str]:
+    """Validate the Action envelope for both a world package and a model proposal."""
+    errors = []
+    duration = definition.get("duration")
+    modes = {"route_distance", "recipe", "recipe_duration", "until_day_phase"}
+    if not isinstance(duration, dict) or not (_is_number(duration.get("minutes")) or str(duration.get("mode")) in modes):
+        errors.append("duration must declare minutes or a supported mode")
+    elif _is_number(duration.get("minutes")):
+        if duration["minutes"] < 0 or (not authored and duration["minutes"] == 0):
+            errors.append("duration.minutes must be non-negative" if authored else "duration.minutes must be positive")
+    if isinstance(duration, dict) and duration.get("mode") == "until_day_phase":
+        if not (isinstance(duration.get("phase"), str) and duration["phase"].strip()):
+            errors.append("duration.phase must name a configured calendar phase")
+    if error := validate_tool_duration(definition):
+        errors.append(error)
+    for field in ("preconditions", "effects", "progress_effects"):
+        if field in definition and not isinstance(definition[field], list):
+            errors.append(f"{field} must be a list")
     for field in ("success", "failure"):
         result = definition.get(field)
         if not isinstance(result, dict) or not str(result.get("result") or "").strip():
-            errors.append(f"action.{field} must declare an object with result")
+            errors.append(f"{field} must declare an object with result")
+        elif authored and (not isinstance(result.get("condition"), str) or not isinstance(result["result"], str)):
+            errors.append(f"{field} requires a condition and result")
+    return errors
 
 
 def action_conditions(definition: dict[str, Any]) -> Iterator[tuple[str, Any]]:
@@ -311,21 +329,9 @@ def compile_definition_shape(
         for field in ("success", "failure"):
             if isinstance(definition.get(field), list) and len(definition[field]) == 1 and isinstance(definition[field][0], dict):
                 definition[field] = definition[field][0]
-        duration = definition.get("duration") if isinstance(definition.get("duration"), dict) else {}
-        if not duration or not (_is_number(duration.get("minutes")) or duration.get("mode") in {"route_distance", "recipe_duration", "until_day_phase"}):
-            errors.append("action.duration must declare minutes or a supported mode")
-        if duration.get("mode") == "until_day_phase" and not (isinstance(duration.get("phase"), str) and duration["phase"].strip()):
-            errors.append("action.duration.phase must name a configured calendar phase")
-        if error := validate_tool_duration(definition):
-            errors.append(error)
-        if _is_number(duration.get("minutes")) and float(duration["minutes"]) <= 0:
-            errors.append("action.duration.minutes must be positive")
-        for field in ("preconditions", "effects", "progress_effects"):
-            if field in definition and not isinstance(definition[field], list):
-                errors.append(f"action.{field} must be a list")
+        errors.extend(f"action.{error}" for error in action_structure_errors(definition))
         _validate_effects(definition, errors, "effects", "progress_effects")
         errors.extend(settlement_reference_errors(definition))
-        _validate_result_contracts(definition, errors)
         parameters = definition.get("parameters")
         for field, predicate in action_conditions(definition):
             if error := condition_syntax_error(predicate, action_parameters=parameters if isinstance(parameters, dict) else {}):

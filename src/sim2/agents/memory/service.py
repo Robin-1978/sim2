@@ -36,6 +36,12 @@ class MemoryService:
 
         return self.similarity.status()
 
+    def role_context(self, role: str, query: str, *, limit: int = 6) -> list[dict[str, Any]]:
+        ranked = self.retrieve(role, query=query, limit=limit, scope="long_term", touch=False)
+        if not ranked and query.strip():
+            return self.retrieve(role, query="", limit=limit, scope="long_term", touch=False)
+        return ranked
+
     @staticmethod
     def _dimension_score(item: dict[str, Any], dimensions: dict[str, Any] | None) -> float:
         """Return a soft metadata match used as a small ranking feature."""

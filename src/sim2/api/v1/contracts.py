@@ -12,7 +12,7 @@ contract tests.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -196,6 +196,7 @@ class PlayerViewV1(ProjectionModel):
     recent_outcomes: list[dict[str, Any]] = Field(default_factory=list)
     nearby_entities: list[dict[str, Any]] = Field(default_factory=list)
     nearby_participants: list[dict[str, Any]] = Field(default_factory=list)
+    public_projects: list[dict[str, Any]] = Field(default_factory=list)
     resident_count: int = 0
     city_watch: dict[str, Any] = Field(default_factory=dict)
     action_guide: dict[str, Any] = Field(default_factory=dict)
