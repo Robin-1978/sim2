@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine
 from sim2.api.service import ControlService
-from sim2.intents.models import BehaviorIntent
+from sim2.world.intents.models import BehaviorIntent
 from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town, use_legacy_director
 from test_gate_town_development import MASTER, do
 
@@ -77,9 +78,10 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
                 assert "pump_cart_priority" in context and "苏陶" in context
                 return {"gap_id": "pump_cart_priority", "target_cell": "social",
                         "source_event_id": deferred["event_id"], "objective": "车轴交工后核对苏陶能否学成",
+                        "reason": "先等回执证明修车完成，再看苏陶能否验水。",
                         "player_choice": "没学过也能独立验水"}
 
-        plan = town.platform.plan_structure_with_provider(Director(), 480)
+        plan = run_agenda_turn(town.platform, Director(), 480)
         assert plan["status"] == "active"
         assert plan["mainline"]["source_event_id"] == deferred["event_id"]
         assert "留在旧站" in plan["mainline"]["player_choice"]
@@ -210,8 +212,8 @@ def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):
 
 
 def test_encounter_connects_only_roles_with_bound_public_evidence(town):
-    from sim2.platform.director_agenda import DirectorAgenda
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.agenda.review import AgendaReview
+    from sim2.platform.simulation.runner import SimulationRunner
     from test_director_agenda import Director, proposal
 
     begin_lesson(town)
@@ -226,14 +228,14 @@ def test_encounter_connects_only_roles_with_bound_public_evidence(town):
         repo.events.append_event("town.pump_batch_cleared", PUMP, 60, {
             "target_id": PUMP, "location_id": "water_court", "summary": "内部试读", "audience": [PUMP],
         })
-    result = platform.plan_structure_with_provider(Director([
+    result = run_agenda_turn(platform, Director([
         proposal(booked["event_id"], "苏陶会等到唐真示范吗？", "old_workshop", "town.pump_demonstrated",
                  obstacle="核查旧站是否缺一块公开的候工地点。"),
         proposal(unrelated, "试烧会进入下一轮吗？", "old_workshop", "town.thermal_knowledge"),
     ]), 60)
     assert result and result["status"] == "response", result
     issue_id, other_id = result["agenda_opened"]
-    agenda = DirectorAgenda(platform)
+    agenda = AgendaReview(platform)
 
     class God:
         def complete_json(self, *, system, context):

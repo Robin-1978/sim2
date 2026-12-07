@@ -71,6 +71,9 @@ class ReactSession:
     max_repeated_tool_calls: int
     read_budget: int
     evolution_task_id: str | None = None
+    prepared_submission: str | None = None
+    completion: str = "single"
+    allow_multiple_submissions: bool = False
     last_response: dict[str, Any] = field(default_factory=dict)
     last_result: dict[str, Any] = field(default_factory=lambda: {"status": "no_result"})
     stage_index: int = 0
@@ -169,24 +172,3 @@ def _fit_tool_page(result: dict[str, Any], page_field: str) -> None:
         # A single dense row must still be reachable through the cursor.
         page[0] = {key: value for key, value in page[0].items() if not isinstance(value, (list, dict))}
         result["details_omitted"] = True
-
-
-def latest_exchange_size(messages: list[dict[str, Any]]) -> int:
-    for index in range(len(messages) - 1, 1, -1):
-        if messages[index].get("role") == "assistant":
-            return len(messages) - index
-    return 0
-
-
-def trim_conversation_messages(messages: list[dict[str, Any]], *, max_tail: int = 6) -> list[dict[str, Any]]:
-    """Remove old exchanges while keeping the latest tool group intact."""
-
-    limit = max(latest_exchange_size(messages), int(max_tail), 0)
-    if len(messages) <= 2 + limit:
-        return list(messages)
-    # Both native and prompt-level exchanges start with an assistant message.
-    # Prompt-level results have the user role and must stay with that message.
-    start = len(messages) - limit
-    while start < len(messages) and messages[start].get("role") != "assistant":
-        start += 1
-    return messages[:2] + messages[start:]

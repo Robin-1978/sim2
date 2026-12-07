@@ -15,11 +15,12 @@ import json
 import pytest
 import yaml
 
+from agent_role_fixtures import role_tools
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance, validate_config
-from sim2.evolution.config import normalize_evolution_config
+from sim2.platform.instances.service import create_instance, validate_config
+from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.agents.prompts.renderer import render_context
 from sim2.world.growth import growth_outcome_event
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
@@ -105,6 +106,7 @@ def test_distinct_by_compiles_into_an_evidence_group() -> None:
 
 def _distinct_god_policy(platform: Platform, **extra: object) -> None:
     platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+        "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
         "wakes": [{
             "id": "research_synthesis", "on": "research.completed", "for": "god",
             "distinct_by": ["source_id", "stage_id"], "tools": ["wait"], **extra,
@@ -164,6 +166,7 @@ def test_all_wake_groups_for_the_same_event_queue_a_task(tmp_path: Path) -> None
     try:
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
                 "wakes": [
                     {"id": "first", "on": "custom.event", "for": "god", "tools": ["wait"], "result": "First follow-up."},
                     {"id": "second", "on": "custom.event", "for": "god", "tools": ["wait"], "result": "Second follow-up."},
@@ -218,6 +221,7 @@ def _stagnation_world(platform: Platform, window: str = "1h", max_interval: str 
         **({"growth": growth} if growth else {}),
     }
     platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+        "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
         "stagnation": spec,
         "wakes": [{
             "id": "option_stagnation", "on": "world.stagnation", "for": "god",
@@ -328,7 +332,7 @@ def test_cadence_contract_is_attached_to_god_structural(tmp_path: Path) -> None:
     try:
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
-                "cadence": {"god_structural": "1d"},
+                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
                 "contracts": {
                     "god_structural": {
                         "tools": ["propose_definition", "wait"],
@@ -494,7 +498,7 @@ def test_growth_in_a_sampled_character_resets_the_stagnation_counter(tmp_path: P
 def test_stagnation_is_silent_without_configuration(tmp_path: Path) -> None:
     platform = _town(tmp_path, "stagnation-off")
     try:
-        platform.store.repositories.metadata.set("evolution", normalize_evolution_config({"cadence": {"god": "1d"}}))
+        platform.store.repositories.metadata.set("evolution", normalize_evolution_config({"agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"]}))
         _step(platform, 240)
         assert _stagnation_minutes(platform) == []
         assert platform.store.repositories.metadata.get("stagnation_state") is None
@@ -1031,15 +1035,15 @@ def test_proposal_with_a_ledger_selector_that_credits_every_event_is_rejected(tm
 
 
 def test_god_revises_through_the_tool_and_other_roles_cannot(tmp_path: Path) -> None:
-    from sim2.agents.tools import AgentToolExecutor, ROLE_TOOLS, tool_schemas_for_role
+    from sim2.agents.tools import AgentToolExecutor, tool_schemas
 
     platform = _town(tmp_path, "revise-tool")
     try:
         _active_institution(platform)
         _record_operation(platform, 10)
-        assert "revise_institution" in ROLE_TOOLS["god"]
-        assert all("revise_institution" not in ROLE_TOOLS[role] for role in ROLE_TOOLS if role != "god")
-        schema = next(item["function"] for item in tool_schemas_for_role("god") if item["function"]["name"] == "revise_institution")
+        assert "revise_institution" in role_tools("god")
+        assert all("revise_institution" not in role_tools(role) for role in ("agent_decision", "agent_reflection", "story"))
+        schema = next(item["function"] for item in tool_schemas(role_tools("god")) if item["function"]["name"] == "revise_institution")
         assert schema["parameters"]["required"] == ["institution", "reason"]
 
         executor = AgentToolExecutor(platform, role="god", actor_id="god")
@@ -1313,6 +1317,7 @@ def test_created_place_and_resource_emit_typed_followup_events(tmp_path: Path) -
     try:
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
                 "wakes": [
                     {
                         "id": "place_followup",
@@ -1365,12 +1370,13 @@ def test_created_place_and_resource_emit_typed_followup_events(tmp_path: Path) -
 
 
 def test_god_queue_is_bounded_per_scheduler_pass(tmp_path: Path) -> None:
-    from sim2.simulation.runner import SimulationReport, SimulationRunner
+    from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
 
     platform = _town(tmp_path, "god-queue-bound")
     try:
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
                 "limits": {"max_ready_god_tasks": 4},
             }))
             for index in range(6):

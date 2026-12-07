@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from sim2.agents.protocol import ProviderProtocol, normalize_provider_intent, readable_model_response
+from sim2.agents.intent_normalization import normalize_provider_intent
+from sim2.infra.models.protocol import ProviderProtocol, readable_model_response
 from sim2.agents.intent_gateway import _message_sentences
 
 
@@ -30,7 +31,7 @@ def test_provider_protocol_copies_wire_response_and_extracts_usage() -> None:
         system="policy",
         context="snapshot",
         messages=[{"role": "user", "content": "snapshot"}],
-        allowed_tools=["request_behavior"],
+        tool_schemas=[{"type": "function", "function": {"name": "request_behavior"}}],
     )
     assert reply.payload["tool_calls"][0]["id"] == "model-call-id"
     assert reply.usage == {"prompt_tokens": 12, "completion_tokens": 3}
@@ -65,7 +66,7 @@ def test_native_intent_batch_preserves_provider_order() -> None:
     import tempfile
 
     from sim2.agents.engine import AgentEngine
-    from sim2.bootstrap.service import create_instance
+    from sim2.platform.instances.service import create_instance
     from sim2.platform.runtime import Platform
 
     class BatchProvider:
@@ -118,7 +119,7 @@ def test_fresh_context_replaces_the_first_user_snapshot_without_touching_tool_ta
 def test_explicit_wait_status_respects_role_and_task_tool_permissions(tmp_path):
     from contextlib import closing
     from sim2.agents.intent_gateway import AgentIntentGateway
-    from sim2.bootstrap.service import create_instance
+    from sim2.platform.instances.service import create_instance
     from sim2.platform.runtime import Platform
     from worlds import world_path
 

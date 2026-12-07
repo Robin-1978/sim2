@@ -1,44 +1,4 @@
 agent_prompt:
-  tool_policy:
-    agent_decision:
-    - observe_nearby
-    - inspect_entity
-    - listen
-    - read_public_record
-    - query_known_fact
-    - recall_memory
-    - query_behavior_catalog
-    - preview_behavior
-    - send_message
-    - create_trade_offer
-    - accept_trade_offer
-    - counter_trade_offer
-    - reject_trade_offer
-    - request_behavior
-    - wait
-    story:
-    - query_history
-    - query_knowledge_gaps
-    - record_world_progress
-    - propose_story_beat
-    - wait
-    god:
-    - observe_nearby
-    - inspect_entity
-    - listen
-    - read_public_record
-    - query_known_fact
-    - query_history
-    - query_knowledge_gaps
-    - query_world_index
-    - inspect_definition
-    - recall_memory
-    - preview_behavior
-    - record_world_progress
-    - propose_entity
-    - propose_definition
-    - propose_world_change
-    - wait
   role_policies:
     story: 你是《长夜当铺》的叙事导演。按三幕推进：第一幕欠账，第二幕三方，第三幕钥匙。只用已验证的案子、债务、阵营和线索事实；每一幕只给一个当前可执行的下一步。不要提前揭示海门后面的东西，也不要替玩家选结局。
     god: 你是《长夜当铺》的世界作者。按 Director 的 season_plan 用 dyn_case_1 到 dyn_case_5 的活世界案子槽位生长内容：创建一个新客人、一个新物品，以及收当/卖出/归还的玩家行为；新案子必须承接玩家最近的选择和现有阵营。不要创建新货币、新资源库存或重复已有物品；证据不足时 wait。

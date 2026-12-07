@@ -5,8 +5,7 @@
     "agent_reflection": {"provider": "remote", "max_completion_tokens": 1024, "max_agent_iterations": 4, "max_read_tool_calls": 2, "max_tool_calls": 12},
     "director": {"provider": "remote", "max_completion_tokens": 1024, "max_agent_iterations": 4, "max_read_tool_calls": 1, "max_tool_calls": 2},
     "story": {"provider": "remote", "max_completion_tokens": 2048, "max_agent_iterations": 8, "max_read_tool_calls": 4, "max_tool_calls": 12},
-    "god": {"provider": "remote", "max_completion_tokens": 4096, "max_agent_iterations": 24, "max_read_tool_calls": 4, "max_tool_calls": 28},
-    "world_builder": {"provider": "remote", "max_completion_tokens": 4096, "max_agent_iterations": 8, "max_read_tool_calls": 4, "max_tool_calls": 8}
+    "god": {"provider": "remote", "max_completion_tokens": 4096, "max_agent_iterations": 24, "max_read_tool_calls": 4, "max_tool_calls": 28}
   },
   "providers": {
     "local": {

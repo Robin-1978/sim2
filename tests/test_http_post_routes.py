@@ -52,16 +52,6 @@ class FakeRegistry:
         return [{"instance_id": "inst-1", "active": True}]
 
 
-class FakeFrontierOperations:
-    def submit(self, player, operation_id, body, instance_id):
-        assert (player, operation_id, body["action"], instance_id) == ("mira_id", "demo", "wait", "inst-1")
-        return {"state": "running"}
-
-    def get(self, player, operation_id):
-        assert (player, operation_id) == ("mira_id", "demo")
-        return {"state": "completed", "view": {}}
-
-
 class FakeServer:
     operator_token = "operator-secret"
     instance_id = "inst-1"
@@ -77,7 +67,6 @@ class FakeServer:
         self.issued = 0
         self.idem = {}
         self.tasks = FakeTasks()
-        self.frontier_operations = FakeFrontierOperations()
         self.registry = FakeRegistry()
         self.fail_with = None
         self.runtime = {"state": "paused", "running": False, "world_minute": 7, "world_revision": 3}
@@ -223,14 +212,6 @@ class FakeServer:
     def step_runtime(self):
         return {"status": "accepted", "to_minute": 8, "runtime": {"state": "paused", "running": False}}
 
-    def frontier_command(self, player_id, body):
-        self.calls.append(("frontier_command", player_id, body["action"], body["revision"]))
-        return {"status": "ok"}
-
-    def transport_command(self, player_id, body):
-        self.calls.append(("transport_command", player_id, body["action"], body["revision"]))
-        return {"status": "ok"}
-
     def service_call(self, method, *args, **kwargs):
         self.calls.append(("service", method, args, kwargs))
         if self.fail_with is not None:
@@ -344,6 +325,15 @@ def test_legacy_paths_are_gone():
         _call(_router(), "GET", "/player/view", query="player_id=mira_id")
     assert missing.value.status == 404
     assert missing.value.code == "not_found"
+
+
+@pytest.mark.parametrize("mode", ["frontier", "frontier/operations/demo", "transport"])
+def test_retired_game_modes_have_no_routes(mode):
+    router = _router()
+    for method in ("GET", "POST"):
+        with pytest.raises(ApiError) as missing:
+            _call(router, method, f"/api/v1/player/mira_id/{mode}")
+        assert missing.value.status == 404
 
 
 def test_player_routes_require_matching_player_session():
@@ -615,8 +605,6 @@ def test_every_declared_route_dispatches_through_the_middleware(route):
     bodies = {
         "session": {"role": "observer"},
         "enter_player": {"player_id": "hero"},
-        "frontier": {"action": "wait", "revision": 3},
-        "transport": {"action": "wait", "revision": 3},
         "trade_offer": {"recipient_id": "luo_id"},
         "dialogue": {"listener_id": "luo_id", "message": "hello"},
         "operator_dialogue": {"speaker_id": "god", "listener_id": "mira_id", "message": "hello"},
@@ -627,5 +615,3 @@ def test_every_declared_route_dispatches_through_the_middleware(route):
     body = bodies.get(route.request_model or "", {})
     result = _call(router, route.method, path, token=token, body=body)
     assert isinstance(result, (JsonResponse, RawResponse, StreamResponse)), route.name
-    if route.name in {"frontier.command", "transport.command"}:
-        assert (f"{route.request_model}_command", "mira_id", "wait", 3) in server.calls

@@ -6,11 +6,11 @@ from functools import partial
 import json
 from typing import Any
 
-from ..actions.capacity import check_action_capacity
-from ..behavior.estimator import BehaviorDurationEstimator
-from ..behavior.plan import compile_behavior_plan
-from ..behavior.offers import bind_offer
-from ..behavior.routines import routine_arguments
+from ..world.actions.capacity import check_action_capacity
+from ..world.behavior.estimator import BehaviorDurationEstimator
+from ..world.behavior.plan import compile_behavior_plan
+from ..world.behavior.offers import bind_offer
+from ..world.behavior.routines import routine_arguments
 from ..world.context import calendar_context, configured_context_values, conflict_context
 from ..world.navigation import movement_speed, reachable_locations, route_minutes
 from ..world.execution_recipes import execution_recipe

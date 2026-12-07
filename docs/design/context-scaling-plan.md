@@ -265,11 +265,9 @@ It does not receive entities, events, memories or tool schemas. The
 `max_agent_iterations` / `max_read_tool_calls` values in `roles.director` are
 therefore inert for this path; only the completion-token limit applies.
 
-`director.policy: llm` makes this call part of the ordinary simulation loop.
-`SimulationRunner` calls it before each tick that lands on a cadence boundary,
-outside the tick transaction. A provider failure or an invalid target leaves
-the deterministic `tick` to write the plan in that same minute, so automatic
-growth never depends on one successful model response.
+The declared world agenda role runs at configured review boundaries. Model
+calls occur outside the tick transaction. A provider error or invalid target
+leaves the decision pending while the world clock advances.
 
 Raising the God iteration budget does not raise context size; the read budget
 and the compact stage prompt bound the loop.

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sim2.persistence.store import WorldStore
+from sim2.infra.storage.store import WorldStore
 
 
 def test_metadata_repository_owns_instance_metadata(tmp_path):

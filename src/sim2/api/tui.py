@@ -12,8 +12,8 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, DataTable, Footer, Header, Input, RichLog, Static
 
 from ..platform.runtime import Platform
-from ..llm.gateway import LLMRouter
-from ..simulation.runner import SimulationRunner
+from ..infra.models.gateway import LLMRouter
+from ..platform.simulation.runner import SimulationRunner
 from .map_view import render_topology_map
 from .service import ControlService
 from .text import TextWorldSession
@@ -47,16 +47,21 @@ class AutonomousWorldWorker:
     def _run(self) -> None:
         platform = Platform(self.db_path)
         try:
-            router = LLMRouter.from_default_config()
-            if self.provider_name:
+            from ..world.evolution.agent_roles import runtime_provider_roles
+
+            roles = runtime_provider_roles(platform.store.repositories.metadata.get("evolution", {}) or {})
+            router = LLMRouter.from_default_config() if roles else None
+            if router is None:
+                providers = {}
+            elif self.provider_name:
                 providers = {
                     role: router.new_provider_for_name(self.provider_name, role=role)
-                    for role in ("agent_decision", "agent_reflection", "god", "story")
+                    for role in roles
                 }
             else:
                 providers = {
                     role: router.provider_for_role(role)
-                    for role in ("agent_decision", "agent_reflection", "god", "story")
+                    for role in roles
                 }
             runner = SimulationRunner(platform, providers)
             while not self.stop_event.is_set():

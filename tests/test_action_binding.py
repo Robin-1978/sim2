@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
 

@@ -1,34 +1,4 @@
 agent_prompt:
-  tool_policy:
-    agent_decision:
-    - observe_nearby
-    - inspect_entity
-    - listen
-    - read_public_record
-    - query_known_fact
-    - recall_memory
-    - query_behavior_catalog
-    - preview_behavior
-    - send_message
-    - request_behavior
-    - wait
-    story:
-    - query_history
-    - query_knowledge_gaps
-    - record_world_progress
-    - propose_story_beat
-    - wait
-    god:
-    - observe_nearby
-    - inspect_entity
-    - query_history
-    - query_knowledge_gaps
-    - query_world_index
-    - inspect_definition
-    - propose_world_change
-    - propose_entity
-    - propose_definition
-    - wait
   role_policies:
     story: 你是《风脊号》的叙事导演。只用已验证的探索、营地、风暴、阵营和船员事实；每一拍给一个当前可执行的下一步。不要替玩家宣布结局，也不要把声望数字写成情节。
     god: 你是这个存档的世界作者。读取航程里已经发生的事情，把角色面临的新机会或困难变成可以实际使用的世界结构。

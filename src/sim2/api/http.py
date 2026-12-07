@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
-from ..persistence.repositories.metadata import MetadataRepository
+from ..infra.storage.repositories.metadata import MetadataRepository
 
 from .authoring import AuthoringService
 from .catalog import bundled_world_catalog, catalog_artwork, merge_catalog
@@ -24,7 +24,6 @@ from .instances import InstanceRegistry
 from .runtime_supervisor import RuntimeSupervisor
 from .service import ControlService
 from .v1.context import ApiError, JsonResponse, RawResponse, StreamResponse
-from .v1.frontier_operations import FrontierOperations
 from .v1.router import V1Router, new_request_id
 from .v1.stream import StreamHub
 from .v1.tasks import ManualTaskRunner
@@ -295,7 +294,6 @@ class ControlHTTPServer(ThreadingHTTPServer):
         self.router = V1Router(self)
         self.stream = StreamHub(self)
         self.tasks = ManualTaskRunner(self)
-        self.frontier_operations = FrontierOperations(self)
         self._dialogue_reply_lock = RLock()
         self._dialogue_threads_lock = RLock()
         self._dialogue_threads: set[Thread] = set()
@@ -376,31 +374,6 @@ class ControlHTTPServer(ThreadingHTTPServer):
             service = self.control
             operation = getattr(service, method)
             return operation(*args, **kwargs)
-
-    def frontier_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        with self._control_lock:
-            runtime = self._runtime_or_error()
-            mode = body.get("mode", "auto")
-            if mode == "auto":
-                try:
-                    providers = runtime._providers_for("remote")
-                except (FileNotFoundError, KeyError, ValueError):
-                    providers = runtime._providers_for(None)
-            else:
-                providers = runtime._providers_for(mode)
-            if mode != "offline" and not providers:
-                from ..platform.frontier.economy import FrontierConflict
-                raise FrontierConflict("没有可用的 NPC Agent 配置。可在界面明确切到离线演练。")
-            return self.service_call("frontier_command", player_id, body, providers)
-
-    def transport_command(self, player_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        with self._control_lock:
-            runtime = self._runtime_or_error()
-            mode = body.get("mode", "offline")
-            providers = runtime._providers_for(mode)
-            if mode != "offline" and not providers:
-                raise ValueError("没有配置可用的远程 Agent。")
-            return self.service_call("transport_command", player_id, body, providers)
 
     def status_payload(self) -> dict[str, Any]:
         with self._control_lock:
@@ -886,7 +859,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
         # Bundled packages are importable even when no authoring root is set.
         try:
             from worlds import world_path
-            from ..bootstrap.service import create_instance as bootstrap_create_instance
+            from ..platform.instances.service import create_instance as bootstrap_create_instance
 
             config_dir = world_path(package_id)
         except Exception as exc:

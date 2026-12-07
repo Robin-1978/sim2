@@ -14,23 +14,20 @@ from contextlib import closing, nullcontext
 from functools import partial
 from pathlib import Path
 
-from sim2.behavior.controllers import controller_mode
+from sim2.world.behavior.controllers import controller_mode
 from sim2.agents.session import AgentTurn
-from sim2.bootstrap.service import create_instance, create_instance_from_template
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance, create_instance_from_template
 from sim2.platform.runtime import Platform
-from sim2.prompting.formatting import memory_line
+from sim2.agents.prompts.formatting import memory_line
 from sim2.world_builder import WorldBuilderError, WorldBuilderService
 from sim2.world_builder.service import TemplateValidation
 from worlds import world_path
 
 if __package__:
     from .audit_gate_town import plan_snapshots
-    from .verify_frontier_agent_context import trial as frontier_context
     from .verify_gate_town_agents import trial
 else:
     from audit_gate_town import plan_snapshots
-    from verify_frontier_agent_context import trial as frontier_context
     from verify_gate_town_agents import trial
 
 
@@ -96,7 +93,9 @@ def resident_day(root: Path, provider: str, *, days: int = 1) -> dict:
 
 
 def world_builder(root: Path, provider: str) -> dict:
-    router = LLMRouter.from_default_config()
+    from sim2.world_builder import load_authoring_router
+
+    router = load_authoring_router()
     builder = router.new_provider_for_name(provider, role="world_builder")
     complete = builder.complete_json
     prompts = []
@@ -108,15 +107,18 @@ def world_builder(root: Path, provider: str) -> dict:
     builder.complete_json = observe
     draft = WorldBuilderService(builder).build(
         "设计一个潮汐测量站。测量员从记录室出发，去测台观测后回记录室登记。"
-        "每完成一轮，整数世界属性 observation_count 增加 1。开局就能完成第一轮。",
+        "每完成一轮，整数世界属性 observation_count 增加 1。开局自动运行。"
+        "这个世界无需运行时模型角色。让测量员使用 bt controller，并明确配置执行完整循环的 routine_bt_id。",
         opening_check={"property": "observation_count", "direction": "increase"},
     )
+    if (draft.template.get("evolution") or {}).get("agent_roles"):
+        raise ValueError("The generated opening must run without model roles")
     db = create_instance_from_template(draft.template, "station", root)
     with closing(Platform(db)) as platform:
         before = platform.store.repositories.metadata.get("world_properties").get("observation_count")
         if not isinstance(before, (int, float)):
             raise ValueError("Generated station has no observation_count")
-        report = platform.run(120, provider_name=provider)
+        report = platform.run(120, providers={})
         after = platform.store.repositories.metadata.get("world_properties")["observation_count"]
         events = platform.store.repositories.events
         completed = events.recent_events_by_types(["behavior.completed"], limit=1)
@@ -166,7 +168,7 @@ def automatic_growth(root: Path, provider: str, *, minutes: int = 360, chunk_min
 
 def main() -> int:
     cases = {"residents": resident_day, "commission": trial, "evolution": evolution, "builder": world_builder,
-             "frontier": frontier_context, "automatic": automatic_growth}
+             "automatic": automatic_growth}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", default="remote")
     parser.add_argument("--case", choices=cases)

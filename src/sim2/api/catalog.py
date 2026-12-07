@@ -8,7 +8,7 @@ import yaml
 
 from worlds import world_path
 
-from ..bootstrap.artwork import artwork_digest, read_artwork_file
+from ..platform.instances.artwork import artwork_digest, read_artwork_file
 
 
 _CATALOG_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)

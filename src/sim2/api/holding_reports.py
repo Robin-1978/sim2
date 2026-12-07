@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..actions.catalogs import catalog_entries, entry_location
+from ..world.actions.catalogs import catalog_entries, entry_location
 from ..world.navigation import generic_player_travel_enabled, route_minutes
 
 

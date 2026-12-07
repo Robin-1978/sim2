@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 import yaml
 
-from sim2.bootstrap.service import create_instance, upgrade_instance, validate_config, world_package_template
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config, world_package_template
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.world.definition_compiler import compile_definition_shape
 
@@ -579,7 +579,7 @@ def test_limited_recipe_reserves_output_across_resume_and_releases_on_cancel(tmp
 
 
 def test_action_kinds_pin_the_quote_and_reject_unknown_or_caller_chosen_kinds():
-    from sim2.behavior.plan import compile_behavior_plan
+    from sim2.world.behavior.plan import compile_behavior_plan
     from sim2.world.action_variants import resolve_action_reference
 
     action = {"id": "settle", "costs": {"reserve": {"counter": 1}},
@@ -623,7 +623,7 @@ def test_one_decision_reuses_its_public_event_history_then_reads_new_events(tmp_
 
 
 def test_route_previews_share_each_origin_and_observe_a_new_closure(tmp_path, monkeypatch):
-    from sim2.agent_view import behavior_view
+    from sim2.agents.context import behavior_view
     from sim2.world import context
 
     with closing(Platform(create_instance(WORLD, "view-routes", tmp_path))) as platform:

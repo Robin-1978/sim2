@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from ..persistence.store import WorldStore
+from ..infra.storage.store import WorldStore
 
 
 class SnapshotService:

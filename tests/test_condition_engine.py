@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sim2.actions.conditions import ConditionEngine
+from sim2.world.actions.conditions import ConditionEngine
 
 
 def test_world_bracket_notation_is_the_same_flat_projection() -> None:

@@ -10,8 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"

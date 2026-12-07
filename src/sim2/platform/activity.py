@@ -8,12 +8,12 @@ from functools import lru_cache
 from typing import Any
 from uuid import uuid4
 
-from ..actions.catalogs import entry_requirements, resolve_catalog_entry
-from ..actions.institutions import allocation_preflight
-from ..actions.pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
-from ..behavior.controllers import controller_mode
+from ..world.actions.catalogs import entry_requirements, resolve_catalog_entry
+from ..world.actions.institutions import allocation_preflight
+from ..world.actions.pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
+from ..world.behavior.controllers import controller_mode
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ..evolution.memory import update_role_memory_status
+from ..world.evolution.memory import update_role_memory_status
 from ..world.context import action_condition_context, calendar_context, configured_context_values, conflict_context
 from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
 from ..world.execution_recipes import execution_recipe, pin_execution_recipe

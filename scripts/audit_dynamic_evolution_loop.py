@@ -25,11 +25,12 @@ from uuid import uuid4
 
 import yaml
 
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine, AgentTurn
-from sim2.bootstrap.service import create_instance_from_template
-from sim2.intents.models import BehaviorIntent
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance_from_template
+from sim2.world.intents.models import BehaviorIntent
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 
@@ -43,6 +44,20 @@ OUTCOME_NOTE = (
     f"{SYNTHESIS_COUNT} verified research outcomes. Each research_discoveries entry must be "
     f"{{id?, fact: 'a readable sentence'}}; a bare identifier is rejected."
 )
+
+
+def _relay_tool_grants(role: str) -> dict:
+    from sim2.platform.instances.service import load_yaml
+    from worlds import world_path
+
+    declared = load_yaml(world_path("aster_relay"), "evolution.yaml", {})["agent_roles"][role]
+    grants = {name: declared[name] for name in ("tools", "world_read_tools", "task_tools", "source_policy", "allow_multiple_submissions") if name in declared}
+    if runtime := declared.get("task_runtime"):
+        grants["task_runtime"] = {
+            task: {key: value for key, value in options.items() if key != "every"}
+            for task, options in runtime.items()
+        }
+    return grants
 
 
 def _probe_template(*, fallback: bool = True, director: bool = False) -> dict[str, Any]:
@@ -124,6 +139,13 @@ def _probe_template(*, fallback: bool = True, director: bool = False) -> dict[st
             "capability_progression": {"research": {"minimum_completed_outcomes": 2, "max_delta": 0.08, "max_value": 1.0}, "stewardship": {"minimum_completed_outcomes": 2, "max_delta": 0.08, "max_value": 1.0}},
         },
         "evolution": {
+            "agent_roles": {
+                "agent_decision": {"workflow": "resident_turn", "objective": "Use nearby evidence to keep the relay operating.", **_relay_tool_grants("agent_decision")},
+                "agent_reflection": {"workflow": "resident_review", "objective": "Learn from completed relay work.", **_relay_tool_grants("agent_reflection")},
+                "director": {"workflow": "world_agenda", "objective": "Prioritize observed obstacles to operating the relay.", **_relay_tool_grants("director")},
+                "god": {"workflow": "world_buildout", "objective": "Supply usable relay capabilities justified by verified evidence.", **_relay_tool_grants("god")},
+                "story": {"workflow": "world_chronicle", "objective": "Connect verified relay outcomes into a continuing story.", **_relay_tool_grants("story")},
+            },
             "wakes": [
                 {"id": "research_synthesis", "on": ["research.progressed", "research.completed"], "for": "god", "count": SYNTHESIS_COUNT, "every": 1, "external": True, "tools": ["propose_entity", "propose_definition", "wait"], "purpose": "Two verified research work outcomes justify one new unanswered relay question or a concrete structure that lets the next study happen.", "result": "Create at most one genuinely new source or executable continuation when the accumulated evidence leaves a distinct unanswered question. If every current source is exhausted, derive a distinct causal dimension such as effect, risk, intervention, provenance, or application from the verified result and use a new novelty key; do not wait merely because the words overlap, and do not rename the same question. Otherwise wait." + OUTCOME_NOTE},
                 {"id": "resource_safety", "on": "resource.safety_low", "for": "god", "count": 1, "every": 1, "external": True, "require_story_outcome": True, "tools": ["propose_definition", "wait"], "purpose": "The public energy reserve is below its floor and Mira carries a real source item.", "result": "Create one conserved supply Action and bound behavior when a real carried source exists; the behavior must include Travel to the target stock's location or expose resource_id/item_id as agent parameters, and must wake Story after execution. Never mint public stock."},
@@ -349,10 +371,10 @@ def main() -> int:
             )
         director_plan: dict[str, Any] | None = None
         if args.director_llm:
-            director_plan = platform._services["director"].plan_with_provider(providers["director"], 5)
+            director_plan = run_agenda_turn(platform, providers["director"], 5)
             if director_plan is None:
                 with platform.store.transaction():
-                    director_plan = platform._services["director"].tick(5)
+                    director_plan = platform._services["agenda"].tick(5)
             print(json.dumps({"director_plan": director_plan}, ensure_ascii=False, default=str), flush=True)
         rows: list[dict[str, Any]] = []
         turn_failures: list[str] = []

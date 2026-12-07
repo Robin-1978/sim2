@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sim2.agents.tools import tool_schemas_for_role
-from sim2.bootstrap.service import create_instance, upgrade_instance
-from sim2.intents.models import BehaviorIntent
+from agent_role_fixtures import role_tools
+from sim2.agents.tools import tool_schemas
+from sim2.platform.instances.service import create_instance, upgrade_instance
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.agents.prompts.renderer import render_context
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 
@@ -16,7 +17,7 @@ def _town(tmp_path: Path, instance: str) -> Platform:
 
 
 def test_god_contract_exposes_all_world_content_paths():
-    tools = {item["function"]["name"]: item["function"] for item in tool_schemas_for_role("god")}
+    tools = {item["function"]["name"]: item["function"] for item in tool_schemas(role_tools("god"))}
 
     assert {"propose_entity", "propose_definition", "propose_world_change", "propose_institution"} <= set(tools)
     assert tools["propose_definition"]["parameters"]["properties"]["definition_type"]["enum"] == [
@@ -179,7 +180,7 @@ def test_god_cannot_bypass_behavior_with_a_direct_world_property_change(tmp_path
             "value": 0.9,
         })
         assert rejected["status"] == "rejected"
-        assert rejected["failed_check"] == "god_direct_property_change"
+        assert rejected["failed_check"] == "agent_direct_property_change"
     finally:
         platform.close()
 

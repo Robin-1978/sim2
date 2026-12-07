@@ -1,20 +1,18 @@
 """World change commit: apply an admitted change, publish its event and store the proposal.
 
 ``submit_world_change`` validates through ``WorldChangeValidationMixin`` and
-commits the change in one transaction.  World templates live here too: they
-are validated and recorded the same way but only seed new instances.
+commits the change in one transaction.
 """
 
 from __future__ import annotations
 
 import json
 from math import isfinite
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from ..actions.conditions import ConditionEngine
-from ..evolution.memory import remember_role
+from ..world.actions.conditions import ConditionEngine
+from ..world.evolution.memory import remember_role
 from .world_change_validation import WorldChangeSubmission
 
 
@@ -276,39 +274,3 @@ class WorldChangesRuntimeMixin:
         elif change_type == "faction":
             expected.update({"mode": "faction_state", "faction_id": effect.get("faction_id"), "fields": dict(effect.get("after") or {})})
         return expected
-
-    def validate_world_template(self, template: dict[str, Any]) -> dict[str, Any]:
-        from ..bootstrap.service import validate_world_template
-
-        report = validate_world_template(template)
-        errors = list(report["errors"])
-        return {
-            "status": "ok",
-            "valid": not errors,
-            "errors": errors,
-            "failed_check": "template" if errors else None,
-            "message": "Template is valid." if not errors else "Template needs correction.",
-            "retryable": bool(errors),
-        }
-
-    def submit_world_template(self, actor_id: str, template: dict[str, Any]) -> dict[str, Any]:
-        validation = self.validate_world_template(template)
-        if not validation["valid"]:
-            return {"status": "rejected", "message": "World template failed validation.", "errors": validation["errors"], "retryable": True}
-        intent_id = str(uuid4())
-        world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
-        with self.store.transaction():
-            self.store.repositories.evolution.create_intent(intent_id, actor_id, "submit_world_template", {"template": template}, world_minute)
-            self._context.services["events"].append("world.template.accepted", actor_id, world_minute, {"template_keys": sorted(template)})
-            result = {"status": "accepted", "intent_id": intent_id, "template_valid": True, "message": "Template accepted for new-instance bootstrap."}
-            self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
-        return result
-
-    def bootstrap_world_from_template(self, template: dict[str, Any], instance_id: str, runtime_root: Path | None = None) -> dict[str, Any]:
-        from ..bootstrap.service import create_instance_from_template
-
-        validation = self.validate_world_template(template)
-        if not validation["valid"]:
-            return {"status": "rejected", "message": "World template failed validation.", "errors": validation["errors"], "retryable": True}
-        db_path = create_instance_from_template(template, instance_id, runtime_root)
-        return {"status": "accepted", "instance_id": instance_id, "db_path": str(db_path)}

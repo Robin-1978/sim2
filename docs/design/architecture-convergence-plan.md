@@ -1,5 +1,7 @@
 # Architecture Convergence Plan
 
+The current package layout and the December 7 refactor are documented in [Current and refactored architecture](configured-agent-roles.md).
+
 ## Purpose
 
 The current Runtime has the right causal direction but too many overlapping

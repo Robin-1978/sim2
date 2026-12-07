@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..memory.receipts import receipt_fields, receipt_recipients, receipt_summary
+from ..world.evolution.agent_roles import role_task_id, role_wake_targets
+from ..agents.memory.receipts import receipt_fields, receipt_recipients, receipt_summary
 from .services import PlatformService
 
 
@@ -30,7 +31,28 @@ class EventService(PlatformService):
             data["causation_id"] = str(causation_id)
         if correlation_id is not None:
             data["correlation_id"] = str(correlation_id)
-        return self.uow.events.append(str(event_type), actor_id, int(minute), data)
+        if str(event_type).startswith("role.result."):
+            raise ValueError("role.result events are issued by the configured role service")
+        return self._append_and_dispatch_roles(str(event_type), actor_id, int(minute), data)
+
+    def append_role_result(self, event_type: str, role: str, minute: int, data: dict[str, Any]) -> int:
+        event_id = self._append_and_dispatch_roles(event_type, role, minute, data)
+        self.wake(event_id, event_type, role, minute, wake="configured")
+        return event_id
+
+    def _append_and_dispatch_roles(self, event_type: str, actor_id: str | None, minute: int, data: dict[str, Any]) -> int:
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        targets = role_wake_targets(evolution, event_type, data)
+        if not targets:
+            return self.uow.events.append(event_type, actor_id, minute, data)
+        with self.store.transaction():
+            event_id = self.uow.events.append(event_type, actor_id, minute, data)
+            for role, task in targets:
+                self.uow.evolution.put_task(
+                    role_task_id(role, task, event_id), role, role, task, minute, 0, status="ready",
+                    data={"source_event_id": event_id, "source_event_type": event_type},
+                )
+        return event_id
 
     def publish(
         self,

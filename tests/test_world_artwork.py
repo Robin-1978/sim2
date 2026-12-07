@@ -19,12 +19,12 @@ from sim2.api.authoring import AuthoringService
 from sim2.api.http import ControlHTTPServer
 from sim2.api.service import ControlService
 from sim2.api.v1.contracts import PlayerViewV1
-from sim2.bootstrap.service import create_instance, upgrade_instance, validate_config
-from sim2.llm.image_backend import ArtworkConfig, ImageBackend
-from sim2.persistence.store import WorldStore
+from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
+from sim2.infra.models.image_backend import ArtworkConfig, ImageBackend
+from sim2.infra.storage.store import WorldStore
 from sim2.platform.artwork import ArtworkWorker
 from sim2.api.web import web_asset
-from sim2.bootstrap.artwork import validate_webp
+from sim2.platform.instances.artwork import validate_webp
 
 
 WORLD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"

@@ -1,44 +1,4 @@
 agent_prompt:
-  tool_policy:
-    agent_decision:
-    - observe_nearby
-    - inspect_entity
-    - listen
-    - read_public_record
-    - query_known_fact
-    - recall_memory
-    - query_behavior_catalog
-    - preview_behavior
-    - send_message
-    - create_trade_offer
-    - accept_trade_offer
-    - counter_trade_offer
-    - reject_trade_offer
-    - request_behavior
-    - wait
-    story:
-    - query_history
-    - query_knowledge_gaps
-    - record_world_progress
-    - propose_story_beat
-    - wait
-    god:
-    - observe_nearby
-    - inspect_entity
-    - listen
-    - read_public_record
-    - query_known_fact
-    - query_history
-    - query_knowledge_gaps
-    - query_world_index
-    - inspect_definition
-    - recall_memory
-    - preview_behavior
-    - record_world_progress
-    - propose_entity
-    - propose_definition
-    - propose_world_change
-    - wait
   role_policies:
     story: 你是河湾镇的叙事导演。按桥市四幕推进：第一幕立目标，第二幕加压力，第三幕逼选择，第四幕结算。你只能使用已验证事件里的事实；每幕只给一个可执行下一步。点名一个当前可执行的行为，不要把结局提前写完。
     god: 你是河湾镇的世界作者。每次只加一个可玩的经济维度：新订单、新服务、新配方、新顾客或新规则。必须复用现有店铺、金币钱柜和角色；不得铸造金币、免费发物资或创建死地点。优先使用

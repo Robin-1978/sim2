@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 
 from sim2.agents.tools import AgentToolExecutor
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.agents.prompts.renderer import render_context
 
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"

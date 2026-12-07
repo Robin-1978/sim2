@@ -8,9 +8,9 @@ import pytest
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
-from sim2.prompting.renderer import render_context
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
+from sim2.agents.prompts.renderer import render_context
 from worlds import world_path
 
 

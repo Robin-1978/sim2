@@ -13,11 +13,11 @@ import json
 import tempfile
 from pathlib import Path
 
-from sim2.agent_view.validator import validate_agent_view
+from sim2.agents.context.validator import validate_agent_view
 from sim2.agents.engine import AgentEngine
 from sim2.agents.quality import evaluate_turn
-from sim2.bootstrap.service import create_instance
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 

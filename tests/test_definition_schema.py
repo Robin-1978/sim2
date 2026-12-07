@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from sim2.agent_view.tool_registry import tool_schemas_for_role
+from agent_role_fixtures import role_tools
+from sim2.agents.context.tool_registry import tool_schemas
 from sim2.world.definition_compiler import DEFINITION_TYPES, compile_definition_shape
 from sim2.world.definition_schema import propose_definition_schema
 
 
 def test_god_tool_uses_the_canonical_definition_schema() -> None:
     canonical = propose_definition_schema()
-    tool = next(item for item in tool_schemas_for_role("god") if item["function"]["name"] == "propose_definition")
+    tool = next(item for item in tool_schemas(role_tools("god")) if item["function"]["name"] == "propose_definition")
     assert tool["function"]["parameters"] == canonical
 
 

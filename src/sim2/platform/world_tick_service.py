@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from ..actions.capacity import check_action_capacity
-from ..behavior.estimator import BehaviorDurationEstimator
-from ..behavior.recovery import failure_block_recovered
-from ..intents.models import BehaviorIntent
+from ..world.actions.capacity import check_action_capacity
+from ..world.behavior.estimator import BehaviorDurationEstimator
+from ..world.behavior.recovery import failure_block_recovered
+from ..world.intents.models import BehaviorIntent
 from ..world.context import calendar_context, configured_context_values
 from ..world.bindings import resolve_binding
 from ..world.lifecycle import (
@@ -29,7 +29,7 @@ from ..world.navigation import (
 from ..world.properties import world_property_key
 from ..world.rules import RuleCompiler
 from ..world.schema import AttributeSchema
-from ..actions.conditions import ConditionEngine
+from ..world.actions.conditions import ConditionEngine
 from .services import PlatformService
 
 
@@ -540,7 +540,7 @@ class WorldTickService(PlatformService):
         )
         return {"entity_id": entity["id"], "before": before, "after": value}
 
-    def step(self, *, defer_director: bool = False) -> dict[str, Any]:
+    def step(self) -> dict[str, Any]:
         """Commit exactly one world-minute tick."""
 
         completed: list[str] = []
@@ -580,10 +580,7 @@ class WorldTickService(PlatformService):
             self.proposal_evaluator.evaluate_due(minute)
             self._context.services["evolution"].emit_evolution_triggers(minute)
             self._context.services["stagnation"].emit_stagnation_signal(minute, agents=agents)
-            director = self._context.services["director"]
-            config = director._config() if defer_director else None
-            if not defer_director or (config and config.get("autonomous_agenda")):
-                director.tick(minute)
+            self._context.services["agenda"].tick(minute)
             self._context.services["evolution"].emit_due_evolution_tasks(minute)
         return {
             "status": "advanced",

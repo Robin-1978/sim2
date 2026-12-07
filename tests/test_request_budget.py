@@ -7,15 +7,16 @@ import pytest
 
 from sim2.agents.engine import AgentEngine
 from sim2.agents.quality import evaluate_turn
-from sim2.agents.session import TOOL_RESULT_MAX_CHARS, model_tool_result, trim_conversation_messages
-from sim2.agents.tool_protocol import parse_tool_batch
+from sim2.agents.session import TOOL_RESULT_MAX_CHARS, model_tool_result
+from sim2.infra.models.tool_protocol import trim_conversation_messages
+from sim2.infra.models.tool_protocol import parse_tool_batch
 from sim2.agents.tool_executor import AgentToolExecutor
-from sim2.bootstrap.service import create_instance
-from sim2.llm.budget import ContextBudgetExceeded, request_metrics
-from sim2.llm.config import ProviderConfig
-from sim2.llm.gateway import OpenAICompatibleProvider
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.budget import ContextBudgetExceeded, request_metrics
+from sim2.infra.models.config import ProviderConfig
+from sim2.infra.models.gateway import OpenAICompatibleProvider
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context_with_metrics
+from sim2.agents.prompts.renderer import render_context_with_metrics
 from sim2.world_builder.service import WorldBuilderError, WorldBuilderService
 
 
@@ -180,6 +181,10 @@ def test_disabled_read_tools_are_absent_from_compact_behavior_instructions(tmp_p
 
 def test_world_index_can_follow_a_cursor_past_500(platform):
     with platform.store.transaction():
+        metadata = platform.store.repositories.metadata
+        config = metadata.get("evolution")
+        config["agent_roles"]["god"]["tools"].append("query_world_index")
+        metadata.set("evolution", config)
         for number in range(525):
             platform.store.repositories.entities.put_entity(f"index-{number}", "location", f"Paged location {number:03}", {})
     executor = AgentToolExecutor(platform, role="god", actor_id="god")
@@ -354,7 +359,7 @@ def _capture_chat_requests(monkeypatch, responses):
         status, message = next(scripted)
         return httpx.Response(status, request=httpx.Request("POST", url), json={"choices": [{"message": message}]})
 
-    monkeypatch.setattr("sim2.llm.gateway.httpx.post", fake_post)
+    monkeypatch.setattr("sim2.infra.models.gateway.httpx.post", fake_post)
     return posted
 
 

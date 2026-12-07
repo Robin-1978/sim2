@@ -15,7 +15,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..behavior.controllers import routine_error
+from ..world.behavior.controllers import routine_error
 from ..world.schema import AttributeSchema
 
 

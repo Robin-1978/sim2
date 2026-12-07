@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from ..evolution.memory import remember_role, update_role_memory_status
-from ..evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
+from ..world.evolution.memory import remember_role, update_role_memory_status
+from ..world.evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
 _NUMBER = re.compile(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?")
@@ -102,7 +102,7 @@ class StoryRuntimeMixin:
                 return self._reject(submission, "source_event", "The selected source event does not exist.", True)
             source = submission.source_event or {}
             if source.get("event_type") == "director.issue.resolved":
-                from ..evolution.agenda_evidence import verified_agenda_resolution
+                from ..world.evolution.agenda_evidence import verified_agenda_resolution
 
                 if not verified_agenda_resolution(self.store.repositories, source):
                     return {"status": "wait", "reason": "This archive has no typed confirmation of the outcome."}
@@ -301,7 +301,7 @@ class StoryRuntimeMixin:
             for key in ("event_type", "summary", "fact", "result", "actor_id", "location")
         )
         if str(source_event.get("event_type", "")).startswith("director.issue."):
-            from ..agent_view.director_view import project_event, public_evidence
+            from ..agents.context.agenda import project_event, public_evidence
 
             receipts = self.store.repositories.events.events_by_ids(source_event.get("source_event_ids") or [])
             source_text = " ".join(
@@ -565,7 +565,7 @@ class StoryRuntimeMixin:
                           "agenda_status": source_event["status"], "location_id": source_event.get("location_id"),
                           "evidence_ids": source_event.get("source_event_ids") or [],
                           "question": source_event.get("question")}
-                from ..agent_view.director_view import public_evidence
+                from ..agents.context.agenda import public_evidence
 
                 receipts = self.store.repositories.events.events_by_ids(thread["evidence_ids"])
                 facts = list(dict.fromkeys(str(item.get("summary") or item.get("fact") or item.get("result") or item["event_type"])

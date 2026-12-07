@@ -4,8 +4,8 @@ from pathlib import Path
 
 import yaml
 
-from sim2.bootstrap.service import create_instance, describe_config, validate_config
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance, describe_config, validate_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "tidebound_commons"
@@ -323,15 +323,15 @@ def test_tidebound_evolution_is_automatic_and_keeps_generating(tmp_path: Path) -
 
     import yaml
 
-    from sim2.evolution.config import normalize_evolution_config
+    from sim2.world.evolution.config import normalize_evolution_config
 
     story = yaml.safe_load((WORLD / "story.yaml").read_text(encoding="utf-8"))
     assert story["beats"] == []
     assert "gate.inspected" in story["emergent_source_event_types"]
 
     compiled = normalize_evolution_config(yaml.safe_load((WORLD / "evolution.yaml").read_text(encoding="utf-8")))
-    assert compiled["schedule"]["god_local_minutes"] > 0
-    assert compiled["schedule"]["god_structural_minutes"] > 0
+    assert compiled["agent_roles"]["god"]["task_runtime"]["god_local"]["every"] > 0
+    assert compiled["agent_roles"]["god"]["task_runtime"]["god_structural"]["every"] > 0
     assert compiled["stagnation"]["window_minutes"] == 1440
     consumers = compiled["event_wake_policy"]["consumers"]
     assert consumers["story"]["manual_event_types"] == []
@@ -357,8 +357,8 @@ def test_tidebound_evolution_is_automatic_and_keeps_generating(tmp_path: Path) -
         ready = platform.store.repositories.evolution.ready_evolution_tasks()
         assert any(task["role"] == "story" for task in ready), ready
         scheduled = platform.store.repositories.evolution.due_evolution_tasks(10**9)
-        assert any(task["task_id"] == "god_local" for task in scheduled), scheduled
-        assert any(task["task_id"] == "god_structural" for task in scheduled), scheduled
+        assert any(task["task_id"] == "cadence:god:god_local" for task in scheduled), scheduled
+        assert any(task["task_id"] == "cadence:god:god_structural" for task in scheduled), scheduled
 
         # A two-stage source emits progress events before its single terminal
         # completion event.  Both stages must count toward the structural wake.

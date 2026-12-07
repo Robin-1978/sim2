@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
@@ -38,7 +38,7 @@ def test_memory_ranking_uses_importance_recency_and_access(tmp_path: Path) -> No
 
 
 def test_compaction_keeps_structured_facts_lessons_and_open_loops(tmp_path: Path) -> None:
-    from sim2.memory.service import MemoryService
+    from sim2.agents.memory.service import MemoryService
 
     platform = _platform(tmp_path, "memory-compaction")
     try:
@@ -83,7 +83,7 @@ def test_irrelevant_short_memory_leaves_room_for_long_term_match(tmp_path):
             repo = platform.store.repositories.memory
             repo.put_memory("tester", "observation", {"summary": "paint"}, tier="short_term")
             repo.put_memory("tester", "experience", {"summary": "quartz"}, tier="long_term")
-        from sim2.memory.similarity import ExperienceSimilarity
+        from sim2.agents.memory.similarity import ExperienceSimilarity
         platform.memory.similarity = ExperienceSimilarity({"enabled": False})
         rows = platform.memory.retrieve("tester", query="quartz", limit=1)
         assert [row["summary"] for row in rows] == ["quartz"]

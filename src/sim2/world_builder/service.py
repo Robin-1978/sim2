@@ -11,15 +11,14 @@ from typing import Any
 
 import yaml
 
-from ..agents.protocol import ProviderProtocol, readable_model_response
-from ..agents.session import latest_exchange_size, trim_conversation_messages
-from ..agents.tool_protocol import append_tool_results, parse_tool_batch
-from ..agent_view.tool_registry import validate_tool_arguments
-from ..world.agent_policies import objective_contract, objective_instructions
-from ..bootstrap.service import create_instance, validate_world_template, write_world_package_from_template
-from ..intents.models import BehaviorIntent
+from ..infra.models.protocol import ProviderProtocol, readable_model_response
+from ..infra.models.tool_protocol import append_tool_results, latest_exchange_size, parse_tool_batch, trim_conversation_messages
+from ..platform.instances.service import create_instance, validate_world_template, write_world_package_from_template
+from ..world.intents.models import BehaviorIntent
+from ..infra.models.tool_schema import validate_arguments
 from ..platform.runtime import Platform
-from ..model_usage import provider_cached_tokens
+from ..infra.model_usage import provider_cached_tokens
+from .tools import native_tool
 
 
 @dataclass(frozen=True)
@@ -86,17 +85,17 @@ class WorldBuilderService:
             raise ValueError("WorldBuilder needs at least two turns and tool calls to validate and submit a world.")
 
     @staticmethod
-    def _policy() -> tuple[str, list[str]]:
+    def _policy() -> tuple[str, str, list[str]]:
         resource = files("sim2.world_builder").joinpath("prompt.yaml")
         data = yaml.safe_load(resource.read_text(encoding="utf-8")) or {}
-        return str(data.get("system") or ""), [str(item) for item in (data.get("requirements") or [])]
+        objective = f"Current objective: {data['objective']} Completion evidence: {data['completion_evidence']}"
+        return str(data["system"]), objective, [str(item) for item in data["requirements"]]
 
     def build(self, brief: str, *, opening_check: dict[str, str] | None = None) -> WorldBuildDraft:
         brief = str(brief or "").strip()
         if not brief:
             raise ValueError("A non-empty world brief is required.")
-        system, requirements = self._policy()
-        objective = objective_instructions(objective_contract({}, "world_builder", "build_world"))
+        system, objective, requirements = self._policy()
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
             {
@@ -114,9 +113,10 @@ class WorldBuilderService:
 
         for iteration in range(1, self.max_iterations + 1):
             stage_tool = "submit_world_template" if validation.validated_digest else "validate_world_template"
+            schema = native_tool(stage_tool)
             request = protocol.prepare(
                 role="world_builder", system=system, context=messages[1]["content"],
-                allowed_tools=[stage_tool], messages=messages,
+                tool_schemas=[schema], messages=messages,
             )
             budget = protocol.budget(request)
             if budget["request_total_tokens_est"] > budget["context_window_tokens"] and "messages" in request:
@@ -160,7 +160,7 @@ class WorldBuilderService:
                               "message": "Complete validation in this turn, then submit its digest in the next turn."}
                 elif name != stage_tool:
                     result = {"status": "rejected", "failed_check": "tool_name", "message": f"Use {stage_tool} for this stage."}
-                elif errors := validate_tool_arguments(name, arguments):
+                elif errors := validate_arguments(schema["function"]["parameters"], arguments):
                     result = {"status": "rejected", "failed_check": "tool_arguments", "errors": errors}
                 elif name == "validate_world_template":
                     result = validation.validate(arguments["template"], arguments.get("opening_check"))

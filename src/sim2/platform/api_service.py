@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
-from ..actions.capacity import check_action_capacity
-from ..behavior.estimator import BehaviorDurationEstimator
-from ..behavior.recovery import failure_block_recovered
-from ..intents.models import BehaviorIntent
-from ..persistence.store import WorldStore
+from ..world.actions.capacity import check_action_capacity
+from ..world.behavior.estimator import BehaviorDurationEstimator
+from ..world.behavior.recovery import failure_block_recovered
+from ..world.intents.models import BehaviorIntent
+from ..infra.storage.store import WorldStore
 from ..world.context import configured_context_values
 from ..world.player_template import PlayerTemplateError, parse_player_template
 from ..world.navigation import (
@@ -25,8 +25,8 @@ from ..world.navigation import (
 from ..world.time import world_time_view
 from ..world.rules import RuleCompiler
 from ..world.schema import AttributeSchema
-from ..actions.conditions import ConditionEngine
-from ..actions.effects import EffectPipeline
+from ..world.actions.conditions import ConditionEngine
+from ..world.actions.effects import EffectPipeline
 from .services import PlatformService
 
 
@@ -69,7 +69,10 @@ class RuntimeApiService(PlatformService):
         """
 
         value = str(consumer or "").strip()
-        if value in {"god", "story", "agent_decision", "agent_reflection", "world_builder"}:
+        from ..world.evolution.agent_roles import workflow_key
+
+        value = workflow_key(self.store.repositories.metadata.get("evolution", {}) or {}, value)
+        if value in {"god", "story", "agent_decision", "agent_reflection"}:
             return value, actor_id
         if value.startswith("god_"):
             return "god", actor_id
@@ -104,9 +107,14 @@ class RuntimeApiService(PlatformService):
         wakeups, interactions, and evolution stay inside the runtime.
         """
 
-        from ..llm.gateway import LLMRouter
-        from ..simulation.runner import SimulationRunner
+        from ..infra.models.gateway import LLMRouter
+        from .simulation.runner import SimulationRunner
+        from ..world.evolution.agent_roles import runtime_provider_roles
 
+        if providers is None:
+            roles = runtime_provider_roles(self.store.repositories.metadata.get("evolution", {}) or {})
+            if not roles:
+                providers = {}
         if providers is None:
             router = LLMRouter.from_default_config()
             if provider_name:
@@ -117,16 +125,10 @@ class RuntimeApiService(PlatformService):
                         max_completion_tokens=provider_max_completion_tokens,
                         role=role,
                     )
-                    for role in ("agent_decision", "agent_reflection", "director", "god", "story")
+                    for role in roles
                 }
             else:
-                providers = {
-                    "agent_decision": router.provider_for_role("agent_decision"),
-                    "agent_reflection": router.provider_for_role("agent_reflection"),
-                    "director": router.provider_for_role("director"),
-                    "god": router.provider_for_role("god"),
-                    "story": router.provider_for_role("story"),
-                }
+                providers = {role: router.provider_for_role(role) for role in roles}
         return SimulationRunner(
             # ``run`` is exposed through the Platform facade but is owned by
             # this service.  The runner needs the facade so it can resolve

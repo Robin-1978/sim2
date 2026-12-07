@@ -16,7 +16,7 @@ import re
 from typing import Any
 from uuid import uuid4
 
-from ..behavior.plan import compile_behavior_plan, wait_minutes
+from ..world.behavior.plan import compile_behavior_plan, wait_minutes
 from ..world.action_variants import bind_action_kind
 from ..world.bindings import iter_behavior_effects
 from ..world.definition_compiler import compile_definition_shape, condition_syntax_error, definition_slug

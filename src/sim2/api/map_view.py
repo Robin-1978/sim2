@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
-from ..actions.conditions import ConditionEngine
+from ..world.actions.conditions import ConditionEngine
 from ..world.navigation import location_is_open, route_edge_distance, route_minutes
 
 

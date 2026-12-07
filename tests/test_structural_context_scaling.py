@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from agent_role_fixtures import role_tools
 from sim2.agents.tool_executor import AgentToolExecutor
-from sim2.agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS
-from sim2.bootstrap.service import create_instance
+from sim2.agents.context.tool_registry import TOOL_DEFINITIONS
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context, render_context_with_metrics
+from sim2.agents.prompts.renderer import render_context, render_context_with_metrics
 from sim2.world.index import build_world_index, inspect_definition, query_world_index
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
@@ -111,11 +112,9 @@ def test_staged_contract_replaces_the_full_free_form_contract() -> None:
 
 
 def test_god_contract_schema_stays_compact() -> None:
-    from sim2.agent_view.tool_registry import tool_schemas_for_role
+    from sim2.agents.context.tool_registry import tool_schemas
 
-    contract = tool_schemas_for_role(
-        "god",
-        ["query_history", "query_knowledge_gaps", "propose_entity", "propose_definition", "propose_world_change", "wait"],
+    contract = tool_schemas(["query_history", "query_knowledge_gaps", "propose_entity", "propose_definition", "propose_world_change", "wait"],
     )
     text = json.dumps(contract, ensure_ascii=False)
     assert len(text) < 11_000
@@ -124,7 +123,7 @@ def test_god_contract_schema_stays_compact() -> None:
 
 
 def test_all_tool_descriptions_are_short_and_complete() -> None:
-    from sim2.agent_view.tool_registry import tool_schemas_for_role
+    from sim2.agents.context.tool_registry import tool_schemas
 
     def descriptions(value, path=""):
         if isinstance(value, dict):
@@ -138,7 +137,7 @@ def test_all_tool_descriptions_are_short_and_complete() -> None:
                 yield from descriptions(item, path)
 
     for role in ("god", "agent_decision", "story", "agent_reflection"):
-        for path, text in descriptions(tool_schemas_for_role(role)):
+        for path, text in descriptions(tool_schemas(role_tools(role))):
             assert len(text) <= 120, (role, path, text)
             assert not text.endswith("..."), (role, path, text)
 
@@ -161,6 +160,25 @@ def test_live_god_compaction_preserves_the_proposal_contract_or_reports_it_missi
     _, impossible = render_context_with_metrics(context, "Build a stock access capability.", max_chars=6000,
                                                 protect_required=True)
     assert "world_proposal_contract" in impossible["omitted_required"]
+
+
+def test_growth_review_preserves_the_task_and_latest_correction_when_history_is_large() -> None:
+    context = _context()
+    context["interaction_history"] = [
+        {"kind": "tool_result", "name": "query_world_index", "result": {"summary": f"Old exchange {index} " + "x" * 3000}}
+        for index in range(6)
+    ] + [
+        {"kind": "assistant_tool_call", "name": "propose_entity", "arguments": {"name": "New gate"}},
+        {"kind": "tool_result", "name": "propose_entity", "result": {"status": "rejected", "failed_check": "route_endpoint"}},
+    ]
+    context["last_platform_result"] = {"status": "rejected", "message": "Bind a visible destination."}
+    prompt, metrics = render_context_with_metrics(
+        context, "Review the actual route.", max_chars=12000, protect_required=True,
+    )
+    assert metrics["compacted"] and not metrics["omitted_required"]
+    assert "</decision>" in prompt and "</world_proposal_contract>" in prompt
+    assert "route_endpoint" in prompt and "Bind a visible destination." in prompt
+    assert "Old exchange" not in prompt
 
 
 def test_structural_history_keeps_only_a_name_level_index_summary() -> None:
@@ -197,9 +215,9 @@ def test_contract_tools_alias_filters_the_role_catalog() -> None:
     }
     interaction, session = engine._select_session_tools(
         context,
-        "god",
         "god_structural",
         {"tools": ["query_world_index", "propose_entity", "wait"]},
+        role_tools("god"),
     )
     assert interaction is None
     assert session == ["query_world_index", "propose_entity", "wait"]
@@ -307,7 +325,7 @@ def test_inspect_definition_returns_one_bounded_tree(tmp_path: Path) -> None:
         executor = AgentToolExecutor(platform, role="god", actor_id="god")
         assert executor.execute("query_world_index", {"cell": "verb", "limit": 5})["status"] == "ok"
         assert executor.execute("inspect_definition", {"name": "Bounded Action"})["status"] == "ok"
-        assert "query_world_index" in ROLE_TOOLS["god"]
+        assert "query_world_index" in role_tools("god")
         assert TOOL_DEFINITIONS["query_world_index"]["kind"] == "read"
     finally:
         platform.close()

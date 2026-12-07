@@ -7,10 +7,10 @@ from shutil import copytree
 import yaml
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance, upgrade_instance, validate_config
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.simulation.runner import SimulationRunner
 
 
 WINDWARD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"

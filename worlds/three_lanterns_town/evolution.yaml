@@ -1,6 +1,47 @@
+agent_roles:
+  agent_decision:
+    workflow: resident_turn
+    tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, recall_memory, query_behavior_catalog, preview_behavior, send_message, create_trade_offer, accept_trade_offer, counter_trade_offer, reject_trade_offer, request_behavior, wait]
+    objective: Choose one action that advances this character's needs, commitments,
+      or goals.
+  agent_reflection:
+    workflow: resident_review
+    tools: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, update_goal, propose_behavior, wait]
+    task_tools:
+      daily_reflection: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, wait]
+    objective: Learn one change to this character's future decisions from their own
+      settled outcome.
+  director:
+    workflow: world_agenda
+    tools: [review_history, submit_review, submit_growth_plan]
+    task_tools:
+      director_plan: [submit_growth_plan]
+      director_agenda: [review_history, submit_review]
+    task_runtime:
+      director_plan: {max_iterations: 2, max_read_tool_calls: 0}
+      director_agenda: {max_iterations: 2, max_tool_calls: 3, max_read_tool_calls: 1, max_context_chars: 36000}
+    objective: Advance the world's development by choosing an evidence-backed bottleneck
+      for people to address.
+  god:
+    workflow: world_buildout
+    allow_multiple_submissions: true
+    task_runtime:
+      god_local: {every: 1d}
+      god_structural: {completion: structural, default_iterations: 20}
+    tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, query_history, query_knowledge_gaps, query_world_index, inspect_definition, recall_memory, preview_behavior, record_world_progress, propose_entity, propose_definition, propose_world_change, propose_institution, approve_institution, revise_institution, wait]
+    world_read_tools: [inspect_entity, read_public_record, query_history, query_knowledge_gaps, preview_behavior]
+    objective: Supply the smallest usable world capability needed by the active plan
+      or verified obstacle.
+  story:
+    workflow: world_chronicle
+    allow_multiple_submissions: true
+    source_policy: eligible_story_event
+    tools: [query_history, query_knowledge_gaps, record_world_progress, propose_story_beat, wait]
+    world_read_tools: [query_history, query_knowledge_gaps]
+    objective: Connect a verified change to the ongoing story and give the audience
+      a meaningful next choice.
 cadence:
   reflection: 1d
-  god: 1d
 stagnation:
   window: 1d
   max_interval: 1w

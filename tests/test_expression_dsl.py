@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from sim2.actions.conditions import ConditionEngine
-from sim2.actions.effects import EffectPipeline
+from sim2.world.actions.conditions import ConditionEngine
+from sim2.world.actions.effects import EffectPipeline
 from sim2.dsl.expressions import BinaryExpression, ExpressionSyntaxError, LiteralExpression, ReferenceExpression, parse_expression
 
 
@@ -94,7 +94,7 @@ def test_effect_formula_uses_the_same_restricted_expression_ir() -> None:
 
 
 def test_inherited_action_parameters_bind_operands_and_keep_literal_text():
-    from sim2.behavior.bindings import departure_conditions
+    from sim2.world.behavior.bindings import departure_conditions
     from sim2.world.definition_compiler import compile_definition_shape
 
     _, errors = compile_definition_shape("action", "Drink", {

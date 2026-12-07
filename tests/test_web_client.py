@@ -16,7 +16,7 @@ import yaml
 from sim2.api.http import ControlHTTPServer, _Handler
 from sim2.api.authoring import AuthoringService
 from sim2.api.v1.context import ApiError, JsonResponse
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 
 
 def _operator_headers(server: ControlHTTPServer) -> dict[str, str]:
@@ -587,7 +587,7 @@ def test_web_runtime_controls_and_instance_hot_switch(tmp_path: Path):
 
 
 def test_web_dialogue_accepts_names_and_reports_missing_participant(tmp_path: Path):
-    from sim2.bootstrap.service import create_instance as _create
+    from sim2.platform.instances.service import create_instance as _create
 
     config = Path(__file__).parents[1] / "worlds" / "tidebound_commons"
     db_path = _create(config, "dialogue-names", tmp_path / "runtime")

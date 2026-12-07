@@ -3,8 +3,9 @@ import json
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
-from sim2.platform.director_agenda import DirectorAgenda
+from sim2.agents.agenda import run_agenda_turn
+from sim2.platform.instances.service import create_instance
+from sim2.platform.agenda.review import AgendaReview
 from sim2.platform.runtime import Platform
 from worlds import world_path
 
@@ -20,7 +21,7 @@ def saved_agenda(tmp_path):
             config.update(autonomous_agenda=True, agenda_max_active=8, cadence_minutes=1, window_minutes=30)
             repo.metadata.set("evolution", evolution)
             repo.metadata.set("world_minute", 1)
-        yield platform, DirectorAgenda(platform), config
+        yield platform, AgendaReview(platform), config
 
 
 def receipt(platform, event, place, minute=1, **payload):
@@ -37,7 +38,7 @@ class Director:
         self.briefing = {}
 
     def complete_json(self, *, system, context):
-        self.briefing = json.loads(context)
+        self.briefing = json.loads(context.split("<task_briefing>", 1)[1].split("</task_briefing>", 1)[0])
         assert "thermal_adoption" not in context
         assert "Select one of these open gaps" not in system
         return {"changes": self.changes}
@@ -54,7 +55,7 @@ def proposal(source, question, place, event, **extra):
 
 def confirm(platform, agenda, issue_id, ids, minute):
     current = agenda.state()["issues"][issue_id]
-    answer = platform.plan_structure_with_provider(Director([{
+    answer = run_agenda_turn(platform, Director([{
         "op": "resolve", "id": issue_id, "version": current["version"], "receipt_ids": ids,
         "outcome_kind": current.get("outcome_kind") or "other", "coverage": "complete",
         "reason": "These receipts answer the issue.",
@@ -72,7 +73,7 @@ def test_parallel_issues_recover_and_only_count_bound_public_receipts(saved_agen
         proposal(order, "Will the inn have a paying tea customer?", "south_inn", "town.public_tea_sale"),
         proposal(shortage, "Will the kitchen restore supplies?", "river_kitchen", "behavior.completed"),
     ])
-    opened = platform.plan_structure_with_provider(director, 1)["agenda_opened"]
+    opened = run_agenda_turn(platform, director, 1)["agenda_opened"]
     assert len(opened) == 2
     assert secret not in {row["event_id"] for row in director.briefing["events"]}
     assert all(x["status"] == "observing" for x in agenda.state()["issues"].values())
@@ -85,7 +86,7 @@ def test_parallel_issues_recover_and_only_count_bound_public_receipts(saved_agen
     with closing(Platform(platform.store.db_path)) as restored:
         restored.plan_structure(3)
         restored.plan_structure(3)
-        resumed = DirectorAgenda(restored)
+        resumed = AgendaReview(restored)
         confirm(restored, resumed, opened[0], [tea], 3)
         issues = resumed.state()["issues"]
         assert issues[opened[0]]["receipt_ids"] == [tea]
@@ -96,22 +97,24 @@ def test_parallel_issues_recover_and_only_count_bound_public_receipts(saved_agen
 def test_stale_edit_does_not_partially_change_agenda(saved_agenda):
     platform, agenda, _ = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
-    opened, = platform.plan_structure_with_provider(
+    opened, = run_agenda_turn(platform,
         Director([proposal(order, "Will trade begin?", "south_inn", "behavior.completed")]), 1,
     )["agenda_opened"]
     receipt(platform, "town.shortage", "river_kitchen", 2)
-    answer = platform.plan_structure_with_provider(Director([
+    observed = []
+    answer = run_agenda_turn(platform, Director([
         {"op": "revise", "id": opened, "version": 1, "priority": 3, "reason": "More urgent"},
         {"op": "close", "id": opened, "version": 1, "reason": "Stale update"},
-    ]), 2)
+    ]), 2, observe=lambda turn, actor: observed.append((turn.result, actor)))
     assert answer["status"] == "invalid_response"
     assert agenda.state()["issues"][opened]["version"] == 1
+    assert observed == [({"status": "rejected", "failed_check": "platform_review", "platform_result": answer}, "director")]
 
 
 def test_god_task_is_retried_without_reapplying_a_committed_proposal(saved_agenda):
     platform, agenda, _ = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
-    opened, = platform.plan_structure_with_provider(Director([
+    opened, = run_agenda_turn(platform, Director([
         proposal(order, "Can the inn receive its order?", "south_inn", "behavior.completed",
                  obstacle="Check whether an inn worker can collect the shipment."),
     ]), 1)["agenda_opened"]
@@ -120,8 +123,8 @@ def test_god_task_is_retried_without_reapplying_a_committed_proposal(saved_agend
     def submit():
         calls.append(1)
         return {"status": "accepted", "event_id": 12}
-    assert agenda.commit_god(issue["task_id"], submit)["status"] == "accepted"
-    assert agenda.commit_god(issue["task_id"], submit)["status"] == "wait"
+    assert agenda.commit_intervention(issue["task_id"], submit)["status"] == "accepted"
+    assert agenda.commit_intervention(issue["task_id"], submit)["status"] == "wait"
     assert calls == [1]
     assert agenda.state()["issues"][opened]["status"] == "waiting_world"
 
@@ -130,7 +133,7 @@ def test_story_chapters_use_the_agenda_receipt_and_previous_chapter(saved_agenda
     platform, agenda, _ = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
     receipt(platform, "town.public_tea_sale", "south_inn", paid=40)
-    opened, = platform.plan_structure_with_provider(
+    opened, = run_agenda_turn(platform,
         Director([proposal(order, "Will the inn earn its first tea money?", "south_inn", "town.public_tea_sale")]), 1,
     )["agenda_opened"]
     first = platform.submit_story_beat("story", {"beat": "The inn waits", "summary": "The inn is waiting for a paying tea customer."},
@@ -151,12 +154,12 @@ def test_story_chapters_use_the_agenda_receipt_and_previous_chapter(saved_agenda
 
 
 def test_scheduler_dispatches_the_grounded_god_task_and_places_an_accessible_location(saved_agenda):
-    from sim2.intents.models import BehaviorIntent
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.world.intents.models import BehaviorIntent
+    from sim2.platform.simulation.runner import SimulationRunner
 
     platform, agenda, _ = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
-    opened, = platform.plan_structure_with_provider(Director([
+    opened, = run_agenda_turn(platform, Director([
         proposal(order, "Can the inn collect its goods nearby?", "south_inn", "behavior.completed",
                  obstacle="Check whether the inn needs another place for order collection."),
     ]), 1)["agenda_opened"]
@@ -191,6 +194,19 @@ def test_scheduler_dispatches_the_grounded_god_task_and_places_an_accessible_loc
     assert platform.store.repositories.entities.get_agent("innkeeper")["initial_state"]["location_id"] == change["entity_id"]
 
 
+def test_review_projects_the_receipt_that_settles_each_visible_commitment(saved_agenda):
+    platform, _, _ = saved_agenda
+    funded = receipt(platform, "town.thermal_trial_funded", "old_workshop", target_id="workshop_master")
+    receipt(platform, "town.thermal_training_funded", "old_workshop", visibility="private")
+    director = Director([])
+    run_agenda_turn(platform, director, 1)
+
+    links = director.briefing["configured_receipt_links"]
+    assert [(link["source_event_id"], link["expected_receipts"]) for link in links] == [
+        (funded, [{"event": "town.thermal_knowledge", "match": {"actor_id": "workshop_master"}, "count": 1}]),
+    ]
+
+
 def test_history_read_is_bounded_and_can_anchor_followup_evidence(saved_agenda):
     platform, _, _ = saved_agenda
     origin = receipt(platform, "town.thermal_ordered", "south_inn")
@@ -205,28 +221,27 @@ def test_history_read_is_bounded_and_can_anchor_followup_evidence(saved_agenda):
                 return {"tool_calls": [{"id": value, "function": {"name": "review_history", "arguments": json.dumps({
                     "subject": "south_inn", "event_type": "town.thermal_ordered",
                 })}} for value in ("first", "second")]}
-            assert tools == [] and messages is None
-            exchange = context.split("History query result: ", 1)[1].splitlines()[0]
-            results = {message["call_id"]: message["result"] for message in json.loads(exchange)}
-            assert results["first"]["receipts"][0]["event_id"] == origin
-            assert results["second"]["failed_check"] == "director_read_budget"
+            assert [tool["function"]["name"] for tool in tools] == ["submit_review"]
+            results = {message["tool_call_id"]: json.loads(message["content"]) for message in messages if message["role"] == "tool"}
+            assert results["first"]["receipts"][0]["evidence_ref"] == origin
+            assert results["second"]["failed_check"] == "read_budget"
             return {"tool_uses": [{"function": {"name": "submit_review", "arguments": json.dumps({
                 "changes": [proposal(origin, "Will the shipment move?", "south_inn", "behavior.completed")],
             })}}]}
 
     model = NativeDirector()
-    assert len(platform.plan_structure_with_provider(model, 1)["agenda_opened"]) == 1
+    assert len(run_agenda_turn(platform, model, 1)["agenda_opened"]) == 1
     assert model.calls == 2
 
 
 def test_god_creates_an_optional_funded_commission_with_actual_payment(saved_agenda):
-    from sim2.intents.models import BehaviorIntent
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.world.intents.models import BehaviorIntent
+    from sim2.platform.simulation.runner import SimulationRunner
 
     platform, agenda, _ = saved_agenda
     repo = platform.store.repositories
     order = receipt(platform, "town.thermal_ordered", "south_inn")
-    opened, = platform.plan_structure_with_provider(Director([
+    opened, = run_agenda_turn(platform, Director([
         proposal(order, "Will anybody check the inn's order?", "south_inn", "behavior.completed",
                  obstacle="The inn needs a funded inspection task."),
     ]), 1)["agenda_opened"]
@@ -286,7 +301,7 @@ def test_ordered_uses_wait_for_the_final_sale(saved_agenda):
     change["observe"][0].update(count=2, then=[{
         "event": "town.public_tea_sale", "match": {"location_id": "south_inn", "paid": 40},
     }])
-    opened, = platform.plan_structure_with_provider(Director([change]), 1)["agenda_opened"]
+    opened, = run_agenda_turn(platform, Director([change]), 1)["agenda_opened"]
     first = receipt(platform, "town.tea_brewed", "south_inn", 2, units=2)
     receipt(platform, "town.public_tea_sale", "south_inn", 2, paid=40)
     second = receipt(platform, "town.tea_brewed", "south_inn", 3, units=2)
@@ -302,11 +317,11 @@ def test_ordered_uses_wait_for_the_final_sale(saved_agenda):
 
 
 def test_pause_preserves_the_god_assignment(saved_agenda):
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.simulation.runner import SimulationRunner
 
     platform, agenda, _ = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
-    opened, = platform.plan_structure_with_provider(Director([
+    opened, = run_agenda_turn(platform, Director([
         proposal(order, "Can the inn collect a delivery?", "south_inn", "behavior.completed",
                  obstacle="Check for any current delivery option."),
     ]), 1)["agenda_opened"]
@@ -341,7 +356,7 @@ def test_briefing_shows_declared_future_receipts_and_negates_a_failed_guard(save
     source = receipt(platform, "behavior.failed", "south_inn",
                      result="precondition failed: world.clinic_herbs <= 3")
     model = Director([])
-    assert platform.plan_structure_with_provider(model, 1)["status"] == "wait"
+    assert run_agenda_turn(platform, model, 1)["status"] == "wait"
     assert model.briefing["declared_receipt_locations"]["town.pump_batch_cleared"] == ["water_court"]
     observation = next(row for row in model.briefing["events"] if row["event_id"] == source)
     assert observation["failure_implies"] == "At the failed check, world.clinic_herbs > 3"
@@ -353,12 +368,12 @@ def test_revised_observation_can_recheck_receipts_since_opening(saved_agenda):
     platform, agenda, _ = saved_agenda
     origin = receipt(platform, "town.thermal_ordered", "south_inn")
     old = receipt(platform, "town.public_tea_sale", "south_inn", paid=40)
-    issue_id, = platform.plan_structure_with_provider(Director([
+    issue_id, = run_agenda_turn(platform, Director([
         proposal(origin, "Will a guest pay for tea?", "south_inn", "behavior.completed"),
     ]), 1)["agenda_opened"]
     assert old not in agenda.state()["issues"][issue_id].get("receipt_ids", [])
     sale = receipt(platform, "town.public_tea_sale", "south_inn", 2, paid=40)
-    platform.plan_structure_with_provider(Director([{
+    run_agenda_turn(platform, Director([{
         "op": "revise", "id": issue_id, "version": 1, "reason": "A direct receipt is now available.",
         "observe": [{"event": "town.public_tea_sale", "match": {"location_id": "south_inn"}, "label": "Paid for tea"}],
         "recheck": True,
@@ -378,11 +393,11 @@ def test_sale_cannot_close_on_production_even_if_director_requests_resolution(sa
                       outcome_kind="payment")
     change["observe"].append({"event": "town.public_tea_sale", "match": {"location_id": "south_inn"},
                               "label": "Payment received"})
-    opened, = platform.plan_structure_with_provider(Director([change]), 1)["agenda_opened"]
+    opened, = run_agenda_turn(platform, Director([change]), 1)["agenda_opened"]
     brewing = receipt(platform, "town.tea_brewed", "south_inn", 2, units=2)
     platform.plan_structure(2)
     current = agenda.state()["issues"][opened]
-    answer = platform.plan_structure_with_provider(Director([{
+    answer = run_agenda_turn(platform, Director([{
         "op": "resolve", "id": opened, "version": current["version"], "receipt_ids": [brewing],
         "coverage": "complete", "reason": "Tea is ready.",
     }]), 2)
@@ -401,12 +416,12 @@ def test_partial_outcome_and_revision_do_not_block_another_new_issue(saved_agend
     receipt(platform, "town.tea_brewed", "south_inn", units=2)
     change = proposal(origin, "Did a customer pay for tea?", "south_inn", "town.tea_brewed",
                       outcome_kind="payment")
-    opened, = platform.plan_structure_with_provider(Director([change]), 1)["agenda_opened"]
+    opened, = run_agenda_turn(platform, Director([change]), 1)["agenda_opened"]
     brew = receipt(platform, "town.tea_brewed", "south_inn", 2, units=2)
     shortage = receipt(platform, "town.shortage", "river_kitchen", 2)
     platform.plan_structure(2)
     version = agenda.state()["issues"][opened]["version"]
-    reply = platform.plan_structure_with_provider(Director([
+    reply = run_agenda_turn(platform, Director([
         {"op": "resolve", "coverage": "partial", "candidate_id": "0", "id": opened, "version": version,
          "reason": "Brewing only proves production, so keep the issue open."},
         {"op": "revise", "id": opened, "version": version, "recheck": True, "reason": "Watch paid sales.",
@@ -428,19 +443,19 @@ def test_exhausted_director_budget_still_records_candidate_without_rendering(sav
     platform, agenda, _ = saved_agenda
     origin = receipt(platform, "town.thermal_ordered", "south_inn")
     receipt(platform, "town.public_tea_sale", "south_inn", paid=40)
-    opened, = platform.plan_structure_with_provider(Director([
+    opened, = run_agenda_turn(platform, Director([
         proposal(origin, "Will somebody pay for tea?", "south_inn", "town.public_tea_sale", outcome_kind="payment"),
     ]), 1)["agenda_opened"]
-    from sim2.llm.request_budget import model_request_available, model_request
+    from sim2.infra.models.request_budget import model_request_available, model_request
 
     while model_request_available(platform.store, "director", "director_agenda"):
         with model_request(platform.store, "director", "director_agenda"):
             pass
     def no_render(*args, **kwargs):
         pytest.fail("A blocked review must not render a prompt")
-    monkeypatch.setattr("sim2.platform.director_agenda.director_briefing", no_render)
+    monkeypatch.setattr("sim2.platform.agenda.review.director_briefing", no_render)
     sale = receipt(platform, "town.public_tea_sale", "south_inn", 2, paid=40)
-    assert platform.plan_structure_with_provider(Director([]), 2) is None
+    assert run_agenda_turn(platform, Director([]), 2) is None
     assert agenda.state()["issues"][opened]["candidates"]["0"]["receipt_ids"] == [sale]
 
 
@@ -458,7 +473,7 @@ def test_progress_accumulates_relief_without_closing_the_missing_meeting(saved_a
         {"event": "town.agenda_opened", "label": "水庭召集议事", "match": {"location_id": "water_court"},
          "required": True},
     ]
-    issue_id, = platform.plan_structure_with_provider(Director([change]), 1)["agenda_opened"]
+    issue_id, = run_agenda_turn(platform, Director([change]), 1)["agenda_opened"]
     task = agenda.state()["issues"][issue_id]["task_id"]
     ids = []
     for index, paid in enumerate((176, 160, 176, 160), 1):
@@ -469,7 +484,7 @@ def test_progress_accumulates_relief_without_closing_the_missing_meeting(saved_a
         assert issue["progress"]["0"]["totals"] == {"units": index * 4, "paid": [176, 336, 512, 672][index - 1]}
         assert not issue.get("candidates") and issue["task_id"] == task
     amended = [issue["observations"][0], {**issue["observations"][1], "count": 2}]
-    revised = platform.plan_structure_with_provider(Director([{
+    revised = run_agenda_turn(platform, Director([{
         "op": "revise", "id": issue_id, "version": issue["version"], "observe": amended,
         "reason": "需要同一窗口内的两次议事回执。",
     }]), 5)
@@ -497,31 +512,31 @@ def test_scoped_topic_requires_revising_active_issue_and_new_evidence_for_succes
     origin = receipt(platform, "town.shortage", "water_court")
     initial = proposal(origin, "去哪取水？", "water_court", "behavior.completed", topic_key="stock_access",
                        scope_id="water_court")
-    issue_id, = platform.plan_structure_with_provider(Director([initial]), 1)["agenda_opened"]
+    issue_id, = run_agenda_turn(platform, Director([initial]), 1)["agenda_opened"]
     recent = receipt(platform, "town.shortage", "water_court", 2)
     repeat = {**initial, "evidence_ids": [recent], "question": "公仓的净水有没有人来取？"}
-    assert platform.plan_structure_with_provider(Director([repeat]), 2)["status"] == "invalid_response"
+    assert run_agenda_turn(platform, Director([repeat]), 2)["status"] == "invalid_response"
     assert len(agenda.state()["issues"]) == 1
     agenda.advance(31, config)
     assert agenda.state()["issues"][issue_id]["expiry_reason"] == "no_verified_result"
     fresh = receipt(platform, "town.shortage", "water_court", 32)
     repeat.update(parent_id=issue_id, evidence_ids=[fresh])
-    successor, = platform.plan_structure_with_provider(Director([repeat]), 32)["agenda_opened"]
+    successor, = run_agenda_turn(platform, Director([repeat]), 32)["agenda_opened"]
     assert agenda.state()["issues"][successor]["parent_id"] == issue_id
 
 
 def test_validated_sale_takes_story_capacity_and_has_public_receipts(saved_agenda):
     from sim2.api.scene_life import _public_agenda_chapters
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.simulation.runner import SimulationRunner
 
     platform, agenda, config = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
     shortage = receipt(platform, "town.shortage", "river_kitchen")
     receipt(platform, "town.public_tea_sale", "south_inn", paid=40)
-    sale_issue, = platform.plan_structure_with_provider(Director([
+    sale_issue, = run_agenda_turn(platform, Director([
         proposal(order, "驿舍成交了吗？", "south_inn", "town.public_tea_sale"),
     ]), 1)["agenda_opened"]
-    old_issue, = platform.plan_structure_with_provider(Director([
+    old_issue, = run_agenda_turn(platform, Director([
         proposal(shortage, "炊坊的缺口如何处理？", "river_kitchen", "behavior.completed"),
     ]), 2)["agenda_opened"]
     sale = receipt(platform, "town.public_tea_sale", "south_inn", 3, paid=40, summary="驿舍实收茶钱四十分。")
@@ -567,17 +582,18 @@ def test_malformed_native_review_is_repaired_with_one_json_request(saved_agenda)
             self.calls += 1
             if self.calls == 1:
                 return {"tool_calls": [{"id": "bad", "function": {"name": "submit_review", "arguments": "{bad"}}]}
-            assert tools == [] and "invalid_argument_json" in context and "{bad" not in context
+            assert "submit_review" in {tool["function"]["name"] for tool in tools}
+            assert "Invalid tool call arguments" in context and "{bad" not in context
             return {"changes": [proposal(order, "驿舍何时取货？", "south_inn", "behavior.completed")]}
 
     model = Review()
-    assert len(platform.plan_structure_with_provider(model, 1)["agenda_opened"]) == 1
+    assert len(run_agenda_turn(platform, model, 1)["agenda_opened"]) == 1
     assert model.calls == 2
     assert len(agenda.state()["issues"]) == 1
 
 
 def test_blocked_god_review_reopens_only_for_its_recorded_dependency(saved_agenda):
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.simulation.runner import SimulationRunner
 
     platform, agenda, config = saved_agenda
     order = receipt(platform, "town.thermal_ordered", "south_inn")
@@ -590,7 +606,7 @@ def test_blocked_god_review_reopens_only_for_its_recorded_dependency(saved_agend
         {"event": "town.public_tea_sale", "label": "首笔茶款", "match": {"location_id": "south_inn"},
          "phase": "progress"},
     ]
-    key, = platform.plan_structure_with_provider(Director([initial]), 1)["agenda_opened"]
+    key, = run_agenda_turn(platform, Director([initial]), 1)["agenda_opened"]
 
     class God:
         calls = 0
@@ -624,7 +640,7 @@ def test_equal_story_prose_does_not_merge_independent_agenda_outcomes(saved_agen
     first = receipt(platform, "town.thermal_ordered", "south_inn")
     second = receipt(platform, "town.shortage", "river_kitchen")
     receipt(platform, "town.public_tea_sale", "south_inn", paid=40)
-    opened = platform.plan_structure_with_provider(Director([
+    opened = run_agenda_turn(platform, Director([
         proposal(first, "驿舍的新茶是否继续成交？", "south_inn", "town.public_tea_sale"),
         proposal(second, "炊坊的新茶是否继续成交？", "river_kitchen", "town.public_tea_sale"),
     ]), 1)["agenda_opened"]
@@ -634,7 +650,7 @@ def test_equal_story_prose_does_not_merge_independent_agenda_outcomes(saved_agen
     model = Director([{"op": "resolve", "id": key, "version": issues[key]["version"],
                        "receipt_ids": [event_id], "outcome_kind": "payment", "coverage": "complete",
                        "reason": "各自核对到账。"} for key, event_id in zip(opened, ids)])
-    assert platform.plan_structure_with_provider(model, 2)["status"] == "response"
+    assert run_agenda_turn(platform, model, 2)["status"] == "response"
     for key in opened:
         assert platform.submit_story_beat("story", {"beat": "柜台实收茶钱", "summary": "茶账有实际进项。"},
                                           source_event_ids=[agenda.state()["issues"][key]["event_id"]])["status"] == "accepted"
@@ -668,7 +684,7 @@ def test_rejected_god_location_rolls_back_nested_changes_and_can_be_corrected(sa
     platform, agenda, _ = saved_agenda
     repo = platform.store.repositories
     source = receipt(platform, "town.thermal_ordered", "south_inn")
-    issue_id, = platform.plan_structure_with_provider(Director([
+    issue_id, = run_agenda_turn(platform, Director([
         proposal(source, "Where can the inn receive its order?", "south_inn", "behavior.completed",
                  obstacle="Provide a place for the handoff."),
     ]), 1)["agenda_opened"]
@@ -676,7 +692,7 @@ def test_rejected_god_location_rolls_back_nested_changes_and_can_be_corrected(sa
     place = {"entity_id": "new_inn_yard", "entity_type": "location", "name": "驿舍新院",
              "description": "驿舍院边用于交接货物。",
              "state": {"routes": ["south_inn"], "public": True}}
-    rejected = agenda.commit_god(task, lambda: platform.submit_entity_proposal(
+    rejected = agenda.commit_intervention(task, lambda: platform.submit_entity_proposal(
         "god", {**place, "interactions": ["inspect_public_item"]},
     ))
     assert rejected["status"] == "rejected" and rejected["failed_check"] == "entity_interactions"
@@ -684,7 +700,7 @@ def test_rejected_god_location_rolls_back_nested_changes_and_can_be_corrected(sa
         repo.entities.get_entity("new_inn_yard")
     assert "new_inn_yard" not in repo.entities.get_entity("south_inn")["routes"]
     assert agenda.state()["issues"][issue_id]["status"] == "waiting_god"
-    accepted = agenda.commit_god(task, lambda: platform.submit_entity_proposal("god", place))
+    accepted = agenda.commit_intervention(task, lambda: platform.submit_entity_proposal("god", place))
     assert accepted["status"] == "accepted"
     assert "new_inn_yard" in repo.entities.get_entity("south_inn")["routes"]
 
@@ -695,7 +711,7 @@ def test_dismissed_candidate_reopens_pending_god_instead_of_discarding_the_obsta
     receipt(platform, "town.retail_water", "water_court", paid=11, units=1)
     draft = proposal(origin, "Can the water stock recover?", "water_court", "town.retail_water",
                      obstacle="Needs a public path to wider water stock recovery.")
-    key, = platform.plan_structure_with_provider(Director([draft]), 1)["agenda_opened"]
+    key, = run_agenda_turn(platform, Director([draft]), 1)["agenda_opened"]
     first_task = agenda.state()["issues"][key]["task_id"]
     candidate = receipt(platform, "town.retail_water", "water_court", 2, paid=11, units=1)
     proposed = agenda.advance(2, config)["issues"][key]
@@ -704,7 +720,94 @@ def test_dismissed_candidate_reopens_pending_god_instead_of_discarding_the_obsta
     dismissal = Director([{"op": "dismiss_receipt", "id": key, "version": proposed["version"],
                            "receipt_ids": [candidate], "outcome_kind": "other",
                            "reason": "One customer's purchase cannot confirm public stock recovery."}])
-    assert platform.plan_structure_with_provider(dismissal, 2)["status"] == "response"
+    assert run_agenda_turn(platform, dismissal, 2)["status"] == "response"
     current = agenda.state()["issues"][key]
     assert current["status"] == "waiting_god" and current["task_id"] != first_task
     assert current["task_id"] in {row["task_id"] for row in platform.ready_evolution_tasks()}
+
+
+
+def test_agenda_submission_and_history_are_separate_grants(saved_agenda):
+    platform, agenda, _ = saved_agenda
+    receipt(platform, "town.thermal_ordered", "south_inn")
+    metadata = platform.store.repositories.metadata
+    config = metadata.get("evolution")
+    profile = config["agent_roles"]["director"]
+
+    class Provider:
+        def __init__(self):
+            self.requests = []
+
+        def complete_json(self, *, system, context, tools=None):
+            self.requests.append(tools)
+            return {"wait": "Continue observing."}
+
+    provider = Provider()
+    with platform.store.transaction():
+        profile["tools"] = ["review_history"]
+        metadata.set("evolution", config)
+    assert run_agenda_turn(platform, provider, 1) is None
+    assert provider.requests == []
+    with platform.store.transaction():
+        profile["tools"] = ["submit_review"]
+        metadata.set("evolution", config)
+    assert run_agenda_turn(platform, provider, 1)["status"] == "wait"
+    assert [[tool["function"]["name"] for tool in request] for request in provider.requests] == [["submit_review"]]
+    assert not agenda.state()["issues"]
+
+
+
+def test_agenda_cannot_commit_when_config_revokes_submission_during_model_call(saved_agenda):
+    platform, agenda, _ = saved_agenda
+    source = receipt(platform, "town.thermal_ordered", "south_inn")
+    metadata = platform.store.repositories.metadata
+
+    class Provider:
+        def complete_json(self, *, system, context):
+            config = metadata.get("evolution")
+            config["agent_roles"]["director"]["tools"] = ["review_history"]
+            with platform.store.transaction():
+                metadata.set("evolution", config)
+            return {"changes": [proposal(source, "Will customers pay?", "south_inn", "town.public_tea_sale")]}
+
+    reply = run_agenda_turn(platform, Provider(), 1)
+    assert reply == {"agenda_opened": [], "status": "invalid_response"}
+    assert not agenda.state()["issues"]
+
+
+
+def test_followup_tasks_can_be_renamed_in_configuration(saved_agenda):
+    from sim2.platform.simulation.runner import SimulationRunner
+
+    platform, agenda, _ = saved_agenda
+    source = receipt(platform, "town.thermal_ordered", "south_inn")
+    issue, = run_agenda_turn(platform, Director([proposal(
+        source, "Find out why the order cannot be picked up", "south_inn", "behavior.completed",
+        obstacle="There is no available pickup path.",
+    )]), 1)["agenda_opened"]
+    old_task = agenda.state()["issues"][issue]["task_id"]
+    metadata = platform.store.repositories.metadata
+    config = metadata.get("evolution")
+    binding = config["director"]["agenda_followups"]["intervention"]
+    name = "check_delivery_access"
+    config["contracts"][name] = config["contracts"].pop(binding["task"])
+    binding["task"] = name
+    with platform.store.transaction():
+        metadata.set("evolution", config)
+    assert agenda.commit_intervention(old_task, lambda: pytest.fail("Old task submitted"))["status"] == "wait"
+    agenda.advance(1, config["director"])
+    assert platform.store.repositories.evolution.get_task(old_task)["status"] == "cancelled"
+    job, = (task for task in platform.ready_evolution_tasks() if task.get("agenda_phase") == "intervention")
+    assert job["task_type"] == name and job["task_id"] != old_task
+
+    class Intervention:
+        def complete_json(self, *, system, context):
+            assert "There is no available pickup path." in context
+            assert "actual funding" in context
+            return {"intent_type": "wait", "reason": "Wait for access.", "assessment": {
+                "state": "blocked", "condition": "A pickup place is still unavailable.",
+            }}
+
+    report = SimulationRunner(platform, {"god": Intervention()}).run(1)
+    assert report.god_sessions == 1
+    assert agenda.state()["issues"][issue]["god_result"]["assessment"]["state"] == "blocked"

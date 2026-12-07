@@ -44,47 +44,6 @@ def player_view(ctx: RequestContext) -> dict[str, Any] | JsonResponse:
     return JsonResponse(200, view)
 
 
-def frontier_view(ctx: RequestContext) -> dict[str, Any]:
-    from ...platform.frontier.economy import FrontierConflict
-
-    try:
-        return ctx.server.service_call("frontier_view", _player(ctx))
-    except FrontierConflict as exc:
-        raise ApiError(409, "frontier_conflict", str(exc)) from exc
-
-
-def frontier_command(ctx: RequestContext) -> dict[str, Any]:
-    from ...platform.frontier.economy import FrontierConflict
-
-    try:
-        return ctx.server.frontier_command(_player(ctx), ctx.body)
-    except FrontierConflict as exc:
-        raise ApiError(409, "frontier_conflict", str(exc)) from exc
-
-
-def queue_frontier_command(ctx: RequestContext) -> JsonResponse:
-    instance_id = ctx.session.get("instance_id") if ctx.session.get("role") == "player" else None
-    result = ctx.server.frontier_operations.submit(ctx.param("player_id"), ctx.param("operation_id"), ctx.body, instance_id)
-    return JsonResponse(202 if result["state"] == "running" else 200, result)
-
-
-def frontier_operation(ctx: RequestContext) -> dict[str, Any]:
-    return ctx.server.frontier_operations.get(ctx.param("player_id"), ctx.param("operation_id"))
-
-
-def transport_view(ctx: RequestContext) -> dict[str, Any]:
-    return ctx.server.service_call("transport_view", _player(ctx))
-
-
-def transport_command(ctx: RequestContext) -> dict[str, Any]:
-    from ...platform.scheduled_transport import TransportConflict
-
-    try:
-        return ctx.server.transport_command(_player(ctx), ctx.body)
-    except TransportConflict as exc:
-        raise ApiError(409, "transport_conflict", str(exc)) from exc
-
-
 def player_actions(ctx: RequestContext) -> dict[str, Any]:
     player_id = _player(ctx)
     body = {**ctx.body, "player_id": player_id}

@@ -6,8 +6,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from ..behavior.controllers import controller_mode
-from ..intents.models import BehaviorIntent
+from ..world.behavior.controllers import controller_mode
+from ..world.intents.models import BehaviorIntent
 from ..platform.runtime import Platform
 from ..world.navigation import generic_player_travel_enabled, route_distance
 from ..world.player_template import PlayerTemplateError, parse_player_template
@@ -764,8 +764,6 @@ def build_player_view(platform: Platform, player_id: str) -> dict[str, Any]:
         "last_event_id": platform.store.repositories.events.latest_event_id(),
         "server_minute": int(platform.store.repositories.metadata.get("world_minute", 0) or 0),
         "world_id": map_view.get("world_id"),
-        "scheduled_transport": bool(setting.get("scheduled_transport")),
-        "frontier": bool(setting.get("frontier")),
         "world_time": decision.get("world_time"),
         "player": player_projection,
         "inventory": inventory,
@@ -1009,32 +1007,6 @@ class ControlService:
                 self._view_cache[key] = view
         return view
 
-    def frontier_view(self, player_id: str) -> dict:
-        from ..platform.frontier.game import Frontier
-
-        with self.platform.store.read_transaction():
-            return Frontier(self.platform, player_id).view()
-
-    def frontier_command(self, player_id: str, body: dict, providers: dict) -> dict:
-        from ..platform.frontier.game import Frontier
-
-        return Frontier(self.platform, player_id, providers).command(
-            body["action"], body.get("target", ""), body["revision"], body.get("quantity", 1),
-        )
-
-    def transport_view(self, player_id: str) -> dict[str, Any]:
-        from ..platform.scheduled_transport import ScheduledTransport
-
-        with self.platform.store.read_transaction():
-            return ScheduledTransport(self.platform, player_id).view()
-
-    def transport_command(self, player_id: str, body: dict, providers: dict) -> dict[str, Any]:
-        from ..platform.scheduled_transport import ScheduledTransport
-
-        return ScheduledTransport(self.platform, player_id, providers).command(
-            body["action"], body.get("target", ""), body["revision"],
-        )
-
     def player_act(self, body: dict[str, Any]) -> dict[str, Any]:
         player_id = str(body.get("player_id") or "").strip()
         if not player_id:
@@ -1050,13 +1022,9 @@ class ControlService:
         except KeyError:
             return {"status": "rejected", "message": "player does not exist", "failed_check": "player_id"}
         steps = max(1, min(int(minutes), 480))
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        evolution = evolution.get("evolution", evolution)
-        defer_director = ((evolution.get("limits") or {}).get("manual_without_model")
-                          and (evolution.get("director") or {}).get("policy") == "llm")
         result: dict[str, Any] = {}
         for _ in range(steps):
-            result = self.platform.step(defer_director=True) if defer_director else self.platform.step()
+            result = self.platform.step()
             agent = self.platform.store.repositories.entities.get_agent(str(player_id))
             state = agent.get("initial_state", {}) or {}
             if state.get("status") not in {"executing", "paused"} and not state.get("active_action") and not state.get("active_bt_instance"):
@@ -1266,7 +1234,7 @@ class ControlService:
         """Run one Agent turn for any CLI `decide` equivalent."""
 
         from ..agents.engine import AgentEngine
-        from ..llm.gateway import LLMRouter
+        from ..infra.models.gateway import LLMRouter
 
         actor = str(agent_id or "").strip()
         if not actor:

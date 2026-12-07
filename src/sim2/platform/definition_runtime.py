@@ -8,9 +8,9 @@ from math import isfinite
 from typing import Any, NamedTuple
 from uuid import uuid4
 
-from ..actions.conditions import ConditionEngine
-from ..actions.effects import EffectPipeline
-from ..evolution.memory import remember_role
+from ..world.actions.conditions import ConditionEngine
+from ..world.actions.effects import EffectPipeline
+from ..world.evolution.memory import remember_role
 from ..world.bindings import iter_behavior_effects
 from ..world.authorization import ACCESS_DENIAL_REQUIRED
 from ..world.schema import AttributeSchema

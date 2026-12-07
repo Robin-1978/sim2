@@ -18,9 +18,9 @@ from typing import Any
 
 from sim2.agents.engine import AgentEngine
 from sim2.agents.session import AgentTurn
-from sim2.bootstrap.service import create_instance
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 

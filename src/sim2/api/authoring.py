@@ -9,9 +9,9 @@ from typing import Any
 
 import yaml
 
-from ..bootstrap.artwork import artwork_paths, decode_template_artwork
-from ..bootstrap.manifest import asset_files
-from ..bootstrap.service import (
+from ..platform.instances.artwork import artwork_paths, decode_template_artwork
+from ..platform.instances.manifest import asset_files
+from ..platform.instances.service import (
     describe_config,
     load_yaml,
     validate_world_template,
@@ -21,10 +21,8 @@ from ..bootstrap.service import (
     write_world_package_from_template,
     create_instance as bootstrap_create_instance,
 )
-from ..bootstrap.package import compile_package, compile_plan
+from ..platform.instances.package import compile_package, compile_plan
 from ..platform.runtime import Platform
-from ..llm.gateway import LLMRouter
-from ..world_builder.service import WorldBuilderError, WorldBuilderService
 
 
 class AuthoringService:
@@ -299,9 +297,11 @@ class AuthoringService:
 
         if not str(brief or "").strip():
             return {"status": "rejected", "errors": ["a non-empty world brief is required"]}
+        from ..world_builder import WorldBuilderError, WorldBuilderService, load_authoring_router
+
         try:
             if provider is None:
-                router = LLMRouter.from_default_config()
+                router = load_authoring_router()
                 provider = router.new_provider_for_name(provider_name, role="world_builder") if provider_name else router.provider_for_role("world_builder")
             draft = WorldBuilderService(provider).build(str(brief))
         except (WorldBuilderError, ValueError, OSError, KeyError) as exc:

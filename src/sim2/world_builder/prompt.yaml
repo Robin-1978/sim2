@@ -13,6 +13,7 @@ system: >-
   exact revised template, then call submit_world_template with the digest returned by successful validation.
 requirements:
   - Include at least two connected locations and one individual Agent.
+  - When declaring a model workflow under evolution.agent_roles, include its objective and an explicit list of granted tools. Use resident_turn with [observe_nearby, request_behavior, wait] for basic resident decisions. A fully deterministic world can omit model roles.
   - Include at least one executable Action and one behavior tree assigned to the Agent.
   - Declare state and need attributes with direct, increasing meanings.
   - Put every initial value in world properties, entity state, Agent state, needs or inventory; never duplicate one id as both a character attribute and world property.
@@ -33,3 +34,5 @@ requirements:
   - Platform owns actor.state.status (idle, busy, incapacitated). Keep custom work phases out of this field. A sequence already orders travel, work, return and registration. Use location_set with location_id for travel. A later step can check actor.state.location_id against the literal location id; the final action can apply world_property_delta directly.
   - "A reusable travel Action uses parameters: {location_id: string}, requires_destination: true, duration: {mode: route_distance}, preconditions: [route.known, actor.mobile, destination.reachable], effects: [{type: location_set, location_id: context.location_id}], success: {condition: actor.state.location_id == context.destination_id, result: arrived}, failure: {condition: actor.incapacitated, result: interrupted}. Bind each destination in the BT node's parameters.location_id. Failure conditions can trigger during work before its effects; being at the origin during travel is normal."
   - "Use scalar initial values. Example world.properties: {work_count: 0}; agents[].initial_state: {location_id: base, status: idle, vitality: 90, energy: 80}; needs: {rest: 70}; capabilities: {survey: 0.8}; inventory: {notebook: 1}. The world properties and these numeric mappings contain values, never schema objects such as {value: 0, type: integer}."
+objective: Build a playable declarative world that fulfills the creation brief.
+completion_evidence: Validate the exact template and run its opening behavior to the requested outcome; submit the validation digest.

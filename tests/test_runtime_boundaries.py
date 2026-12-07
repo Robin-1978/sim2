@@ -4,11 +4,12 @@ from shutil import copytree
 
 import pytest
 
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.simulation.runner import SimulationRunner
 
 
 WORLDS = Path(__file__).parents[1] / "worlds"
@@ -88,17 +89,19 @@ def test_package_can_omit_evolution_and_continue_the_world(tmp_path):
         assert platform.ready_evolution_tasks() == []
         for role in ("god", "story"):
             assert AgentEngine(platform, providers[role]).run(role=role, actor_id=role).result["reason"] == "role_disabled"
-        assert platform.plan_structure_with_provider(providers["director"], 1) is None
+        assert run_agenda_turn(platform, providers["director"], 1) is None
 
 
 def test_story_can_run_without_god_and_director_and_ignore_old_disabled_tasks(tmp_path):
     with closing(Platform(create_instance(WORLDS / "windward_skyfall", "story-only", tmp_path))) as platform:
         store = platform.store
-        from sim2.evolution.config import normalize_evolution_config
+        from sim2.world.evolution.config import normalize_evolution_config
 
         with store.transaction():
             store.repositories.evolution.put_evolution_task("old-god", "god", "god", "god_structural", 0, 0, status="ready")
-            config = normalize_evolution_config({"roles": {"story": True}, "cadence": {"god": "1m"}})
+            config = normalize_evolution_config({
+                "agent_roles": {"story": {"workflow": "world_chronicle", "objective": "Record the world’s outcomes.", "tools": ["wait"]}},
+            })
             store.repositories.metadata.set("evolution", config)
             store.repositories.evolution.put_evolution_task("new-story", "story", "story", "story:review", 0, 0, status="ready")
             store.repositories.evolution.put_evolution_task("new-god", "god", "god", "god_structural", 0, 0, status="ready")

@@ -6,13 +6,16 @@ from pathlib import Path
 import pytest
 import yaml
 
+from agent_role_fixtures import AgendaChoice
+
+from sim2.agents.agenda import run_agenda_turn
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance, describe_config, upgrade_instance, validate_config
-from sim2.evolution.config import normalize_evolution_config
-from sim2.intents.models import BehaviorIntent
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.instances.service import create_instance, describe_config, upgrade_instance, validate_config
+from sim2.world.evolution.config import normalize_evolution_config
+from sim2.world.intents.models import BehaviorIntent
+from sim2.platform.simulation.runner import SimulationRunner
 from worlds import world_path
 
 WORLD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
@@ -94,7 +97,6 @@ def test_windward_package_is_complete() -> None:
     assert counts["recipes"] >= 6
     evolution = yaml.safe_load((WORLD / "evolution.yaml").read_text(encoding="utf-8"))
     contract = evolution["contracts"]["god_structural"]
-    assert evolution["director"]["policy"] == "llm"
     assert set(evolution["director"]["targets"]) == {"place", "verb", "social", "rule"}
     assert "behavior_constraints" not in contract and "assign_to" not in contract
     assert contract["required_content"]["growth_cell"] is True
@@ -877,7 +879,7 @@ def test_upgrade_teaches_existing_crew_and_player_the_new_survival_behaviors(tmp
             properties["hull_integrity"] = 0.72
             metadata.set("world_properties", properties)
             platform.store.connection.execute("DELETE FROM entity WHERE id=?", ("emergency_copper_cache",))
-            metadata.set("evolution", normalize_evolution_config({"cadence": {"god": "7d"}}))
+            metadata.set("evolution", normalize_evolution_config({"agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"]}))
             metadata.set("season_plan", {"plan_id": "old-verb-plan", "target_cell": "verb", "status": "active", "baseline": 12, "behavior_action": "dynamic_salvage", "expires_minute": 10081})
             platform.store.repositories.evolution.put_evolution_task("god_local", "god", None, "god_local", 124, 10080, status="ready")
     finally:
@@ -908,15 +910,13 @@ def test_upgrade_teaches_existing_crew_and_player_the_new_survival_behaviors(tmp
         assert metadata.get("world_minute") == 124
         assert metadata.get("story")["beats"] == []
         assert metadata.get("story_state")["previous_chapter"]["status"] == "completed"
-        prompts = platform.store.repositories.memory.get_prompt("agent")["agent_prompt"]
-        assert "propose_world_change" in prompts["tool_policy"]["god"]
+        assert "propose_world_change" in metadata.get("evolution")["agent_roles"]["god"]["tools"]
         properties = metadata.get("world_properties")
         assert properties["hull_integrity"] == 0.72
         assert properties["crosswind_beacon"] == properties["copper_tow_rig"] == 0
         assert properties["emergency_stock"] == properties["supply_consultation"] == 0
         stock = platform.store.repositories.entities.get_entity("emergency_copper_cache")
         assert stock["initial_state"]["quantity"] == 0
-        assert metadata.get("evolution")["director"]["policy"] == "llm"
         assert all(task["task_id"] != "god_local" for task in platform.ready_evolution_tasks())
         platform.step()
         assert metadata.get("season_plan")["plan_id"] != "old-verb-plan"
@@ -1077,7 +1077,7 @@ def test_unused_rule_wakes_god_then_closes_on_its_resident_followup(tmp_path):
     try:
         _at_minute(platform, 30)
         provider = _ScenarioProvider([{"target_cell": "rule", "reason": "Watch provisions"}])
-        plan = platform.plan_structure_with_provider(provider, 30)
+        plan = run_agenda_turn(platform, provider, 30)
         created = platform.submit_world_change("god", {"change_type": "rule", "summary": "记录营地休整",
             "rule": {"id": "camp_watch", "condition": "actor.alive", "effect": {"type": "policy"},
                      "behavior_ids": ["rest_at_camp"]}})
@@ -1154,6 +1154,7 @@ def test_crew_followup_can_include_a_player_and_requires_a_resident(tmp_path):
 def _configure_legacy_salvage(platform) -> None:
     # Old worlds can still opt into a bounded, single-Action structural contract.
     config = normalize_evolution_config({
+        "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
         "director": {"cadence": "2d", "window": "7d", "targets": ["verb"],
                      "behavior_action": "dynamic_salvage", "kickoff": True},
         "contracts": {"god_structural": {
@@ -1178,6 +1179,7 @@ def test_god_contract_rejects_direct_and_tool_mutations_and_caps_a_native_batch(
         _configure_legacy_salvage(platform)
         platform.enter_player("hero", "mechanic", name="林晚")
         platform.step()
+        run_agenda_turn(platform, AgendaChoice("verb"), 1)
         def tool_call(call_id: str, proposal: dict) -> dict:
             return {"id": call_id, "type": "function", "function": {
                 "name": "propose_definition", "arguments": json.dumps(proposal, ensure_ascii=False),
@@ -1211,7 +1213,7 @@ def test_director_reenters_a_second_salvage_plan_through_the_runner(tmp_path: Pa
             {"tool": "propose_definition", "arguments": _salvage_proposal("duplicate", "wood")},
             {"intent_type": "propose_definition", **_salvage_proposal("second", "stone")},
         ])
-        runner = SimulationRunner(platform, {"god": provider})
+        runner = SimulationRunner(platform, {"god": provider, "director": AgendaChoice("verb")})
         runner.run(61)
         assert provider.calls == 1
         assert not any(row.get("role") == "player" for row in platform.store.repositories.entities.list_agents())
@@ -1227,7 +1229,7 @@ def test_director_reenters_a_second_salvage_plan_through_the_runner(tmp_path: Pa
         SimulationRunner(platform, {}).run(300)
         assert platform.store.repositories.entities.get_agent("ke")["inventory"]["stone"] == 2
         _at_minute(platform, 5759)
-        platform.step()
+        SimulationRunner(platform, {"director": AgendaChoice("verb")}).run(1)
         assert metadata.get("last_completed_season_plan")["baseline"] == 1
         assert metadata.get("season_plan")["baseline"] == 2
     finally:

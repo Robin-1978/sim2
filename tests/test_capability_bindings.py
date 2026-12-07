@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 from sim2.world.bindings import resolve_behavior_effect
 from sim2.world.verbs import specific_capability_target
@@ -283,7 +283,7 @@ def test_travel_node_derives_a_stock_location_from_the_agent_resource_binding() 
 
 
 def test_departure_checks_defer_only_the_exact_bound_destination():
-    from sim2.behavior.bindings import departure_conditions
+    from sim2.world.behavior.bindings import departure_conditions
 
     for destination, rhs in [('north_shed', '"north_shed"'), ('context.stop', 'context.stop')]:
         keep = ["actor.alive", "actor.state.location_id == 'south_inn'",
@@ -294,8 +294,8 @@ def test_departure_checks_defer_only_the_exact_bound_destination():
 
 
 def test_sibling_subtree_calls_bind_separate_effect_targets_and_duration():
-    from sim2.behavior.estimator import BehaviorDurationEstimator
-    from sim2.behavior.plan import compile_behavior_plan
+    from sim2.world.behavior.estimator import BehaviorDurationEstimator
+    from sim2.world.behavior.plan import compile_behavior_plan
     from sim2.world.bindings import iter_behavior_effects
 
     travel = {"id": "travel", "duration": {"mode": "route_distance"},

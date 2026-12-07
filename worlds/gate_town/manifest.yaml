@@ -7,7 +7,7 @@ time_unit: minute
 start_world_minute: 0
 random_seed: 6141
 content:
-  freight: [economy/freight.yaml#freight_routes]
+  support: [economy/freight.yaml#freight_routes]
   retail:
   - economy/goods.yaml#retail
 files:

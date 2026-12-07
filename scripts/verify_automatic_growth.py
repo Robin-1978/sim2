@@ -1,7 +1,7 @@
 """Verify that a running world grows without harness-authored rounds.
 
 The probe is the declarative Aster Relay world from
-``audit_dynamic_evolution_loop`` with ``director.policy: llm`` and a generic
+``audit_dynamic_evolution_loop`` with a registered world agenda role and a generic
 ``god_structural`` contract.  Everything runs through ``Platform.run``: the
 Director chooses a target, God proposes a growth unit, NPCs decide through the
 ordinary Agent engine, and Story reacts to validated events.  The harness only
@@ -25,9 +25,9 @@ from typing import Any
 from uuid import uuid4
 
 from sim2.agents.engine import AgentTurn
-from sim2.bootstrap.service import create_instance_from_template
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance_from_template
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 from sim2.world.growth import build_growth_ledger
 
@@ -40,7 +40,6 @@ def _probe_template() -> dict[str, Any]:
     assert spec.loader is not None
     spec.loader.exec_module(module)
     template = module._probe_template(fallback=True, director=True)
-    template["evolution"]["director"]["policy"] = "llm"
     return template
 
 

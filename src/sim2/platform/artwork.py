@@ -9,11 +9,11 @@ from uuid import uuid4
 
 import httpx
 
-from ..bootstrap.artwork import artwork_digest, validate_webp
-from ..evolution.config import role_enabled
-from ..llm.gateway import LLMProvider
-from ..llm.image_backend import ImageBackend
-from ..persistence.store import WorldStore
+from .instances.artwork import artwork_digest, validate_webp
+from ..world.evolution.agent_roles import role_enabled
+from ..infra.models.gateway import LLMProvider
+from ..infra.models.image_backend import ImageBackend
+from ..infra.storage.store import WorldStore
 
 
 _ENTITY_TYPES = {"scene": "location", "portrait": "agent"}

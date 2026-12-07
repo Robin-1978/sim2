@@ -77,6 +77,8 @@ def env(monkeypatch):
             return call
 
     class FakeRouter:
+        config = types.SimpleNamespace(provider_name_for=lambda role: "remote_beam")
+
         @classmethod
         def from_default_config(cls):
             log.append(("from_default_config",))
@@ -182,6 +184,7 @@ def env(monkeypatch):
     monkeypatch.setattr(cli, "world_path", lambda name: Path("/worlds") / name)
     monkeypatch.setattr(cli, "_dialogue_reply_handler", reply_handler)
     monkeypatch.setattr(world_builder, "WorldBuilderService", FakeBuilder)
+    monkeypatch.setattr(world_builder, "load_authoring_router", FakeRouter.from_default_config)
     monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: log.append(("basicConfig", kwargs)))
     monkeypatch.setitem(sys.modules, "sim2.api.tui", _module("sim2.api.tui", run_tui=run_tui))
     monkeypatch.setattr(Path, "home", lambda: Path("/home/someone"))
@@ -332,10 +335,11 @@ def test_a_malformed_command_line_is_refused_before_anything_runs(env, monkeypat
 # ---------------------------------------------------------- world packages
 
 
-def test_init_creates_an_instance_of_the_default_world(env, monkeypatch, capsys):
+def test_init_requires_a_world_package_selection(env, monkeypatch, capsys):
     result = run_cli(monkeypatch, capsys, "init", "--instance-id", "demo", "--runtime-root", "/runtime")
-    assert env.log == [("create_instance", Path("/worlds/starter_village"), "demo", Path("/runtime"))]
-    assert result.out == compact({"db_path": "/runtime/db.sqlite"})
+    assert result.exit == 2
+    assert "--config --world is required" in result.err
+    assert env.log == []
 
 
 def test_init_takes_a_bundled_world_id_or_a_package_directory(env, monkeypatch, capsys):
@@ -348,7 +352,7 @@ def test_init_takes_a_bundled_world_id_or_a_package_directory(env, monkeypatch, 
 
 
 def test_init_keeps_instances_under_the_home_directory_by_default(env, monkeypatch, capsys):
-    run_cli(monkeypatch, capsys, "init", "--instance-id", "demo")
+    run_cli(monkeypatch, capsys, "init", "--instance-id", "demo", "--world", "starter_village")
     assert env.log == [("create_instance", Path("/worlds/starter_village"), "demo", Path("/home/someone/.sim2"))]
 
 

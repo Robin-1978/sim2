@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from sim2.intents.models import BehaviorIntent
+from sim2.world.intents.models import BehaviorIntent
 from test_gate_town import PLAYER, cash_total, finish, inn_choice, stage_inn_actor, start, town
 from test_gate_town_market import go
 
@@ -224,7 +224,7 @@ def test_grower_brings_harvest_and_player_keeps_the_exchanged_tool(town):
 def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
     from contextlib import closing
     from sim2.api.service import ControlService
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.simulation.runner import SimulationRunner
 
     host = "host_hefeng"
     store = town.platform.store
@@ -289,7 +289,7 @@ def test_resident_endorsement_requires_need_and_rechecks_before_signing(town):
 
 
 def test_refunded_buyer_prefers_available_spot_goods_without_reviving_old_wake(town):
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.simulation.runner import SimulationRunner
 
     host = "host_hefeng"
     store = town.platform.store

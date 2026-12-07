@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
-from ..behavior.controllers import controller_mode
+from ..world.behavior.controllers import controller_mode
 from ..platform.resident_conversations import resident_conversation
 from ..world.context import calendar_context
 from ..world.lifecycle import is_inactive
@@ -357,9 +357,9 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
 
 
 def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[dict]:
-    from ..agent_view.director_view import public_evidence
+    from ..agents.context.agenda import public_evidence
 
-    from ..evolution.agenda_evidence import verified_agenda_resolution
+    from ..world.evolution.agenda_evidence import verified_agenda_resolution
 
     chapters = repo.events.player_agenda_chapters(player_id)
     issues = (repo.metadata.get("director_agenda", {}) or {}).get("issues", {})
@@ -399,11 +399,11 @@ def _public_agenda_chapters(repo: Any, player_id: str, locations: dict) -> list[
 
 
 def _public_agenda(repo: Any, locations: dict) -> list[dict]:
-    from ..agent_view.director_view import public_evidence
-    from ..evolution.agenda_evidence import verified_agenda_resolution
+    from ..agents.context.agenda import public_evidence
+    from ..world.evolution.agenda_evidence import verified_agenda_resolution
 
     state = repo.metadata.get("director_agenda", {}) or {}
-    issues = [x for x in (state.get("issues") or {}).values() if not x.get("legacy") and x.get("event_id")]
+    issues = [x for x in (state.get("issues") or {}).values() if x.get("event_id")]
     issues.sort(key=lambda x: (x["status"] not in {"expired", "closed", "merged"}, x["event_id"], x["priority"]), reverse=True)
     rows = []
     updates = {event["event_id"]: event for event in repo.events.events_by_ids(

@@ -16,10 +16,10 @@ from pathlib import Path
 
 from sim2.agents.engine import AgentEngine
 from sim2.agents.quality import evaluate_turn
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 

@@ -6,9 +6,9 @@ from contextlib import closing
 
 import pytest
 
-from sim2.persistence.behavior_snapshots import ACTION_DEFINITION_REFERENCE, PLAN_REFERENCE
-from sim2.persistence.compaction import compact_save
-from sim2.persistence.store import WorldStore
+from sim2.infra.storage.behavior_snapshots import ACTION_DEFINITION_REFERENCE, PLAN_REFERENCE
+from sim2.infra.storage.compaction import compact_save
+from sim2.infra.storage.store import WorldStore
 from sim2.platform.snapshot_service import SnapshotService
 
 

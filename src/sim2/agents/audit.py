@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
-from ..platform.runtime import Platform
+if TYPE_CHECKING:
+    from ..platform.runtime import Platform
+
 
 
 class AgentAudit:

@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context, render_context_with_metrics
+from sim2.agents.prompts.renderer import render_context, render_context_with_metrics
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
 UNLIMITED = 10**7
@@ -185,7 +185,7 @@ def test_tight_limit_keeps_the_executable_choices_and_the_task_verbatim(tmp_path
 def test_oversized_behavior_catalog_keeps_complete_blocks_and_decision():
     """A catalog that cannot fit at all must degrade to complete blocks, not a broken prompt."""
 
-    from sim2.prompting.compaction import fit_to_limit
+    from sim2.agents.prompts.compaction import fit_to_limit
 
     blocks = [
         f"    <behavior>\n      name: Choice {index}\n      choice: Choice {index}\n    </behavior>"
@@ -210,7 +210,7 @@ def test_oversized_behavior_catalog_keeps_complete_blocks_and_decision():
 def test_oversized_compact_catalog_keeps_complete_lines():
     """A large compact list is trimmed by whole lines, never mid-line."""
 
-    from sim2.prompting.compaction import fit_to_limit
+    from sim2.agents.prompts.compaction import fit_to_limit
 
     blocks = [
         f"    <behavior>\n      name: Full {index}\n      choice: Full {index}\n    </behavior>"
@@ -263,7 +263,7 @@ def test_god_compaction_keeps_rule_condition_fields_and_world_trends(tmp_path: P
 
 
 def test_token_budget_is_enforced_without_dropping_the_decision(tmp_path: Path):
-    from sim2.prompting.compaction import estimate_tokens
+    from sim2.infra.models.tokens import estimate_tokens
 
     platform = _platform(tmp_path)
     try:

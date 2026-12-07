@@ -6,7 +6,7 @@ from threading import RLock
 from typing import Any, BinaryIO
 
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ..evolution.config import role_enabled
+from ..world.evolution.agent_roles import role_enabled
 from ..world.time import world_time_view
 from .services import PlatformContext, PlatformService
 

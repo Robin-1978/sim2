@@ -1,4 +1,4 @@
-"""Every shipped world must be able to keep evolving after its characters stall.
+"""Check the liveness contract for worlds using the generic scheduler.
 
 An evolution role is normally woken by events its characters produce, so a
 world that has run out of productive behavior also stops producing the events
@@ -15,11 +15,11 @@ import pytest
 import yaml
 
 from sim2.agents.engine import AgentEngine
-from sim2.agent_view.tool_registry import ROLE_TOOLS
-from sim2.bootstrap.service import create_instance, load_yaml
-from sim2.evolution.config import normalize_evolution_config
+from sim2.world.agent_tools import TOOL_DEFINITIONS
+from sim2.platform.instances.service import create_instance, load_yaml
+from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.simulation.runner import SimulationRunner
 from sim2.world.lifecycle import recovery_rule
 
 WORLDS = Path(__file__).parents[1] / "worlds"
@@ -62,6 +62,8 @@ def _consumer_event_types(evolution: dict, role: str) -> set[str]:
 
 def test_shipped_worlds_are_discovered() -> None:
     assert {"starter_village", "aster_relay"} <= {path.name for path in SHIPPED}
+    for world in SHIPPED:
+        assert normalize_evolution_config(_yaml(world, "evolution.yaml"))["agent_roles"], world.name
 
 
 @pytest.mark.parametrize("world", SHIPPED, ids=lambda path: path.name)
@@ -78,8 +80,8 @@ def test_wake_tools_are_offered_to_the_woken_role(world: Path) -> None:
     for role, consumer in consumers.items():
         for group in consumer.get("event_groups") or []:
             allowed = set((group.get("agent_contract") or {}).get("allowed_tools") or [])
-            assert allowed <= set(ROLE_TOOLS.get(role, [])), (
-                f"{world.name} wake {group.get('id')} offers {role} unknown tools {sorted(allowed - set(ROLE_TOOLS.get(role, [])))}"
+            assert allowed <= TOOL_DEFINITIONS.keys(), (
+                f"{world.name} wake {group.get('id')} offers {role} unknown tools {sorted(allowed - TOOL_DEFINITIONS.keys())}"
             )
 
 

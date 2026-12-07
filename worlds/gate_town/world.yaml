@@ -336,7 +336,7 @@ player_template:
   - cook_upgraded_shift
   - forge_shift
   - brew_shift
-  - {from: freight.routes}
+  - {from: family.grants}
   - lease_stove
   - cook_own
   - serve_first

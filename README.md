@@ -36,7 +36,7 @@ listener.
 The same things are available from the CLI:
 
 ```bash
-sim2 init --instance-id mist-village-001
+sim2 init --world starter_village --instance-id mist-village-001
 DB=~/.sim2/instances/mist-village-001/world.sqlite3
 sim2 status --db "$DB"
 sim2 health --db "$DB"

@@ -39,10 +39,6 @@ ROLE_POLICIES = {
         "amounts still come from behavior outcomes. Wait only when no supported "
         "next step exists."
     ),
-    "world_builder": (
-        "You are the creation-time WorldBuilder Agent. Produce one complete "
-        "declarative template, validate it, and submit the exact validated object."
-    ),
 }
 
 
@@ -81,7 +77,6 @@ PROTOCOLS = {
         "For a civilization.milestone task, do not record progress again unless the milestone's source event itself matches the configured evidence; wait when progress is already complete or evidence does not match.",
         "For entity.created or definition.registered, the content already exists; wait unless new verified evidence requires a distinct executable addition, and never duplicate a definition by default.",
     ],
-    "world_builder": ["Validate the complete template, then submit its validation digest."],
 }
 
 
@@ -108,7 +103,6 @@ PLATFORM_RULES = {
         "When a trigger declares a required result, satisfy that result or explain why the verified evidence is insufficient.",
         "Existing world history is authoritative. Extend or supersede it only with new evidence; do not duplicate existing entities or completed proposals.",
     ],
-    "world_builder": ["The resulting package must validate, initialize in SQLite and execute its first behavior."],
 }
 
 
@@ -159,10 +153,6 @@ ROLE_OBJECTIVES = {
         "Connect a verified change to the ongoing story and give the audience a meaningful next choice.",
         "Cite the source receipt and select a visible follow-up the audience can actually take.",
     ),
-    "world_builder": (
-        "Build a playable declarative world that fulfills the creation brief.",
-        "Validate the exact template and run its opening behavior to the requested outcome; submit the validation digest.",
-    ),
 }
 
 TASK_OBJECTIVES = {
@@ -178,17 +168,16 @@ TASK_OBJECTIVES = {
         "Use the triggering counteroffer and current holdings; approval or settlement applies only to that offer."),
     ("agent_reflection", "weekly_innovation"): ("Use accumulated results to propose a feasible improvement to this character's work.",
         "Show the recurring problem, evidence from completed work and the actual capability or executable routine that improves it."),
-    ("director", "director_plan"): ("Choose a growth priority that can be handed off and tested in this world.",
-        "Tie the priority to one eligible gap or growth cell and state the action or use that would count as progress."),
+    ("director", "director_plan"): ("Choose a testable growth priority.",
+        "Link one eligible gap or growth cell to observable progress."),
     ("director", "director_agenda"): ("First review pending results, then decide which evidenced question the world should pursue.",
         "Resolve when every required observation is satisfied, revise a faulty criterion, or open one observable question from current evidence."),
-    ("god", "god_structural"): ("Deliver the executable growth unit or current stage required by the active world plan.",
-        "Bind the work to an eligible actor and a reachable place or usable Action; explain the new observable effect."),
-    ("god", "agenda_god"): ("Remove the specific obstacle identified by Director, or identify a supported existing path.",
-        "Give the existing executable behavior or one validated intervention; authorized work and later receipts determine whether the obstacle is gone."),
-    ("story", "agenda_story"): ("Turn the recorded agenda result into a useful next scene for the people involved.",
-        "Use the agenda source and the actual verdict or result; a follow-up needs an eligible audience and a currently valid action."),
 }
+
+STRUCTURAL_OBJECTIVE = (
+    "Deliver the executable growth unit or current stage required by the active world plan.",
+    "Bind the work to an eligible actor and a reachable place or usable Action; explain the new observable effect.",
+)
 
 
 def agent_objective_errors(prompt: dict) -> list[str]:
@@ -224,14 +213,15 @@ def agent_objective_errors(prompt: dict) -> list[str]:
     return errors
 
 
-def objective_contract(prompt: dict, role: str, task: str) -> dict:
+def objective_contract(prompt: dict, role: str, task: str, *, completion: str = "single") -> dict:
     settings = prompt.get("agent_prompt", prompt) if isinstance(prompt, dict) else {}
     objectives = settings.get("objectives", {}) if isinstance(settings, dict) else {}
     role_goal, role_evidence = ROLE_OBJECTIVES[role]
     role_policy = objectives.get("roles", {}).get(role, {})
     role_goal = role_policy.get("objective", role_goal)
     role_evidence = role_policy.get("completion_evidence", role_evidence)
-    task_goal, evidence = TASK_OBJECTIVES.get((role, task), (role_goal, role_evidence))
+    task_goal, evidence = (STRUCTURAL_OBJECTIVE if completion == "structural"
+                           else TASK_OBJECTIVES.get((role, task), (role_goal, role_evidence)))
     task_policy = objectives.get("tasks", {}).get(role, {}).get(task, {})
     return {"role_objective": role_goal, "objective": task_policy.get("objective", task_goal),
             "completion_evidence": task_policy.get("completion_evidence", evidence)}
@@ -248,7 +238,7 @@ def default_platform_rules(role: str) -> list[str]:
     return list(PLATFORM_RULES.get(str(role), []))
 
 
-def task_text(role: str, task_type: str) -> str:
+def task_text(role: str, task_type: str, *, completion: str = "single") -> str:
     """Return the concise task instruction for one configured role.
 
     Task wording belongs with role policy.  The session engine should only
@@ -283,7 +273,7 @@ def task_text(role: str, task_type: str) -> str:
     if role == "god":
         if task_type.startswith("trigger:"):
             return f"Task type: {task_type}. A world trigger is active. Submit one validated direct state-changing proposal that resolves the trigger; a narrative-only event does not resolve it. State the short observable expected_effects."
-        if task_type == "god_structural":
+        if completion == "structural":
             return (
                 f"Task type: {task_type}. You are the world architect. Submit exactly one growth unit: "
                 "a new non-research Action with its bound behavior, a reachable new place with a real activity, "

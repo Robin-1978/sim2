@@ -18,9 +18,9 @@ from typing import Any
 from uuid import uuid4
 
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance_from_template
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance_from_template
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 from sim2.world.growth import build_growth_ledger
 
@@ -119,6 +119,7 @@ def main() -> int:
     args = parser.parse_args()
 
     router = LLMRouter(LLMConfig.load())
+    director = router.new_provider_for_name(args.provider, max_completion_tokens=args.max_completion_tokens, role="director")
     god = router.new_provider_for_name("remote" if args.provider == "remote" else args.provider, max_completion_tokens=args.max_completion_tokens, role="god")
     story = router.new_provider_for_name("remote" if args.provider == "remote" else args.provider, max_completion_tokens=args.max_completion_tokens, role="story")
     temporary = tempfile.TemporaryDirectory(prefix="sim2-director-growth-") if not args.runtime_dir else None
@@ -133,7 +134,7 @@ def main() -> int:
             for _ in range(60):
                 if any(item.get("task_type") == "god_structural" for item in platform.ready_evolution_tasks()):
                     break
-                platform.step()
+                platform.run(1, providers={"director": director})
             plan = platform.store.repositories.metadata.get("season_plan", {}) or {}
             tasks = [item for item in platform.ready_evolution_tasks() if item.get("task_type") == "god_structural"]
             before_ledger = build_growth_ledger(platform.store)
@@ -183,7 +184,7 @@ def main() -> int:
                 break
             # Advance to the next Director cadence and let it complete the plan.
             for _ in range(12):
-                platform.step()
+                platform.run(1, providers={"director": director})
 
         passed = bool(rows) and all(
             row.get("god_status") == "accepted"

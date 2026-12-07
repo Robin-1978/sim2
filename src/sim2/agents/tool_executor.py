@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from typing import Any, Callable, TYPE_CHECKING
 
-from ..memory.reflection import recent_reflection_events
-from ..agent_view.action_text import choice_key
-from ..agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS, validate_tool_arguments
+from .memory.reflection import recent_reflection_events
+from .context.action_text import choice_key
+from .context.configured_role import project_source
+from .context.tool_registry import TOOL_DEFINITIONS, validate_tool_arguments
+from ..world.evolution.agent_roles import ROLE_HISTORY_TOOL, role_task, role_tools, world_read_tools
 from ..world.index import inspect_definition, query_world_index
 from .intent_gateway import AgentIntentGateway
 
@@ -41,13 +43,15 @@ class AgentToolExecutor:
         self.choices_by_ref = None if visible_choices is None else self._choices_by_ref(visible_choices)
         self.choice_refs = {choice_key(choice): ref for ref, choice in (self.choices_by_ref or {}).items()}
         self.gateway = gateway or AgentIntentGateway(platform)
+        self.task_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {}
         self.task_type = task_type
         self.context = context
         self.commit_intent = commit_intent
         self.model_call_id: int | None = None
         self.raw_intent_result: dict[str, Any] | None = None
-        self._template_validation = None
-        self.allowed = set(ROLE_TOOLS.get(role, []))
+        evolution = platform.store.repositories.metadata.get("evolution", {}) or {}
+        self.configured_task = role_task(evolution, role, task_type)
+        self.allowed = set(role_tools(evolution, role, task_type))
         task_tools = self.evolution_contract.get("allowed_tools", self.evolution_contract.get("tools"))
         if isinstance(task_tools, list):
             self.allowed.intersection_update(task_tools)
@@ -58,7 +62,8 @@ class AgentToolExecutor:
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         self.raw_intent_result = None
-        if name not in self.allowed:
+        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        if name not in self.allowed or name not in role_tools(evolution, self.role, self.task_type):
             return {"status": "rejected", "tool": name, "message": "This tool is not allowed for this role."}
         if name not in TOOL_DEFINITIONS:
             return {"status": "rejected", "tool": name, "message": "Unknown tool."}
@@ -73,6 +78,10 @@ class AgentToolExecutor:
                 "message": "; ".join(validation_errors),
             }
         try:
+            if name in self.task_handlers:
+                result = self.task_handlers[name](args)
+                self.raw_intent_result = dict(result) if TOOL_DEFINITIONS[name]["kind"] == "intent" else None
+                return result
             if TOOL_DEFINITIONS[name]["kind"] == "intent":
                 intent_type = "select_behavior" if name == "request_behavior" else name
                 result = self.gateway.submit(
@@ -93,7 +102,7 @@ class AgentToolExecutor:
         if not isinstance(result, dict):
             return {"status": "ok", "tool": name, "result": result}
         result.setdefault("tool", name)
-        public = self.publicize(result)
+        public = result if name == ROLE_HISTORY_TOOL else self.publicize(result)
         if name == "propose_entity" and result.get("registered_intents"):
             entries = self.platform.store.repositories.entities.behavior_catalog().entries
             public["registered_intents"] = [entries[key]["agent_label"] for key in result["registered_intents"]]
@@ -130,6 +139,21 @@ class AgentToolExecutor:
     def _agent(self) -> dict[str, Any]:
         return self.platform.store.repositories.entities.get_agent(self.actor_id)
 
+    def _read_role_history(self) -> dict[str, Any]:
+        source = (self.context or {}).get("role_brief", {}).get("source")
+        if not source or not self.configured_task:
+            return {"status": "rejected", "failed_check": "role_source", "message": "No verified triggering receipt."}
+        events = self.platform.store.repositories.events.recent_events_by_types(
+            [source["event_type"]], before_event_id=source["event_id"],
+            limit=self.configured_task["history_limit"], public_only=True,
+        )
+        fields = self.configured_task["inputs"]["source"]
+        return {"status": "ok", "receipts": [item for event in events if (item := project_source(event, fields)) is not None]}
+
+    def _has_world_scope(self, name: str) -> bool:
+        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        return name in world_read_tools(evolution, self.role)
+
     def _observe_nearby(self, question: str = "") -> dict[str, Any]:
         return self.platform.perception.observe_nearby(self.actor_id, question)
 
@@ -141,7 +165,7 @@ class AgentToolExecutor:
 
     def _inspect_entity(self, entity: str, question: str = "") -> dict[str, Any]:
         entity_id, error = self._resolve_entity(entity)
-        return error or self.platform.perception.inspect_entity(self.actor_id, str(entity_id), question, global_scope=self.role in {"god", "world_builder"})
+        return error or self.platform.perception.inspect_entity(self.actor_id, str(entity_id), question, global_scope=self._has_world_scope("inspect_entity"))
 
     def _listen(self, question: str = "", limit: int = 5) -> dict[str, Any]:
         return self.platform.perception.listen(self.actor_id, question, limit)
@@ -175,7 +199,7 @@ class AgentToolExecutor:
 
     def _read_public_record(self, record: str, question: str = "") -> dict[str, Any]:
         entity_id, error = self._resolve_entity(record)
-        return error or self.platform.perception.read_public_record(self.actor_id, str(entity_id), question, global_scope=self.role == "god")
+        return error or self.platform.perception.read_public_record(self.actor_id, str(entity_id), question, global_scope=self._has_world_scope("read_public_record"))
 
     def _query_known_fact(self, query: str = "", limit: int = 8) -> dict[str, Any]:
         return self.platform.perception.query_known_fact(self.actor_id, query, limit)
@@ -197,7 +221,7 @@ class AgentToolExecutor:
             since_minute=since_minute,
             until_minute=until_minute,
             limit=limit,
-            global_scope=self.role in {"god", "story"},
+            global_scope=self._has_world_scope("query_history"),
         )
 
     def _query_knowledge_gaps(self, status: str = "active", contains: str = "", limit: int = 8) -> dict[str, Any]:
@@ -206,27 +230,13 @@ class AgentToolExecutor:
             status=status,
             contains=contains,
             limit=limit,
-            global_scope=self.role in {"god", "story"},
+            global_scope=self._has_world_scope("query_knowledge_gaps"),
         )
 
     def _query_world_index(self, cell: str = "", query: str = "", limit: int = 12, offset: int = 0) -> dict[str, Any]:
-        if self.role != "god":
-            return {
-                "status": "rejected",
-                "failed_check": "world_index_scope",
-                "retryable": False,
-                "message": "Only a world-level God session may query the structural index.",
-            }
         return query_world_index(self.platform.store, cell=cell, query=query, limit=limit, offset=offset)
 
     def _inspect_definition(self, name: str, kind: str = "any", variant: str = "", variant_offset: int = 0) -> dict[str, Any]:
-        if self.role != "god":
-            return {
-                "status": "rejected",
-                "failed_check": "definition_scope",
-                "retryable": False,
-                "message": "Only a world-level God session may inspect registered definitions.",
-            }
         return inspect_definition(self.platform.store, name=name, kind=kind, variant=variant, variant_offset=variant_offset)
 
     def _recall_memory(self, question: str = "", limit: int = 8, scope: str = "all") -> dict[str, Any]:
@@ -304,7 +314,7 @@ class AgentToolExecutor:
         }
 
     def _preview_behavior(self, choice: str, target: dict[str, Any] | None = None) -> dict[str, Any]:
-        if self.role == "god":
+        if self._has_world_scope("preview_behavior"):
             if target is not None:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True,
                         "message": "Provide only the exact world behavior name or selector."}
@@ -316,20 +326,3 @@ class AgentToolExecutor:
         # Do not echo the internal reference in a model-facing tool result.
         public = {key: value for key, value in (behavior or {}).items() if key != "ref"}
         return {"status": "ok", "behavior": public, "target": target or {}}
-
-    def _validate_world_template(self, template: dict[str, Any], opening_check: dict[str, str] | None = None) -> dict[str, Any]:
-        return self.template_validation().validate(template, opening_check)
-
-    def template_validation(self):
-        from ..world_builder.service import TemplateValidation
-
-        if self._template_validation is None:
-            self._template_validation = TemplateValidation()
-        return self._template_validation
-
-    def submit_template(self, template: dict[str, Any] | None, digest: str | None = None) -> dict[str, Any]:
-        validation = self.template_validation()
-        result = validation.submit(template, digest)
-        if result["status"] != "accepted":
-            return result
-        return self.platform.submit_world_template(self.actor_id, validation.template)

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from sim2.llm.config import DEFAULT_MAX_AGENT_ITERATIONS, DEFAULT_MAX_COMPLETION_TOKENS, LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.infra.models.config import DEFAULT_MAX_AGENT_ITERATIONS, DEFAULT_MAX_COMPLETION_TOKENS, LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 
 
 def _write_config(tmp_path: Path, *, provider: str = "fast") -> Path:

@@ -104,18 +104,19 @@ class WorldChangeValidationMixin:
         return None
 
     def _check_property_key(self, submission: WorldChangeSubmission) -> dict[str, Any] | None:
-        """Store the configured property key; God may set only properties the package opens to it."""
+        """Store the configured property key; Agents may set only properties declared by the package."""
 
         if not self._changes_property(submission):
             return None
         proposal = submission.proposal
         current_properties = self.store.repositories.metadata.get("world_properties", {}) or {}
         submission.proposal = proposal = {**proposal, "property": self._canonical_world_property(str(proposal["property"]), current_properties)}
-        if submission.actor_id == "god" and not self._god_property_change_allowed(str(proposal["property"])):
+        operator = submission.actor_id == "operator" and submission.origin_role is None
+        if not operator and not self._agent_property_change_allowed(str(proposal["property"])):
             return self._reject(
                 submission,
-                "God cannot directly change a world property. Submit a rule, entity, faction, or narrative proposal; world behavior must produce the state change.",
-                "god_direct_property_change",
+                "Direct changes to this world property require a configured permission. Use a settled behavior for shared resources.",
+                "agent_direct_property_change",
             )
         return None
 
@@ -145,12 +146,12 @@ class WorldChangeValidationMixin:
             return self._reject(submission, message, "rule_schema")
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         permitted = rules.get("generated_rule_effects") or []
-        if submission.origin_role == "god" and permitted:
+        if submission.origin_role is not None and permitted:
             effect_type = self.rule_compiler.compile(proposal["rule"])["effect"]["type"]
             if effect_type not in permitted:
                 return self._reject(
                     submission,
-                    "This world requires God rules with an executable effect: " + ", ".join(permitted)
+                    "This world requires model-proposed rules to use an executable effect: " + ", ".join(permitted)
                     + ". Use a linked executable action and behavior for budget or inventory commitments.",
                     "rule_effect_unenforced",
                 )
@@ -327,8 +328,8 @@ class WorldChangeValidationMixin:
                 return str(key)
         return candidate or str(value).strip()
 
-    def _god_property_change_allowed(self, property_id: str) -> bool:
-        """Return whether the package explicitly permits God to set a property.
+    def _agent_property_change_allowed(self, property_id: str) -> bool:
+        """Return whether the package explicitly permits direct Agent changes to a property.
 
         The default is deny. Shared resources and personal/social outcomes must
         be changed by configured behaviors; a package may opt in to a narrow
@@ -342,5 +343,5 @@ class WorldChangeValidationMixin:
         if entity and entity.get("entity_type") == "resource":
             return False
         policy = self.store.repositories.metadata.get("rules", {}).get("world_change_policy", {}) or {}
-        allowed = policy.get("god_direct_properties", []) if isinstance(policy, dict) else []
+        allowed = policy.get("agent_direct_properties", []) if isinstance(policy, dict) else []
         return property_id in {str(item) for item in (allowed or [])}

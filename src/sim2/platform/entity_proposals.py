@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from ..actions.resources import ResourceLedger
-from ..evolution.memory import remember_role
+from ..world.actions.resources import ResourceLedger
+from ..world.evolution.memory import remember_role
 from ..world.navigation import location_is_open
 from .entity_intents import EntityIntentError, register_entity_intents
 from .entity_proposal_validation import EntitySubmission, entity_failed_check

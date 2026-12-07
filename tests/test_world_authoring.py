@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import pytest
+
 from sim2.agents.engine import AgentEngine, role_policy
-from sim2.bootstrap.service import (
+from sim2.platform.instances.service import (
     create_instance,
     describe_config,
     validate_world_template,
     write_world_package_from_template,
 )
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.agents.prompts.renderer import render_context
 from sim2.world_builder import WorldBuilderService
 from sim2.world_builder.service import smoke_test_world_template
 
@@ -129,7 +132,9 @@ def orbital_template() -> dict:
             "minute_effects": [{"id": "signal_noise", "scope": "agent", "every_minutes": 1, "effect": {"type": "need_delta", "need": "signal_clarity", "delta": -0.01}}],
             "memory_quality": {"semantic_similarity": {"enabled": False}},
         },
-        "evolution": {},
+        "evolution": {"agent_roles": {
+            "agent_decision": {"workflow": "resident_turn", "objective": "Keep the orbital laboratory stable.", "tools": ["request_behavior", "wait"]},
+        }},
         "story": {},
         "player_template": {},
         "initial_events": [{"id": "storm_arrival", "type": "storm.detected", "world_minute": 0, "payload": {"summary": "A radiation storm reaches the relay."}}],
@@ -297,6 +302,7 @@ def test_event_wake_groups_accept_a_behavior_outcome_without_a_local_wake(tmp_pa
         {"event_type": "reactor_stabilized", "summary": "The reactor stabilized."},
     ]
     template["evolution"] = {
+        "agent_roles": {"story": {"workflow": "world_chronicle", "objective": "Record verified reactor changes.", "tools": ["propose_story_beat", "wait"]}},
         "wakes": [
             {"id": "reactor_story", "on": "reactor_stabilized", "for": "story"},
         ],
@@ -332,6 +338,23 @@ def test_world_builder_agent_validates_exact_template_before_submission():
     assert "opening behavior to the requested outcome" in provider.calls[0]["context"]
     second_messages = provider.calls[1]["messages"]
     assert any(message.get("role") == "tool" and "Template is valid" in message.get("content", "") for message in second_messages)
+
+
+def test_world_builder_uses_its_own_provider_configuration(tmp_path, monkeypatch):
+    from sim2.world_builder import load_authoring_router
+
+    authoring_path = tmp_path / "authoring-llm.json"
+    monkeypatch.setenv("SIM2_AUTHORING_LLM_CONFIG", str(authoring_path))
+    with pytest.raises(FileNotFoundError, match="WorldBuilder model configuration"):
+        load_authoring_router()
+    authoring_path.write_text(json.dumps({
+        "default_provider": "authoring",
+        "providers": {"authoring": {"type": "openai_compatible", "base_url": "http://127.0.0.1:8192/v1", "model": "draft"}},
+        "roles": {"world_builder": {"max_agent_iterations": 7}},
+    }), encoding="utf-8")
+    router = load_authoring_router()
+    assert router.config.default_provider == "authoring"
+    assert router.config.role_for("world_builder").max_agent_iterations == 7
 
 
 def test_world_builder_runtime_smoke_rejects_structurally_valid_dead_start():

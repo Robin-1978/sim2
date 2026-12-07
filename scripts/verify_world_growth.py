@@ -22,9 +22,9 @@ from typing import Any
 from uuid import uuid4
 
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance_from_template
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance_from_template
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 PROBE_SCRIPT = Path(__file__).with_name("audit_dynamic_evolution_loop.py")

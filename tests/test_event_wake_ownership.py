@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
+from agent_role_fixtures import agent_roles
+
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 
@@ -40,7 +42,7 @@ def test_actor_scoped_wakes_keep_evidence_per_resident(tmp_path: Path, batch: bo
                 **({"distinct_by": ["stage"]} if distinct else {}),
             }]
         with store.transaction():
-            store.repositories.metadata.set("evolution", {"event_wake_policy": {"consumers": {"agent_reflection": policy}}})
+            store.repositories.metadata.set("evolution", {"agent_roles": agent_roles("agent_reflection"), "event_wake_policy": {"consumers": {"agent_reflection": policy}}})
             events = platform._services["events"]
             for stage in ("first", "second"):
                 for actor in ("luo_shan", "mei_lan"):
@@ -58,7 +60,7 @@ def test_minute_zero_wake_respects_configured_cooldown(tmp_path: Path) -> None:
     try:
         store = platform.store
         with store.transaction():
-            store.repositories.metadata.set("evolution", {"event_wake_policy": {"consumers": {"story": {
+            store.repositories.metadata.set("evolution", {"agent_roles": agent_roles("story"), "event_wake_policy": {"consumers": {"story": {
                 "event_groups": [{"id": "review", "event_types": ["review.work"], "cooldown_minutes": 60}],
             }}}})
             events = platform._services["events"]

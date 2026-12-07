@@ -23,44 +23,21 @@ in the repository or in this document.
 | `story` | `remote` | 2048 | 8 | 4 | Reads validated evidence and writes an emergent beat |
 | `agent_decision` | `remote` | 768 | 8 | 3 | One behavior choice after bounded reads |
 | `agent_reflection` | `remote` | 1024 | 4 | 2 | Short durable lesson |
-| `world_builder` | `remote` | 4096 | 8 | 4 | Generates world configuration |
 
 `default_provider` is `remote`. The `local` provider remains configured but is
 not the default for active roles.
 
-For the LLM Director, only the completion-token limit applies. It makes one
-`complete_json` call with a 28-character system message and a 193–323 character
-target/count instruction, and receives no tools. Its iteration/read columns are
-kept for schema compatibility with other roles but are not used on this path.
+WorldBuilder uses its own provider settings in `~/.sim2/authoring-llm.json`.
+The runtime role registry only binds roles declared in the world package.
 
-## 3. Director is separate
+## 3. World agenda decisions
 
-The Director is normally a deterministic service. It does not require an LLM
-to tick. A world opts into the LLM showrunner with:
-
-```yaml
-director:
-  cadence: 1d
-  window: 3d
-  targets: [place, verb, social, rule]
-  policy: llm
-```
-
-With `policy: llm`, `SimulationRunner` calls `plan_with_provider` once at each
-cadence boundary, before the world tick, so the model decision never runs
-inside the tick transaction. A provider error, an invalid target, or a missing
-`director` provider falls back to the deterministic least-cell policy in the
-same minute. `policy: deterministic` is the default and makes no Director model
-call.
-
-The separate `roles.director` provider is also available to probes through
-`DirectorRuntimeMixin.plan_with_provider`. That method:
-
-1. builds the allowed target list and current cell counts;
-2. asks the Director model for one target cell;
-3. validates the target against the configured list;
-4. writes the same `season_plan` and `god_structural` task as the deterministic
-   path.
+The simulation runner gives the configured world agenda role a briefing
+outside the tick transaction. The simple task receives eligible targets,
+evidence and counts and returns a target and reason. The agenda review task
+can also read public history and submit changes to open issues. The platform
+validates both forms before writing any plan or queuing buildout. A failure
+or missing provider leaves the world clock running and the decision pending.
 
 Actual verification run:
 

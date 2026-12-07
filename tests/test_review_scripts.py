@@ -4,7 +4,7 @@ from contextlib import closing
 from types import SimpleNamespace
 
 from scripts import export_timeline, review_agent_sessions, test_parallel, verify_core_interaction
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 from worlds import world_path
 
@@ -52,7 +52,7 @@ def test_review_records_selected_provider_and_actual_prompt(tmp_path, monkeypatc
 
 
 def test_core_probe_reaches_the_next_decision_and_god(monkeypatch, capsys):
-    from sim2.llm.gateway import LLMRouter
+    from sim2.infra.models.gateway import LLMRouter
 
     class Provider:
         def complete_json(self, **kwargs):
@@ -90,7 +90,7 @@ def test_frontier_probe_is_importable_as_a_module():
 def test_resident_probe_checks_each_lesson_in_its_authors_next_planning_prompt():
     from scripts.verify_all_agents import observe_reflection_handoff
     from sim2.agents.session import AgentTurn
-    from sim2.prompting.formatting import memory_line
+    from sim2.agents.prompts.formatting import memory_line
 
     handoffs = []
     memory = {"id": 11, "summary": "Carry water before the market opens."}

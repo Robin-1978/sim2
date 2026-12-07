@@ -10,20 +10,21 @@ import httpx
 import pytest
 
 from scripts import audit_gate_town
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.tool_executor import AgentToolExecutor
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
-from sim2.bootstrap.package import compile_package
-from sim2.bootstrap.service import create_instance, validate_config
-from sim2.intents.models import BehaviorIntent
-from sim2.llm.config import ProviderConfig
-from sim2.llm.gateway import OpenAICompatibleProvider
-from sim2.llm.request_budget import ModelRequestBudgetExhausted, model_request, model_request_available
+from sim2.platform.instances.package import compile_package
+from sim2.platform.instances.service import create_instance, validate_config
+from sim2.world.intents.models import BehaviorIntent
+from sim2.infra.models.config import ProviderConfig
+from sim2.infra.models.gateway import OpenAICompatibleProvider
+from sim2.infra.models.request_budget import ModelRequestBudgetExhausted, model_request, model_request_available
 from sim2.platform.resident_conversations import authored_reply
-from sim2.prompting.renderer import render_context_with_metrics
-from sim2.simulation.runner import SimulationRunner
+from sim2.agents.prompts.renderer import render_context_with_metrics
+from sim2.platform.simulation.runner import SimulationRunner
 from sim2.world.market import market_quote
 from sim2.world.navigation import route_minutes
 from worlds import world_path
@@ -1865,7 +1866,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
             }
 
     provider = Director()
-    assert platform.plan_structure_with_provider(provider, 480) is None
+    assert run_agenda_turn(platform, provider, 480) is None
     assert provider.calls == 0
     for key in ("start_food", "call_meeting", "charter_commons"):
         if key == "charter_commons":
@@ -1874,7 +1875,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
         finish(town)
     with store.transaction():
         metadata.set("world_minute", 480)
-    plan = platform.plan_structure_with_provider(provider, 480)
+    plan = run_agenda_turn(platform, provider, 480)
     assert plan["mainline"]["gap_id"] == "public_commitment"
     displayed = town.player_view(PLAYER)["city_watch"]["direction"]
     assert displayed["stage"] == "镇上的新议题"
@@ -1924,7 +1925,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
     assert assignment["status"] == "accepted", assignment
     start(town, "use_early_shift_shelter", buyer)
     finish(town, buyer)
-    next_plan = platform.plan_structure_with_provider(provider, 960)
+    next_plan = run_agenda_turn(platform, provider, 960)
     assert provider.calls == 2
     assert next_plan["mainline"]["gap_id"] == "adopted_place"
     assert next_plan["plan_id"] != plan["plan_id"]

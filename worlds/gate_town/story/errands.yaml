@@ -1,4 +1,6 @@
 story:
+  source_context:
+    director.issue.resolved: {receipts_only: true}
   emergent_source_event_types:
   - town.fair_sale
   - town.supper_served
@@ -140,7 +142,47 @@ story:
   beats: []
 
 evolution:
-  roles: {director: true, god: true, story: true}
+  agent_roles:
+    agent_decision:
+      workflow: resident_turn
+      tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, recall_memory, query_behavior_catalog, preview_behavior, send_message, create_trade_offer, accept_trade_offer, counter_trade_offer, reject_trade_offer, request_behavior, wait]
+      objective: Choose one action that advances this character's needs, commitments,
+        or goals.
+    agent_reflection:
+      workflow: resident_review
+      tools: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, update_goal, propose_behavior, wait]
+      task_tools:
+        daily_reflection: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, wait]
+      objective: Learn one change to this character's future decisions from their own
+        settled outcome.
+    director:
+      workflow: world_agenda
+      tools: [review_history, submit_review, submit_growth_plan]
+      task_tools:
+        director_plan: [submit_growth_plan]
+        director_agenda: [review_history, submit_review]
+      task_runtime:
+        director_plan: {max_iterations: 2, max_read_tool_calls: 0}
+        director_agenda: {max_iterations: 2, max_tool_calls: 3, max_read_tool_calls: 1, max_context_chars: 36000}
+      objective: Advance the world's development by choosing an evidence-backed bottleneck
+        for people to address.
+    god:
+      workflow: world_buildout
+      allow_multiple_submissions: true
+      task_runtime:
+        god_structural: {completion: structural, default_iterations: 20}
+      tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, query_history, query_knowledge_gaps, query_world_index, inspect_definition, recall_memory, preview_behavior, record_world_progress, propose_entity, propose_definition, propose_world_change, propose_institution, approve_institution, revise_institution, wait]
+      world_read_tools: [inspect_entity, read_public_record, query_history, query_knowledge_gaps, preview_behavior]
+      objective: Supply the smallest usable world capability needed by the active plan
+        or verified obstacle.
+    story:
+      workflow: world_chronicle
+      allow_multiple_submissions: true
+      source_policy: eligible_story_event
+      tools: [query_history, query_knowledge_gaps, record_world_progress, propose_story_beat, wait]
+      world_read_tools: [query_history, query_knowledge_gaps]
+      objective: Connect a verified change to the ongoing story and give the audience
+        a meaningful next choice.
   cadence: {reflection: 2d, innovation: 7d}
   stagnation:
     window: 2d
@@ -148,8 +190,10 @@ evolution:
     max_characters: 8
     growth: structural
   director:
-    policy: llm
     autonomous_agenda: true
+    agenda_followups:
+      intervention: {role: god, task: agenda_god}
+      chronicle: {role: story, task: agenda_story}
     agenda_max_active: 8
     cadence: 8h
     window: 2d
@@ -373,6 +417,34 @@ evolution:
     - wild_herbs
   limits: {manual_without_model: true, manual_provider_opt_in: true, continue_during_cooldown: true, max_ready_god_tasks: 1}
   contracts:
+    agenda_god:
+      projection: agenda_obstacle
+      tools: [query_world_index, query_history, inspect_definition, propose_definition, propose_entity, propose_world_change, wait]
+      require_resident_assignee: true
+      max_read_tool_calls: 2
+      max_proposals: 1
+      purpose: Remove the specific obstacle in the verified issue or identify an executable existing path.
+      result: >-
+        Check existing work, places, access, material and actual funding.
+        Use wait with assessment. An existing_path names actor_id and an executable behavior_id.
+        A blocked assessment names the missing condition and optionally the zero-based wake_observation.
+        An already_done assessment cites the exact pending result receipt_id.
+        A known definition alone is insufficient. Propose one executable change for a real gap.
+        A location needs a traversable connection and a real use.
+        For paid work bind an existing funded Action to the assignee's behavior.
+    agenda_story:
+      purpose: Turn a verified agenda result into a useful next scene or close its chapter.
+      result: Use only the sourced issue and its verified receipts.
+      event_overrides:
+        director.issue.resolved:
+          tools: [propose_story_beat]
+          max_read_tool_calls: 0
+          max_iterations: 2
+          system_policy: >-
+            Write the final chapter for one confirmed world issue. Submit propose_story_beat with a new title
+            in beat and one or two sentences in summary. The recorded outcome itself completes the chapter.
+            Use the language of the receipts. Describe only the place and what the supplied receipts verify.
+            Omit the optional audience, fact, goal hint and unlock choices.
     god_structural:
       tools:
       - query_history

@@ -320,19 +320,6 @@ class RuntimeStartRequestV1(WireModel):
     idempotency_key: str | None = None
 
 
-class TransportRequestV1(WireModel):
-    action: str = Field(min_length=1, max_length=40)
-    target: str = Field(default="", max_length=80)
-    revision: int = Field(ge=0)
-    mode: Literal["offline", "remote"] = "offline"
-    idempotency_key: str | None = None
-
-
-class FrontierRequestV1(TransportRequestV1):
-    mode: Literal["auto", "offline", "remote"] = "auto"
-    quantity: int = Field(default=1, ge=1, le=99)
-
-
 class ReasonRequestV1(WireModel):
     reason: str = "web"
     idempotency_key: str | None = None
@@ -390,8 +377,6 @@ REQUEST_MODELS: dict[str, type[BaseModel]] = {
     "enter_player": EnterPlayerRequestV1,
     "action": ActionRequestV1,
     "wait": WaitRequestV1,
-    "transport": TransportRequestV1,
-    "frontier": FrontierRequestV1,
     "dialogue": DialogueRequestV1,
     "operator_dialogue": OperatorDialogueRequestV1,
     "trade_offer": TradeOfferRequestV1,

@@ -4,9 +4,9 @@ import pytest
 import yaml
 
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.simulation.runner import SimulationRunner
 from sim2.world_builder.service import WorldBuilderService
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,11 +47,11 @@ def village(tmp_path):
 ])
 @pytest.mark.parametrize("allowed", [True, False])
 def test_all_submission_formats_obey_role_tools(village, response, allowed):
-    memory = village.store.repositories.memory
-    config = memory.get_prompt("agent")
-    config["agent_prompt"]["tool_policy"]["agent_decision"] = ["send_message", "wait"] if allowed else ["wait"]
+    metadata = village.store.repositories.metadata
+    config = metadata.get("evolution")
+    config["agent_roles"]["agent_decision"]["tools"] = ["send_message", "wait"] if allowed else ["wait"]
     with village.store.transaction():
-        memory.put_prompt("agent", config)
+        metadata.set("evolution", config)
     provider = Provider(response, WAIT)
     turn = AgentEngine(village, provider).run(role="agent_decision", actor_id="yu_ge")
     assert village.store.connection.execute("SELECT count(*) FROM dialogue_exchange").fetchone()[0] == allowed
@@ -246,22 +246,16 @@ def test_interaction_view_does_not_compile_behaviors(village, monkeypatch):
     assert not turn.initial_context["executable_behaviors"]
 
 
-def test_world_builder_entry_requires_exact_runtime_validation(village):
+def test_world_builder_isolated_from_runtime_and_requires_exact_validation(village):
     template = yaml.safe_load((ROOT / "examples" / "orbital-world-template.yaml").read_text())
     dead_start = yaml.safe_load((ROOT / "examples" / "orbital-world-template.yaml").read_text())
     dead_start["behavior_trees"][0]["entry_conditions"] = ["actor.state.charge < 0"]
 
-    provider = Provider(
-        {"intent_type": "submit_world_template", "template": template},
-        {"tool_call": {"name": "validate_world_template", "arguments": {"template": dead_start}}},
-        {"tool_call": {"name": "submit_world_template", "arguments": {"template": dead_start}}},
-        WAIT,
-    )
-    turn = AgentEngine(village, provider).run(role="world_builder", actor_id="world_builder")
-    assert turn.result["status"] == "wait"
-    assert turn.transcript[1]["result"]["failed_check"] == "not_exact_validated_template"
-    assert any("no executable initial behavior" in error for error in turn.transcript[3]["result"]["errors"])
-    assert turn.transcript[5]["result"]["failed_check"] == "not_exact_validated_template"
+    provider = Provider(WAIT)
+    with pytest.raises(ValueError, match="unknown agent role"):
+        AgentEngine(village, provider).run(role="world_builder", actor_id="world_builder")
+    assert not provider.calls
+    assert not hasattr(village, "submit_world_template")
     assert village.store.connection.execute("SELECT count(*) FROM event_log WHERE event_type='world.template.accepted'").fetchone()[0] == 0
 
     provider = Provider(

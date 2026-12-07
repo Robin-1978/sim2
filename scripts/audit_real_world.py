@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from sim2.agents.quality import evaluate_turn
-from sim2.bootstrap.service import create_instance
-from sim2.llm.config import LLMConfig
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.config import LLMConfig
 from sim2.platform.runtime import Platform
 
 

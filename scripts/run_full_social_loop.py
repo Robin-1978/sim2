@@ -19,10 +19,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
 ROOT = Path(__file__).parents[1]
@@ -130,7 +131,7 @@ def _run_story_tasks(platform: Platform, router: LLMRouter, provider: str, model
 
 def run(platform: Platform, router: LLMRouter, provider: str, model: str | None, *, rounds: int = 2) -> dict[str, Any]:
     report: dict[str, Any] = {"director": {}, "god": {}, "npc": [], "story": [], "next_director": {}}
-    report["director"]["plan"] = platform._services["director"].plan_with_provider(
+    report["director"]["plan"] = run_agenda_turn(platform,
         router.new_provider_for_name(provider, model=model, role="director"),
         5,
     )

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from sim2.bootstrap.service import create_instance, validate_config, world_package_template, write_world_package_from_template
-from sim2.bootstrap.template_validation import validate_world_template
+from sim2.platform.instances.service import create_instance, validate_config, world_package_template, write_world_package_from_template
+from sim2.platform.instances.template_validation import validate_world_template
 from sim2.platform.runtime import Platform
 
 

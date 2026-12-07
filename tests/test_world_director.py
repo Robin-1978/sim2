@@ -8,12 +8,15 @@ from shutil import copytree
 import pytest
 import yaml
 
+from agent_role_fixtures import agent_roles
+
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance
-from sim2.evolution.config import normalize_evolution_config
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.evolution.config import normalize_evolution_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.agents.prompts.renderer import render_context
 from sim2.world.growth import build_growth_ledger
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
@@ -26,6 +29,7 @@ def _town(tmp_path: Path, name: str) -> Platform:
 def _director_config(platform: Platform, *, targets: list[str], cadence: str = "1m", window: str = "10m") -> None:
     with platform.store.transaction():
         platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+            "agent_roles": agent_roles("director", "god"),
             "director": {"cadence": cadence, "window": window, "targets": targets},
         }))
 
@@ -35,12 +39,11 @@ def test_director_selects_a_target_and_queues_a_structural_task(tmp_path: Path) 
     try:
         _director_config(platform, targets=["place"])
         before = build_growth_ledger(platform.store)["cells"]["place"]["count"]
-        with platform.store.transaction():
-            plan = platform._services["director"].tick(1)
+        plan = run_agenda_turn(platform, _DirectorProvider("place"), 1)
         assert plan and plan["status"] == "active"
         assert plan["target_cell"] == "place"
         assert plan["baseline"] == before
-        assert plan["reason"].startswith("place=")
+        assert plan["reason"] == "The model chose the least developed cell."
         tasks = [item for item in platform.ready_evolution_tasks() if item["task_type"] == "god_structural"]
         assert tasks, platform.ready_evolution_tasks()
     finally:
@@ -51,8 +54,7 @@ def test_director_keeps_the_plan_open_until_a_new_place_is_used(tmp_path: Path) 
     platform = _town(tmp_path, "director-advance")
     try:
         _director_config(platform, targets=["place"])
-        with platform.store.transaction():
-            first = platform._services["director"].tick(1)
+        first = run_agenda_turn(platform, _DirectorProvider("place"), 1)
         assert first and first["status"] == "active"
         place = platform.submit_entity_proposal("god", {
             "entity_type": "location",
@@ -62,7 +64,7 @@ def test_director_keeps_the_plan_open_until_a_new_place_is_used(tmp_path: Path) 
         })
         assert place["status"] == "accepted", place
         with platform.store.transaction():
-            second = platform._services["director"].tick(2)
+            second = platform._services["agenda"].tick(2)
         assert second and second["status"] == "active"
         assert second["plan_id"] == first["plan_id"]
         assert second["baseline"] == first["baseline"]
@@ -79,6 +81,7 @@ def test_director_does_not_count_a_stock_reservation_until_the_behavior_complete
     try:
         _director_config(platform, targets=["resource"], window="6h")
         platform.step()
+        run_agenda_turn(platform, _DirectorProvider("resource"), 1)
         proposal = platform.submit_entity_proposal("god", {
             "entity_type": "resource",
             "name": "Director Test Reeds",
@@ -129,6 +132,7 @@ def test_social_plan_requires_a_character_to_change_the_new_bond(tmp_path: Path)
     try:
         _director_config(platform, targets=["social"])
         platform.step()
+        run_agenda_turn(platform, _DirectorProvider("social"), 1)
         meta = platform.store.repositories.metadata
         plan = meta.get("season_plan")
         with platform.store.transaction():
@@ -166,6 +170,7 @@ def test_character_use_of_a_new_faction_closes_its_social_plan(tmp_path: Path) -
     try:
         _director_config(platform, targets=["social"], window="3h")
         platform.step()
+        run_agenda_turn(platform, _DirectorProvider("social"), 1)
         faction = platform.submit_entity_proposal("god", {
             "entity_type": "faction", "name": "Cistern keepers", "description": "Residents who keep the cistern open.",
             "state": {"goals": ["Keep the cistern open"], "norms": ["Record each inspection"], "strategy": "cooperate"},
@@ -227,7 +232,7 @@ def test_world_package_owns_growth_evidence_and_optional_followup(tmp_path, revi
                         "when": "event.entity_type == 'faction'"}],
         "used": [{"event": "audit.signed", "key": ["council"], "when": "event.certified and event.quantity >= 2"}],
     }]}}
-    config = {"director": director}
+    config = {"agent_roles": agent_roles("director", "god", *([reviewer] if reviewer else [])), "director": director}
     if reviewer:
         director["followups"] = {"social": {"after": "3m", "for": reviewer, "task": "cistern_review"}}
         config["contracts"] = {"cistern_review": {"tools": ["wait"], "result": "Read the signed cistern report."}}
@@ -242,6 +247,7 @@ def test_world_package_owns_growth_evidence_and_optional_followup(tmp_path, revi
     platform = Platform(create_instance(package, "custom-growth", tmp_path / "runtime"))
     try:
         platform.step()
+        run_agenda_turn(platform, _DirectorProvider("social"), 1)
         repo = platform.store.repositories
         initial = repo.metadata.get("season_plan")
         new = platform.submit_entity_proposal("god", {
@@ -293,16 +299,14 @@ def test_director_config_is_validated() -> None:
     assert compiled["director"]["cadence_minutes"] == 1440
     assert compiled["director"]["window_minutes"] == 4320
     assert compiled["director"]["targets"] == ["place", "rule"]
-    assert compiled["director"]["policy"] == "deterministic"
     assert compiled["director"]["max_cell_units"] == 0
     assert compiled["director"]["saturation"] == "idle"
-    assert normalize_evolution_config({"director": {"policy": "llm"}})["director"]["policy"] == "llm"
     assert normalize_evolution_config({"director": {"max_cell_units": 8}})["director"]["max_cell_units"] == 8
     with pytest.raises(ValueError, match="max_cell_units must be a non-negative integer"):
         normalize_evolution_config({"director": {"max_cell_units": -1}})
     with pytest.raises(ValueError, match="saturation must be idle"):
         normalize_evolution_config({"director": {"saturation": "delete"}})
-    with pytest.raises(ValueError, match="policy must be deterministic or llm"):
+    with pytest.raises(ValueError, match="unknown director field"):
         normalize_evolution_config({"director": {"policy": "auto"}})
     with pytest.raises(ValueError, match="unknown targets"):
         normalize_evolution_config({"director": {"targets": ["economy"]}})
@@ -314,6 +318,7 @@ def test_world_change_dispatches_the_configured_story_wake(tmp_path: Path) -> No
     try:
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": agent_roles("story"),
                 "wakes": [{
                     "id": "story_growth",
                     "on": "world.change.rule",
@@ -361,23 +366,54 @@ def test_llm_director_writes_the_same_plan_and_structural_task(tmp_path: Path) -
     platform = _town(tmp_path, "director-llm")
     try:
         _director_config(platform, targets=["place", "resource"])
+        metadata = platform.store.repositories.metadata
+        evolution = metadata.get("evolution")
+        evolution["agent_roles"]["director"]["instructions"] = "Prioritize places with verified demand."
+        metadata.set("evolution", evolution)
         provider = _DirectorProvider("resource")
-        plan = platform._services["director"].plan_with_provider(provider, 1)
+        plan = run_agenda_turn(platform, provider, 1)
         assert plan and plan["status"] == "active"
         assert plan["target_cell"] == "resource"
         assert plan["reason"] == "The model chose the least developed cell."
         tasks = [item for item in platform.ready_evolution_tasks() if item["task_type"] == "god_structural"]
         assert tasks and tasks[0]["season_plan"]["target_cell"] == "resource"
         assert provider.calls == 1
-        # The Director is a one-call policy chooser, not a ReAct agent.
-        assert provider.tools is None
+        assert "Prioritize places with verified demand." in provider.system
+        assert [tool["function"]["name"] for tool in provider.tools] == ["submit_growth_plan"]
         prefix = platform.store.connection.execute(
             "SELECT static_prefix_chars, dynamic_chars FROM llm_call WHERE role='director'"
         ).fetchone()
-        assert tuple(prefix) == (len(provider.system), len(provider.context) + 1)
+        assert 0 < prefix["static_prefix_chars"] < len(provider.context)
+        assert sum(prefix) == len(provider.context)
+        assert "<task_briefing>" in provider.context
         assert "place=" in provider.context and "resource=" in provider.context
-        assert len(provider.context) < 500 and len(provider.system) < 100
-        assert "entity" not in provider.context.casefold()
+        assert "<character>" not in provider.context and "<world_index>" not in provider.context
+    finally:
+        platform.close()
+
+
+def test_growth_review_repairs_an_oversized_submission_within_its_task_budget(tmp_path):
+    platform = _town(tmp_path, "growth-repair")
+    try:
+        _director_config(platform, targets=["place"])
+
+        class Director:
+            def __init__(self):
+                self.contexts = []
+
+            def complete_json(self, *, system, context, tools=None, messages=None):
+                self.contexts.append(context)
+                reason = "r" * 247 if len(self.contexts) == 1 else "A reachable workshop would open new work."
+                return {"tool_calls": [{
+                    "id": f"plan-{len(self.contexts)}", "type": "function",
+                    "function": {"name": "submit_growth_plan", "arguments": {"target_cell": "place", "reason": reason}},
+                }]}
+
+        director = Director()
+        plan = run_agenda_turn(platform, director, 1)
+        assert plan["target_cell"] == "place" and plan["reason"] == "A reachable workshop would open new work."
+        assert len(director.contexts) == 2
+        assert "reason is too long" in director.contexts[1]
     finally:
         platform.close()
 

@@ -12,7 +12,7 @@ import pytest
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.api import play_session
 from sim2.platform.runtime import Platform
 from worlds import world_path

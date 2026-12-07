@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from agent_role_fixtures import role_tools
 from sim2.agents.engine import AgentEngine
-from sim2.agents.tools import tool_schemas_for_role
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.agents.tools import tool_schemas
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
 
@@ -34,9 +35,9 @@ def step_n(platform: Platform, minutes: int) -> None:
 def test_only_god_can_create_institution_and_npc_tools_do_not_expose_it(tmp_path: Path):
     platform = _town(tmp_path, "institution-authority")
     try:
-        assert "propose_institution" not in {item["function"]["name"] for item in tool_schemas_for_role("agent_decision")}
-        assert "propose_institution" not in {item["function"]["name"] for item in tool_schemas_for_role("story")}
-        assert "propose_institution" in {item["function"]["name"] for item in tool_schemas_for_role("god")}
+        assert "propose_institution" not in {item["function"]["name"] for item in tool_schemas(role_tools("agent_decision"))}
+        assert "propose_institution" not in {item["function"]["name"] for item in tool_schemas(role_tools("story"))}
+        assert "propose_institution" in {item["function"]["name"] for item in tool_schemas(role_tools("god"))}
         rejected = platform.submit_institution_proposal("mei_lan", {"name": "Public Ration", "purpose": "Review a scarce public reserve fairly."})
         assert rejected["status"] == "rejected"
         assert rejected["failed_check"] == "institution_authority"

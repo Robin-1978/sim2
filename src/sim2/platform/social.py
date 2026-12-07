@@ -5,9 +5,9 @@ import math
 from typing import Any
 from uuid import uuid4
 
-from ..actions.institutions import describe_institution_terms, entity_quantity
-from ..evolution.memory import remember_role
-from ..behavior.controllers import controller_mode
+from ..world.actions.institutions import describe_institution_terms, entity_quantity
+from ..world.evolution.memory import remember_role
+from ..world.behavior.controllers import controller_mode
 from ..world.lifecycle import is_inactive
 from .resident_conversations import conversation_line
 

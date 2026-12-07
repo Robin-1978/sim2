@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from sim2.intents.models import BehaviorIntent
+from sim2.world.intents.models import BehaviorIntent
 from sim2.world.growth_evidence import match_growth_evidence
 from sim2.world.navigation import active_route_stop
 
@@ -585,7 +585,7 @@ def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
 
 def test_bay_broker_works_the_paid_cloth_order_from_her_schedule(town):
     from scripts.audit_gate_town import audit_period
-    from sim2.simulation.runner import SimulationRunner
+    from sim2.platform.simulation.runner import SimulationRunner
 
     store = town.platform.store
     with store.transaction():

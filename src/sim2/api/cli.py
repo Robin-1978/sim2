@@ -14,12 +14,13 @@ from typing import Any, Callable
 import yaml
 
 from ..agents.engine import AgentEngine
-from ..bootstrap.package import compile_plan
-from ..bootstrap.service import create_instance, describe_config, validate_config, world_template_schema, write_world_package_from_template
-from ..llm.gateway import LLMRouter
-from ..persistence.compaction import compact_save
+from ..platform.instances.package import compile_plan
+from ..platform.instances.service import create_instance, describe_config, validate_config, world_template_schema, write_world_package_from_template
+from ..world.evolution.agent_roles import workflow_profile
+from ..infra.models.gateway import LLMRouter
+from ..infra.storage.compaction import compact_save
 from ..platform.runtime import Platform
-from ..simulation.runner import SimulationRunner
+from ..platform.simulation.runner import SimulationRunner
 from worlds import world_path
 from .text import TextWorldSession
 from .http import ControlHTTPServer
@@ -54,12 +55,13 @@ def _dialogue_reply_handler(platform: Platform, player_id: str, provider_name: s
         )
         try:
             router = LLMRouter.from_default_config()
+            name, _ = workflow_profile(platform.store.repositories.metadata.get("evolution", {}) or {}, "agent_decision")
             provider = (
-                router.new_provider_for_name(provider_name, role="agent_decision")
+                router.new_provider_for_name(provider_name, role=name)
                 if provider_name
-                else router.provider_for_role("agent_decision")
+                else router.provider_for_role(name)
             )
-            report = SimulationRunner(platform, {"agent_decision": provider}).resolve_pending_interactions()
+            report = SimulationRunner(platform, {name: provider}).resolve_pending_interactions()
         except Exception as exc:
             return f"Reply unavailable: {exc}"
         replies = [
@@ -94,9 +96,9 @@ def _dialogue_reply_handler(platform: Platform, player_id: str, provider_name: s
 
 def _add_world_package_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     init = sub.add_parser("init", help="create a new SQLite world instance")
-    init_source = init.add_mutually_exclusive_group()
-    init_source.add_argument("--config", type=Path, help="world package directory; defaults to the bundled Starter Village")
-    init_source.add_argument("--world", help="bundled world id; defaults to starter_village")
+    init_source = init.add_mutually_exclusive_group(required=True)
+    init_source.add_argument("--config", type=Path, help="world package directory")
+    init_source.add_argument("--world", help="bundled world id")
     init.add_argument("--instance-id", required=True)
     init.add_argument("--runtime-root", type=Path, default=Path.home() / ".sim2")
 
@@ -126,7 +128,7 @@ def _add_world_package_commands(sub: argparse._SubParsersAction[argparse.Argumen
     build_world.add_argument("--overwrite", action="store_true")
     build_world.add_argument("--instance-id")
     build_world.add_argument("--runtime-root", type=Path, default=Path.home() / ".sim2")
-    build_world.add_argument("--provider", default="remote_beam", help="configured provider used for --brief")
+    build_world.add_argument("--provider", help="override the configured authoring provider for --brief")
     build_world.add_argument("--max-completion-tokens", type=int, help="optional one-off override; otherwise roles.world_builder owns the budget")
     build_world.add_argument("--audit-output", type=Path, help="optional JSON transcript path without credentials")
 
@@ -245,7 +247,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_init(args: argparse.Namespace) -> None:
-    config = args.config or world_path(args.world or "starter_village")
+    config = args.config or world_path(args.world)
     db = create_instance(config, args.instance_id, args.runtime_root)
     print(json.dumps({"db_path": str(db)}, ensure_ascii=False))
 
@@ -256,8 +258,8 @@ def _run_artwork(args: argparse.Namespace) -> None:
 
     import httpx
 
-    from ..llm.image_backend import ArtworkConfig, ImageBackend
-    from ..persistence.store import WorldStore
+    from ..infra.models.image_backend import ArtworkConfig, ImageBackend
+    from ..infra.storage.store import WorldStore
     from ..platform.artwork import ArtworkWorker
 
     if not args.db.is_file():
@@ -297,7 +299,7 @@ def _run_world(args: argparse.Namespace) -> None:
     if args.world_command == "plan":
         result = compile_plan(args.before, args.after)
     else:
-        from ..bootstrap.package import convert_legacy_package
+        from ..platform.instances.package import convert_legacy_package
 
         try:
             target = convert_legacy_package(args.source, args.destination)
@@ -329,10 +331,11 @@ def _draft_from_brief(args: argparse.Namespace) -> tuple[dict[str, Any], dict[st
     """Ask the WorldBuilder Agent for a template; return it with the audit of how it was built."""
 
     brief = args.brief if args.brief is not None else args.brief_file.read_text(encoding="utf-8")
-    from ..world_builder import WorldBuilderError, WorldBuilderService
+    from ..world_builder import WorldBuilderError, WorldBuilderService, load_authoring_router
 
-    provider = LLMRouter.from_default_config().new_provider_for_name(
-        args.provider,
+    router = load_authoring_router()
+    provider = router.new_provider_for_name(
+        args.provider or router.config.provider_name_for("world_builder"),
         max_completion_tokens=args.max_completion_tokens,
         role="world_builder",
     )
@@ -380,7 +383,8 @@ def _run_decide(args: argparse.Namespace) -> None:
     platform = Platform(args.db)
     try:
         router = LLMRouter.from_default_config()
-        provider = router.provider_for_role(args.role)
+        name, _ = workflow_profile(platform.store.repositories.metadata.get("evolution", {}) or {}, args.role)
+        provider = router.provider_for_role(name)
         engine = AgentEngine(platform, provider)
         turn = engine.run(role=args.role, actor_id=args.agent_id)
         print(json.dumps({"response": turn.response, "result": turn.result, "iterations": turn.iterations}, ensure_ascii=False))

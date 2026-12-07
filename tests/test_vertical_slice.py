@@ -6,30 +6,31 @@ import threading
 import httpx
 import yaml
 from urllib.request import Request, urlopen
-from sim2.intents.models import BehaviorIntent
+from agent_role_fixtures import role_tools
+from sim2.world.intents.models import BehaviorIntent
 
 from sim2.agents.engine import AgentEngine
 from sim2.agents.tools import AgentToolExecutor
-from sim2.agents.tools import tool_schemas_for_role
+from sim2.agents.tools import tool_schemas
 from sim2.agents.quality import evaluate_turn
-from sim2.agent_view.validator import validate_agent_view
-from sim2.agent_view.action_text import predicate_text
-from sim2.agent_view.compiler import AgentViewCompiler
-from sim2.actions.conditions import ConditionEngine
-from sim2.actions.effects import EffectPipeline
-from sim2.behavior.recovery import failure_block_recovered
+from sim2.agents.context.validator import validate_agent_view
+from sim2.agents.context.action_text import predicate_text
+from sim2.agents.context.compiler import AgentViewCompiler
+from sim2.world.actions.conditions import ConditionEngine
+from sim2.world.actions.effects import EffectPipeline
+from sim2.world.behavior.recovery import failure_block_recovered
 from sim2.world.drives import DriveCalculator
 from sim2.api.service import ControlService
 from sim2.api.http import ControlHTTPServer
 from sim2.api.text import TextWorldSession
-from sim2.bootstrap.service import create_instance, validate_config
+from sim2.platform.instances.service import create_instance, validate_config
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
-from sim2.simulation.runner import SimulationRunner
-from sim2.llm.config import ProviderConfig
-from sim2.llm.gateway import OpenAICompatibleProvider
-from sim2.llm.adapters import ModelProtocolError
-from sim2.memory.similarity import ExperienceSimilarity
+from sim2.agents.prompts.renderer import render_context
+from sim2.platform.simulation.runner import SimulationRunner
+from sim2.infra.models.config import ProviderConfig
+from sim2.infra.models.gateway import OpenAICompatibleProvider
+from sim2.infra.models.adapters import ModelProtocolError
+from sim2.agents.memory.similarity import ExperienceSimilarity
 from sim2.world.navigation import reachable_locations
 from sim2.world.context import configured_context_values
 
@@ -367,29 +368,29 @@ def test_react_session_reports_budget_exhaustion_explicitly(tmp_path: Path):
 
 def test_model_tool_schemas_use_visible_names_instead_of_ids():
     for role in ("agent_decision", "agent_reflection", "god"):
-        schemas = tool_schemas_for_role(role)
+        schemas = tool_schemas(role_tools(role))
         for schema in schemas:
             properties = schema["function"]["parameters"].get("properties", {})
             assert not any(key == "id" or key.endswith("_id") for key in properties)
 
 
 def test_god_schema_does_not_offer_direct_world_property_mutation():
-    world_change = next(schema for schema in tool_schemas_for_role("god") if schema["function"]["name"] == "propose_world_change")
+    world_change = next(schema for schema in tool_schemas(role_tools("god")) if schema["function"]["name"] == "propose_world_change")
     parameters = world_change["function"]["parameters"]
     assert parameters["properties"]["change_type"]["enum"] == ["rule", "relationship", "route", "faction", "event"]
     assert "property" not in parameters["properties"]
     assert "value" not in parameters["properties"]
-    progress = next(schema for schema in tool_schemas_for_role("god") if schema["function"]["name"] == "record_world_progress")
+    progress = next(schema for schema in tool_schemas(role_tools("god")) if schema["function"]["name"] == "record_world_progress")
     progress_parameters = progress["function"]["parameters"]
     assert "delta" not in progress_parameters["properties"]
     assert progress_parameters["required"] == ["progress_key", "evidence"]
 
 
 def test_god_has_no_direct_behavior_or_action_executor():
-    names = {schema["function"]["name"] for schema in tool_schemas_for_role("god")}
+    names = {schema["function"]["name"] for schema in tool_schemas(role_tools("god"))}
     assert "request_behavior" not in names
     assert "execute_action" not in names
-    story_names = {schema["function"]["name"] for schema in tool_schemas_for_role("story")}
+    story_names = {schema["function"]["name"] for schema in tool_schemas(role_tools("story"))}
     assert "propose_definition" not in story_names
     assert "query_history" in story_names
     assert "query_history" in names
@@ -838,7 +839,7 @@ def test_provider_retries_transient_disconnect_without_logging_credentials(monke
             raise value
         return value
 
-    monkeypatch.setattr("sim2.llm.gateway.httpx.post", fake_post)
+    monkeypatch.setattr("sim2.infra.models.gateway.httpx.post", fake_post)
     provider = OpenAICompatibleProvider(ProviderConfig("test", "openai_compatible", "http://example.test/v1", "test", max_retries=1, retry_backoff_seconds=0))
     result = provider.complete_json(system="system", context="context")
     assert result["intent_type"] == "wait"
@@ -854,7 +855,7 @@ def test_provider_cooldown_stops_repeated_transient_requests(monkeypatch):
         calls.append(kwargs)
         return response
 
-    monkeypatch.setattr("sim2.llm.gateway.httpx.post", fake_post)
+    monkeypatch.setattr("sim2.infra.models.gateway.httpx.post", fake_post)
     provider = OpenAICompatibleProvider(ProviderConfig("test", "openai_compatible", "http://example.test/v1", "test", max_retries=0, retry_backoff_seconds=0))
     with pytest.raises(RuntimeError, match="LLM HTTP 429"):
         provider.complete_json(system="system", context="context")
@@ -878,7 +879,7 @@ def test_provider_protocol_error_preserves_diagnostic_and_usage(monkeypatch):
         calls.append(kwargs)
         return response
 
-    monkeypatch.setattr("sim2.llm.gateway.httpx.post", fake_post)
+    monkeypatch.setattr("sim2.infra.models.gateway.httpx.post", fake_post)
     provider = OpenAICompatibleProvider(ProviderConfig("test", "openai_compatible", "http://example.test/v1", "test", max_retries=0))
     with pytest.raises(ModelProtocolError, match="unstructured content") as raised:
         provider.complete_json(system="system", context="context")
@@ -2439,6 +2440,13 @@ def test_story_and_god_can_query_id_free_validated_history(tmp_path: Path):
     platform = Platform(create_instance(config, "history-query-world", tmp_path / "runtime"))
     try:
         with platform.store.transaction():
+            metadata = platform.store.repositories.metadata
+            evolution = metadata.get("evolution")
+            for role in ("god", "story"):
+                declaration = evolution["agent_roles"][role]
+                declaration["tools"].append("query_history")
+                declaration.setdefault("world_read_tools", []).append("query_history")
+            metadata.set("evolution", evolution)
             platform.store.repositories.events.append_event(
                 "research.completed", "qiao_ning", 42,
                 {"summary": "The upstream sample was confirmed clean enough for a follow-up test.", "fact": "The upstream sample was recorded."},
@@ -3898,7 +3906,7 @@ def test_god_cannot_directly_mutate_shared_resource(tmp_path: Path):
             "value": 420,
         })
         assert rejected["status"] == "rejected"
-        assert rejected["failed_check"] == "god_direct_property_change"
+        assert rejected["failed_check"] == "agent_direct_property_change"
         assert platform.store.repositories.entities.get_entity("village_food")["amount"] == 320
     finally:
         platform.close()
@@ -4299,33 +4307,31 @@ def test_player_text_session_can_enter_and_move_without_direct_state_write(tmp_p
         platform.close()
 
 
-def test_world_builder_validates_then_submits_template(tmp_path: Path):
-    config = Path(__file__).parents[1] / "worlds" / "starter_village"
-    db_path = create_instance(config, "builder-world", tmp_path / "runtime")
-    platform = Platform(db_path)
+def test_world_builder_validates_then_submits_template():
+    from sim2.world_builder import WorldBuilderService
+
     template = yaml.safe_load((Path(__file__).parents[1] / "examples" / "orbital-world-template.yaml").read_text(encoding="utf-8"))
     provider = SequenceProvider([
         {"tool_call": {"name": "validate_world_template", "arguments": {"template": template}}},
         {"tool_call": {"name": "submit_world_template", "arguments": {"template": template}}},
     ])
-    try:
-        turn = AgentEngine(platform, provider).run(role="world_builder", actor_id="world_builder")
-        assert turn.result["status"] == "accepted"
-        assert turn.iterations == 2
-    finally:
-        platform.close()
+    draft = WorldBuilderService(provider).build("Build an orbital research station.")
+    assert draft.template == template
+    assert draft.iterations == 2
 
 
 def test_validated_template_creates_a_separate_instance(tmp_path: Path):
+    from sim2.platform.instances.service import create_instance_from_template
+
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     source_db = create_instance(config, "template-source", tmp_path / "runtime")
     platform = Platform(source_db)
     template = yaml.safe_load((Path(__file__).parents[1] / "examples" / "orbital-world-template.yaml").read_text(encoding="utf-8"))
     try:
-        result = platform.bootstrap_world_from_template(template, "generated-instance", tmp_path / "generated")
-        assert result["status"] == "accepted"
-        generated = Platform(Path(result["db_path"]))
+        generated_db = create_instance_from_template(template, "generated-instance", tmp_path / "generated")
+        generated = Platform(generated_db)
         try:
+            assert platform.store.repositories.metadata.get("world_id") == "starter_village"
             assert generated.store.repositories.metadata.get("world_id") == "orbital_lab"
             assert generated.store.repositories.metadata.get("config_version") == "orbital-lab-1"
             assert generated.store.repositories.entities.get_entity("reactor_bay")["entity_type"] == "location"
@@ -4779,7 +4785,7 @@ def test_maintenance_completion_wakes_story_with_source(tmp_path: Path):
 
 
 def test_town_bootstrap_creates_reflection_and_god_review_tasks(tmp_path: Path):
-    from sim2.bootstrap.service import validate_config
+    from sim2.platform.instances.service import validate_config
     report = validate_config(Path(__file__).parents[1] / "worlds" / "three_lanterns_town")
     assert report["valid"], report.get("errors")
     config = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"

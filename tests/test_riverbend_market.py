@@ -6,10 +6,10 @@ from pathlib import Path
 import yaml
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance, describe_config, validate_config
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance, describe_config, validate_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.simulation.runner import SimulationReport, SimulationRunner
+from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
 
 WORLD = Path(__file__).parents[1] / "worlds" / "riverbend_market"
 
@@ -688,7 +688,7 @@ def test_tool_offers_refuse_a_duplicate_when_one_is_already_carried() -> None:
 
 
 def test_upgrade_instance_adds_new_config_without_resetting_world_state(tmp_path: Path) -> None:
-    from sim2.bootstrap.service import upgrade_instance
+    from sim2.platform.instances.service import upgrade_instance
 
     db_path = create_instance(WORLD, "riverbend-upgrade", tmp_path / "runtime")
     platform = Platform(db_path)

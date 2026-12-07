@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
@@ -86,16 +86,16 @@ def test_god_may_set_only_properties_the_package_opens_to_it(platform: Platform)
     rejected = platform.submit_world_change("god", proposal)
     stored = last_intent(platform)
 
-    assert rejected["failed_check"] == "god_direct_property_change"
+    assert rejected["failed_check"] == "agent_direct_property_change"
     assert stored["data"]["property"] == "fog_level"  # the rejection keeps the canonical key
     assert properties(platform)["fog_level"] == 0.1
     assert platform.submit_world_change("operator", proposal)["status"] == "accepted"
     assert properties(platform)["fog_level"] == 0.0
 
-    rules = {**(platform.store.repositories.metadata.get("rules", {}) or {}), "world_change_policy": {"god_direct_properties": ["public_trust"]}}
+    rules = {**(platform.store.repositories.metadata.get("rules", {}) or {}), "world_change_policy": {"agent_direct_properties": ["public_trust"]}}
     set_metadata(platform, "rules", rules)
     assert platform.submit_world_change("god", property_change(0.9, property_name="public_trust"))["status"] == "accepted"
-    assert platform.submit_world_change("god", property_change(10, property_name="village_food"))["failed_check"] == "god_direct_property_change"
+    assert platform.submit_world_change("god", property_change(10, property_name="village_food"))["failed_check"] == "agent_direct_property_change"
 
 
 def test_world_property_change_needs_a_property(platform: Platform) -> None:

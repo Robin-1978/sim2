@@ -1,19 +1,20 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from ..actions.conditions import ConditionEngine
-from ..actions.effects import EffectPipeline
-from ..actions.resources import ResourceLedger
-from ..actions.targets import TargetResolver
-from ..agent_view.compiler import AgentViewCompiler
-from ..evolution import WorldProposalEvaluator
-from ..memory.service import MemoryService
-from ..perception.service import PerceptionService
-from ..persistence.store import WorldStore
-from ..persistence.uow import UnitOfWork
+from ..world.actions.conditions import ConditionEngine
+from ..world.actions.effects import EffectPipeline
+from ..world.actions.resources import ResourceLedger
+from ..world.actions.targets import TargetResolver
+from ..agents.context.compiler import AgentViewCompiler
+from ..world.evolution import WorldProposalEvaluator
+from ..agents.memory.service import MemoryService
+from ..agents.perception.service import PerceptionService
+from ..infra.storage.store import WorldStore
+from ..infra.storage.uow import UnitOfWork
 from ..world.schema import AttributeSchema
+from ..world.evolution.model_task import ModelTask
 from .behavior_service import BehaviorExecutionService
 from .services import PlatformContext, build_platform_services
 from .snapshot_service import SnapshotService
@@ -30,6 +31,16 @@ class Platform:
 
     def __init__(self, db_path: Path):
         self.store = WorldStore(db_path)
+        evolution = self.store.repositories.metadata.get("evolution")
+        root = evolution.get("evolution", evolution) if isinstance(evolution, dict) else None
+        if evolution is not None and (not isinstance(root, dict) or "roles" in root or not isinstance(root.get("agent_roles"), dict)):
+            self.store.close()
+            raise ValueError("This instance predates evolution.agent_roles. Create a new instance from its current world package.")
+        roles = (root or {}).get("agent_roles", {})
+        if any(not isinstance(role, dict) or ("workflow" in role and not isinstance(role.get("tools"), list))
+               for role in roles.values()):
+            self.store.close()
+            raise ValueError("This instance predates explicit Agent tool grants. Create a new instance from its current world package.")
         self.uow = UnitOfWork(self.store)
         self.view = AgentViewCompiler(self.store)
         self.perception = PerceptionService(self.store)
@@ -86,6 +97,9 @@ class Platform:
 
     def inject_event(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["api"].inject_event(*args, **kwargs)
+
+    def submit_configured_role(self, *args: Any, **kwargs: Any) -> Any:
+        return self._services["configured_roles"].submit(*args, **kwargs)
 
     def enter_player(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["api"].enter_player(*args, **kwargs)
@@ -150,13 +164,13 @@ class Platform:
     def retry_evolution_task(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["evolution"].retry_evolution_task(*args, **kwargs)
 
-    def plan_structure_with_provider(self, provider: Any, minute: int) -> Any:
+    def review_direction(self, execute: Callable[[ModelTask], dict], minute: int) -> Any:
         """Ask the LLM Director for the next structural target."""
 
-        return self._services["director"].plan_with_provider(provider, minute)
+        return self._services["agenda"].review_direction(execute, minute)
 
     def plan_structure(self, minute: int) -> Any:
-        return self._services["director"].tick(minute)
+        return self._services["agenda"].tick(minute)
 
     def submit_experience(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["learning"].submit_experience(*args, **kwargs)
@@ -220,15 +234,6 @@ class Platform:
 
     def submit_world_change(self, *args: Any, **kwargs: Any) -> Any:
         return self._services["world_changes"].submit_world_change(*args, **kwargs)
-
-    def validate_world_template(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["world_changes"].validate_world_template(*args, **kwargs)
-
-    def submit_world_template(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["world_changes"].submit_world_template(*args, **kwargs)
-
-    def bootstrap_world_from_template(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["world_changes"].bootstrap_world_from_template(*args, **kwargs)
 
     @staticmethod
     def _resolve_parameters(parameters: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:

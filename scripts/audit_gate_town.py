@@ -11,11 +11,11 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
-from sim2.persistence.store import WorldStore
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
+from sim2.infra.storage.store import WorldStore
+from sim2.platform.simulation.runner import SimulationRunner
 from sim2.world.growth_evidence import match_growth_evidence
 from worlds import world_path
 

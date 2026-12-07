@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ..persistence.store import WorldStore
+from ..infra.storage.store import WorldStore
 
 
 class ManualWaitHistory:

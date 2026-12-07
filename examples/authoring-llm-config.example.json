@@ -1,0 +1,21 @@
+{
+  "default_provider": "remote",
+  "roles": {
+    "world_builder": {
+      "provider": "remote",
+      "max_completion_tokens": 4096,
+      "max_agent_iterations": 8,
+      "max_tool_calls": 8
+    }
+  },
+  "providers": {
+    "remote": {
+      "type": "openai_compatible",
+      "base_url": "https://api.example.com/v1",
+      "model": "your-authoring-model",
+      "api_key_env": "SIM2_AUTHORING_API_KEY",
+      "context_window_tokens": 32768,
+      "timeout_seconds": 120
+    }
+  }
+}

@@ -14,9 +14,12 @@ from typing import Any
 
 import pytest
 
+from agent_role_fixtures import AgendaChoice
+
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.world.growth import build_growth_ledger
 from sim2.world.authorization import authorization_for_behavior
@@ -390,7 +393,8 @@ def test_da_04_violation_sanction_and_forgiveness_on_generated_content(platform:
 
 def test_da_05_director_demand_and_completion(platform: Platform) -> None:
     tick_to(platform, 5)
-    plan = platform.store.repositories.metadata.get("season_plan")
+    provider = AgendaChoice("resource")
+    plan = run_agenda_turn(platform, provider, 5)
     assert plan["status"] == "active"
     assert plan["target_cell"] == "resource"
     assert plan["baseline"] == 0
@@ -407,7 +411,10 @@ def test_da_05_director_demand_and_completion(platform: Platform) -> None:
     assert completed["target_cell"] == "resource"
     assert completed["baseline"] == 0
     assert completed["outcome_event_id"]
-    next_plan = platform.store.repositories.metadata.get("season_plan")
+    minute = platform.store.repositories.metadata.world_minute()
+    next_review = minute + 5 - minute % 5
+    tick_to(platform, next_review)
+    next_plan = run_agenda_turn(platform, provider, next_review)
     assert next_plan["baseline"] == 1
     assert next_plan["plan_id"] != completed["plan_id"]
 
@@ -1204,7 +1211,7 @@ def test_structural_iteration_limit_leaves_pending_contract_and_resumes(platform
 
 
 def test_scheduler_closes_staged_contract_only_after_final_checkpoint(platform: Platform) -> None:
-    from sim2.simulation.runner import SimulationReport, SimulationRunner
+    from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
 
     places = ["Scheduled First Place", "Scheduled Second Place"]
     _set_contract(platform, max_tool_calls=1)

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..evolution.config import role_enabled
+from ..world.evolution.agent_roles import role_enabled
 
 from ..world.lifecycle import is_inactive
 

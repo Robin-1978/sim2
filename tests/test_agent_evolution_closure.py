@@ -6,10 +6,12 @@ from threading import Barrier
 
 import pytest
 
+from agent_role_fixtures import AgendaChoice
+
 from sim2.agents.engine import AgentEngine
-from sim2.bootstrap.service import create_instance
-from sim2.evolution.config import normalize_evolution_config
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.evolution.config import normalize_evolution_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
 WORLDS = Path(__file__).parents[1] / "worlds"
@@ -36,8 +38,10 @@ def open_world(tmp_path):
 
 
 def configure(platform, **settings):
+    repo = platform.store.repositories.metadata
     with platform.store.transaction():
-        platform.store.repositories.metadata.set("evolution", normalize_evolution_config(settings))
+        roles = repo.get("evolution")["agent_roles"]
+        repo.set("evolution", normalize_evolution_config({"agent_roles": roles, **settings}))
 
 
 def emit(platform, event_type, actor="luo_shan", *, publish=False, **payload):
@@ -63,7 +67,7 @@ def chapter(summary, **fields):
 def test_director_replacement_dispatches_even_with_old_ready_task(open_world):
     platform = open_world()
     configure(platform, director={"cadence": 1, "window": 1, "targets": ["place"]})
-    platform.run(2, providers={})
+    platform.run(2, providers={"director": AgendaChoice("place")})
     plan = platform.store.repositories.metadata.get("season_plan")
     tasks = platform.ready_evolution_tasks()
     structural = [task for task in tasks if task["task_type"] == "god_structural"]
@@ -73,10 +77,10 @@ def test_director_replacement_dispatches_even_with_old_ready_task(open_world):
     assert [row["status"] for row in task_rows(platform, "god_structural")] == ["completed", "ready"]
 
 
-def test_active_legacy_plan_recovers_missing_god_task(open_world):
+def test_active_plan_recovers_missing_buildout_task(open_world):
     platform = open_world()
     configure(platform, director={"cadence": 1, "window": 10, "targets": ["place"]})
-    platform.step()
+    platform.run(1, providers={"director": AgendaChoice("place")})
     original = platform.store.repositories.metadata.get("season_plan")
     with platform.store.transaction():
         platform.store.connection.execute("DELETE FROM evolution_task WHERE task_type='god_structural'")
@@ -252,7 +256,7 @@ def test_event_wait_also_defers_the_next_idle_decision(open_world):
 def test_director_finds_distinct_gap_evidence_behind_repeated_events(open_world):
     platform = open_world()
     configure(platform, director={
-        "cadence": 1, "policy": "llm", "targets": ["place"], "narrative_direction": True,
+        "cadence": 1, "targets": ["place"], "narrative_direction": True,
         "context_events": ["shop.ready"],
         "gaps": [{"id": "shops", "label": "Two stalls ready", "targets": ["place"], "events": ["shop.ready"],
                   "count": 2, "distinct_by": "stall", "within": "2d"}],
@@ -265,6 +269,7 @@ def test_director_finds_distinct_gap_evidence_behind_repeated_events(open_world)
         def complete_json(self, **kwargs):
             return {"target_cell": "place", "gap_id": "shops", "source_event_id": first,
                     "objective": "Give both stalls a shared receiving point.",
+                    "reason": "The first receipt and repeated east stall receipt show separate operators.",
                     "player_choice": "Pool deliveries or continue separate collection."}
 
     platform.run(1, providers={"director": Director()})

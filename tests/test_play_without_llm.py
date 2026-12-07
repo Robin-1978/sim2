@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 
 
 def test_manual_play_still_advances_when_no_llm_config_exists(tmp_path: Path, monkeypatch):

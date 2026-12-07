@@ -2,7 +2,7 @@
 
 import re
 
-from ..bootstrap.offers import bind_entity_profile
+from .instances.offers import bind_entity_profile
 
 
 class EntityIntentError(ValueError):

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 ROOT = Path(__file__).parents[1]

@@ -5,7 +5,7 @@ from typing import Any
 from .activity import ActivityRuntimeMixin
 from .definition_runtime import DefinitionRuntimeMixin
 from .definition_validation import DefinitionValidationMixin
-from .director import DirectorRuntimeMixin
+from .agenda.planning import AgendaPlanningMixin
 from .entity_proposal_validation import EntityProposalValidationMixin
 from .entity_proposals import EntityProposalRuntimeMixin
 from .learning import LearningRuntimeMixin
@@ -159,8 +159,8 @@ class StagnationService(PlatformService, StagnationRuntimeMixin):
     """Configured liveness and stagnation signal service."""
 
 
-class DirectorService(PlatformService, DirectorRuntimeMixin):
-    """Deterministic structural-target planner; it never writes world content."""
+class AgendaService(PlatformService, AgendaPlanningMixin):
+    """Plan structural work and review its observed outcomes."""
 
 
 class StoryService(PlatformService, StoryRuntimeMixin):
@@ -168,7 +168,7 @@ class StoryService(PlatformService, StoryRuntimeMixin):
 
 
 class WorldChangesService(PlatformService, WorldChangeValidationMixin, WorldChangesRuntimeMixin):
-    """Generic world change and template proposal service."""
+    """Validate and apply world changes."""
 
 
 
@@ -183,6 +183,7 @@ def build_platform_services(context: PlatformContext) -> dict[str, PlatformServi
     from .behavior_intent import BehaviorIntentService
     from .behavior_service import BehaviorExecutionService
     from .contested import ContestedService
+    from .configured_role_service import ConfiguredRoleService
     from .events import EventService
     from .evolution_service import EvolutionService
     from .world_tick_service import WorldTickService
@@ -196,13 +197,14 @@ def build_platform_services(context: PlatformContext) -> dict[str, PlatformServi
         "execution": BehaviorExecutionService(context),
         "tick": WorldTickService(context),
         "evolution": EvolutionService(context),
+        "configured_roles": ConfiguredRoleService(context),
         "activity": ActivityService(context),
         "definitions": DefinitionService(context),
         "entities": EntityProposalService(context),
         "learning": LearningService(context),
         "social": SocialService(context),
         "stagnation": StagnationService(context),
-        "director": DirectorService(context),
+        "agenda": AgendaService(context),
         "story": StoryService(context),
         "world_changes": WorldChangesService(context),
     }

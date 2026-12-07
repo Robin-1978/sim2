@@ -15,7 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
-from sim2.bootstrap.service import upgrade_instance
+from sim2.platform.instances.service import upgrade_instance
 
 
 def main() -> int:

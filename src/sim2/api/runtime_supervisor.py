@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import uuid4
 
-from ..llm.config import LLMConfig
-from ..llm.gateway import LLMRouter
-from ..llm.request_budget import model_request_usage
-from ..simulation.runner import SimulationRunner
+from ..world.evolution.agent_roles import runtime_provider_roles, workflow_roles
+from ..infra.models.config import LLMConfig
+from ..infra.models.gateway import LLMRouter
+from ..infra.models.request_budget import model_request_usage
+from ..platform.simulation.runner import SimulationRunner
 from .service import ControlService
 
 
@@ -66,6 +67,9 @@ class RuntimeSupervisor:
             return {}
         if self.provider_factory is not None:
             return self.provider_factory(provider_name)
+        roles = runtime_provider_roles(self.service.platform.store.repositories.metadata.get("evolution", {}) or {})
+        if not roles:
+            return {}
         try:
             router = LLMRouter.from_default_config()
         except FileNotFoundError:
@@ -76,13 +80,17 @@ class RuntimeSupervisor:
             if provider_name:
                 raise
             return {}
-        roles = ("agent_decision", "agent_reflection", "director", "god", "story")
         if provider_name:
             return {
                 role: router.new_provider_for_name(provider_name, role=role)
                 for role in roles
             }
         return {role: router.provider_for_role(role) for role in roles}
+
+    def _has_resident_provider(self, providers: dict[str, Any]) -> bool:
+        evolution = self.service.platform.store.repositories.metadata.get("evolution", {}) or {}
+        name = workflow_roles(evolution).get("agent_decision")
+        return bool(providers.get(name))
 
     @staticmethod
     def llm_configured() -> bool:
@@ -230,7 +238,7 @@ class RuntimeSupervisor:
             }
             self._started_at = datetime.now(timezone.utc).isoformat()
         self._providers = providers
-        self._runner = SimulationRunner(platform, providers, resolve_interactions=bool(providers.get("agent_decision")))
+        self._runner = SimulationRunner(platform, providers, resolve_interactions=self._has_resident_provider(providers))
         self._target_minute = target_minute
         self._max_llm_calls = max_llm_calls
         self._last_error = ""
@@ -442,7 +450,7 @@ class RuntimeSupervisor:
                 self._provider_name = None
             elif selected and providers:
                 self._provider_name = selected
-        report = SimulationRunner(platform, providers, resolve_interactions=bool(providers.get("agent_decision"))).run(
+        report = SimulationRunner(platform, providers, resolve_interactions=self._has_resident_provider(providers)).run(
             max(1, min(int(minutes), 480)), require_running=False, until_actor_idle=until_actor_idle,
         )
         if report.stop_reason and report.end_minute == report.start_minute:

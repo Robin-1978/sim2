@@ -32,7 +32,7 @@ include = ["sim2*", "worlds", "worlds.*"]
 exclude = ["artifacts*", "docs*", "examples*", "scripts*", "tests*"]
 
 [tool.setuptools.package-data]
-sim2 = ["world/growth_evidence.yaml", "world/library/*.yaml", "world_builder/*.yaml", "web/*.html", "web/*.css", "assets/portraits/*.webp", "web/*.js", "web/js/*.js", "web/vendor/*.js", "web/vendor/*.txt"]
+sim2 = ["world/growth_evidence.yaml", "world/library/*.yaml", "world_builder/*.yaml", "web/*.html", "web/*.css", "assets/portraits/*.webp", "web/*.js", "web/js/*.js"]
 "worlds.starter_village" = ["*.yaml", "prompts/*.yaml"]
 "worlds.three_lanterns_town" = ["*.yaml"]
 "worlds.three_lanterns_test" = ["*.yaml"]
@@ -45,8 +45,6 @@ sim2 = ["world/growth_evidence.yaml", "world/library/*.yaml", "world_builder/*.y
 "worlds.windward_skyfall" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 "worlds.gate_cities" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
 "worlds.gate_cities_sandbox" = ["*.yaml", "prompts/*.yaml", "assets/*.webp"]
-"worlds.borrowed_shores" = ["*.yaml", "assets/*.webp"]
-"worlds.river_cities" = ["*.yaml", "assets/*.webp"]
 "worlds.gate_town" = ["*.yaml", "economy/*.yaml", "society/*.yaml", "story/*.yaml", "assets/*.webp"]
 
 [tool.pytest.ini_options]

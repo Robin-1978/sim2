@@ -14,9 +14,9 @@ import yaml
 
 from sim2.api.http import ControlHTTPServer
 from sim2.api.v1.stream import StreamHub, _emit
-from sim2.behavior.recovery import failure_block_recovered
-from sim2.bootstrap.service import create_instance
-from sim2.persistence.repositories.events import EventsRepository
+from sim2.world.behavior.recovery import failure_block_recovered
+from sim2.platform.instances.service import create_instance
+from sim2.infra.storage.repositories.events import EventsRepository
 from sim2.platform.runtime import Platform
 
 

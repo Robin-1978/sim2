@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 
 WORLD = Path(__file__).parents[1] / "worlds" / "night_pawnshop"
 

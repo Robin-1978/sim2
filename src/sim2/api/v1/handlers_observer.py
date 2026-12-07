@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...bootstrap.service import world_template_schema
+from ...platform.instances.service import world_template_schema
 from .context import RequestContext, StreamResponse
 from .contracts import json_schema_map
 

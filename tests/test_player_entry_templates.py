@@ -8,11 +8,11 @@ import yaml
 from sim2.api.cli import _dialogue_reply_handler, _ensure_player
 from sim2.api.service import ControlService, build_player_view
 from sim2.api.text import TextWorldSession
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.simulation.runner import SimulationRunner
 from sim2.world.player_template import DEFAULT_PLAYER_GOAL, PlayerTemplateError, parse_player_template
 
 WORLDS = Path(__file__).parents[1] / "worlds"

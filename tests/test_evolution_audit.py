@@ -16,7 +16,7 @@ from scripts.audit_dynamic_evolution_loop import (
     _quality_flags,
     _ready,
 )
-from sim2.bootstrap.service import create_instance_from_template
+from sim2.platform.instances.service import create_instance_from_template
 from sim2.platform.runtime import Platform
 from scripts.verify_automatic_growth import _baseline, _state
 from scripts.verify_windward_divergence import compare

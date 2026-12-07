@@ -1,10 +1,4 @@
-"""The LLM Director runs inside the ordinary simulation loop.
-
-The deterministic Director still chooses targets by default.  A world that
-declares ``director.policy: llm`` hands the same one-call decision to the
-``roles.director`` provider before the tick, and any provider failure or
-invalid target falls back to the deterministic policy.
-"""
+"""Agenda choices are produced by the configured model during ordinary simulation."""
 
 from __future__ import annotations
 
@@ -13,13 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
-from sim2.evolution.config import normalize_evolution_config
-from sim2.intents.models import BehaviorIntent
+from sim2.agents.agenda import run_agenda_turn
+from sim2.platform.instances.service import create_instance
+from sim2.world.evolution.config import normalize_evolution_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.prompting.sections_god import _season_plan_lines
-from sim2.prompting.sections_story import story_lines
-from sim2.simulation.runner import SimulationRunner
+from sim2.agents.prompts.sections_god import _season_plan_lines
+from sim2.agents.prompts.sections_story import story_lines
+from sim2.platform.simulation.runner import SimulationRunner
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 
@@ -39,11 +34,12 @@ class _Director:
         return {"target_cell": self.target, "reason": "The model chose this cell."}
 
 
-def _platform(tmp_path: Path, name: str, policy: str = "llm") -> Platform:
+def _platform(tmp_path: Path, name: str) -> Platform:
     platform = Platform(create_instance(WORLD, name, tmp_path / "runtime"))
     with platform.store.transaction():
         platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
-            "director": {"cadence": "1m", "window": "3h", "targets": ["place", "rule"], "policy": policy},
+            "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
+            "director": {"cadence": "1m", "window": "3h", "targets": ["place", "rule"]},
         }))
     return platform
 
@@ -63,7 +59,8 @@ def test_director_wakes_story_only_from_a_grounded_mainline(
         store = platform.store
         with store.transaction():
             store.repositories.metadata.set("evolution", normalize_evolution_config({
-                "director": {"cadence": 1, "policy": "llm", "targets": ["place"],
+                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
+                "director": {"cadence": 1, "targets": ["place"],
                              "context_events": ["port.opened"], "narrative_direction": True},
                 "wakes": [{"id": "director_story", "on": "director.plan.started", "for": "story",
                            "tools": ["query_history", "propose_story_beat", "wait"], "external": True}],
@@ -78,7 +75,7 @@ def test_director_wakes_story_only_from_a_grounded_mainline(
                 assert "East dock opened" in context and "player_choice" in context
                 return {"target_cell": "place", "reason": "Give the dock a purpose", **mainline}
 
-        plan = platform.plan_structure_with_provider(Provider(), 1)
+        plan = run_agenda_turn(platform, Provider(), 1)
         if recorded_choice is None:
             assert "mainline" not in plan
             assert not store.repositories.events.recent_events_by_types(["director.plan.started"])
@@ -121,21 +118,22 @@ def test_stage_event_replaces_an_active_plan_before_the_director_cadence(tmp_pat
         store = platform.store
         with store.transaction():
             store.repositories.metadata.set("evolution", normalize_evolution_config({
-                "director": {"cadence": 30, "policy": "llm", "targets": ["place", "rule"],
+                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
+                "director": {"cadence": 30, "targets": ["place", "rule"],
                              "context_events": ["voyage.opened"], "replan_on": ["voyage.opened"]},
             }))
             store.repositories.metadata.set("world_minute", 30)
-        first = platform.plan_structure_with_provider(_Director("place"), 30)
+        first = run_agenda_turn(platform, _Director("place"), 30)
         with store.transaction():
             store.repositories.metadata.set("world_minute", 31)
             event = store.repositories.events.append_event("voyage.opened", None, 31, {"summary": "A new passage opened"})
         provider = _Director("rule")
-        new_plan = platform.plan_structure_with_provider(provider, 31)
+        new_plan = run_agenda_turn(platform, provider, 31)
         assert new_plan["created_minute"] == 31 and new_plan["event_cursor"] >= event
         old_plan = store.repositories.metadata.get("season_plan_history")[first["plan_id"]]
         assert old_plan["closure_reason"] == "world stage changed" and old_plan["replan_event_id"] == event
         assert "A new passage opened" in provider.contexts[0]
-        assert platform.plan_structure_with_provider(provider, 32) is None
+        assert run_agenda_turn(platform, provider, 32) is None
         assert provider.calls == 1
     finally:
         platform.close()
@@ -158,17 +156,15 @@ def test_runner_records_the_director_call_for_audit(tmp_path: Path) -> None:
         platform.close()
 
 
-def test_runner_falls_back_to_the_deterministic_plan_on_provider_error(tmp_path: Path) -> None:
+def test_runner_preserves_world_time_without_inventing_a_plan_on_provider_error(tmp_path: Path) -> None:
     platform = _platform(tmp_path, "auto-director-error")
     provider = _Director(error=True)
     try:
         report = SimulationRunner(platform, {"director": provider}).run(2)
-        assert provider.calls == 1
-        assert report.director_errors == 1
-        plan = platform.store.repositories.metadata.get("season_plan")
-        assert plan["status"] == "active"
-        assert plan["target_cell"] in {"place", "rule"}
-        assert plan["reason"].startswith("place=")
+        assert provider.calls >= 1
+        assert report.director_errors == provider.calls
+        assert report.end_minute == 2
+        assert not platform.store.repositories.metadata.get("season_plan")
     finally:
         platform.close()
 
@@ -209,16 +205,32 @@ def test_budget_exhausted_structural_retry_fits_the_plan_window(tmp_path: Path) 
         platform.close()
 
 
-def test_runner_keeps_the_deterministic_policy_without_opt_in(tmp_path: Path) -> None:
-    platform = _platform(tmp_path, "auto-director-off", policy="deterministic")
-    provider = _Director("rule")
+def test_world_advances_without_fabricating_an_agenda_when_the_provider_is_absent(tmp_path: Path) -> None:
+    platform = _platform(tmp_path, "auto-director-off")
     try:
-        report = SimulationRunner(platform, {"director": provider}).run(2)
-        assert provider.calls == 0
+        report = SimulationRunner(platform, {}).run(2)
+        assert report.end_minute == 2
         assert report.director_plans == 0
-        plan = platform.store.repositories.metadata.get("season_plan")
-        assert plan["status"] == "active"
-        assert plan["reason"].startswith("place=")
+        assert not platform.store.repositories.metadata.get("season_plan")
+    finally:
+        platform.close()
+
+
+def test_invalid_direction_is_returned_to_the_model_for_a_new_choice(tmp_path: Path) -> None:
+    platform = _platform(tmp_path, "auto-director-correction")
+    provider = _Director("unlisted")
+    try:
+        runner = SimulationRunner(platform, {"director": provider})
+        report = runner.run(1)
+        assert report.director_plans == 0
+        assert not platform.store.repositories.metadata.get("season_plan")
+        assert not platform.ready_evolution_tasks()
+
+        provider.target = "rule"
+        report = runner.run(1)
+        assert "Choose one eligible target_cell" in provider.contexts[1]
+        assert report.director_plans == 1
+        assert platform.store.repositories.metadata.get("season_plan")["target_cell"] == "rule"
     finally:
         platform.close()
 
@@ -325,7 +337,8 @@ def test_director_reads_configured_history_from_its_own_save(tmp_path):
             with platform.store.transaction():
                 metadata = platform.store.repositories.metadata
                 metadata.set("evolution", normalize_evolution_config({
-                    "director": {"cadence": "1m", "policy": "llm", "targets": ["place"],
+                    "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
+                    "director": {"cadence": "1m", "targets": ["place"],
                                  "context_events": ["port.opened"], "context_residents": 2},
                 }))
                 events = platform.store.repositories.events
@@ -333,7 +346,7 @@ def test_director_reads_configured_history_from_its_own_save(tmp_path):
                 for i in range(12):
                     events.append_event("noise", None, 0, {"summary": f"irrelevant-{i}"})
             provider = _Director()
-            platform.plan_structure_with_provider(provider, 1)
+            run_agenda_turn(platform, provider, 1)
             prompt = provider.contexts[0]
             assert name in prompt and "captain" in prompt and "port.opened" in prompt
             residents = json.JSONDecoder().raw_decode(prompt.split(" Resident perspectives: ", 1)[1])[0]
@@ -350,8 +363,32 @@ def test_director_reads_configured_history_from_its_own_save(tmp_path):
             path = tmp_path / "runtime" / "instances" / name / "world.sqlite3"
             platform.close()
             platform = Platform(path)
-            platform.plan_structure_with_provider(provider, 2)
+            run_agenda_turn(platform, provider, 2)
             assert "registered content has no verified use" in provider.contexts[-1]
             assert "expired" in provider.contexts[-1]
         finally:
             platform.close()
+
+
+
+def test_growth_review_enqueues_the_authored_completion_task(tmp_path):
+    platform = _platform(tmp_path, "configured-growth")
+    try:
+        metadata = platform.store.repositories.metadata
+        roles = metadata.get("evolution")["agent_roles"]
+        roles["god"]["task_runtime"]["build_the_next_site"] = roles["god"]["task_runtime"].pop("god_structural")
+        with platform.store.transaction():
+            metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": roles,
+                "director": {"cadence": 1, "targets": ["place"], "growth_task": {
+                    "role": "god", "task": "build_the_next_site",
+                }},
+            }))
+            metadata.set("world_minute", 1)
+        plan = run_agenda_turn(platform, _Director("place"), 1)
+        assert plan["status"] == "active"
+        task, = [row for row in platform.ready_evolution_tasks() if row.get("season_plan")]
+        assert task["task_type"] == "build_the_next_site"
+        assert task["season_plan"]["plan_id"] == plan["plan_id"]
+    finally:
+        platform.close()

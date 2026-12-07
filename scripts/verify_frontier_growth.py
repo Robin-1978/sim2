@@ -13,10 +13,10 @@ from contextlib import closing
 from pathlib import Path
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance_from_template
-from sim2.llm.config import LLMConfig
-from sim2.llm.gateway import LLMRouter
-from sim2.persistence.store import WorldStore
+from sim2.platform.instances.service import create_instance_from_template
+from sim2.infra.models.config import LLMConfig
+from sim2.infra.models.gateway import LLMRouter
+from sim2.infra.storage.store import WorldStore
 if __package__:
     from .verify_automatic_growth import _probe_template as relay_template
 else:
@@ -70,9 +70,10 @@ def frontier_template() -> dict:
     }]
     world["rules"].update(fallback_behavior_ids=[], world_rules=[], resource_property_projections={}, capability_progression={})
     world["evolution"] = {
+        "agent_roles": world["evolution"]["agent_roles"],
         "cadence": {"reflection": "5m", "innovation": "20m"},
         "director": {
-            "policy": "llm", "cadence": "10m", "window": "90m", "targets": ["place"],
+            "cadence": "10m", "window": "90m", "targets": ["place"],
             "context_events": ["frontier.distress", "world.location.created", "mooring.inspected"], "narrative_direction": True,
         },
         "contracts": {

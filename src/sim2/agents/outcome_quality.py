@@ -5,7 +5,7 @@ from __future__ import annotations
 from math import isclose
 from typing import Any
 
-from ..persistence.repositories.events import EventsRepository
+from ..infra.storage.repositories.events import EventsRepository
 from .session import AgentTurn
 
 

@@ -10,7 +10,7 @@ from textual.widgets import Input, RichLog
 from sim2.api.map_view import render_topology_map
 from sim2.api.text import TextWorldSession
 from sim2.api.tui import WorldTUI
-from sim2.bootstrap.service import create_instance, write_world_package_from_template
+from sim2.platform.instances.service import create_instance, write_world_package_from_template
 from sim2.platform.runtime import Platform
 
 

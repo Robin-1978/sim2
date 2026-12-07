@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 
@@ -56,7 +56,7 @@ def test_story_and_god_keep_bounded_role_memories(tmp_path: Path):
 def test_role_memory_write_is_idempotent(tmp_path: Path):
     platform = _town(tmp_path, "role-memory-idempotent")
     try:
-        from sim2.evolution.memory import remember_role
+        from sim2.world.evolution.memory import remember_role
 
         first = remember_role(platform.store, "god", "diagnosis", {"summary": "A bounded diagnosis."}, memory_key="god:test:1", source_event_id=1)
         second = remember_role(platform.store, "god", "diagnosis", {"summary": "A different retry wording."}, memory_key="god:test:1", source_event_id=2)

@@ -7,7 +7,7 @@ import yaml
 
 from sim2.agents.session import model_tool_result
 from sim2.api.service import ControlService, build_player_view
-from sim2.bootstrap.service import (
+from sim2.platform.instances.service import (
     create_instance_from_template,
     validate_config,
     validate_world_template,

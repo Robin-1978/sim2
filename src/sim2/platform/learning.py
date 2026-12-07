@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
-from ..memory.receipts import OUTCOME_STATES, receipt_fields, receipt_summary
-from ..perception.event_access import can_cite_event
+from ..agents.memory.receipts import OUTCOME_STATES, receipt_fields, receipt_summary
+from ..world.visibility import can_cite_event
 
 
 class LearningRuntimeMixin:

@@ -4,15 +4,16 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING
 
-from ..agent_view.action_text import choice_key
-from ..agent_view.tool_registry import ROLE_TOOLS, TOOL_DEFINITIONS, validate_tool_arguments
-from ..intents.models import BehaviorIntent
-from ..platform.runtime import Platform
-from .protocol import normalize_provider_intent
-from ..memory.reflection import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
-from .runtime_policy import configured_role_tools, interaction_tools, is_triggered_task
+from .context.action_text import choice_key
+from .context.tool_registry import TOOL_DEFINITIONS, validate_tool_arguments
+from ..world.evolution.agent_roles import ROLE_RESULT_TOOL, role_task, role_tools, workflow_key
+from ..world.intents.models import BehaviorIntent
+from .intent_normalization import normalize_provider_intent
+from .memory.reflection import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
+from .runtime_policy import interaction_tools, is_triggered_task
 
 if TYPE_CHECKING:
+    from ..platform.runtime import Platform
     from .tool_executor import AgentToolExecutor
 
 # Clear statements that no durable lesson is new; see ``reflection_reason_is_decline``.
@@ -54,7 +55,6 @@ PROVIDER_COMMAND_ALIASES = {
     "propose_institution": "propose_institution",
     "approve_institution": "approve_institution",
     "revise_institution": "revise_institution",
-    "submit_world_template": "submit_world_template",
     "wait": "wait",
 }
 # Fields that make an otherwise typeless answer a real proposal, so a bare
@@ -168,19 +168,36 @@ class AgentIntentGateway:
         if not isinstance(response, dict):
             return {"status": "rejected", "failed_check": "intent_schema", "retryable": True, "message": "Intent must be an object."}
         data = response["intent"] if isinstance(response.get("intent"), dict) else response
+        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        configured = role_task(evolution, role, task_type)
+        grants = role_tools(evolution, role, task_type)
+        role = workflow_key(evolution, role)
+        if configured is not None:
+            brief = (context or {}).get("role_brief") or {}
+            args = {key: value for key, value in data.items() if key != "intent_type"}
+            errors = validate_tool_arguments(ROLE_RESULT_TOOL, args)
+            if (ROLE_RESULT_TOOL not in grants or ROLE_RESULT_TOOL not in (allowed_tools or [])
+                    or data.get("intent_type") != ROLE_RESULT_TOOL or errors):
+                return {"status": "rejected", "failed_check": "role_output_schema", "retryable": True,
+                        "message": "Use submit_role_result with only choice and source_event_id.", "errors": errors}
+            if args["source_event_id"] not in (source_event_ids or []):
+                return {"status": "rejected", "failed_check": "role_source", "retryable": True,
+                        "message": "Use the event_id of this task's triggering receipt."}
+            return self.platform.submit_configured_role(
+                role, task_type, (context or {}).get("role_task_id", ""), args["source_event_id"], args["choice"], brief,
+                model_call_id=executor.model_call_id if self.model_selected and executor is not None else None,
+            )
         data = self.normalize_provider_intent_data(role, data)
         if data.get("type") == "intent":
             data.pop("type", None)
         intent_type = self._resolve_intent_type(role, data, context, task_type)
         tool_name = "request_behavior" if intent_type == "select_behavior" else intent_type
-        rejection = self._reject_disallowed(role, tool_name, task_type)
+        rejection = self._reject_disallowed(tool_name, task_type)
         if rejection is not None:
             return rejection
         contract = (context or {}).get("evolution_trigger") or {}
-        if allowed_tools is None:
-            allowed_tools = configured_role_tools(self.platform, role)
         allowed = contract.get("allowed_tools", contract.get("tools"))
-        if any(isinstance(names, list) and tool_name not in names for names in (allowed_tools, allowed)):
+        if any(isinstance(names, list) and tool_name not in names for names in (grants, allowed_tools, allowed)):
             return {"status": "rejected", "failed_check": "task_tool", "retryable": True, "message": "This task accepts only its configured submission tools."}
         if not from_tool:
             errors = self._validate_direct_arguments(tool_name, data)
@@ -188,16 +205,11 @@ class AgentIntentGateway:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True, "message": "; ".join(errors)}
         if intent_type == "wait":
             result = {"status": "wait", "reason": str(data.get("reason") or data.get("message") or "No suitable behavior now.")}
-            if task_type == "agenda_god" and isinstance(data.get("assessment"), dict):
+            if contract.get("projection") == "agenda_obstacle" and isinstance(data.get("assessment"), dict):
                 result["assessment"] = data["assessment"]
                 if executor is not None and executor.commit_intent is not None:
                     return executor.commit_intent(lambda: result)
             return result
-        if intent_type == "submit_world_template":
-            if executor is None:
-                return {"status": "rejected", "failed_check": "not_exact_validated_template", "retryable": True,
-                        "message": "Validate and submit the exact template within the same session."}
-            return executor.submit_template(data.get("template"), data.get("digest"))
         handler = self._handlers.get(intent_type)
         try:
             if handler is not None:
@@ -329,13 +341,13 @@ class AgentIntentGateway:
             and self.reflection_reason_is_decline(data.get("reason"))
         )
 
-    def _reject_disallowed(self, role: str, tool_name: str, task_type: str) -> dict[str, Any] | None:
-        if tool_name not in ROLE_TOOLS.get(role, []) or TOOL_DEFINITIONS[tool_name]["kind"] != "intent":
+    def _reject_disallowed(self, tool_name: str, task_type: str) -> dict[str, Any] | None:
+        if TOOL_DEFINITIONS.get(tool_name, {}).get("kind") != "intent":
             return {
                 "status": "rejected",
                 "failed_check": "intent_type",
                 "retryable": True,
-                "message": "This intent type is not allowed for the current role.",
+                "message": "This is not a registered submission operation.",
             }
         interaction_allowed = interaction_tools(task_type)
         if interaction_allowed is not None and tool_name not in interaction_allowed:

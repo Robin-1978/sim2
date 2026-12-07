@@ -5,8 +5,8 @@ from pathlib import Path
 import yaml
 
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance, describe_config, load_yaml, validate_config
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance, describe_config, load_yaml, validate_config
+from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "night_pawnshop"
@@ -267,7 +267,6 @@ def test_next_season_keeps_the_world_and_replaces_pressure(tmp_path: Path) -> No
 
 def test_director_and_god_drive_living_world_growth() -> None:
     evolution = yaml.safe_load((WORLD / "evolution.yaml").read_text(encoding="utf-8"))
-    assert evolution["director"]["policy"] == "llm"
     assert "social" in evolution["director"]["targets"]
     contract = evolution["contracts"]["god_structural"]
     assert contract["max_proposals"] >= 7

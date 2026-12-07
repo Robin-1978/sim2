@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from sim2.actions.conditions import ConditionEngine
+from sim2.world.actions.conditions import ConditionEngine
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.map_view import build_map_view
 from sim2.api.player_requirements import explain_requirement
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance
-from sim2.intents.models import BehaviorIntent
+from sim2.platform.instances.service import create_instance
+from sim2.world.intents.models import BehaviorIntent
 from worlds import world_path
 
 

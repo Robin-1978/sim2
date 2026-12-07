@@ -5,7 +5,7 @@ import importlib.util
 import sqlite3
 from pathlib import Path
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 

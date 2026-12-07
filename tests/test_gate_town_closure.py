@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sim2.agents.agenda import run_agenda_turn
 import pytest
 
 from test_gate_town import PLAYER, finish, inn_choice, stage_inn_actor, start, town, use_legacy_director
@@ -200,7 +201,7 @@ def test_director_counts_distinct_people_who_paid_for_a_bed(town):
         start(town, "stay_at_player_inn", guest)
         finish(town, guest)
         provider = Director()
-        plan = town.platform.plan_structure_with_provider(provider, 960)
+        plan = run_agenda_turn(town.platform, provider, 960)
         if i < 2:
             assert plan is None
         else:

@@ -10,11 +10,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from agent_role_fixtures import agent_roles
+
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.tool_executor import AgentToolExecutor
-from sim2.bootstrap.service import create_instance
-from sim2.evolution.config import normalize_evolution_config
+from sim2.platform.instances.service import create_instance
+from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
+from sim2.agents.prompts.renderer import render_context
 from sim2.world.growth import build_growth_ledger
 from sim2.world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
@@ -254,11 +257,16 @@ def test_prompt_keeps_five_full_choices_and_compacts_the_rest() -> None:
 
 
 def test_director_saturation_stops_new_plans(tmp_path: Path) -> None:
+    class Review:
+        def complete_json(self, **kwargs):
+            return {"target_cell": "place", "reason": "Add a place where one is still possible."}
+
     platform = _platform(tmp_path, "director-saturation")
     try:
         place_count = int(build_growth_ledger(platform.store)["cells"]["place"]["count"])
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": agent_roles("director", "god"),
                 "director": {
                     "cadence": "1m",
                     "window": "10m",
@@ -266,8 +274,7 @@ def test_director_saturation_stops_new_plans(tmp_path: Path) -> None:
                     "max_cell_units": place_count,
                 },
             }))
-        with platform.store.transaction():
-            plan = platform._services["director"].tick(1)
+        plan = run_agenda_turn(platform, Review(), 1)
         assert plan is None
         saturated = platform.store.repositories.metadata.get("season_plan")
         assert saturated["status"] == "saturated"
@@ -275,6 +282,7 @@ def test_director_saturation_stops_new_plans(tmp_path: Path) -> None:
 
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": agent_roles("director", "god"),
                 "director": {
                     "cadence": "1m",
                     "window": "10m",
@@ -282,8 +290,7 @@ def test_director_saturation_stops_new_plans(tmp_path: Path) -> None:
                     "max_cell_units": place_count + 1,
                 },
             }))
-        with platform.store.transaction():
-            plan = platform._services["director"].tick(2)
+        plan = run_agenda_turn(platform, Review(), 2)
         assert plan and plan["status"] == "active"
         assert plan["target_cell"] == "place"
     finally:

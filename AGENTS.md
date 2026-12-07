@@ -10,7 +10,8 @@ remote-provider probe.
 
 ## Project Structure
 
-- `src/sim2/` contains the Python package. Keep platform state changes in `platform/`, persistence in `persistence/`, Agent/ReAct logic in `agents/`, prompt projection in `agent_view/` and `prompting/`, and provider adapters in `llm/`.
+- `src/sim2/` contains the Python package. Keep simulation and state changes in `platform/`, persistence in `infra/storage/`, Agent/ReAct logic in `agents/`, fact projection in `agents/context/`, prompt rendering in `agents/prompts/`, and provider transport in `infra/models/`.
+- Keep package loading and instance creation in `platform/instances/`. Keep reusable world definitions, behavior/action evaluation and evolution contracts in `world/`, expression parsing and evaluation in `dsl/`, and concrete characters, goals and effects in each world package.
 - `worlds/starter_village/` is an importable configuration package, not hard-coded game logic. Add new worlds as sibling configuration packages.
 - `tests/` contains vertical and integration coverage. `scripts/` contains benchmarks, model checks, and long-run verification. Design and world guides live under `docs/`.
 

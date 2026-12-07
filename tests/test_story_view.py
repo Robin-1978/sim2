@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
@@ -181,7 +181,7 @@ def test_story_memories_come_from_the_story_role_with_the_view_query(platform: P
         calls.append((role, query, limit))
         return [{"summary": "Remember the channel"}]
 
-    monkeypatch.setattr("sim2.agent_view.story_view.role_memory_query", fake_memory_query)
+    monkeypatch.setattr("sim2.agents.context.story_view.role_memory_query", fake_memory_query)
     _event(platform, "research.completed", "fei_lan", 5)
     view = _view(platform)
     assert calls == [("story", view["memory_query"], 6)]

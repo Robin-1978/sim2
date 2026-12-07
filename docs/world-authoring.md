@@ -14,10 +14,51 @@ instance database.
 
 Wheels include Starter Village as the `worlds.starter_village` package and the
 compact Three Lanterns Town validation world as `worlds.three_lanterns_town`. A fresh
-installation can therefore run `sim2 init --instance-id my-world-001` without a
+installation can therefore run `sim2 init --world starter_village --instance-id my-world-001` without a
 source checkout. Additional bundled worlds use sibling packages under `worlds/`;
 `--world <id>` selects one, while `--config <path>` initializes a reviewed local
 package.
+
+## Register Agent roles in a world
+
+Use `agent_roles` in `evolution.yaml` to declare who participates. An empty or omitted mapping runs the world without model roles. A package can name roles and bind supported workflows, or declare event-driven tasks with typed inputs and results. The package validator rejects the retired `evolution.roles` map. Create a fresh instance after updating a package from that format.
+
+```yaml
+agent_roles:
+  quartermaster:
+    workflow: resident_turn
+    objective: Keep residents supplied through the dry season.
+    tools: [observe_nearby, query_history, request_behavior, wait]
+    world_read_tools: [query_history]
+    task_tools:
+      daily_supply_review: [query_history, wait]
+  delivery_auditor:
+    objective: Resolve discrepancies in confirmed deliveries.
+    instructions: Compare quantities using verified receipts.
+    tasks:
+      review_delivery:
+        objective: Check this delivery against its commitment.
+        completion: Publish the matching disposition for the triggering receipt.
+        events: [freight.delivered]
+        inputs:
+          source: {shipped: integer, promised: integer}
+        history_limit: 2
+        outputs:
+          fulfilled:
+            description: Record that the commitment was met.
+            when: source.shipped >= source.promised
+          short:
+            description: Register a shortfall for follow-up.
+            when: source.shipped < source.promised
+```
+
+Inputs can use `string`, `integer`, `number` or `boolean`. All declared inputs are required. Add explicit world properties under `inputs.world` and refer to them as `world.<name>` in conditions. A positive `history_limit` grants the optional `read_role_history` function and bounds its public result to at most four earlier receipts of the same event type. Use `submit_role_result` with the selected choice and triggering event ID. Other tasks can listen for `role.result.delivery_auditor.review_delivery`. The platform rejects cyclic result subscriptions.
+
+Use `resident_turn`, `resident_review`, `world_agenda`, `world_buildout` and `world_chronicle` for registered workflows. Each workflow role explicitly grants registered operations in `tools`. A task bound in `task_tools` can use only its listed subset. `world_read_tools` grants world-scope projections to specific eligible reads. World history returns public evidence. Direct Agent changes to world properties require an explicit `rules.world_change_policy.agent_direct_properties` entry, and shared resources settle through Actions. Configure model routing and session budgets by role ID in `~/.sim2/llm.json`. Use a fresh instance when changing to this configuration contract. See [Configured Agent roles](design/configured-agent-roles.md) for the execution and evidence contracts.
+
+Agenda tasks use `submit_review` to open, revise or resolve observed issues, optionally with `review_history`. Growth planning uses `submit_growth_plan`. Both use the shared ReAct session. An agenda can observe outcomes on its own. An eligible `director.gaps` entry with `observe` supplies a receipt relationship when its source is in the briefing. Add `director.agenda_followups.intervention` or `director.agenda_followups.chronicle` as `{role: <role ID>, task: <contract ID>}` to dispatch a task. Use the `agenda_obstacle` projection when intervention needs the verified obstacle and a structured assessment. A contract can override tools, policy and limits for a named event in `event_overrides`. Set `story.source_context.<event>.receipts_only: true` to base a closing chapter on the source's confirmed receipts.
+
+`task_runtime.<task>` declares default iterations, request and tool limits, and the completion mode. A buildout task with `completion: structural` is validated against its authored stages and the current plan. Set `director.growth_task` to its role and task ID when choosing among several structural tasks. When one structural task is declared, it is the default recipient. Buildout and chronicle tasks can set `every` for a recurring world-level task.
 
 ## Authoring actions and behavior trees in a larger package
 
@@ -233,19 +274,18 @@ family computes the supplier's share from the total less the carrier's wage.
 Add a regular route under `freight_routes.rows` in Gate Town's
 `economy/freight.yaml`. Its fields include the two stocks, locations, parcel
 ID and name, payer, total payment, wage, and separate limits for loading,
-receiving and returning. The compiler registers the parcel, escrow resource,
-result labels and player grants for all three stages. Resident grants remain
-part of each resident's assignment. Move an instance to a new package version
-with `scripts/upgrade_instance.py` after stopping its runtime. Carriers with a
-pending order see the continuation quoted at load time.
+receiving and returning. The family's `support` templates declare the parcel, escrow resource, result
+labels and player grants. The manifest includes the family under
+`content.support`. The player template can splice the generated grants with
+`{from: family.grants}`.
 
-An upgrade must target the same world as the save. To retire a regular route,
-remove its row and update any explicit resident grants or routine references.
-Upgrading closes the route to new orders and retains delivery and return for
-pending orders. The next upgrade after settlement cleans up their old
-definitions. If the new package changes or drops the shared checkout definitions
-needed to settle old orders, the upgrade is rejected until those orders can
-settle under their original terms.
+An upgrade must target the same world as the save. A family can declare
+`upgrade_guards` in its support templates. Each guard names its settlement
+Action kinds, resource balances and offers. Changes to those terms are
+blocked while the save has matching in-flight Actions or a positive balance.
+Settle or return the old cargo before applying the changed package. After
+settlement an upgrade can remove the authored offers and revoke their grants.
+To retire a route, also remove any resident routines that reference it.
 
 `sim2 world plan BEFORE_DIR AFTER_DIR` reports changes to compiled definitions,
 including nested settings and assets. Use `sim2 world convert SOURCE DESTINATION`
@@ -317,7 +357,9 @@ python scripts/run_long_simulation.py \
 ```
 
 WorldBuilder normally uses the provider and budget from
-`roles.world_builder` in `~/.sim2/llm.json`. Pass `--max-completion-tokens`
+`roles.world_builder` in `~/.sim2/authoring-llm.json`. Use
+`examples/authoring-llm-config.example.json` as a starting point or set
+`SIM2_AUTHORING_LLM_CONFIG` to a separate authoring configuration file. Pass `--max-completion-tokens`
 only for a deliberate one-run override.
 
 `build-world` never edits an existing instance. With `--brief`, WorldBuilder
@@ -357,20 +399,20 @@ The template uses these top-level sections. The machine-readable source is
 
 ### Optional world roles
 
-Omit `evolution.yaml` and its manifest entry for a world driven by resident
-decisions, behavior trees and authored rules. To opt in to selected roles, use
-the `roles` map in `evolution.yaml`. Omitted names in this map are off.
+Omit `evolution.yaml` and its manifest entry for a world driven by behavior
+trees and authored rules. Declare `resident_turn` to give LLM-driven residents
+their own decisions. This example registers just the chronicle workflow.
 
 ```yaml
-roles:
-  story: true
+agent_roles:
+  town_chronicle:
+    workflow: world_chronicle
+    objective: Connect verified changes into the town chronicle.
 ```
 
-Add the Story wake rules for the events the world should follow. God may run
-through its own wakes or cadence. Director plans structural work for God, so
-enable both `god` and `director` when using it. `roles: {}` switches off all
-three. Existing nonempty evolution configurations without `roles` use their
-previous behavior. The switches govern Agent execution and task creation.
+Add wake rules for the events the chronicle should follow. World buildout may run
+through its own wakes or cadence. The world agenda workflow requires world
+buildout to handle structural work. `agent_roles: {}` selects zero model roles.
 Authored goals, endings, world rules and NPC control use their own configuration.
 Scope a denial with `behavior_names`, `behavior_ids` or `action_names`.
 A denial that omits selectors applies to all actions. The platform rejects
@@ -609,7 +651,18 @@ these fields are a configurable validation fallback, not a source guess.
 The recommended authoring form is deliberately small:
 
 ```yaml
-cadence: {reflection: 1d, god: 1w}
+cadence: {reflection: 1d}
+agent_roles:
+  god:
+    workflow: world_buildout
+    objective: Supply useful capabilities supported by world receipts.
+    tools: [propose_institution, wait]
+    task_runtime:
+      review_public_works: {every: 1w}
+  story:
+    workflow: world_chronicle
+    objective: Connect verified public outcomes into a continuing story.
+    tools: [propose_story_beat, wait]
 wakes:
   - {"on": research.completed, for: god, count: 2, every: 1w}
   - "on": cistern.reviewed
@@ -621,8 +674,8 @@ wakes:
   - {"on": institution.activated, for: story}
 ```
 
-`on` is a persisted event type, `for` is `god`, `story`, or an individual
-consumer, `count` is the number of new events needed, and `every` is the
+`on` is a persisted event type, `for` selects a declared role,
+`count` is the number of new events needed, and wake `every` is the
 cooldown (`m`, `h`, `d`, or `w`).
 ### Continuous evolution instead of a fixed plot
 
@@ -636,8 +689,8 @@ events:
 - wake Story on discovery, repair, harvest, conversation and storm events,
   using `count`, `every` and `distinct_by` so the same outcome is not retold
   forever;
-- wake God on public works, resource pressure and `world.stagnation`, and add a
-  periodic `cadence.god` / `cadence.god_structural` review;
+- wake the buildout role on public works, resource pressure and `world.stagnation`,
+  optionally with a periodic task in the role's `task_runtime`;
 - configure `stagnation: {window: 1d, max_interval: 7d, growth: structural}`.
   Platform compares each character's cumulative executable options and the
   persisted structural surface; when the world stops producing new places,
@@ -679,8 +732,9 @@ event therefore fails validation before the world is created.
 
 ### Cadence contracts
 
-A periodic `cadence.god_structural` task has no event trigger, so it needs an
-explicit contract:
+A periodic structural task needs an explicit contract and its own profile.
+Set `completion: structural` and `every: 7d` under the buildout role's
+`task_runtime.god_structural` to run the following contract every seven days:
 
 ```yaml
 contracts:
@@ -723,7 +777,6 @@ director:
   cadence: 1d
   window: 3d
   targets: [place, verb, social, rule]
-  policy: llm   # optional; default is deterministic
 ```
 
 For an observation gap, `observation_choice` can describe the choice still
@@ -731,13 +784,11 @@ available after its source event. When the Director selects the gap and its
 source, the platform uses the gap label as its objective and the configured
 choice as its player-facing text. Keep the choice within 320 characters.
 
-At each cadence the Director selects the least-covered target cell (or rotates
-when all cells are equal), records an active `season_plan` with the target,
-baseline and expiry, and queues a `god_structural` task. It never creates an
-entity, definition, rule or event itself. Story and God both receive the active
-plan as `<season_plan>`; God must fill that cell, and a research source is not a
-substitute. When the target cell count grows above the baseline, or the plan
-expires, the next cadence advances the plan.
+At each cadence the world agenda Agent receives eligible targets and verified
+evidence. Its accepted choice records an active `season_plan` with the target,
+baseline and expiry, and queues a structural buildout task. Story and world
+buildout receive the plan as `<season_plan>`. The platform verifies the
+configured outcome evidence and advances the plan or records its expiry.
 
 A social follow-up contract can set `required_definition_type: action` and
 `bind_registered_relationship: true`. When the trigger records a new relationship,
@@ -747,10 +798,10 @@ Validation uses the current strength to catch changes that would be clipped at
 the limit. A reviewer can wait when the evidence gives no reason for a change.
 The Director still requires a resident's execution receipt to credit actual use.
 
-With `policy: llm`, the ordinary simulation runner asks the separately
-configured `roles.director` provider for the target before the tick. A provider
-error or an invalid answer falls back to the deterministic policy in the same
-minute, so growth never depends on one successful model response.
+The simulation runner submits the agenda briefing to the configured role
+outside the tick transaction. A provider error or invalid response leaves the
+world clock running and creates no plan. The next review can use the new
+evidence and any correction from the platform.
 
 A generic (stageless) plan contract should bound the unit and require a real
 increase in the target cell:
@@ -1400,9 +1451,7 @@ state-mutation boundary remain enforced by code.
 
 Author an NPC's individual identity in its agent entry. The shared compiler
 uses `role`, `ultimate_goal`, `traits`, `beliefs`, `capabilities` and `goal_tags`
-together with the current state and that character's memories. In Frontier,
-`frontier.agent_observation` selects which configured supplies appear in the
-character, local market and town snapshots.
+together with the current state and that character's memories. Role IDs, objectives, tasks and public inputs are declared in the world package.
 
 Use `prompts/agent.yaml` to set objectives and the evidence that would show
 completion. The role entry describes the ongoing responsibility. An exact
@@ -1689,9 +1738,17 @@ Enable autonomous review in a world's evolution configuration.
 
 ```yaml
 evolution:
-  roles: {director: true, god: true, story: true}
+  agent_roles:
+    town_agenda:
+      workflow: world_agenda
+      objective: Prioritize the strongest evidence-backed obstacle to growth.
+    town_buildout:
+      workflow: world_buildout
+      objective: Turn the selected obstacle into usable world content.
+    town_chronicle:
+      workflow: world_chronicle
+      objective: Connect verified outcomes into a continuing story.
   director:
-    policy: llm
     autonomous_agenda: true
     cadence: 8h
     window: 2d

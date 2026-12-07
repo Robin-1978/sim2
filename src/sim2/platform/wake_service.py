@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..evolution.wakes import EventWakeScheduler
-from ..evolution.config import role_enabled
+from ..world.evolution.wakes import EventWakeScheduler
+from ..world.evolution.agent_roles import role_enabled
 
 
 class WakeService:

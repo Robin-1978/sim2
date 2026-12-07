@@ -6,11 +6,12 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from sim2.agents.agenda import run_agenda_turn
 from sim2.agents.engine import AgentEngine
 from sim2.api.service import ControlService
-from sim2.bootstrap.service import create_instance
-from sim2.llm.gateway import LLMRouter
-from sim2.prompting.renderer import render_context_with_metrics
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.gateway import LLMRouter
+from sim2.agents.prompts.renderer import render_context_with_metrics
 from sim2.world.agent_policies import task_text
 from worlds import world_path
 
@@ -51,7 +52,7 @@ def trial(root: Path, provider: str) -> dict[str, dict]:
         with platform.store.transaction():
             repo.metadata.set("world_minute", 480)
         director = router.new_provider_for_name(provider, role="director")
-        review = platform.plan_structure_with_provider(director, 480)
+        review = run_agenda_turn(platform, director, 480)
         issues = repo.metadata.get("director_agenda", {}).get("issues", {})
         watched = [issue_id for issue_id in (review or {}).get("agenda_opened", [])
                    if any(watch.get("event") == "town.thermal_knowledge"
@@ -68,7 +69,7 @@ def trial(root: Path, provider: str) -> dict[str, dict]:
             with platform.store.transaction():
                 repo.metadata.set("world_minute", minute)
             platform.plan_structure(minute)
-            platform.plan_structure_with_provider(director, minute)
+            run_agenda_turn(platform, director, minute)
             issues = repo.metadata.get("director_agenda", {}).get("issues", {})
             resolved = any(issues[key]["status"] == "resolved" and event in issues[key].get("receipt_ids", []) for key in watched)
             if resolved:

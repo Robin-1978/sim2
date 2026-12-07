@@ -2,9 +2,10 @@
 
 import pytest
 
-from sim2.agent_view.compiler import AgentViewCompiler
-from sim2.intents.models import BehaviorIntent
-from sim2.prompting.renderer import render_context
+from sim2.agents.agenda import run_agenda_turn
+from sim2.agents.context.compiler import AgentViewCompiler
+from sim2.world.intents.models import BehaviorIntent
+from sim2.agents.prompts.renderer import render_context
 from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town, use_legacy_director
 from test_gate_town_market_day import routine
 
@@ -137,11 +138,11 @@ def test_director_observes_adoption_without_commissioning_god(town):
                     "objective": "观察南巷新茶桶的实际出茶", "reason": "保温工艺已有试烧回执",
                     "player_choice": {"option_a": "买一碗茶", "option_b": "照常办事", "tradeoff": "现金换茶水"}}
 
-    director = town.platform._services["director"]
+    director = town.platform._services["agenda"]
     config = director._config()
     assert not director._eligible_gaps(config, 1439, ["verb"])
     assert director._eligible_gaps(config, 1440, ["verb"])[0]["gap_id"] == "thermal_adoption"
-    plan = town.platform.plan_structure_with_provider(Director(), 1440)
+    plan = run_agenda_turn(town.platform, Director(), 1440)
     assert plan["observe"]["count"] == 2
     assert town.platform.store.connection.execute(
         "SELECT count(*) FROM evolution_task WHERE task_type='god_structural'"
@@ -150,10 +151,10 @@ def test_director_observes_adoption_without_commissioning_god(town):
         repo.events.append_event("town.tea_brewed", COOK, 1441, {"location_id": "river_kitchen", "units": 2})
         repo.events.append_event("town.public_tea_sale", PLAYER, 1442, {"location_id": "south_inn", "paid": 40})
         first = repo.events.append_event("town.tea_brewed", KEEPER, 1450, {"service": "public_urn", "units": 2})
-    assert town.platform.plan_structure_with_provider(Director(), 1920)["first_use_event_id"] == first
+    assert run_agenda_turn(town.platform, Director(), 1920)["first_use_event_id"] == first
     with town.platform.store.transaction():
         second = repo.events.append_event("town.tea_brewed", KEEPER, 1921, {"service": "public_urn", "units": 2})
-    town.platform.plan_structure_with_provider(Director(), 2400)
+    run_agenda_turn(town.platform, Director(), 2400)
     assert repo.metadata.get("season_plan")["status"] == "active"
     with town.platform.store.transaction():
         repo.events.append_event("town.public_tea_sale", PLAYER, 2401, {"location_id": "river_kitchen", "paid": 40})
@@ -191,7 +192,6 @@ def test_world_prompts_keep_the_distinct_roles_and_tool_authority(town):
         ("agent_reflection", MASTER, "引用本人的合格回执", "record_experience", "request_behavior"),
         ("story", "story", "托款仍是托款", "propose_story_beat", "propose_entity"),
         ("god", "god", "哪项知识、工位、可执行动作或授艺规则确实缺失", "propose_entity", "propose_story_beat"),
-        ("world_builder", "world_builder", "提交同一份已校验模板", "submit_world_template", "propose_entity"),
     )
     for role, actor, guideline, allowed, excluded in checks:
         context = compiler.build_decision_view(actor, role=role)
@@ -219,18 +219,18 @@ def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
             return {"target_cell": "wait", "reason": "等待已托管的车轴完工"}
 
     director = Director()
-    assert p.plan_structure_with_provider(director, 480)["status"] == "wait"
+    assert run_agenda_turn(p, director, 480)["status"] == "wait"
     assert '"gap_id": "thermal_trial"' not in prompts[0]
     assert all(name in prompts[0] for name in ("唐真", "梁照", "白砾"))
     reopened = Platform(p.store.db_path)
     try:
-        assert reopened.plan_structure_with_provider(director, 480)["minute"] == 480
+        assert run_agenda_turn(reopened, director, 480)["minute"] == 480
         assert len(prompts) == 1
-        assert reopened.plan_structure_with_provider(director, 960)["review_at"] == 1440
+        assert run_agenda_turn(reopened, director, 960)["review_at"] == 1440
         assert len(prompts) == 2
         with reopened.store.transaction():
             reopened.store.repositories.events.append_event("town.cart_repaired", MASTER, 961, {})
-        reopened.plan_structure_with_provider(director, 961)
+        run_agenda_turn(reopened, director, 961)
         assert '"gap_id": "cart_service"' not in prompts[-1]
         assert len(prompts) == 3
     finally:
@@ -257,10 +257,10 @@ def test_interleaved_commissions_require_the_selected_order_receipt(town):
                     "objective": "试烧", "reason": "已托管", "player_choice": "优先试烧或修车"}
 
     director = Director()
-    p.plan_structure_with_provider(director, 480)
+    run_agenda_turn(p, director, 480)
     with p.store.transaction():
         repo.events.append_event("town.thermal_knowledge", MASTER, 490, {"order_id": "b"})
-    assert p.plan_structure_with_provider(director, 960)["status"] == "active"
+    assert run_agenda_turn(p, director, 960)["status"] == "active"
     with p.store.transaction():
         done = repo.events.append_event("town.thermal_knowledge", MASTER, 970, {"order_id": "a"})
     p.plan_structure(1440)
@@ -380,18 +380,24 @@ def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town)
 
     p = town.platform
     repo = p.store.repositories
-    model = Provider({"target_cell": "unknown"}, RuntimeError("offline"), {"target_cell": "wait"})
-    p.plan_structure_with_provider(model, 480)
+    model = Provider(
+        {"target_cell": "unknown", "reason": "Try an undisclosed target."},
+        RuntimeError("offline"),
+        {"target_cell": "wait", "reason": "Wait for the repair to settle."},
+    )
+    with p.store.transaction():
+        repo.events.append_event("town.cart_repair_funded", PLAYER, 479, {"target_id": MASTER, "visibility": "private"})
+    run_agenda_turn(p, model, 480)
     assert repo.metadata.get("director_review")["status"] == "no_candidates"
     assert not model.calls
     with p.store.transaction():
         repo.events.append_event("town.cart_repair_funded", PLAYER, 481, {"target_id": MASTER})
-    p.plan_structure_with_provider(model, 960)
+    run_agenda_turn(p, model, 960)
     assert repo.metadata.get("director_review")["status"] == "invalid_response"
     with pytest.raises(RuntimeError, match="offline"):
-        p.plan_structure_with_provider(model, 960)
+        run_agenda_turn(p, model, 960)
     assert repo.metadata.get("director_review")["status"] == "provider_error"
-    assert p.plan_structure_with_provider(model, 960)["status"] == "wait"
+    assert run_agenda_turn(p, model, 960)["status"] == "wait"
     assert len(model.calls) == 3
 
 

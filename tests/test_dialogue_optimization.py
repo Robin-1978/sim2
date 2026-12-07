@@ -3,19 +3,19 @@ import json
 
 from sim2.agents.engine import AgentEngine, AgentTurn
 from sim2.agents.quality import _experience_matches_outcome, evaluate_turn
-from sim2.agents.tools import AgentToolExecutor, parse_tool_call, tool_schemas_for_role
-from sim2.bootstrap.service import create_instance
+from sim2.agents.tools import AgentToolExecutor, parse_tool_call, tool_schemas
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.prompting.renderer import render_context
-from sim2.simulation.runner import SimulationReport, SimulationRunner
-from sim2.intents.models import BehaviorIntent
-from sim2.actions.capacity import check_action_capacity
-from sim2.actions.conditions import ConditionEngine
-from sim2.actions.effects import EffectPipeline
-from sim2.llm.adapters import BeamAdapter, IcemanAdapter, LongCatAdapter, resolve_adapter
-from sim2.llm.gateway import _json_from_text
+from sim2.agents.prompts.renderer import render_context
+from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+from sim2.world.intents.models import BehaviorIntent
+from sim2.world.actions.capacity import check_action_capacity
+from sim2.world.actions.conditions import ConditionEngine
+from sim2.world.actions.effects import EffectPipeline
+from sim2.infra.models.adapters import BeamAdapter, IcemanAdapter, LongCatAdapter, resolve_adapter
+from sim2.infra.models.gateway import _json_from_text
 from sim2.agents.session import model_tool_result
-from sim2.agents.protocol import normalize_provider_intent
+from sim2.agents.intent_normalization import normalize_provider_intent
 
 
 class WaitProvider:
@@ -314,7 +314,7 @@ def test_instant_message_prompt_states_transaction_boundary(tmp_path: Path):
         assert "send_message records testimony only" in prompt
         assert "cannot transfer items or currency" in prompt
         assert "Never invent sensory or operational details" in prompt
-        schema = next(item for item in tool_schemas_for_role("agent_decision", ["send_message", "wait"]) if item["function"]["name"] == "send_message")
+        schema = next(item for item in tool_schemas(["send_message", "wait"]) if item["function"]["name"] == "send_message")
         assert "no state transfer" in schema["function"]["description"]
         assert "physical details" in schema["function"]["description"]
     finally:

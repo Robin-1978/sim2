@@ -7,10 +7,10 @@ import yaml
 
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
-from sim2.behavior.offers import BehaviorCatalog
-from sim2.bootstrap.offers import compile_offers
-from sim2.bootstrap.service import create_instance
-from sim2.prompting.sections_character import executable_behavior_lines
+from sim2.world.behavior.offers import BehaviorCatalog
+from sim2.platform.instances.offers import compile_offers
+from sim2.platform.instances.service import create_instance
+from sim2.agents.prompts.sections_character import executable_behavior_lines
 from worlds import world_path
 
 

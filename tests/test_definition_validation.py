@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.definition_validation import (
     BehaviorNodeNormalizer,
     _check_dynamic_inventory_parameters,
@@ -294,7 +294,7 @@ def test_registered_behavior_is_unlocked_and_assigned_to_each_named_character(tm
 
 @pytest.mark.parametrize("invalid", ["context.price", "30", False, 0, -1, float("nan"), [30]])
 def test_invalid_reservation_never_turns_into_free_work(invalid):
-    from sim2.actions.resources import ResourceLedger
+    from sim2.world.actions.resources import ResourceLedger
 
     action = {"costs": {"reserve": {"grain": 1, "coin": invalid}}, "duration": {"minutes": 1}}
     _, errors = compile_definition_shape("action", "paid_job", action)
@@ -307,7 +307,7 @@ def test_invalid_reservation_never_turns_into_free_work(invalid):
 
 
 def test_one_reservation_checks_combined_claims_on_the_same_world_stock(tmp_path):
-    from sim2.actions.resources import ResourceLedger
+    from sim2.world.actions.resources import ResourceLedger
 
     platform = Platform(create_instance(WORLD, "shared-stock-cost", tmp_path))
     try:
@@ -324,8 +324,8 @@ def test_one_reservation_checks_combined_claims_on_the_same_world_stock(tmp_path
 
 
 def test_world_package_rejects_the_same_malformed_cost_as_a_model_proposal():
-    from sim2.bootstrap.service import world_package_template
-    from sim2.bootstrap.template_validation import validate_world_template
+    from sim2.platform.instances.service import world_package_template
+    from sim2.platform.instances.template_validation import validate_world_template
 
     template = world_package_template(WORLD, include_artwork=False)
     action = template["actions"][0]

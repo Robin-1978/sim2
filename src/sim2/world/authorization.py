@@ -271,7 +271,7 @@ def authorization_for_behavior(
     actor_id = str(agent.get("id") or "")
     values = dict(parameters or {})
     if spec is not None and str(spec.get("mode") or RESOURCE_ACCESS) == RESOURCE_ACCESS:
-        from ..actions.targets import TargetResolver
+        from .actions.targets import TargetResolver
 
         resolver = TargetResolver(store)
         bound = values.get("resource_id") or values.get("resource") or values.get("target") or ""
@@ -312,7 +312,7 @@ def authorization_for_behavior(
         # A model may name the requester or target with its visible name.
         # Compare canonical identifiers so a valid approval is not rejected
         # merely because the prompt shows a visible name instead of a stable id.
-        from ..actions.targets import TargetResolver
+        from .actions.targets import TargetResolver
 
         resolver = TargetResolver(store)
         proposed_subject = values.get("subject")

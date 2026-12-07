@@ -1,25 +1,16 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
-from ..platform.runtime import Platform
 from ..world.agent_policies import role_policy_text
 
-
-ROLE_NAMES = {"agent_decision", "agent_reflection", "god", "story", "world_builder"}
+if TYPE_CHECKING:
+    from ..platform.runtime import Platform
 
 
 def role_policy(platform: Platform, role: str) -> str:
     prompt = platform.store.repositories.memory.get_prompt("agent", {}) or {}
     return role_policy_text(prompt, role)
-
-
-def configured_role_tools(platform: Platform, role: str) -> list[str] | None:
-    prompt = platform.store.repositories.memory.get_prompt("agent", {}) or {}
-    prompt = prompt.get("agent_prompt", prompt) if isinstance(prompt, dict) else {}
-    policy = prompt.get("tool_policy", {}) if isinstance(prompt, dict) else {}
-    names = policy.get(role) if isinstance(policy, dict) else None
-    return [str(item) for item in names if str(item)] if isinstance(names, list) else None
 
 
 def configured_evolution_trigger(platform: Platform, task_type: str) -> dict[str, Any] | None:

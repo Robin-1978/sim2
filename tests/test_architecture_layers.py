@@ -93,8 +93,12 @@ def test_world_configuration_package_depends_on_nothing_above_the_dsl():
 
 
 def test_agent_projection_does_not_import_the_agent_runtime():
-    # agents -> agent_view -> agents closed a loop through platform.
-    assert "agents" not in _package_edges().get("agent_view", set())
+    forbidden = {"engine", "session", "tool_executor", "intent_gateway"}
+    for path in (SRC / "agents" / "context").glob("*.py"):
+        imports = (node for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, ast.ImportFrom))
+        for node in imports:
+            parts = (node.module or "").split(".")
+            assert not (node.level == 2 or parts[:2] == ["sim2", "agents"]) or parts[-1] not in forbidden
 
 
 def test_platform_services_call_each_other_through_public_methods():

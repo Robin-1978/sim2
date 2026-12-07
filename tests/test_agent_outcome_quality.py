@@ -7,7 +7,7 @@ import pytest
 from scripts.verify_agent_outcomes import DEFENSE, RELIEF, WORLDS, run_case
 from sim2.agents.engine import AgentEngine
 from sim2.agents.outcome_quality import evaluate_behavior_outcome
-from sim2.bootstrap.service import create_instance
+from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 

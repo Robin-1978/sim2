@@ -11,7 +11,7 @@ import json
 import shlex
 from typing import Any, Callable
 
-from ..intents.models import BehaviorIntent
+from ..world.intents.models import BehaviorIntent
 from ..platform.runtime import Platform
 from .map_view import render_topology_map
 from .service import build_player_view

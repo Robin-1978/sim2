@@ -73,7 +73,7 @@ class InstanceRegistry:
         """Upgrade a recognized bundled save before opening it for play."""
 
         from worlds import world_path
-        from ..bootstrap.service import load_yaml, upgrade_instance
+        from ..platform.instances.service import load_yaml, upgrade_instance
 
         path = Path(path).expanduser().resolve()
         saved = self._metadata(path)

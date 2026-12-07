@@ -6,11 +6,10 @@ import json
 from contextlib import closing
 from pathlib import Path
 
-from sim2.bootstrap.service import create_instance
-from sim2.llm.gateway import LLMRouter
+from sim2.platform.instances.service import create_instance
+from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
-from sim2.agents.director_protocol import parse_director_response
-from sim2.simulation.runner import SimulationRunner
+from sim2.platform.simulation.runner import SimulationRunner
 from worlds import world_path
 
 
@@ -25,7 +24,7 @@ class RecordedDirector:
         return getattr(self.provider, name)
 
     def complete_json(self, *, system, context, tools=None, messages=None):
-        from sim2.agents.tool_protocol import parse_tool_batch
+        from sim2.infra.models.tool_protocol import parse_tool_batch
 
         result = self.provider.complete_json(system=system, context=context, tools=tools, messages=messages)
         public = {key: result[key] for key in ("changes", "wait", "_usage") if key in result}
@@ -33,9 +32,6 @@ class RecordedDirector:
             public["calls"] = [{"name": name, "arguments": args} for name, args, _ in parse_tool_batch(result, exchange=1)]
         except (TypeError, ValueError, KeyError):
             pass
-        _, _, diagnostic = parse_director_response(result, "initial" if tools else "final")
-        if diagnostic:
-            public["protocol_error"] = diagnostic
         print(json.dumps({"system": system, "context": context, "response": public}, ensure_ascii=False),
               file=self.log, flush=True)
         return result
@@ -62,7 +58,7 @@ def main() -> int:
             evolution = repo.metadata.get("evolution")
             director = evolution.get("evolution", evolution)["director"]
             director.pop("gaps", None)
-            director.update(autonomous_agenda=True, agenda_max_active=8, policy="llm")
+            director.update(autonomous_agenda=True, agenda_max_active=8)
             repo.metadata.set("evolution", evolution)
         providers["director"] = RecordedDirector(providers["director"], log)
         runner = SimulationRunner(platform, providers)
