@@ -32,6 +32,12 @@ ui:
     "item:camp": assets/inventory-camp.webp
     "item:goods": assets/inventory-goods.webp
 frontier:
+  agent_observation:
+    personal_supply: [ration, jerky]
+    retail_supply: [ration, jerky, soup]
+    household_supply: [grain]
+    player_reference: 你
+    retry_text: "{actor}这班的提议没有通过，原有安排继续。"
   cadence: 20
   growth_every: 6
   discovery_review: {max_deferrals_with_evidence: 2, min_surveys: 2}

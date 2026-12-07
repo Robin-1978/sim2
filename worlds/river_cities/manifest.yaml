@@ -8,7 +8,7 @@ format_version: 2
 content_version: river-cities-0.6.12
 config_version: river-cities-0.6.12
 upgrade_from: [river-cities-0.1.0, river-cities-0.1.1, river-cities-0.1.2, river-cities-0.1.3, river-cities-0.1.4, river-cities-0.1.5, river-cities-0.1.6, river-cities-0.2.0, river-cities-0.3.0, river-cities-0.3.1, river-cities-0.4.0, river-cities-0.4.1, river-cities-0.5.0, river-cities-0.5.1, river-cities-0.5.2, river-cities-0.5.3, river-cities-0.6.0, river-cities-0.6.1, river-cities-0.6.2, river-cities-0.6.3, river-cities-0.6.4, river-cities-0.6.5, river-cities-0.6.6, river-cities-0.6.7, river-cities-0.6.8, river-cities-0.6.9, river-cities-0.6.10, river-cities-0.6.11]
-sources: [setting.yaml, locations.yaml, agents.yaml, player_template.yaml, attributes.yaml, rules.yaml, actions.yaml, behavior_trees.yaml]
+sources: [setting.yaml, locations.yaml, agents.yaml, player_template.yaml, attributes.yaml, rules.yaml, actions.yaml, behavior_trees.yaml, prompts/agent.yaml]
 files:
 - assets/valley-atlas.webp
 - assets/riverbank-town.webp

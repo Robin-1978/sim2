@@ -12,7 +12,7 @@ import math
 import re
 from typing import Any
 
-from ..world.agent_policies import PROTOCOLS, role_protocol
+from ..world.agent_policies import PROTOCOLS, agent_objective_errors, role_protocol
 from ..actions.conditions import ConditionEngine
 from ..behavior.controllers import routine_error
 from ..world.action_variants import bind_action_kind, resolve_action_reference
@@ -286,6 +286,8 @@ class _TemplateChecks:
     def check_role_protocols(self) -> None:
         prompts = self.template.get("prompts", {})
         agent = prompts.get("agent", {}) if isinstance(prompts, dict) else {}
+        if isinstance(agent, dict):
+            self.errors.extend(agent_objective_errors(agent))
         settings = agent.get("agent_prompt", agent) if isinstance(agent, dict) else {}
         protocols = settings.get("protocol", {}) if isinstance(settings, dict) else None
         if not isinstance(protocols, dict):

@@ -10,6 +10,11 @@ from ..world.context import conflict_context
 from .decision_frame import DecisionFrame
 
 
+def configured_identity(agent: dict[str, Any]) -> dict:
+    return {"traits": agent.get("traits", {}), "beliefs": agent.get("beliefs", []),
+            "capabilities": agent.get("capabilities", {})}
+
+
 class CharacterViewMixin:
     """Methods of ``AgentViewCompiler`` for this concern; they use the attributes its constructor creates."""
 

@@ -15,11 +15,12 @@ import hashlib
 import json
 from typing import Any
 
-from ..world.agent_policies import role_protocol
+from ..world.agent_policies import objective_contract, objective_instructions, role_protocol
 from ..actions.pacing import generated_action_pacing
 from ..evolution.config import role_enabled
 from ..evolution.observation import observation_receipts
-from ..llm.request_budget import ModelRequestBudgetExhausted, model_request
+from ..llm.budget import ContextBudgetExceeded
+from ..llm.request_budget import ModelRequestBudgetExhausted
 
 from ..world.growth import build_growth_ledger, growth_count, growth_outcome_event
 from ..world.growth_evidence import match_growth_evidence
@@ -434,6 +435,9 @@ class DirectorRuntimeMixin:
             + ". World context: "
             + (self._context_reason(config) or "none")
         )
+        prompt = store.repositories.memory.get_prompt("agent", {}) or {}
+        objective = objective_contract(prompt, "director", "director_plan")
+        instruction = f"{objective_instructions(objective)}\n{instruction}"
         source_ids = set()
         if config.get("context_events"):
             events = self._dependency("store").repositories.events.recent_events_by_types(config["context_events"], limit=8)
@@ -503,14 +507,21 @@ class DirectorRuntimeMixin:
         if gaps:
             instruction += ' For a deliberate wait return {"target_cell":"wait","reason":"..."} instead.'
         from ..agents.audit import AgentAudit
+        from ..agents.protocol import ProviderProtocol
 
-        prompt = store.repositories.memory.get_prompt("agent", {}) or {}
         system = "\n".join(role_protocol(prompt, "director"))
         audit = AgentAudit(self._context.host)
+        protocol = ProviderProtocol(provider)
+        request = {"system": system, "context": instruction}
+        budget = protocol.budget(request)
         try:
-            with model_request(store, "director", "director_plan"):
-                response = provider.complete_json(system=system, context=instruction) or {}
+            response = protocol.send(request, budget=budget, store=store, role="director", task_type="director_plan") or {}
         except ModelRequestBudgetExhausted:
+            return None
+        except ContextBudgetExceeded as exc:
+            audit.record("director", "director", "director_plan", 1, system + "\n" + instruction,
+                         {"failed_check": "context_budget", "message": str(exc)}, "context_budget",
+                         static_prefix=system, context_metrics=budget)
             return None
         except Exception as exc:
             with store.transaction():
@@ -526,7 +537,8 @@ class DirectorRuntimeMixin:
             if status == "invalid_response":
                 with store.transaction():
                     metadata.set("director_review", {"status": status, "minute": minute})
-            audit.record("director", "director", "director_plan", 1, system + "\n" + instruction, response, status, usage=usage, static_prefix=system)
+            audit.record("director", "director", "director_plan", 1, system + "\n" + instruction, response, status,
+                         usage=usage, static_prefix=system, context_metrics=budget)
 
         if target == "wait" and gaps:
             watch = set(config.get("replan_on", []))

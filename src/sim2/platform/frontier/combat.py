@@ -5,6 +5,7 @@ from random import Random
 
 from ...dsl.frontier import PHASES
 
+MAX_HEALTH = 6
 MOVES = {"probe": "试探", "echo": "回响", "rest": "调息", "observe": "观察", "sidestep": "侧闪冲撞", "flee": "撤回路标"}
 TRAIT_PHASES = {"breaker": {"curl", "shell"}, "reveal": {"veil"}, "tracker": {"shift"}}
 

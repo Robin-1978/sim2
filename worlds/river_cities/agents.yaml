@@ -1,8 +1,8 @@
 agents:
-- {id: field_hunter, name: 何苇, role: 猎人, ultimate_goal: 靠捕猎和绘图攒钱买好装备。, initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
-- {id: scout, name: 柳岑, role: 向导, ultimate_goal: 勘察新边界并经营营地。, initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
-- {id: cook, name: 阿禾, role: 食铺主, ultimate_goal: 让远行者吃得起热汤，维持正的现金流。, initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
-- {id: smith, name: 石槐, role: 工匠, ultimate_goal: 从当地猎物材料研究能改变狩猎方法的器具。, initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
+- {id: field_hunter, name: 何苇, role: 猎人, ultimate_goal: 靠捕猎和绘图攒钱买好装备。, traits: {risk_tolerance: 0.45}, goal_tags: [livelihood, equipment], initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
+- {id: scout, name: 柳岑, role: 向导, ultimate_goal: 勘察新边界并经营营地。, traits: {risk_tolerance: 0.65, cooperative: 0.8}, goal_tags: [survey, camp], initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
+- {id: cook, name: 阿禾, role: 食铺主, ultimate_goal: 让远行者吃得起热汤，维持正的现金流。, traits: {risk_tolerance: 0.3, cooperative: 0.8}, goal_tags: [food_service, working_cash], initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
+- {id: smith, name: 石槐, role: 工匠, ultimate_goal: 从当地猎物材料研究能改变狩猎方法的器具。, traits: {risk_tolerance: 0.55, pragmatic: 0.85}, goal_tags: [equipment, craftsmanship], initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
 - {id: steward, name: 徐垣, role: 执政者, ultimate_goal: 让通行、储粮和住房满足河湾家庭的需求。, initial_state: {location_id: riverbank, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
 - {id: hearth_leader, name: 谷苓, role: 禾浦执政者, ultimate_goal: 开渠稳定粮食，换取更好的山道通行条件。, initial_state: {location_id: hearth, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}
 - {id: ridge_leader, name: 岑岳, role: 石岭执政者, ultimate_goal: 保证居民粮食，给本地石料找到买家。, initial_state: {location_id: ridge, status: idle}, inventory: {}, initial_bt_ids: [], needs: {}}

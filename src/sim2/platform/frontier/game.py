@@ -11,7 +11,7 @@ from .progression import encounter_profile, expedition_turns, hunt_rank, hunting
 
 def make_actor(cash: int, town: str, gear: str, durability: int) -> dict:
     return {"cash": cash, "stock": {"ration": 1}, "town": town, "region": "", "gear": gear,
-            "durability": durability, "health": 6, "xp": 0, "perks": [], "journal": {},
+            "durability": durability, "health": combat.MAX_HEALTH, "xp": 0, "perks": [], "journal": {},
             "fight": None, "lost": {}, "capacity": 6}
 
 
@@ -29,6 +29,9 @@ class Frontier:
         self.repo = self.store.repositories
         setting = self.repo.metadata.get("setting", {})
         self.cfg = deepcopy(setting.get("frontier"))
+        self.locale = setting.get("locale", "en")
+        self.agent_observation = (self.cfg or {}).get("agent_observation", {})
+        self.agent_prompt = self.repo.memory.get_prompt("agent", {}) or {}
         self.presentation = {"art": deepcopy((setting.get("ui") or {}).get("frontier_art", {}))}
         need(bool(self.cfg), "此世界没有荒野探索玩法。")
         self.presentation["town_hotspots"] = self.cfg.get("town_hotspots", {})
@@ -388,16 +391,18 @@ class Frontier:
                 from ...agents.audit import AgentAudit
 
                 audit = AgentAudit(self.platform)
-                for actor, role, task, system, context, response, status, usage in self.audit:
-                    audit.record(actor, role, "frontier_" + task, 1, system + context, response, status,
-                                 usage=usage, static_prefix=system)
+                for call in self.audit:
+                    audit.record(call.actor, call.role, "frontier_" + call.task, 1, call.system + call.context,
+                                 call.response, call.status, usage=call.usage, static_prefix=call.system,
+                                 context_metrics=call.budget)
             self.revision += 1
             self.data["revision"] = self.revision
             for event in self.events:
                 if event["kind"] == "chronicle":
-                    event["source_event_ids"] = [row["id"] for row in self.data["history"][-12:]
-                                                 if row.get("region") == event.get("region")
-                                                 and row["kind"] in {"region", "agenda", "research"}]
+                    required = {"region", "agenda", "research", *event.pop("cited_sources", ())}
+                    event["source_event_ids"] = [row["id"] for row in self.data["history"]
+                                                 if row["turn"] == event["turn"] and row.get("region") == event["region"]
+                                                 and row["kind"] in required]
                 if event["kind"] == "chart_chronicle":
                     event["source_event_ids"] = [row["id"] for row in self.data["history"][-240:]
                                                  if row.get("region") == event["region"] and
@@ -533,7 +538,7 @@ class Frontier:
         elif action == "wait":
             advance_world(self)
             if not p["region"]:
-                p["health"] = min(6, p["health"] + 1)
+                p["health"] = min(combat.MAX_HEALTH, p["health"] + 1)
         elif action == "camp_rest":
             item = c["supplies"].get(target, {})
             need(p["region"], "在镇上可以直接休整。")
@@ -549,7 +554,7 @@ class Frontier:
             need(quantity <= 6, "一次最多托管六班。")
             for _ in range(quantity):
                 advance_world(self)
-            p["health"] = min(6, p["health"] + quantity)
+            p["health"] = min(combat.MAX_HEALTH, p["health"] + quantity)
         elif action == "talk":
             from .residents import talk
 
@@ -637,7 +642,7 @@ class Frontier:
         food = self.cfg["supplies"].get(item, {})
         need("heal" in food, "这件物品不可食用。")
         take(p, {item: 1})
-        p["health"] = min(6, p["health"] + food["heal"])
+        p["health"] = min(combat.MAX_HEALTH, p["health"] + food["heal"])
         effects = {key: food[key] for key in ("ward", "echo_bonus") if key in food}
         if effects:
             p["meal"] = effects
@@ -736,4 +741,5 @@ class Frontier:
             self.record_opening_sale(item, quantity, price, self.people[vendor]["name"])
         verb, settlement = ("卖出", "实收") if action == "sell" else ("买入", "实付")
         self.emit("trade", f'你{verb}{self.describe({item: quantity})}，{settlement} {quantity * price} 金。',
-                  goods={item: quantity}, amount=quantity * price, vendor=vendor)
+                  goods={item: quantity}, amount=quantity * price, vendor=vendor, direction=action,
+                  buyer=self.player if action == "buy" else vendor)

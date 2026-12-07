@@ -150,6 +150,19 @@ def test_omission_telemetry_marks_required_sections_lost_to_compaction() -> None
     assert "world_behavior_catalog" in tight["omitted_required"]
 
 
+def test_live_god_compaction_preserves_the_proposal_contract_or_reports_it_missing() -> None:
+    context = _context()
+    prompt, fitted = render_context_with_metrics(context, "Build a stock access capability.", max_chars=10500,
+                                                 protect_required=True)
+    assert fitted["compacted"] and not fitted["omitted_required"]
+    assert "</world_proposal_contract>" in prompt
+    assert "A new Action cannot be submitted alone" in prompt
+    assert "Build a stock access capability." in prompt
+    _, impossible = render_context_with_metrics(context, "Build a stock access capability.", max_chars=6000,
+                                                protect_required=True)
+    assert "world_proposal_contract" in impossible["omitted_required"]
+
+
 def test_structural_history_keeps_only_a_name_level_index_summary() -> None:
     from sim2.agents.structural_contract import StructuralContract
 

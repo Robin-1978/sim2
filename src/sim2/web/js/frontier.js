@@ -1633,6 +1633,7 @@ function renderJournal(panel, view) {
     const label = roles[row.role] || (row.actor === state.playerId ? "我的经历" : "");
     add(mark, "h3", `第 ${row.turn} 班${label ? " · " + label : ""}`);
     add(mark, "p", row.text);
+    if (row.note) add(mark, "blockquote", row.note);
     const sources = view.history.filter(event => row.source_event_ids?.includes(event.id));
     if (sources.length) {
       const details = add(mark, "details");
@@ -1642,6 +1643,11 @@ function renderJournal(panel, view) {
     if (row.region && view.regions[row.region]) button(mark, "在地图看这里", () => selectMap(row.region));
     if (row.followup_item && view.shops[view.recipes[row.followup_item]?.maker]?.town === view.actor.town && !view.actor.region) {
       button(mark, `查看${title(row.followup_item)}图样`, () => openRecipe(row.followup_item));
+    }
+    const chart = view.commissions.find(brief => brief.id === row.followup_commission);
+    if (chart?.status === "open" && chart.town === view.actor.town && !view.actor.region && !chart.acceptance?.blocked
+        && !view.commissions.some(brief => brief.status === "accepted" && brief.assignee === state.playerId && brief.lane === chart.lane)) {
+      command(mark, "接下绘图委托", "commission_accept", chart.id);
     }
     const road = view.road_charters.find(road => road.id === row.road);
     if (road) button(mark, road.name, () => selectRoad(road.id));

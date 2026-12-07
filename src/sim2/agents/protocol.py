@@ -11,11 +11,13 @@ from __future__ import annotations
 import copy
 import inspect
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
 
-from ..llm.budget import DEFAULT_CONTEXT_WINDOW_TOKENS, request_metrics
+from ..llm.budget import ContextBudgetExceeded, DEFAULT_CONTEXT_WINDOW_TOKENS, request_metrics
 from ..llm.config import DEFAULT_MAX_COMPLETION_TOKENS
+from ..llm.request_budget import model_request
 
 
 @dataclass(frozen=True)
@@ -84,8 +86,16 @@ class ProviderProtocol:
     def complete(self, **kwargs: Any) -> ProviderReply:
         return self.complete_prepared(self.prepare(**kwargs))
 
-    def complete_prepared(self, request: dict[str, Any]) -> ProviderReply:
-        response = self.provider.complete_json(**request)
+    def send(self, request: dict[str, Any], *, budget: dict | None = None, store: Any = None,
+             role: str = "", task_type: str = "") -> Any:
+        metrics = self.budget(request) if budget is None else budget
+        if metrics["request_total_tokens_est"] > metrics["context_window_tokens"]:
+            raise ContextBudgetExceeded("The model request exceeds the configured context window.")
+        with model_request(store, role, task_type) if store is not None else nullcontext():
+            return self.provider.complete_json(**request)
+
+    def complete_prepared(self, request: dict[str, Any], **scope: Any) -> ProviderReply:
+        response = self.send(request, **scope)
         if not isinstance(response, dict):
             raise ValueError("LLM response must be a JSON object")
         wire = copy.deepcopy(response)

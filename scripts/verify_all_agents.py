@@ -21,13 +21,16 @@ from sim2.llm.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 from sim2.prompting.formatting import memory_line
 from sim2.world_builder import WorldBuilderError, WorldBuilderService
+from sim2.world_builder.service import TemplateValidation
 from worlds import world_path
 
 if __package__:
     from .audit_gate_town import plan_snapshots
+    from .verify_frontier_agent_context import trial as frontier_context
     from .verify_gate_town_agents import trial
 else:
     from audit_gate_town import plan_snapshots
+    from verify_frontier_agent_context import trial as frontier_context
     from verify_gate_town_agents import trial
 
 
@@ -94,7 +97,16 @@ def resident_day(root: Path, provider: str, *, days: int = 1) -> dict:
 
 def world_builder(root: Path, provider: str) -> dict:
     router = LLMRouter.from_default_config()
-    draft = WorldBuilderService(router.new_provider_for_name(provider, role="world_builder")).build(
+    builder = router.new_provider_for_name(provider, role="world_builder")
+    complete = builder.complete_json
+    prompts = []
+
+    def observe(*, system, context, tools=None, messages=None):
+        prompts.append((context, [tool["function"]["name"] for tool in tools or ()]))
+        return complete(system=system, context=context, tools=tools, messages=messages)
+
+    builder.complete_json = observe
+    draft = WorldBuilderService(builder).build(
         "设计一个潮汐测量站。测量员从记录室出发，去测台观测后回记录室登记。"
         "每完成一轮，整数世界属性 observation_count 增加 1。开局就能完成第一轮。",
         opening_check={"property": "observation_count", "direction": "increase"},
@@ -110,7 +122,19 @@ def world_builder(root: Path, provider: str) -> dict:
         completed = events.recent_events_by_types(["behavior.completed"], limit=1)
         if after <= before or not completed or report.llm_errors or report.rejected_turns:
             raise ValueError(f"Generated station did not operate correctly: {before=} {after=} {report.rejected_turns=}")
-        return {"iterations": draft.iterations, "usage": draft.usage, "initial_count": before, "final_count": after,
+        inverted = TemplateValidation({"property": "observation_count", "direction": "decrease"}).validate(draft.template)
+        quality = {
+            "input": {"brief_identifies_opening_goal": "Current objective:" in prompts[0][0]
+                          and '"property": "observation_count", "direction": "increase"' in prompts[0][0],
+                      "validation_then_submission_tools": prompts[0][1] == ["validate_world_template"]
+                          and prompts[-1][1] == ["submit_world_template"]},
+            "output": {"validated_submission": any(step.get("name") == "submit_world_template" and step["result"].get("status") == "accepted"
+                                                   for step in draft.transcript)},
+            "outcome": {"actual_count_increase": after > before,
+                        "same_template_fails_opposite_goal": any("must decrease" in error for error in inverted["errors"])},
+        }
+        return {"passed": all(value for checks in quality.values() for value in checks.values()), "quality": quality,
+                "iterations": draft.iterations, "usage": draft.usage, "initial_count": before, "final_count": after,
                 "completed_event": completed[0]["event_id"]}
 
 
@@ -121,13 +145,19 @@ def evolution(root: Path, provider: str) -> dict:
     return {key: result[key] for key in ("pool_before", "pool_after", "carried_water_after", "context_audit")}
 
 
-def automatic_growth(root: Path, provider: str) -> dict:
+def automatic_growth(root: Path, provider: str, *, minutes: int = 360, chunk_minutes: int = 30) -> dict:
     cmd = [sys.executable, str(Path(__file__).with_name("verify_automatic_growth.py")),
-           "--provider", provider, "--minutes", "360", "--runtime-dir", str(root)]
-    run = subprocess.run(cmd, text=True, stdout=subprocess.PIPE)
-    if not run.stdout.strip():
-        raise ValueError(f"Automatic growth exited with {run.returncode} and no report")
-    report = json.loads(run.stdout.splitlines()[-1])
+           "--provider", provider, "--minutes", str(minutes), "--chunk-minutes", str(chunk_minutes), "--runtime-dir", str(root)]
+    progress = root / "progress.jsonl"
+    report = {}
+    with progress.open("w", encoding="utf-8") as output, subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE) as run:
+        for line in run.stdout:
+            output.write(line)
+            output.flush()
+            report = json.loads(line)
+        run.wait()
+    if "status" not in report:
+        raise ValueError({"exit": run.returncode, "world_minute": report.get("world_minute"), "progress": str(progress)})
     if run.returncode or report.get("status") != "passed" or report.get("rejected_sessions"):
         raise ValueError({"flags": report.get("flags"), "rejected_sessions": report.get("rejected_sessions")})
     return {key: report[key] for key in ("world_minute", "plans_opened", "plans_completed", "structural_units",
@@ -136,16 +166,21 @@ def automatic_growth(root: Path, provider: str) -> dict:
 
 def main() -> int:
     cases = {"residents": resident_day, "commission": trial, "evolution": evolution, "builder": world_builder,
-             "automatic": automatic_growth}
+             "frontier": frontier_context, "automatic": automatic_growth}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", default="remote")
     parser.add_argument("--case", choices=cases)
     parser.add_argument("--resident-days", type=int, default=1, help="Duration of the unseeded residents case")
+    parser.add_argument("--automatic-minutes", type=int, default=360)
+    parser.add_argument("--automatic-chunk-minutes", type=int, default=30)
     parser.add_argument("--runtime-dir", type=Path, help="Keep independent probe saves for inspection")
     args = parser.parse_args()
     if args.resident_days < 1:
         parser.error("--resident-days must be positive")
+    if min(args.automatic_minutes, args.automatic_chunk_minutes) < 1:
+        parser.error("automatic duration and reporting interval must be positive")
     cases["residents"] = partial(resident_day, days=args.resident_days)
+    cases["automatic"] = partial(automatic_growth, minutes=args.automatic_minutes, chunk_minutes=args.automatic_chunk_minutes)
     failures = 0
     for name, run in cases.items():
         if args.case and args.case != name:
@@ -164,7 +199,9 @@ def main() -> int:
                 failures += 1
                 print(json.dumps({"case": name, "failed": str(exc)}, ensure_ascii=False), flush=True)
             else:
-                print(json.dumps({"case": name, "passed": True, "result": result}, ensure_ascii=False), flush=True)
+                passed = result.get("passed", True)
+                failures += not passed
+                print(json.dumps({"case": name, "passed": passed, "result": result}, ensure_ascii=False), flush=True)
     return int(failures > 0)
 
 

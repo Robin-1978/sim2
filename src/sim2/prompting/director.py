@@ -12,11 +12,13 @@ Submit a JSON object with changes (array) or wait (reason). Open at most three n
 An open change has op=open, question, reason, priority (integer 1–3), evidence_ids (integer array),
 subjects (world IDs present in those exact receipts), and optionally obstacle (what God must investigate),
 observe (array of {label, event, match, count}; count defaults to 1), and parent_id (an earlier issue ID).
+Keep each question under 220 characters, each reason under 360, each obstacle under 320 and each observation label under 120.
 Set outcome_kind=payment for questions about sales, earnings, or a funded payout. A positive paid field is
 required to settle these. For movement or task execution use execution; for other verified outcomes use other.
 For an outcome that needs ordered receipts, add then (array of {event, match, count}).
-For a multi-part goal, use separate observations with required=true. Mark milestones such as funding,
-meeting or first delivery with phase=progress so they remain visible while the final result is pending.
+For a multi-part goal, use separate observations with required=true. Observations start after issue opening.
+Cite already-completed milestones, such as funding that is already recorded, in evidence_ids. Use phase=progress
+only for milestones that still need to happen. An already-funded trial can be watched for actual execution alone.
 Use a stable topic_key such as stock_access, training_delivery, or market_adoption with the actual scope_id.
 Before opening, reuse an active issue with the same question and scope. For a past expired issue use its
 parent_id only when there is new evidence. For retail, bind the stock and location to the same execution receipt.
@@ -33,7 +35,7 @@ A close without an observed result means the question was set aside.
 If a new receipt answers an open issue through a better observation, revise observe with recheck=true.
 Recheck searches validated receipts since the issue opened. Keep the issue open if the receipt only answers part of it.
 Review the strongest pending result before opening more issues. When a candidate is shown,
-compare its actual receipt facts with the entire question. Use op=resolve
+compare its actual receipt facts with the entire question and check every required stage in progress. Use op=resolve
 with the single displayed candidate_id and coverage=complete only when every part is answered.
 For a sale question and a receipt saying only "tea was brewed", submit op=dismiss_receipt,
 outcome_kind=payment and reason="No payment was recorded." The same rule applies to partial evidence.
@@ -58,7 +60,9 @@ SUBMIT_TOOL = {"type": "function", "function": {
         "changes": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {
             "op": {"enum": ["open", "revise", "close", "merge", "resolve", "dismiss_receipt"]},
             "id": {"type": "string"}, "version": {"type": "integer"}, "into": {"type": "string"},
-            "parent_id": {"type": "string"}, "question": {"type": "string"}, "reason": {"type": "string"},
+            "parent_id": {"type": "string"},
+            "question": {"type": "string", "minLength": 1, "maxLength": 220},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 360},
             "topic_key": {"type": "string"}, "scope_id": {"type": "string"},
             "priority": {"type": "integer", "minimum": 1, "maximum": 3},
             "recheck": {"type": "boolean"},
@@ -68,9 +72,9 @@ SUBMIT_TOOL = {"type": "function", "function": {
             "outcome_kind": {"enum": ["payment", "execution", "other"]},
             "coverage": {"enum": ["complete", "partial", "unrelated"]},
             "subjects": {"type": "array", "items": {"type": "string"}},
-            "obstacle": {"type": "string"}, "observe": {"type": "array", "maxItems": 3, "items": {
+            "obstacle": {"type": "string", "maxLength": 320}, "observe": {"type": "array", "maxItems": 3, "items": {
                 "type": "object", "properties": {
-                    "label": {"type": "string"}, **RECEIPT_FIELDS,
+                    "label": {"type": "string", "minLength": 1, "maxLength": 120}, **RECEIPT_FIELDS,
                     "phase": {"enum": ["progress", "result"]}, "required": {"type": "boolean"},
                     "then": {"type": "array", "maxItems": 4, "items": {
                         "type": "object", "properties": RECEIPT_FIELDS,

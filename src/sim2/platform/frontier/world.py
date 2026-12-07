@@ -1,8 +1,9 @@
 """Run the regional economy and turn discoveries into usable geography and craft."""
 from __future__ import annotations
 
-from . import basic_stock, charters, combat, commissions, construction, diplomacy, expeditions, freight, habitats, recycling, roadworks, settlements
-from .decisions import choose, choose_production, merchant_resident, name_of, reflect
+from . import basic_stock, charters, chronicle, combat, commissions, construction, diplomacy, expeditions, freight, habitats, recycling, roadworks, settlements
+from .agent_context import production_options, workshop_supply
+from .decisions import choose, choose_production, merchant_resident, name_of, reflect, request_decision
 from .economy import can_make, expire, give, make, move, need, pay, stock, take, trade
 from .progression import add_sample_demand, configure_region, improve_gear
 
@@ -91,8 +92,8 @@ def run_hunter(game) -> None:
                 expeditions.finish(game, journey, actor_id, actor)
         expeditions.return_demo(game, journey)
         return
-    if actor["health"] < 6:
-        actor["health"] = min(6, actor["health"] + 2)
+    if actor["health"] < combat.MAX_HEALTH:
+        actor["health"] = min(combat.MAX_HEALTH, actor["health"] + 2)
     shop = d["shops"][c["roles"]["smith"]]
     if actor["durability"] <= 2 and actor["cash"]:
         pay(actor, shop, 1)
@@ -112,6 +113,9 @@ def run_hunter(game) -> None:
     purchases = min(3 - stock(actor, "ration"), retail_rations, actor["cash"] // c["supplies"]["ration"]["price"])
     if purchases > 0:
         trade(actor, cook, "ration", purchases, c["supplies"]["ration"]["price"], sell=False)
+        game.emit("market_sale", f'{name_of(game, actor_id)}从食铺买下{game.describe({"ration": purchases})}。',
+                  actor=actor_id, role="agent_decision", vendor=c["roles"]["cook"], buyer=actor_id, direction="buy",
+                  goods={"ration": purchases}, amount=purchases * c["supplies"]["ration"]["price"])
     upgrade_budget = min(upgrade_budget, actor["cash"])
     clearance = recycling.workshop_offers(game, actor["town"])
     space = sum(actor["stock"].values()) < actor["capacity"]
@@ -155,6 +159,15 @@ def run_hunter(game) -> None:
         options = [key for key, detail in upgrades.items() if detail["new_hunts"]]
     else:
         options = [*work, *expedition_work, *trade_offers, *upgrades, *paths, "rest"]
+    inbound = freight.reserved_stock(game)
+    shops = [key for key, vendor in d["shops"].items() if vendor["town"] == actor["town"]]
+    sale_items = {item for key in targets[:4] for item in d["regions"][key]["drops"]}
+    sale_items.update(item for key in targets[:4] for trail in c["biomes"][d["regions"][key]["biome"]].get("trails", {}).values()
+                      for item in trail.get("drops", {}))
+    buyers = {}
+    for item in sorted(sale_items):
+        (price, demand), vendor = local_sale_quote(game, shops, item, inbound)
+        buyers[item] = {"vendor": vendor, "unit_price": price, "quantity_limit": demand}
     choice, _ = choose(game, "agent_decision", actor_id, "hunting", options, {
         "cash": actor["cash"], "health": actor["health"], "gear": actor["gear"], "stock": actor["stock"],
         "equipment_review": review, "upgrades": upgrades,
@@ -162,6 +175,7 @@ def run_hunter(game) -> None:
                                 "net_pay": row["units"] * row["bid"] - row["fee"], "turns": row["turns"]}
                           for key, row in trade_offers.items()},
         "weapon": {"trait": current["trait"], "remaining_durability": actor["durability"]},
+        "quotes_if_goods_are_sold_after_the_hunt": buyers,
         "commissions": {key: {"action": row["kind"], "site": d["regions"][row["target"]]["name"],
                                "reward": row["reward"], "due": row["due"],
                                "provisions": game.cost(d["regions"][row["target"]])} for key, row in work.items()},
@@ -203,6 +217,8 @@ def run_hunter(game) -> None:
         game.equip(actor, key)
         actor["last_upgrade_xp"] = actor["xp"]
         game.emit("npc_gear", f'{name_of(game, actor_id)}买下{d["gear"][key]["name"]}。', actor=actor_id, role="agent_decision")
+        if counter == "workshop":
+            game.events[-1].update(vendor=c["roles"]["smith"], buyer=actor_id, direction="buy", goods={key: 1}, amount=price)
         merchant = c.get("gear_buyback", {}).get("merchant")
         if basic_stock.rules(game) and merchant and d["shops"][merchant]["town"] == actor["town"]:
             quote = game.buyback_quotes(merchant, actor).get(previous)
@@ -248,14 +264,17 @@ def run_hunter(game) -> None:
     for item, count in sorted(actor["stock"].items()):
         if item in {"ration", "jerky"} or item not in c["supplies"] or not count:
             continue
-        candidates = [(freight.shelf_quote(game, key, item, inbound), key) for key, vendor in d["shops"].items()
-                      if vendor["town"] == actor["town"]]
-        (price, demand), vendor = max(candidates, key=lambda row: (bool(row[0][1]), row[0][0]))
+        (price, demand), vendor = local_sale_quote(game, shops, item, inbound)
         units = min(count, demand)
         if units:
             trade(actor, d["shops"][vendor], item, units, price, sell=True)
             game.emit("npc_trade", f'{name_of(game, actor_id)}卖出{game.describe({item: units})}，收到 {price * units} 金。',
-                      actor=actor_id, role="agent_decision", vendor=vendor, goods={item: units})
+                      actor=actor_id, role="agent_decision", vendor=vendor, goods={item: units}, amount=price * units)
+
+
+def local_sale_quote(game, shops: list[str], item: str, inbound: dict) -> tuple[tuple[int, int], str]:
+    candidates = [(freight.shelf_quote(game, key, item, inbound), key) for key in shops]
+    return max(candidates, key=lambda row: (bool(row[0][1]), row[0][0]), default=((0, 0), ""))
 
 
 def equipment_choices(game, actor: dict, current: dict, candidates: dict[str, tuple[int, str]]) -> dict:
@@ -324,6 +343,8 @@ def run_market(game, restocked: set[str] | None = None) -> None:
             any(p["health"] < 6 for p in d["actors"].values() if p["town"] == c["home"])):
         pay(town, cook, 3)
         take(cook, {"soup": 1})
+        game.emit("market_sale", "镇里实付三金，从食铺买下一份热汤。", actor=town["leader"], role="agent_decision",
+                  vendor=cook_id, buyer=c["home"], direction="buy", goods={"soup": 1}, amount=3)
     if stock(cook, "grain") < 2:
         if treasury_floor(game, town):
             buy_local_surplus(game, town, cook)
@@ -345,8 +366,9 @@ def run_market(game, restocked: set[str] | None = None) -> None:
             continue
         options.sort(key=lambda key: (key not in d["gear"], d["gear"].get(key, {}).get("made", 0), stock(shop, key), key))
         options = options[:12]
-        jobs.append((actor, options + ["wait"], {"cash": shop["cash"], "inventory": shop["stock"],
-                                               "recipes": {key: d["recipes"][key] for key in options}}))
+        recipes = {key: d["recipes"][key] for key in options}
+        jobs.append((actor, options + ["wait"], {"cash": shop["cash"], "inventory": shop["stock"], "recipes": recipes,
+                                               "market": production_options(game, actor, recipes)}))
     for (actor, _, _), choice in zip(jobs, choose_production(game, jobs)):
         if choice != "wait":
             shop = d["shops"][actor]
@@ -356,7 +378,9 @@ def run_market(game, restocked: set[str] | None = None) -> None:
             if choice in d["gear"]:
                 d["gear"][choice]["made"] = d["gear"][choice].get("made", 0) + recipe["yield"]
             game.emit("production", f'{name_of(game, actor)}制成{game.describe({choice: recipe["yield"]})}。',
-                      actor=actor, role="agent_decision", goods={choice: recipe["yield"]})
+                      actor=actor, role="agent_decision", goods={choice: recipe["yield"]},
+                      inputs_used=recipe["inputs"].copy(), wage_paid=recipe["wage"], cash_delta=-recipe["wage"],
+                      inventory_after={key: stock(shop, key) for key in (choice, *recipe["inputs"])})
 
 
 def treasury_floor(game, town: dict) -> int:
@@ -552,7 +576,8 @@ def develop(game) -> None:
     d["dry_survey"] = int(not d["prospects"])
     review = discovery_evidence(game)
     evidence = {"surveys": d["prospects"], "regions": len(d["regions"]), "discovery_review": review,
-                "usage": {key: r["capacity"] - r["population"] for key, r in list(d["regions"].items())[-6:]},
+                "site_activity": {key: {"visits": r.get("visits", 0), "population": r["population"], "capacity": r["capacity"]}
+                                  for key, r in list(d["regions"].items())[-6:]},
                 "towns": {key: {"food": stock(row, "grain"), "people": row["households"]} for key, row in d["towns"].items()},
                 "workshop": d["shops"][smith_id]["stock"],
                 "recent_adoption": [{"charted": bool(d["regions"].get(issue["region"], {}).get("charted")),
@@ -564,18 +589,30 @@ def develop(game) -> None:
                                    "status": row["status"], "trips": row["holder"]["trips"]}
                                   for row in charters.terms(game)[-5:] if row["road"] in charters.roads(game)]}
     valid = ["observe"] if not d["prospects"] else options[:-1] if review["must_open"] else options
+    number = d["growth"] + 1
+    town = c["home"] if number <= 2 else list(d["towns"])[(number - 3) % len(d["towns"])]
+    base_cost = min(4, 2 + (number + 1) // 2)
+    candidates = {}
+    for key in valid:
+        if key == "observe":
+            continue
+        profile = c["biomes"][key]
+        candidates[key] = {"terrain": profile["name"], "hazard": profile["beast"], "hazard_hp": profile["hp"],
+                           "hazard_pattern": profile["pattern"], "drops": profile["drops"],
+                           "existing_sites": sum(site["biome"] == key for site in d["regions"].values()),
+                           "from_town": d["towns"][town]["name"], "base_route_cost": base_cost,
+                           "workshop_drop_stock": {item: stock(d["shops"][smith_id], item) for item in profile["drops"]}}
+    evidence["candidates"] = candidates
     agenda, motive = choose(game, "director", steward, "regional_agenda", valid, evidence)
     if agenda == "observe":
         game.emit("agenda", "边界勘察与沿线补给仍在复查。", actor=steward, role="director", motive=motive)
         return
     d["prospects"] -= 1
-    number = d["growth"] + 1
     content = habitats.propose(game, agenda, number, motive, evidence)
     d["growth"] = number
     name = f'{content["name"]} · {number}'
     key = f"wild-{number}"
-    town = c["home"] if number <= 2 else list(d["towns"])[(number - 3) % len(d["towns"])]
-    r = game.region({"name": name, "biome": agenda, "town": town, "cost": min(4, 2 + (number + 1) // 2),
+    r = game.region({"name": name, "biome": agenda, "town": town, "cost": base_cost,
                      "parent": list(d["regions"])[-1], "discovered_at": d["turn"], "point": [0.57 + (number % 3) * .16, .17 + (number % 4) * .21]})
     configure_region(c, r, number)
     # Raise the ceiling gradually while preserving a usable baseline build.
@@ -609,12 +646,7 @@ def develop(game) -> None:
     if c.get("cuisine"):
         issue["dish"] = develop_cuisine(game, r, key, number, content.get("cuisine"))
     commissions.publish_chart(game, issue)
-    focus, _ = choose(game, "story", steward, "chronicle", ["traveler", "naturalist"], {
-        "found": name, "town": d["towns"][town]["name"], "cost": game.cost(r), "observed": evidence["surveys"],
-        "beast": r["beast"], "trace": r["description"], "research": d["gear"][f"gear-{number}"]["name"]})
-    line = (f'向导的勘察让{name}出现在{d["towns"][town]["name"]}的路图上。往返需准备 {game.cost(r)} 份口粮。'
-            if focus == "traveler" else f'{name}留下了{r["beast"]}的活动迹象。{r["description"]}')
-    game.emit("chronicle", line, actor=steward, role="story", region=key, focus=focus)
+    chronicle.narrate_discovery(game, issue, evidence["surveys"])
 
 
 def develop_cuisine(game, region: dict, region_id: str, number: int, preferred: str | None) -> str:
@@ -700,20 +732,41 @@ def research(game, region: dict, number: int, region_id: str) -> None:
     d, c = game.data, game.cfg
     smith_id = c["roles"]["smith"]
     smith = d["shops"][smith_id]
+    material = region.get("research_material") or next(iter(region["drops"]))
+    inputs = {material: 1, "plank": 1}
+    wage = 2 + min(3, number // 3)
     traits = [key for key in c["traits"] if set(region["pattern"]) & combat.TRAIT_PHASES.get(key, set())]
     if "steady" in c["traits"]:
         traits.append("steady")
     if not traits:
         traits = list(c["traits"])
-    trait, _ = choose(game, "god", smith_id, "design_equipment",
-                      traits,
-                      {"beast": region["beast"], "pattern": region["pattern"], "drops": region["drops"],
-                       "stock": smith["stock"], "previous": list(d["gear"])[-3:]})
+    missing_inputs = {item: count - stock(smith, item) for item, count in inputs.items() if stock(smith, item) < count}
+    wage_shortfall = max(0, wage - smith["cash"])
+
+    def validate(answer: dict) -> dict | None:
+        trait, missing, shortfall = answer.get("choice"), answer.get("missing_inputs"), answer.get("wage_shortfall")
+        if (trait not in traits or not isinstance(missing, dict) or missing != missing_inputs
+                or any(type(count) is not int for count in missing.values())
+                or type(shortfall) is not int or shortfall != wage_shortfall):
+            return None
+        return {"choice": trait, "missing_inputs": missing, "wage_shortfall": shortfall}
+
+    result = request_decision(game, "god", smith_id, "design_equipment", {
+        "beast": region["beast"], "pattern": region["pattern"], "drops": region["drops"], "options": traits,
+        "offered_traits": {trait: {"effect": c["traits"][trait]["description"],
+                                    "counters_here": sorted(set(region["pattern"]) & combat.TRAIT_PHASES.get(trait, set()))}
+                           for trait in traits},
+        "workshop": {"cash": smith["cash"], "wage": wage, "inputs": workshop_supply(game, smith_id, inputs)},
+        "field_sample": {"site": region_id, "material": material, "ration_cost": 1,
+                         "town_rations": stock(d["towns"][d["actors"][c["roles"]["scout"]]["town"]], "ration")},
+        "previous": list(d["gear"])[-3:],
+        "response": {"choice": "Legally offered trait", "missing_inputs": "Item ids mapped to positive units still missing on hand, or {}. Exclude pending deliveries.",
+                     "wage_shortfall": "Nonnegative integer: wage minus available cash, or 0 if covered."},
+        "response_example": {"choice": "<one offered trait key>", "missing_inputs": missing_inputs, "wage_shortfall": wage_shortfall},
+    }, validate)
+    trait = result["choice"] if result else traits[0]
     detail = c["traits"][trait]
     item = f"gear-{number}"
-    material = region.get("research_material") or next(iter(region["drops"]))
-    inputs = {material: 1, "plank": 1}
-    wage = 2 + min(3, number // 3)
     grade = min(5, 2 + number // 3)
     price = sum(c["supplies"][resource]["price"] * n for resource, n in inputs.items()) + wage + 4
     d["gear"][item] = {"name": f'{detail["name"]}杖 · {number}', "description": detail["description"],
@@ -724,7 +777,8 @@ def research(game, region: dict, number: int, region_id: str) -> None:
     smith["demand"][material] = max(3, smith["demand"].get(material, 0))
     add_sample_demand(c, d, material)
     game.emit("research", f'{name_of(game, smith_id)}公布了{d["gear"][item]["name"]}的图样，需要{game.describe(inputs)}。',
-              actor=smith_id, role="god", item=item, region=region_id, ingredients=inputs)
+              actor=smith_id, role="god", item=item, region=region_id, ingredients=inputs,
+              missing_inputs=missing_inputs, wage_shortfall=wage_shortfall)
 
 
 def improve_frontier(game) -> None:

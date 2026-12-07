@@ -18,6 +18,21 @@ def frontier_errors(raw: Any, locations: set[str], agents: set[str]) -> list[str
     def count_map(value: Any, valid: set[str]) -> bool:
         return isinstance(value, dict) and all(key in valid and positive(count) for key, count in value.items())
 
+    observation = raw.get("agent_observation", {})
+    supply_fields = {"personal_supply", "retail_supply", "household_supply"}
+    text_fields = {"player_reference", "retry_text"}
+    if not isinstance(observation, dict) or observation.keys() - (supply_fields | text_fields):
+        errors.append("frontier agent_observation requires known inventory and text fields")
+    else:
+        for field in supply_fields & observation.keys():
+            items = observation[field]
+            if not isinstance(items, list) or any(not isinstance(item, str) or item not in raw["supplies"] for item in items):
+                errors.append(f"frontier agent_observation.{field} must list known supplies")
+        for field in text_fields & observation.keys():
+            label = observation[field]
+            if not isinstance(label, str) or not 0 < len(label.strip()) <= 160:
+                errors.append(f"frontier agent_observation.{field} needs short nonempty text")
+
     if any(not positive(raw.get(key)) for key in ("cadence", "growth_every", "opening_cash")):
         errors.append("frontier cadence, growth_every and opening_cash must be positive integers")
     discovery = raw.get("discovery_review")

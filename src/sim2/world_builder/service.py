@@ -15,6 +15,7 @@ from ..agents.protocol import ProviderProtocol, readable_model_response
 from ..agents.session import latest_exchange_size, trim_conversation_messages
 from ..agents.tool_protocol import append_tool_results, parse_tool_batch
 from ..agent_view.tool_registry import validate_tool_arguments
+from ..world.agent_policies import objective_contract, objective_instructions
 from ..bootstrap.service import create_instance, validate_world_template, write_world_package_from_template
 from ..intents.models import BehaviorIntent
 from ..platform.runtime import Platform
@@ -79,7 +80,10 @@ class WorldBuilderService:
     def __init__(self, provider: Any, *, max_iterations: int | None = None):
         self.provider = provider
         configured = getattr(provider, "max_agent_iterations", 8)
-        self.max_iterations = max(2, int(configured if max_iterations is None else max_iterations))
+        self.max_iterations = int(configured if max_iterations is None else max_iterations)
+        self.max_tool_calls = getattr(provider, "max_tool_calls", None) or self.max_iterations
+        if min(self.max_iterations, self.max_tool_calls) < 2:
+            raise ValueError("WorldBuilder needs at least two turns and tool calls to validate and submit a world.")
 
     @staticmethod
     def _policy() -> tuple[str, list[str]]:
@@ -92,11 +96,12 @@ class WorldBuilderService:
         if not brief:
             raise ValueError("A non-empty world brief is required.")
         system, requirements = self._policy()
+        objective = objective_instructions(objective_contract({}, "world_builder", "build_world"))
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
             {
                 "role": "user",
-                "content": "World brief:\n" + brief + "\n\nCreation requirements:\n" + "\n".join(f"- {item}" for item in requirements),
+                "content": objective + "\n\nWorld brief:\n" + brief + "\n\nCreation requirements:\n" + "\n".join(f"- {item}" for item in requirements),
             },
         ]
         if opening_check is not None:
@@ -105,11 +110,13 @@ class WorldBuilderService:
         validation = TemplateValidation(opening_check)
         transcript: list[dict[str, Any]] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
+        attempted_tools = 0
 
         for iteration in range(1, self.max_iterations + 1):
+            stage_tool = "submit_world_template" if validation.validated_digest else "validate_world_template"
             request = protocol.prepare(
                 role="world_builder", system=system, context=messages[1]["content"],
-                allowed_tools=["validate_world_template", "submit_world_template"], messages=messages,
+                allowed_tools=[stage_tool], messages=messages,
             )
             budget = protocol.budget(request)
             if budget["request_total_tokens_est"] > budget["context_window_tokens"] and "messages" in request:
@@ -119,7 +126,7 @@ class WorldBuilderService:
             if budget["request_total_tokens_est"] > budget["context_window_tokens"]:
                 raise WorldBuilderError("WorldBuilder brief, tools and latest validation exceed the model context window.",
                                         transcript=transcript, usage=usage_total)
-            reply = protocol.complete_prepared(request)
+            reply = protocol.complete_prepared(request, budget=budget)
             response, usage = reply.payload, reply.usage
             for key in ("prompt_tokens", "completion_tokens"):
                 usage_total[key] += int(usage.get(key, 0) or 0)
@@ -136,17 +143,23 @@ class WorldBuilderService:
                 append_tool_results(messages, response, [("", None, result)])
                 continue
             if not calls:
-                result = {"status": "rejected", "failed_check": "tool_required", "message": "Call validate_world_template, then submit_world_template."}
+                result = {"status": "rejected", "failed_check": "tool_required", "message": f"Call {stage_tool}."}
                 transcript.append({"step": "tool", "result": result})
                 append_tool_results(messages, response, [("", None, result)])
                 continue
             exchanges = []
             submitted = None
             for name, arguments, native_call in calls:
+                attempted_tools += 1
                 if submitted is not None:
                     result = {"status": "rejected", "failed_check": "turn_already_submitted"}
-                elif name not in {"validate_world_template", "submit_world_template"}:
-                    result = {"status": "rejected", "failed_check": "tool_name", "message": "Choose validate_world_template or submit_world_template."}
+                elif attempted_tools > self.max_tool_calls:
+                    result = {"status": "rejected", "failed_check": "tool_budget"}
+                elif name == "submit_world_template" and stage_tool == "validate_world_template":
+                    result = {"status": "rejected", "failed_check": "not_exact_validated_template",
+                              "message": "Complete validation in this turn, then submit its digest in the next turn."}
+                elif name != stage_tool:
+                    result = {"status": "rejected", "failed_check": "tool_name", "message": f"Use {stage_tool} for this stage."}
                 elif errors := validate_tool_arguments(name, arguments):
                     result = {"status": "rejected", "failed_check": "tool_arguments", "errors": errors}
                 elif name == "validate_world_template":
@@ -160,6 +173,9 @@ class WorldBuilderService:
             append_tool_results(messages, response, exchanges, assistant_context=reply.assistant_context)
             if submitted is not None:
                 return WorldBuildDraft(template=submitted, iterations=iteration, transcript=transcript, usage=usage_total)
+            if attempted_tools >= self.max_tool_calls and iteration < self.max_iterations:
+                raise WorldBuilderError("WorldBuilder reached its tool-call limit before submission.",
+                                        transcript=transcript, usage=usage_total)
         raise WorldBuilderError(
             "WorldBuilder reached its iteration limit without an exact validated template.",
             transcript=transcript,

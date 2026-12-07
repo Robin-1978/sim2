@@ -1398,6 +1398,32 @@ for Decision, Reflection, Story and God roles when a package omits them. A
 package prompt may replace that wording, while tool schemas and Platform's
 state-mutation boundary remain enforced by code.
 
+Author an NPC's individual identity in its agent entry. The shared compiler
+uses `role`, `ultimate_goal`, `traits`, `beliefs`, `capabilities` and `goal_tags`
+together with the current state and that character's memories. In Frontier,
+`frontier.agent_observation` selects which configured supplies appear in the
+character, local market and town snapshots.
+
+Use `prompts/agent.yaml` to set objectives and the evidence that would show
+completion. The role entry describes the ongoing responsibility. An exact
+task entry under that role describes the immediate objective and evidence.
+Both fields are nonempty and limited to 400 characters.
+The runner still checks available actions, outcomes and permissions.
+
+```yaml
+agent_prompt:
+  objectives:
+    roles:
+      director:
+        objective: Keep the relay habitable while expanding its scientific work.
+        completion_evidence: Residents actually use the new service.
+    tasks:
+      agent_decision:
+        agent_plan_selection:
+          objective: Restore the relay's unstable reactor.
+          completion_evidence: A completed repair raises reactor_stability.
+```
+
 `manifest.yaml` lists every imported file. `sim2 validate-world` checks the
 whole package before SQLite exists. Every actual execution mechanism also has
 focused runtime tests; validation alone does not prove that a world is
@@ -1641,8 +1667,19 @@ context_limits:
 ```
 
 The renderer pins the current decision, executable behaviors, latest platform
-result, interaction history and God's exact `rule_condition_fields`; background
-sections are compacted first. See
+result, interaction history, platform rules and God's proposal contract and
+exact `rule_condition_fields`. Background sections are compacted first. When
+required evidence still exceeds the effective budget, the runtime records
+`context_budget` before making a provider request. The budget includes messages,
+tool schemas, the configured output reserve and headroom.
+
+The provider's per-role `max_tool_calls` sets an explicit total for a ReAct
+session. With no explicit value, structural God uses at least its iteration
+limit plus the reads it can use. Director can perform one focused history read
+when its role and request budgets permit. The WorldBuilder first exposes
+validation, then exposes submission after a successful validation.
+
+See
 [Context Management](design/context-management.md) for metrics and memory
 ranking.
 

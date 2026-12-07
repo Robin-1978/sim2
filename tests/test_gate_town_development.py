@@ -328,6 +328,8 @@ def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call
     engine = AgentEngine(p, model)
     turn = engine.run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection")
     assert turn.result["status"] == "accepted", turn.result
+    assert "their own settled outcome" in turn.initial_context["task_objective"]["objective"]
+    assert "propose_behavior" not in {tool["name"] for tool in turn.initial_context["tools"]}
     assert engine.run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 0
     assert len(model.calls) == 1
     with p.store.transaction():

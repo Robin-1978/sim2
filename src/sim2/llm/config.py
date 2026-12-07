@@ -36,6 +36,12 @@ class ProviderConfig:
     context_window_tokens: int = DEFAULT_CONTEXT_WINDOW_TOKENS
 
 
+def provider_session_header(config: ProviderConfig | None) -> str | None:
+    if config is None:
+        return None
+    return config.session_header or ("x-opencode-session" if "opencode.ai" in config.base_url else None)
+
+
 @dataclass(frozen=True)
 class RoleConfig:
     """Route one Agent role and define its model-spend budget."""
@@ -44,6 +50,7 @@ class RoleConfig:
     max_completion_tokens: int = DEFAULT_MAX_COMPLETION_TOKENS
     max_agent_iterations: int = DEFAULT_MAX_AGENT_ITERATIONS
     max_read_tool_calls: int = DEFAULT_MAX_READ_TOOL_CALLS
+    max_tool_calls: int | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +76,7 @@ class LLMConfig:
                 )
         providers: dict[str, ProviderConfig] = {}
         for name, value in raw.get("providers", {}).items():
-            for limit_key in ("max_completion_tokens", "max_agent_iterations"):
+            for limit_key in ("max_completion_tokens", "max_agent_iterations", "max_read_tool_calls", "max_tool_calls"):
                 if limit_key in value:
                     raise ValueError(
                         f"Provider {name!r} must not define {limit_key!r}; "
@@ -113,6 +120,9 @@ class LLMConfig:
             completion = value.get("max_completion_tokens")
             iterations = value.get("max_agent_iterations")
             read_calls = value.get("max_read_tool_calls")
+            tool_calls = value.get("max_tool_calls")
+            if tool_calls is not None and (type(tool_calls) is not int or not 1 <= tool_calls <= 64):
+                raise ValueError(f"Role {role!r} max_tool_calls must be an integer from 1 to 64")
             roles[str(role)] = RoleConfig(
                 provider=provider,
                 max_completion_tokens=(
@@ -127,6 +137,7 @@ class LLMConfig:
                     max(0, min(12, int(read_calls)))
                     if read_calls is not None else DEFAULT_MAX_READ_TOOL_CALLS
                 ),
+                max_tool_calls=tool_calls,
             )
         return cls(default_provider=default, providers=providers, roles=roles)
 

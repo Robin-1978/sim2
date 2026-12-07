@@ -8,6 +8,7 @@ from __future__ import annotations
 
 
 ROLE_POLICIES = {
+    "director": "Use verified world evidence to prioritize open questions and judge completed results.",
     "agent_decision": (
         "You are the decision phase of one individual Agent. Use only visible "
         "facts, targets and offered behaviors. Submit one intent or wait. "
@@ -115,6 +116,12 @@ def default_role_policy(role: str) -> str:
     return ROLE_POLICIES.get(str(role), "Submit one valid declarative intent or wait.")
 
 
+def role_policy_text(prompt: dict, role: str) -> str:
+    settings = prompt.get("agent_prompt", prompt) if isinstance(prompt, dict) else {}
+    policies = settings.get("role_policies", {}) if isinstance(settings, dict) else {}
+    return str(policies.get(role) or default_role_policy(role))
+
+
 def default_protocol(role: str) -> list[str]:
     return list(PROTOCOLS.get(str(role), []))
 
@@ -127,6 +134,114 @@ def role_protocol(prompt: dict, role: str) -> list[str]:
     if not isinstance(lines, list) or any(not isinstance(line, str) or not line.strip() for line in lines):
         raise ValueError(f"agent_prompt.protocol.{role} must be a list of nonempty instructions")
     return lines or default_protocol(role)
+
+
+OBJECTIVE_FIELDS = {"objective", "completion_evidence"}
+
+ROLE_OBJECTIVES = {
+    "agent_decision": (
+        "Choose one action that advances this character's needs, commitments, or goals.",
+        "Use the visible action's costs, deadline and expected result. A settled action receipt records what happened.",
+    ),
+    "agent_reflection": (
+        "Learn one change to this character's future decisions from their own settled outcome.",
+        "Cite the outcome and name the situation and next choice. Wait if the lesson is already known or unsupported.",
+    ),
+    "director": (
+        "Advance the world's development by choosing an evidence-backed bottleneck for people to address.",
+        "Name the observable receipt that would close the issue. A plan alone does not establish use or completion.",
+    ),
+    "god": (
+        "Supply the smallest usable world capability needed by the active plan or verified obstacle.",
+        "Identify an eligible user and the effect their actual action could produce. Platform verifies prerequisites and commits the proposal.",
+    ),
+    "story": (
+        "Connect a verified change to the ongoing story and give the audience a meaningful next choice.",
+        "Cite the source receipt and select a visible follow-up the audience can actually take.",
+    ),
+    "world_builder": (
+        "Build a playable declarative world that fulfills the creation brief.",
+        "Validate the exact template and run its opening behavior to the requested outcome; submit the validation digest.",
+    ),
+}
+
+TASK_OBJECTIVES = {
+    ("agent_decision", "agent_plan_selection"): ("Choose the next executable step for this resident.",
+        "Compare the current need, commitment, deadline and concrete cost of each relevant option."),
+    ("agent_decision", "instant:player_dialogue.completed"): ("Reply to the player from this character's point of view.",
+        "A direct reply answers the message using known facts or states what is unknown."),
+    ("agent_decision", "instant:dialogue.completed"): ("Respond when this conversation needs an answer or decision.",
+        "Reply with a new fact or acknowledgement useful to the specific sender; wait if the message adds nothing."),
+    ("agent_decision", "instant:trade.offer_created"): ("Decide whether to accept, counter or reject this specific offer.",
+        "Compare its terms with current holdings, commitments and needs; act only on the triggering offer."),
+    ("agent_decision", "instant:trade.countered"): ("Decide whether the revised terms justify a trade.",
+        "Use the triggering counteroffer and current holdings; approval or settlement applies only to that offer."),
+    ("agent_reflection", "weekly_innovation"): ("Use accumulated results to propose a feasible improvement to this character's work.",
+        "Show the recurring problem, evidence from completed work and the actual capability or executable routine that improves it."),
+    ("director", "director_plan"): ("Choose a growth priority that can be handed off and tested in this world.",
+        "Tie the priority to one eligible gap or growth cell and state the action or use that would count as progress."),
+    ("director", "director_agenda"): ("First review pending results, then decide which evidenced question the world should pursue.",
+        "Resolve when every required observation is satisfied, revise a faulty criterion, or open one observable question from current evidence."),
+    ("god", "god_structural"): ("Deliver the executable growth unit or current stage required by the active world plan.",
+        "Bind the work to an eligible actor and a reachable place or usable Action; explain the new observable effect."),
+    ("god", "agenda_god"): ("Remove the specific obstacle identified by Director, or identify a supported existing path.",
+        "Give the existing executable behavior or one validated intervention; authorized work and later receipts determine whether the obstacle is gone."),
+    ("story", "agenda_story"): ("Turn the recorded agenda result into a useful next scene for the people involved.",
+        "Use the agenda source and the actual verdict or result; a follow-up needs an eligible audience and a currently valid action."),
+}
+
+
+def agent_objective_errors(prompt: dict) -> list[str]:
+    settings = prompt.get("agent_prompt", prompt)
+    objectives = settings.get("objectives", {}) if isinstance(settings, dict) else {}
+    if not isinstance(objectives, dict) or objectives.keys() - {"roles", "tasks"}:
+        return ["agent_prompt.objectives must map roles and tasks to objectives"]
+    errors = []
+    def check_policy(path: str, policy: object) -> None:
+        if (not isinstance(policy, dict) or policy.keys() != OBJECTIVE_FIELDS
+                or any(not isinstance(value, str) or not 0 < len(value.strip()) <= 400 for value in policy.values())):
+            errors.append(f"{path} requires objective and completion_evidence (up to 400 characters each)")
+
+    for group, policies in objectives.items():
+        path = f"agent_prompt.objectives.{group}"
+        if not isinstance(policies, dict):
+            errors.append(f"{path} must be a mapping keyed by role")
+            continue
+        for role, policy in policies.items():
+            role_path = f"{path}.{role}"
+            if role not in ROLE_OBJECTIVES:
+                errors.append(f"{role_path} must name a known role")
+            elif group == "roles":
+                check_policy(role_path, policy)
+            elif not isinstance(policy, dict) or not policy:
+                errors.append(f"{role_path} must map exact task keys to objectives")
+            else:
+                for key, task_policy in policy.items():
+                    if not isinstance(key, str) or not 0 < len(key.strip()) <= 100:
+                        errors.append(f"{role_path} contains an invalid task key")
+                    else:
+                        check_policy(f"{role_path}.{key}", task_policy)
+    return errors
+
+
+def objective_contract(prompt: dict, role: str, task: str) -> dict:
+    settings = prompt.get("agent_prompt", prompt) if isinstance(prompt, dict) else {}
+    objectives = settings.get("objectives", {}) if isinstance(settings, dict) else {}
+    role_goal, role_evidence = ROLE_OBJECTIVES[role]
+    role_policy = objectives.get("roles", {}).get(role, {})
+    role_goal = role_policy.get("objective", role_goal)
+    role_evidence = role_policy.get("completion_evidence", role_evidence)
+    task_goal, evidence = TASK_OBJECTIVES.get((role, task), (role_goal, role_evidence))
+    task_policy = objectives.get("tasks", {}).get(role, {}).get(task, {})
+    return {"role_objective": role_goal, "objective": task_policy.get("objective", task_goal),
+            "completion_evidence": task_policy.get("completion_evidence", evidence)}
+
+
+def objective_instructions(contract: dict) -> str:
+    current = f"Current objective: {contract['objective']} Completion evidence: {contract['completion_evidence']}"
+    if contract["role_objective"] == contract["objective"]:
+        return current
+    return f"Role objective: {contract['role_objective']} {current}"
 
 
 def default_platform_rules(role: str) -> list[str]:
@@ -162,6 +277,8 @@ def task_text(role: str, task_type: str) -> str:
             'To wait, call wait with a reason or return {"intent_type":"wait","reason":"..."}.'
         )
     if role == "agent_reflection":
+        if task_type == "daily_reflection":
+            return f"Task type: {task_type}. Compare the latest settled outcome with prior experience. Record one new practical lesson, supported belief or capability gain, or wait."
         return f"Task type: {task_type}. Review the latest behavior outcome and existing memories. Submit one new durable lesson or evolution proposal only if it improves a future decision; otherwise wait."
     if role == "god":
         if task_type.startswith("trigger:"):

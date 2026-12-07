@@ -75,9 +75,12 @@ def _observe(records: list[dict[str, Any]]):
             "task_type": turn.task_type,
             "status": turn.result.get("status"),
             "failed_check": turn.result.get("failed_check"),
+            "last_failed_check": turn.result.get("last_failed_check"),
             "iterations": turn.iterations,
             "calls": _call_names(turn),
             "prompt_chars": len(turn.prompt_history[0]) if turn.prompt_history else 0,
+            "omitted_required": sorted({section for request in turn.context_metrics
+                                        for section in request.get("omitted_required", [])}),
         })
 
     return observer
@@ -228,6 +231,8 @@ def main() -> int:
             ]
         director_total = len({item["call_id"] for row in rows for item in row["director_calls"]})
         flags: list[str] = []
+        if final["world_minute"] < args.minutes:
+            flags.append(f"world_minute:{final['world_minute']}<{args.minutes}")
         if director_total < 2:
             flags.append(f"director_calls:{director_total}<2")
         if len(plan_ids) < 2:
@@ -242,6 +247,9 @@ def main() -> int:
         if final["story_beats"] < 1:
             flags.append("no_story_beat")
         rejected = sum(1 for row in rows for item in row["sessions"] if item.get("status") == "rejected")
+        missing_evidence = sum(bool(item.get("omitted_required")) for row in rows for item in row["sessions"])
+        if missing_evidence:
+            flags.append(f"sessions_missing_required_context:{missing_evidence}")
         summary = {
             "status": "passed" if not flags else "failed",
             "flags": flags,
@@ -251,6 +259,7 @@ def main() -> int:
             "plans_completed": len(completed),
             "structural_units": structural,
             "rejected_sessions": rejected,
+            "sessions_missing_required_context": missing_evidence,
             "new_entities": final["new_entities"],
             "new_actions": [{"id": item.get("id"), "name": item.get("name")} for item in final["new_actions"]],
             "new_behaviors": [{"id": item.get("id"), "label": item.get("agent_label")} for item in final["new_behaviors"]],

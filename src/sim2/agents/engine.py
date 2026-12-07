@@ -8,14 +8,14 @@ from ..agent_view.validator import validate_agent_view
 from ..evolution.config import role_enabled
 from ..evolution.story import select_story_source
 from ..llm.budget import ContextBudgetExceeded
-from ..llm.request_budget import ModelRequestBudgetExhausted, model_request, model_requests_remaining
+from ..llm.request_budget import ModelRequestBudgetExhausted, model_requests_remaining
 from ..platform.runtime import Platform
-from ..prompting.renderer import render_context_with_metrics
+from ..prompting.renderer import default_context_chars, render_context_with_metrics
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
 from .runtime_policy import (
     ROLE_NAMES, configured_evolution_group, configured_evolution_trigger, interaction_tools, role_policy,
 )
-from ..world.agent_policies import task_text
+from ..world.agent_policies import objective_contract, objective_instructions, task_text
 from .intent_gateway import AgentIntentGateway
 from .audit import AgentAudit
 from .protocol import ProviderProtocol, readable_model_response
@@ -43,14 +43,14 @@ class AgentEngine:
     subsequently advanced by Platform rather than by another LLM call.
     """
 
-    def __init__(self, platform: Platform, provider: Any, max_iterations: int | None = None, max_repeated_tool_calls: int = 2, max_tool_calls: int = 12, max_read_tool_calls: int | None = None):
+    def __init__(self, platform: Platform, provider: Any, max_iterations: int | None = None, max_repeated_tool_calls: int = 2, max_tool_calls: int | None = None, max_read_tool_calls: int | None = None):
         self.platform = platform
         self.provider = provider
         configured_iterations = getattr(self.provider, "max_agent_iterations", 4)
-        self._explicit_max_iterations = max_iterations is not None
+        self._explicit_max_iterations = max_iterations is not None or hasattr(provider, "max_agent_iterations")
         self.max_iterations = max(1, int(configured_iterations if max_iterations is None else max_iterations))
         self.max_repeated_tool_calls = max(1, max_repeated_tool_calls)
-        self.max_tool_calls = max(1, max_tool_calls)
+        self.max_tool_calls = max_tool_calls if max_tool_calls is not None else getattr(provider, "max_tool_calls", None)
         configured_reads = getattr(self.provider, "max_read_tool_calls", 8)
         self.max_read_tool_calls = max(0, int(configured_reads if max_read_tool_calls is None else max_read_tool_calls))
         # Reuse the Platform-owned compiler and MemoryService. Creating a new
@@ -103,6 +103,8 @@ class AgentEngine:
             # explicit caller limit still wins for tests and bounded probes.
             iteration_limit = max(iteration_limit, 20)
         session.iteration_budget = iteration_limit
+        if self.max_tool_calls is None and task_type == "god_structural":
+            session.max_tool_calls = max(session.max_tool_calls, iteration_limit + session.read_budget)
         if self.structural.resume_completed(session):
             return session.finish({"status": "accepted", "task_status": "completed"}, iterations=0)
         for iteration in range(1, iteration_limit + 1):
@@ -317,6 +319,8 @@ class AgentEngine:
         if interaction_allowlist is not None:
             allowed.intersection_update(interaction_allowlist)
             self._compact_interaction_context(context, task_type)
+        if (role, task_type) == ("agent_reflection", "daily_reflection"):
+            allowed.intersection_update({"recall_memory", "query_known_fact", "record_experience", "update_capability", "update_belief", "wait"})
         context["tools"] = [item for item in (context.get("tools") or []) if item["name"] in allowed]
         session_tools = [item["name"] for item in context["tools"]]
         return list(interaction_allowlist) if interaction_allowlist is not None else None, session_tools
@@ -335,7 +339,7 @@ class AgentEngine:
         rules = self.platform.store.repositories.metadata.get("rules", {}) or {}
         limits = rules.get("context_limits") if isinstance(rules, dict) else {}
         limits = limits if isinstance(limits, dict) else {}
-        default_chars = int(limits.get("default_chars", 16000) or 16000)
+        default_chars = int(limits.get("default_chars") or default_context_chars(role))
         default_tokens = limits.get("default_tokens")
         roles = limits.get("roles") if isinstance(limits.get("roles"), dict) else {}
         role_limits = roles.get(role) if isinstance(roles.get(role), dict) else {}
@@ -358,6 +362,10 @@ class AgentEngine:
                 f"Registered unit: {plan.get('use_review_subject') or 'see the triggering event'}. "
                 f"Plan deadline: world minute {plan['expires_minute']}."
             )
+        prompt = self.platform.store.repositories.memory.get_prompt("agent", {}) or {}
+        objective = objective_contract(prompt, role, task_type)
+        context["task_objective"] = objective
+        task = f"{objective_instructions(objective)}\n  {task}"
         executor = AgentToolExecutor(
             self.platform,
             role=role,
@@ -400,7 +408,7 @@ class AgentEngine:
             interaction_tools=compiled.interaction_tools,
             session_tools=compiled.session_tools,
             messages=messages,
-            max_tool_calls=self.max_tool_calls,
+            max_tool_calls=max(1, self.max_tool_calls) if self.max_tool_calls is not None else 12,
             max_repeated_tool_calls=self.max_repeated_tool_calls,
             # The read budget is role configuration. A bounded world reviewer
             # may need several focused reads before its final typed proposal;
@@ -430,8 +438,8 @@ class AgentEngine:
                 or metrics["request_total_tokens_est"] > metrics["context_window_tokens"]
             ):
                 raise ContextBudgetExceeded("The context budget cannot fit the required evidence and completion reserve.")
-            with model_request(self.platform.store, session.role, session.task_type):
-                reply = self.protocol.complete_prepared(request)
+            reply = self.protocol.complete_prepared(request, budget=metrics, store=self.platform.store,
+                                                    role=session.role, task_type=session.task_type)
             response = reply.payload
             self._last_usage = reply.usage
             if "messages" in request and not metrics["cache_snapshot_reused"]:
@@ -480,9 +488,10 @@ class AgentEngine:
         """Fit the actual provider request before calling the model."""
 
         tools = session.context["tools"]
+        remaining_tools = session.max_tool_calls - session.tool_calls_used
         final_request = (session.task_type in {"agenda_god", "agenda_story"} and
                          model_requests_remaining(self.platform.store, session.role, session.task_type) == 1)
-        if final_request or session.read_tool_calls >= session.read_budget:
+        if final_request or remaining_tools <= 1 or session.read_tool_calls >= session.read_budget:
             tools = [tool for tool in tools if TOOL_DEFINITIONS[tool["name"]]["kind"] != "read"]
         call_tools = [tool["name"] for tool in tools]
         request_context = {**session.context, "tools": tools}
@@ -492,7 +501,10 @@ class AgentEngine:
             if "wait" in call_tools:
                 task += " Use wait if no supported result is available."
         if any(TOOL_DEFINITIONS[name]["kind"] == "read" for name in call_tools):
+            remaining_reads = min(session.read_budget - session.read_tool_calls, remaining_tools - 1)
             task += f"\n  Read limit for this session: {session.read_budget}. Each read in a batch counts."
+            if remaining_reads < session.read_budget:
+                task += f" Remaining reads: {remaining_reads}."
         stages = self.structural.stages(session)
         if stages and session.stage_index < len(stages):
             stage = stages[session.stage_index] or {}
@@ -530,6 +542,8 @@ class AgentEngine:
                 )
             budget = self.protocol.budget(request)
         metrics.update(budget)
+        metrics.update(session_iterations_limit=session.iteration_budget, session_tool_calls_limit=session.max_tool_calls,
+                       session_tool_calls_used=session.tool_calls_used, session_read_calls_limit=session.read_budget)
         metrics["history_messages_omitted"] = len(session.messages) - len(messages)
         metrics["cache_snapshot_reused"] = False
         if "messages" in request and not metrics.get("omitted_required") and budget["request_total_tokens_est"] <= budget["context_window_tokens"]:
@@ -629,8 +643,12 @@ class AgentEngine:
         for tool_name, arguments, native_call in calls:
             kind = TOOL_DEFINITIONS.get(tool_name, {}).get("kind")
             is_read_tool = kind == "read"
-            repeats = session.register_call(tool_name, arguments, is_read_tool=is_read_tool)
-            tool_result = screen_tool_call(session, tool_name, arguments, is_read_tool=is_read_tool, repeats=repeats)
+            if is_read_tool and session.tool_calls_used == session.max_tool_calls - 1:
+                tool_result = {"status": "rejected", "failed_check": "read_budget",
+                               "message": "The last tool call is reserved for a submission. Use the current evidence."}
+            else:
+                repeats = session.register_call(tool_name, arguments, is_read_tool=is_read_tool)
+                tool_result = screen_tool_call(session, tool_name, arguments, is_read_tool=is_read_tool, repeats=repeats)
             if tool_result is None and kind == "intent" and accepted_result is not None and (
                 not multiple or accepted_result.get("status") == "wait"
                 or (tool_name == "wait" and not self.structural.applies(session))

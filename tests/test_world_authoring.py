@@ -173,6 +173,30 @@ def test_completely_different_world_builds_and_runs_without_platform_changes(tmp
         platform.close()
 
 
+def test_world_pack_objective_changes_task_prompt_without_changing_permissions(tmp_path: Path):
+    from sim2.world.agent_policies import objective_contract
+
+    template = orbital_template()
+    objective = {"objective": "Restore the orbital relay.", "completion_evidence": "A settled rise in reactor_stability."}
+    template["prompts"] = {"agent": {"agent_prompt": {"objectives": {
+        "tasks": {"agent_decision": {"agent_plan_selection": objective}},
+    }}}}
+    assert validate_world_template(template)["valid"]
+    assert objective_contract(template["prompts"]["agent"], "story", "agent_plan_selection")["objective"] != objective["objective"]
+    package = write_world_package_from_template(template, tmp_path / "orbital-package")
+    platform = Platform(create_instance(package, "orbital-instance", tmp_path / "runtime"))
+    try:
+        turn = AgentEngine(platform, OneChoiceProvider()).run(role="agent_decision", actor_id="unit_seven", task_type="agent_plan_selection")
+        assert turn.result["status"] == "accepted"
+        assert all(text in turn.prompt_history[0] for text in objective.values())
+        assert turn.initial_context["task_objective"]["objective"] == objective["objective"]
+    finally:
+        platform.close()
+    objective.pop("completion_evidence")
+    errors = validate_world_template(template)["errors"]
+    assert any("agent_prompt.objectives.tasks.agent_decision.agent_plan_selection" in error for error in errors)
+
+
 def test_world_template_reports_cross_reference_errors_before_writing(tmp_path: Path):
     template = orbital_template()
     template["locations"][0]["routes"] = ["missing_module"]
@@ -303,7 +327,9 @@ def test_world_builder_agent_validates_exact_template_before_submission():
     assert draft.iterations == 2
     assert draft.usage == {"prompt_tokens": 200, "completion_tokens": 400, "cached_tokens": 0}
     assert provider.calls[0]["tools"]
-    assert any(item["function"]["name"] == "validate_world_template" for item in provider.calls[0]["tools"])
+    assert [item["function"]["name"] for item in provider.calls[0]["tools"]] == ["validate_world_template"]
+    assert [item["function"]["name"] for item in provider.calls[1]["tools"]] == ["submit_world_template"]
+    assert "opening behavior to the requested outcome" in provider.calls[0]["context"]
     second_messages = provider.calls[1]["messages"]
     assert any(message.get("role") == "tool" and "Template is valid" in message.get("content", "") for message in second_messages)
 

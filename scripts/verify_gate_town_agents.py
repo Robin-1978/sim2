@@ -50,15 +50,30 @@ def trial(root: Path, provider: str) -> dict[str, dict]:
         funding, = repo.events.recent_events_by_types(["town.thermal_trial_funded"])
         with platform.store.transaction():
             repo.metadata.set("world_minute", 480)
-        plan = platform.plan_structure_with_provider(router.new_provider_for_name(provider, role="director"), 480)
-        require(plan and plan.get("observe", {}).get("event") == "town.thermal_knowledge", "director plan")
+        director = router.new_provider_for_name(provider, role="director")
+        review = platform.plan_structure_with_provider(director, 480)
+        issues = repo.metadata.get("director_agenda", {}).get("issues", {})
+        watched = [issue_id for issue_id in (review or {}).get("agenda_opened", [])
+                   if any(watch.get("event") == "town.thermal_knowledge"
+                          for watch in issues.get(issue_id, {}).get("observations", []))]
+        require(watched, "director did not open an issue watching the funded trial")
         decision = ask("agent_decision", master, "event:town.thermal_trial_funded", funding["event_id"])
         require(decision.get("behavior_ref") == "behavior:run_thermal_trial", "resident decision")
         finish(master)
         outcome, = repo.events.recent_events_by_types(["town.thermal_knowledge"])
         event = outcome["event_id"]
-        platform.plan_structure(960)
-        require(repo.metadata.get("last_completed_season_plan", {}).get("outcome_event_id") == event, "plan closure")
+        review_minute = max(540, repo.metadata.world_minute())
+        resolved = False
+        for minute in range(review_minute, review_minute + 180, 60):
+            with platform.store.transaction():
+                repo.metadata.set("world_minute", minute)
+            platform.plan_structure(minute)
+            platform.plan_structure_with_provider(director, minute)
+            issues = repo.metadata.get("director_agenda", {}).get("issues", {})
+            resolved = any(issues[key]["status"] == "resolved" and event in issues[key].get("receipt_ids", []) for key in watched)
+            if resolved:
+                break
+        require(resolved, "director did not resolve the issue from the trial receipt within three reviews")
         reflection = ask("agent_reflection", master, "daily_reflection", event)
         require(reflection.get("memory_id"), "resident memory")
         memories = repo.events.recent_events_by_types(["memory.experience_recorded"], actor_id=master)

@@ -59,6 +59,10 @@ def _render_sections(context: dict[str, Any], task: str) -> str:
     return strip_world_scaffolding("\n".join(lines), role)
 
 
+def default_context_chars(role: str) -> int:
+    return 20000 if role in {"god", "story"} else 16000
+
+
 def render_context_with_metrics(
     context: dict[str, Any],
     task: str,
@@ -73,20 +77,24 @@ def render_context_with_metrics(
     if max_chars is None:
         # World reviewers carry catalogs, trends and proposal contracts; the
         # old one-size character budget silently evicted their evidence.
-        max_chars = 20000 if role in {"god", "story"} else 16000
+        max_chars = default_context_chars(role)
     rendered = _render_sections(context, task)
     required: set[str] = set()
     if role == "god" and context.get("world_index"):
         required.update(("evolution_trigger", "season_plan", "world_growth_ledger", "world_behavior_catalog", "world_action_catalog"))
     if protect_required:
         required.update((
-            "protocol", "allowed_intents_and_tools", "world_state", "decision", "interaction_history",
+            "protocol", "platform_rules", "allowed_intents_and_tools", "world_state", "decision", "interaction_history",
             "triggering_evidence", "decision_briefs", "evolution_trigger", "season_plan", "platform_correction",
             "executable_behaviors", "access_authority", "denial_memory", "active_execution",
             "outcome_review", "incoming_interaction", "interaction", "story_state", "rule_condition_fields",
         ))
+        if role == "god":
+            required.add("world_proposal_contract")
         if role == "agent_decision" and context.get("self") and not context.get("interaction"):
             required.update(("self", "state_attributes", "needs_and_state"))
+        if role in {"agent_decision", "agent_reflection"} and any((context.get("identity") or {}).values()):
+            required.add("identity")
         if role == "agent_reflection" and context.get("memories"):
             required.add("knowledge_and_memory")
         if role == "story" and context.get("validated_source"):

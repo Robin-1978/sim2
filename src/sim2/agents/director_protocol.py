@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from ..llm.adapters import ModelProtocolError
+from .protocol import ProviderProtocol
 from .tool_protocol import parse_tool_batch
 
 
@@ -68,9 +69,9 @@ def parse_director_response(response: Any, stage: str) -> tuple[dict | None, lis
     return None, [], director_protocol_diagnostic(response, stage, "invalid_submission")
 
 
-def complete_director_request(provider: Any, request: dict, stage: str) -> tuple[dict | None, list, dict | None, dict]:
+def complete_director_request(protocol: ProviderProtocol, request: dict, stage: str, **scope: Any) -> tuple[dict | None, list, dict | None, dict]:
     try:
-        raw = provider.complete_json(**request)
+        raw = protocol.send(request, **scope)
     except ModelProtocolError as exc:
         diagnostic = {"stage": stage, "code": "provider_protocol"}
         match = re.search(r"finish_reason=(stop|length|tool_calls|content_filter|unknown)\)", str(exc))

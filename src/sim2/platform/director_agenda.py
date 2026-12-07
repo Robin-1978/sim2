@@ -14,7 +14,9 @@ from ..prompting.director import HISTORY_TOOL, SUBMIT_TOOL, SYSTEM
 from ..evolution.observation import observation_receipts, validate_observation_stage
 from ..evolution.agenda_progress import observation_progress
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
-from ..llm.request_budget import ModelRequestBudgetExhausted, model_request, model_request_available
+from ..world.agent_policies import objective_contract
+from ..llm.budget import ContextBudgetExceeded
+from ..llm.request_budget import ModelRequestBudgetExhausted, model_request_available
 
 
 ACTIVE = {"observing", "waiting_god", "waiting_world"}
@@ -325,6 +327,8 @@ class DirectorAgenda:
             return None
         latest = self.repo.events.latest_event_id(minute)
         briefing, evidence, fields = director_briefing(self.repo, config, state, minute, latest, ACTIVE)
+        prompt = self.repo.memory.get_prompt("agent", {}) or {}
+        briefing["world_objective"] = objective_contract(prompt, "director", "director_agenda")
         due = any(x["status"] in ACTIVE and not x.get("legacy") and x.get("review_at", x["created"] + cadence) <= minute
                   for x in state["issues"].values())
         if not due and not pending_result and not any(key > state.get("review_cursor", 0) for key in evidence):
@@ -332,11 +336,11 @@ class DirectorAgenda:
         context = json.dumps(briefing, ensure_ascii=False, separators=(",", ":"))
         audit = AgentAudit(self.host)
         try:
-            answer, context = self._request(provider, context, briefing, evidence, fields, latest, audit)
-        except ModelRequestBudgetExhausted as exc:
+            answer, context, budget = self._request(provider, context, briefing, evidence, fields, latest, audit)
+        except (ModelRequestBudgetExhausted, ContextBudgetExceeded) as exc:
+            status = "context_budget" if isinstance(exc, ContextBudgetExceeded) else "model_request_budget"
             audit.record("director", "director", "director_agenda", 1, SYSTEM + "\n" + context,
-                         {"status": "rejected", "failed_check": "model_request_budget", "message": str(exc)},
-                         "model_request_budget", static_prefix=SYSTEM)
+                         {"status": "rejected", "failed_check": status, "message": str(exc)}, status, static_prefix=SYSTEM)
             self._defer_review(last, minute)
             return None
         except Exception as exc:
@@ -367,16 +371,19 @@ class DirectorAgenda:
             self._defer_review(last, minute, str(exc))
         audit.record("director", "director", "director_agenda", answer.get("_review_iteration", 1),
                      SYSTEM + "\n" + context, public_answer,
-                     status, usage=usage, static_prefix=SYSTEM)
+                     status, usage=usage, static_prefix=SYSTEM, context_metrics=budget)
         return {"agenda_opened": opened, "status": status}
 
     def _request(self, provider: Any, context: str, briefing: dict, evidence: dict,
-                 fields: dict, latest: int, audit: Any) -> tuple[dict, str]:
+                 fields: dict, latest: int, audit: Any) -> tuple[dict, str, dict]:
         from ..agents.director_protocol import complete_director_request
+        from ..agents.protocol import ProviderProtocol
         from ..llm.request_budget import model_requests_remaining
 
         accepts_tools = "tools" in signature(provider.complete_json).parameters
-        read_available = model_requests_remaining(self.store, "director", "director_agenda") != 1
+        can_continue = (getattr(provider, "max_agent_iterations", 2) > 1
+                        and model_requests_remaining(self.store, "director", "director_agenda") != 1)
+        read_available = can_continue and getattr(provider, "max_read_tool_calls", 1) > 0
         final_instruction = ('Return exactly one JSON object with "changes" (array) or "wait" (string). '
                              "Submit your agenda review directly. No tools are available.")
         if not read_available and accepts_tools:
@@ -384,13 +391,15 @@ class DirectorAgenda:
         request: dict[str, Any] = {"system": SYSTEM, "context": context}
         if accepts_tools:
             request["tools"] = [SUBMIT_TOOL, HISTORY_TOOL] if read_available else []
-        with model_request(self.store, "director", "director_agenda"):
-            stage = "initial" if read_available else "final"
-            answer, calls, diagnostic, usage = complete_director_request(provider, request, stage)
+        protocol = ProviderProtocol(provider)
+        scope = {"store": self.store, "role": "director", "task_type": "director_agenda"}
+        budget = protocol.budget(request)
+        stage = "initial" if read_available else "final"
+        answer, calls, diagnostic, usage = complete_director_request(protocol, request, stage, budget=budget, **scope)
         if answer is not None:
-            return answer, context
-        if not read_available:
-            return {"_protocol_error": diagnostic, "_usage": usage}, context
+            return answer, context, budget
+        if not can_continue:
+            return {"_protocol_error": diagnostic, "_usage": usage}, context, budget
 
         results = []
         attempted_read = False
@@ -407,9 +416,9 @@ class DirectorAgenda:
         audit.record("director", "director", "director_agenda", 1, SYSTEM + "\n" + context,
                      {"tool": "review_history", "results": results} if attempted_read else {"protocol_error": diagnostic},
                      "response" if attempted_read else "invalid_response",
-                     usage=usage, static_prefix=SYSTEM)
+                     usage=usage, static_prefix=SYSTEM, context_metrics=budget)
         if not model_request_available(self.store, "director", "director_agenda"):
-            return {"_protocol_error": diagnostic or {"stage": "final", "code": "budget_exhausted"}}, context
+            return {"_protocol_error": diagnostic or {"stage": "final", "code": "budget_exhausted"}}, context, budget
 
         if results:
             context += "\nHistory query result: " + json.dumps(results, ensure_ascii=False, separators=(",", ":"))
@@ -419,9 +428,9 @@ class DirectorAgenda:
         request["context"] = context
         if accepts_tools:
             request["tools"] = []
-        with model_request(self.store, "director", "director_agenda"):
-            answer, _, diagnostic, usage = complete_director_request(provider, request, "final")
-        return {**(answer or {"_protocol_error": diagnostic, "_usage": usage}), "_review_iteration": 2}, context
+        budget = protocol.budget(request)
+        answer, _, diagnostic, usage = complete_director_request(protocol, request, "final", budget=budget, **scope)
+        return {**(answer or {"_protocol_error": diagnostic, "_usage": usage}), "_review_iteration": 2}, context, budget
 
     def _history(self, args: dict, briefing: dict, fields: dict, latest: int) -> list[dict]:
         subject, event_type = args.get("subject"), args.get("event_type")

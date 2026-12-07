@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 
-from .config import DEFAULT_MAX_AGENT_ITERATIONS, DEFAULT_MAX_COMPLETION_TOKENS, DEFAULT_MAX_READ_TOOL_CALLS, LLMConfig, ProviderConfig
+from .config import DEFAULT_MAX_AGENT_ITERATIONS, DEFAULT_MAX_COMPLETION_TOKENS, DEFAULT_MAX_READ_TOOL_CALLS, LLMConfig, ProviderConfig, provider_session_header
 from .adapters import ModelProtocolError, resolve_adapter
 from .budget import ContextBudgetExceeded, request_metrics
 from .request_budget import charge_gateway_attempt
@@ -86,6 +86,7 @@ class OpenAICompatibleProvider:
     max_read_tool_calls: int = DEFAULT_MAX_READ_TOOL_CALLS
     session_id: str = ""
     _cooldown_until: float = 0.0
+    max_tool_calls: int | None = None
 
     def __post_init__(self) -> None:
         self.adapter = resolve_adapter(self.config.provider_type, self.config.base_url, self.config.model, self.config.adapter)
@@ -196,7 +197,7 @@ class OpenAICompatibleProvider:
         headers = {"content-type": "application/json"}
         if not self.session_id:
             self.session_id = str(uuid4())
-        session_header = self.config.session_header or ("x-opencode-session" if "opencode.ai" in self.config.base_url else None)
+        session_header = provider_session_header(self.config)
         if session_header:
             headers[session_header] = self.session_id
         if self.config.api_key_env:
@@ -322,6 +323,7 @@ class LLMRouter:
                 max_completion_tokens=completion_limit,
                 max_agent_iterations=role_config.max_agent_iterations,
                 max_read_tool_calls=role_config.max_read_tool_calls,
+                max_tool_calls=role_config.max_tool_calls,
             )
         except KeyError as exc:
             raise ValueError(f"Unknown LLM provider: {name}") from exc

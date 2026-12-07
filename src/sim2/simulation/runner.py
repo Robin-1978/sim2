@@ -263,9 +263,10 @@ class SimulationRunner:
             return
         game = Frontier(self.platform, providers=self.frontier_providers)
         game.command("wait", "", game.revision, scheduled=True)
-        for _, role, _, _, _, _, status, _ in game.audit:
-            if status != "ok":
+        for call in game.audit:
+            if call.status != "ok":
                 continue
+            role = call.role
             if role == "agent_decision":
                 report.decisions += 1
             elif role == "agent_reflection":

@@ -81,6 +81,31 @@ def test_impossible_request_reports_budget_and_never_calls_provider(platform):
     assert audit["status"] == "context_budget"
 
 
+@pytest.mark.parametrize(("tool_limit", "expected"), [(None, 16), (4, 4)])
+def test_structural_budget_respects_the_declared_role_limits(platform, tool_limit, expected):
+    provider = Provider([{"intent_type": "wait", "reason": "No supported proposal."}])
+    provider.max_agent_iterations = 13
+    provider.max_read_tool_calls = 3
+    provider.max_tool_calls = tool_limit
+    turn = AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
+    assert turn.iteration_budget == 13
+    metrics = turn.context_metrics[0]
+    assert metrics["session_iterations_limit"] == 13
+    assert metrics["session_tool_calls_limit"] == expected
+    assert "</world_proposal_contract>" in turn.prompt_history[0]
+
+
+def test_tool_budget_keeps_the_last_call_for_submission(platform):
+    provider = Provider([
+        {"tool": "observe_nearby", "arguments": {}},
+        {"tool": "wait", "arguments": {"reason": "No action justified."}},
+    ])
+    turn = AgentEngine(platform, provider, max_tool_calls=1).run(role="agent_decision", actor_id="su_wu")
+    assert turn.result["status"] == "wait"
+    assert [step["result"].get("failed_check") for step in turn.transcript if step["step"] == "tool"] == ["read_budget", None]
+    assert not any(tool["function"]["name"] == "observe_nearby" for tool in provider.requests[0][1])
+
+
 def test_role_token_limit_applies_to_the_final_render_even_if_markers_fit(platform):
     metadata = platform.store.repositories.metadata
     with platform.store.transaction():

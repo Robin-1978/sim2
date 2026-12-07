@@ -397,9 +397,14 @@ def test_frontier_resident_reflects_on_owned_receipt_and_next_decision_gets_it(v
     game.command("wait", "", game.revision)
     system, review = next((system, call) for system, call in calls if call["role"] == "agent_reflection")
     assert "自己的已结算行动" in system
+    assert "自己" in review["role_objective"] and "入库与实际出售是两回事" in review["completion_evidence"]
     identity = review["resident_profile"]
     assert identity["id"] in game.people and identity["occupation"] and review["goal"]
     receipt = review["facts"]["outcome"]["id"]
+    if review["facts"]["outcome"]["kind"] == "production":
+        outcome = review["facts"]["outcome"]
+        assert outcome["inputs_used"] and outcome["wage_paid"] == -outcome["cash_delta"]
+        assert outcome["inventory_after"]
     assert any(row["id"] == receipt and row["actor"] == identity["id"] for row in game.data["history"])
     talk = Frontier(village.platform, "hero", {"agent_decision": agent})
     talk.command("talk", identity["id"], talk.revision)
@@ -420,6 +425,7 @@ def test_frontier_director_can_deliberately_wait_even_with_more_than_one_survey(
             if call["task"] == "regional_agenda":
                 reviews.append(facts["surveys"])
                 assert "先核对上轮项目" in system and call["resident_profile"] is None and not call["goal"]
+                assert call["actor"] == "director" and call["source_participant"]["id"] == "steward"
                 assert "observe" in facts["options"]
                 return {"choice": "observe"}
             return {"choice": facts["options"][0]}
@@ -448,6 +454,11 @@ def test_new_hunts_avoid_duplicate_names_and_require_different_combat_counters(v
             if request["task"] == "form_new_region":
                 challenge = next(key for key in ("mist", "charge", "shell") if key in facts["challenges"])
                 return {"name": "芦 荡·99", "pattern": facts["base_pattern"], "challenge": challenge, "extra_hp": 0}
+            if request["task"] == "design_equipment":
+                shop = facts["workshop"]
+                return {"choice": facts["options"][0], "missing_inputs": {
+                    item: row["required"] - row["on_hand"] for item, row in shop["inputs"].items()
+                    if row["on_hand"] < row["required"]}, "wage_shortfall": max(0, shop["wage"] - shop["cash"])}
             return {"choice": facts["options"][0]}
 
     game = Frontier(village.platform, "hero", {"director": Director(), "god": God()})
@@ -476,7 +487,8 @@ def test_new_hunts_avoid_duplicate_names_and_require_different_combat_counters(v
     assert fight["health"] == 6 and combat.phase(charge, fight) == "exposed"
 
 
-def test_frontier_god_cannot_choose_a_counter_without_a_matching_foe_phase(village):
+@pytest.mark.parametrize("invalid_field", ["trait", "materials", "wage"])
+def test_frontier_god_cannot_register_a_false_equipment_assessment(village, invalid_field):
     import json
 
     seen = []
@@ -489,8 +501,16 @@ def test_frontier_god_cannot_choose_a_counter_without_a_matching_foe_phase(villa
                 return {"name": "回盐石台", "pattern": facts["base_pattern"], "extra_hp": 0}
             assert call["task"] == "design_equipment"
             assert "可操作、可验证" in system and facts["pattern"] == ["lantern", "lantern", "shell"]
+            assert facts["offered_traits"]["breaker"]["counters_here"] == ["shell"]
+            assert facts["offered_traits"]["steady"]["effect"]
             seen.extend(facts["options"])
-            return {"choice": "reveal"}
+            shop = facts["workshop"]
+            missing = {item: row["required"] - row["on_hand"] for item, row in shop["inputs"].items() if row["on_hand"] < row["required"]}
+            assert missing
+            wage = max(0, shop["wage"] - shop["cash"])
+            return {"choice": "reveal" if invalid_field == "trait" else "steady",
+                    "missing_inputs": {} if invalid_field == "materials" else missing,
+                    "wage_shortfall": wage + 1 if invalid_field == "wage" else wage}
 
     cmd(village, "watch", quantity=5)
     game = Frontier(village.platform, "hero", {"god": God()})
@@ -498,6 +518,29 @@ def test_frontier_god_cannot_choose_a_counter_without_a_matching_foe_phase(villa
     assert seen == ["breaker", "steady"]
     assert view["regions"]["wild-1"]["name"].startswith("回盐石台") and view["gear"]["gear-1"]["trait"] == "breaker"
     assert any(row[2] == "design_equipment" and row[-2] == "invalid" for row in game.audit)
+
+
+def test_frontier_loads_the_character_config_into_the_shared_decision_prompt(village):
+    import json
+
+    from sim2.platform.frontier.decisions import request_decision
+
+    calls = []
+
+    class Model:
+        def complete_json(self, *, system, context):
+            calls.append((system, json.loads(context)))
+            return {"choice": "wait"}
+
+    game = Frontier(village.platform, "hero", {"agent_decision": Model()})
+    for actor in ("field_hunter", "cook"):
+        request_decision(game, "agent_decision", actor, "test_choice", {"options": ["wait"]}, lambda answer: answer)
+    (system, hunter), (same_system, cook) = calls
+    assert system == same_system
+    assert hunter["goal"] == game.people["field_hunter"]["ultimate_goal"]
+    assert cook["goal"] == game.people["cook"]["ultimate_goal"]
+    assert hunter["identity"]["traits"] == {"risk_tolerance": 0.45}
+    assert cook["identity"]["traits"] == {"cooperative": 0.8, "risk_tolerance": 0.3}
 
 
 def test_unattended_frontier_uses_a_real_workshop_demo_and_finishes_later_agendas(village):
@@ -1573,7 +1616,9 @@ def test_agent_hunter_can_choose_and_fulfill_real_commission(village):
     assert brief["assignee"] == "field_hunter"
     assert brief["status"] == "completed"
     assert game.data["actors"]["field_hunter"]["reputation"] == {"riverbank": 1}
-    assert [row["kind"] for row in game.events] == ["commission_accept", "npc_survey", "commission_complete"]
+    supplies, *outcomes = game.events
+    assert supplies["kind"] == "market_sale" and supplies["vendor"] == "cook" and supplies["goods"] == {"ration": 2}
+    assert [row["kind"] for row in outcomes] == ["commission_accept", "npc_survey", "commission_complete"]
     assert game.events[-1]["amount"] == 2
 
 
@@ -2406,6 +2451,9 @@ def test_director_sees_proven_hunt_and_survey_after_two_deferrals(village):
             assert review["sites"]["mist"]["victory"] == 1
             assert review["consecutive_deferrals"] == 2
             assert review["must_open"] and "observe" not in facts["options"]
+            assert set(facts["candidates"]) == set(facts["options"])
+            assert facts["candidates"]["high"]["hazard_hp"] > facts["candidates"]["salt"]["hazard_hp"]
+            assert "使用" in request["objective"] and "实际采用" in request["completion_evidence"]
             return {"choice": "high", "text": "雾井已完成勘察和猎获，沿高地拓展。"}
 
     game = Frontier(village.platform, "hero", {"director": Director()})
@@ -2448,6 +2496,98 @@ def test_independent_shop_decisions_overlap_then_apply_in_stable_order(village):
     assert [row[-2] for row in game.audit] == ["ok", "ok"]
     assert cook["stock"]["ration"] == 2 and smith["stock"]["plank"] == 6
     assert frontier_cash(game.data) == cash
+
+
+@pytest.mark.parametrize(("soup_price", "selected"), [(2, "ration"), (9, "soup")])
+def test_production_decision_has_configured_goal_and_reacts_to_batch_margin(village, soup_price, selected):
+    import json
+
+    from sim2.platform.frontier.world import run_market
+
+    class Resident:
+        def complete_json(self, *, system, context):
+            turn = json.loads(context)
+            assert "紧缺品" in turn["objective"] and "实际收入" in turn["completion_evidence"]
+            market = turn["facts"]["market"]
+            assert market["soup"]["retail_price_each"] == soup_price
+            assert market["soup"]["recent_units_sold"] == 1 and market["soup"]["recent_revenue"] == 3
+            return {"choice": max(market, key=lambda item: market[item]["margin_if_entire_batch_sells"])}
+
+    game = Frontier(village.platform, "hero", {"agent_decision": Resident()})
+    game.cfg["supplies"]["soup"]["price"] = soup_price
+    game.data["recipes"] = {key: game.data["recipes"][key] for key in ("soup", "ration")}
+    shop = game.data["shops"]["cook"]
+    shop["stock"].update(soup=0, ration=0, grain=4, meat=4)
+    game.data["history"].append({"id": 1, "turn": 0, "actor": "hero", "kind": "trade", "text": "实付三金",
+                                 "vendor": "cook", "direction": "buy", "goods": {"soup": 1}, "amount": 3})
+    run_market(game, {"smith"})
+    assert game.audit[0][-2] == "ok"
+    receipt, = [row for row in game.events if row["kind"] == "production"]
+    assert receipt["goods"] == {selected: game.data["recipes"][selected]["yield"]}
+    assert receipt["inventory_after"][selected] == shop["stock"][selected]
+
+
+def test_frontier_story_cites_real_events_and_carries_a_playable_followup(village):
+    import json
+
+    class Story:
+        def __init__(self):
+            self.chapters = []
+
+        def complete_json(self, *, system, context):
+            turn = json.loads(context)
+            self.chapters.append(turn)
+            return {"choice": "naturalist", "followup": "recipe", "source_refs": ["region", "research"],
+                    "note": "沿风走，别惊动岩影。"}
+
+    story = Story()
+    for _ in range(2):
+        game = Frontier(village.platform, "hero", {"story": story})
+        result = game.command("watch", "", game.revision, 6)
+    discovery = [turn for turn in story.chapters if turn["task"] == "chronicle"]
+    first, second = [row for row in result["history"] if row["kind"] == "chronicle"]
+    assert discovery[0]["facts"]["previous_chapter"] is None
+    assert discovery[1]["facts"]["previous_chapter"]["id"] == first["id"] == second["previous_chapter_id"]
+    assert {"region", "research"} <= set(discovery[1]["facts"]["source_refs"])
+    assert second["note"] == "沿风走，别惊动岩影。" and second["followup_item"] in result["recipes"]
+    assert {row["kind"] for row in result["history"] if row["id"] in second["source_event_ids"]} == {"region", "research", "agenda"}
+
+
+def test_story_cannot_link_a_followup_without_its_receipt(village):
+    class Story:
+        def complete_json(self, *, system, context):
+            return {"choice": "naturalist", "followup": "recipe", "source_refs": ["region"], "note": "看这里。"}
+
+    game = Frontier(village.platform, "hero", {"story": Story()})
+    result = game.command("watch", "", game.revision, 6)
+    chapter, = [row for row in result["history"] if row["kind"] == "chronicle"]
+    assert not chapter["note"] and chapter["followup_item"] is None
+    assert any(call.task == "chronicle" and call.status == "invalid" for call in game.audit)
+
+
+def test_frontier_agent_resource_projection_comes_from_the_package(village):
+    from sim2.platform.frontier.agent_context import resident_needs
+    from sim2.world.frontier_config import frontier_errors
+
+    game = Frontier(village.platform, "hero")
+    hunter = game.cfg["roles"]["hunter"]
+    game.data["actors"][hunter]["stock"].update(ration=3, meat=2)
+    assert resident_needs(game, hunter)["provisions"] == {"ration": 3, "jerky": 0}
+    game.agent_observation["personal_supply"] = ["meat"]
+    assert resident_needs(game, hunter)["provisions"] == {"meat": 2}
+    game.agent_observation["personal_supply"] = ["missing_item"]
+    errors = frontier_errors(game.cfg, set(game.data["towns"]), set(game.people))
+    assert "frontier agent_observation.personal_supply must list known supplies" in errors
+
+
+def test_reflection_does_not_read_sales_from_before_the_production_receipt(village):
+    from sim2.platform.frontier.agent_context import recent_retail
+
+    game = Frontier(village.platform, "hero")
+    game.data["history"] = [{"id": event, "turn": 0, "vendor": "cook", "direction": "buy", "goods": {"soup": 1}, "amount": 3}
+                            for event in (3, 5)]
+    sale, = recent_retail(game, "cook", {"soup"}, since=0, after_receipt=4)
+    assert sale["id"] == 5
 
 
 def test_web_wood_recipe_and_navigation_during_settlement(tmp_path):
