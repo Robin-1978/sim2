@@ -516,9 +516,11 @@ class BehaviorViewMixin:
             return True
         action_minutes = estimator._action_minutes(action, parameters, simulated_state.get("location_id"), elapsed_minutes=sim.elapsed_minutes)
         reservations: list[dict[str, Any]] = []
+        # The first tick of an action follows the last elapsed world minute.
         unavailable_reason = self._action_unavailable_reason(
             simulated_agent, action, parameters, simulated_location, action_minutes, reservations=reservations,
             frame=frame, projected_world=sim.world,
+            start_minute=frame.calendar["world_minute"] + sim.elapsed_minutes + 1,
         )
         if unavailable_reason is not None:
             sim.unavailable = True

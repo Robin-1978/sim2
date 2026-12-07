@@ -46,7 +46,12 @@ class ActionAvailabilityMixin:
     def _action_available(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None) -> bool:
         return self._action_unavailable_reason(agent, action, parameters, location, duration_minutes) is None
 
-    def _action_unavailable_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None, *, reservations: list[dict[str, Any]] | None = None, frame: DecisionFrame | None = None, projected_world: dict[str, Any] | None = None) -> str | None:
+    def _action_unavailable_reason(
+        self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any],
+        location: dict[str, Any], duration_minutes: int | None = None, *,
+        reservations: list[dict[str, Any]] | None = None, frame: DecisionFrame | None = None,
+        projected_world: dict[str, Any] | None = None, start_minute: int | None = None,
+    ) -> str | None:
         """Return why one Action cannot start for this actor, or ``None`` when it can.
 
         The reason names the failing check in the Action's own terms so a
@@ -72,7 +77,8 @@ class ActionAvailabilityMixin:
         target = {**parameters, **(resolved_target or {})}
         context = action_condition_context(
             self.store, agent, parameters, resolved_target, canonical_id=self.targets.canonical_id,
-            recent_event_types=frame.recent_event_types if frame is not None else self._recent_event_types(), location=location,
+            recent_event_types=frame.recent_event_types if frame is not None else self._recent_event_types(),
+            location=location, minute=start_minute,
             known_destinations=frame.routes_from((agent.get("initial_state") or {}).get("location_id")) if frame is not None else None,
         )
         for effect in action.get("effects", []) or []:
