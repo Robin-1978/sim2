@@ -115,6 +115,21 @@ land_shipments:
       - actor.id == 'ruan_chuan'
       summary: 阮川送到四袋粮，柳岸粮柜验货结账。
       player_paid: false
+    cart_freight:
+      load: cart_load
+      unload: cart_deliver
+      load_label: 买 16 袋车运粮 · 64 币
+      unload_label: 在柳岸卸 16 袋车运粮 · 收 112 币
+      contract: cart_freight
+      units: 16
+      acquisition: 64
+      payment: 112
+      capacity: 24
+      load_requires:
+      - world.bridge_open == 1
+      unload_requires:
+      - world.bridge_open == 1
+      summary: 柳岸验了整车十六袋粮并付清货款。
   action_variants:
     buy_goods:
       description: ${load_label}

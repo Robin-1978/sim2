@@ -611,3 +611,93 @@ tables:
         purpose: 让下一次住户购粮可以兑现。
         success_results: [四十币从公账转到住户账户。]
         failure_results: [没有可信需求或有效预算时不拨款。]
+    charter_cross:
+      label: 包船过河 · 18 币
+      action: cross_route
+      terms:
+        minutes: 14
+        requires:
+        - actor.state.location_id == 'east_pier'
+        - world.ferry_stage == 6
+        - actor.inventory.coin >= 18
+        - actor.inventory.grain <= 14
+        reserve: {coin: 18}
+        effects:
+        - {type: location_set, location_id: west_market}
+        - {type: resource_transfer, resource_id: boat_cash, source_item: coin, quantity: 18}
+        - {type: public_event, event: river.charter.crossed, summary: 包船靠上柳岸，船班收到十八币。, data: {paid: 18, route_id: charter_ferry}}
+        result: charter_cross
+        description: 包船过河 · 18 币
+      details:
+        summary: 首航还船后按班次包用渡船，货随人走。
+        purpose: 让渡船在试航之后仍是可持续的跨岸运力。
+        success_results: [到达柳岸，船班账户收到包船费。]
+        failure_results: [船班、钱或货位不足时不开船。]
+    short_haul:
+      label: 替粮柜搬两趟货 · 6 币
+      action: work_shift
+      terms:
+        minutes: 12
+        requires:
+        - actor.state.location_id == 'west_market'
+        - actor.inventory.coin < 12
+        - world.west_shop_cash >= 6
+        reserve: {west_shop_cash: 6}
+        effects:
+        - {type: inventory_add, item: coin, quantity: reserved.west_shop_cash}
+        - {type: public_event, event: river.market.wages, summary: 粮柜付了两趟搬运的短工钱。, data: {paid: 6, location_id: west_market}}
+        result: short_haul
+        description: 替粮柜搬两趟货 · 6 币
+      details:
+        summary: 现金见底时，柜台用已有营业款雇一次短工。
+        purpose: 给零现金但仍有实物的玩家一条恢复路径。
+        success_results: [六币到账，可以继续买粮或过河。]
+        failure_results: [柜台无余款时不生成工钱。]
+    dispatch_grower:
+      label: 送交岑禾的整批仓货 · 收 10 币佣金
+      action: settle_order
+      terms:
+        minutes: 8
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.warehouse_holder == actor.id
+        - world.warehouse_a_stock >= 10
+        - world.west_shop_cash >= 70
+        - world.grower_cash >= 10
+        reserve: {warehouse_a_stock: 10, west_shop_cash: 70, grower_cash: 10}
+        effects:
+        - {type: resource_transfer, resource_id: grower_cash, source_resource: west_shop_cash, quantity: 70}
+        - {type: world_resource_delta, resource_id: warehouse_a_stock, delta: -10}
+        - {type: inventory_add, item: coin, quantity: reserved.grower_cash}
+        - {type: public_event, event: river.warehouse.dispatched, summary: 岑禾的整批仓货交给了下游，下一批托款已回到仓位账。, data: {contract_id: W1, owner_id: cen_he, units: 10, sale: 70, commission: 10}}
+        result: dispatch_grower
+        description: 送交岑禾的整批仓货 · 收 10 币佣金
+      details:
+        summary: 下游整批买走岑禾的货，岑禾再托管下一批并付仓方佣金。
+        purpose: 让晾仓在首批入仓之后还能继续周转。
+        success_results: [仓位腾空，托款回位，十币佣金到账。]
+        failure_results: [货、下游款或佣金不足时不交割。]
+    dispatch_rope:
+      label: 送交叶杏的整批仓货 · 收 10 币佣金
+      action: settle_order
+      terms:
+        minutes: 8
+        requires:
+        - actor.state.location_id == 'east_warehouse'
+        - world.warehouse_holder == actor.id
+        - world.warehouse_b_stock >= 10
+        - world.west_shop_cash >= 70
+        - world.ropeworks_cash >= 10
+        reserve: {warehouse_b_stock: 10, west_shop_cash: 70, ropeworks_cash: 10}
+        effects:
+        - {type: resource_transfer, resource_id: ropeworks_cash, source_resource: west_shop_cash, quantity: 70}
+        - {type: world_resource_delta, resource_id: warehouse_b_stock, delta: -10}
+        - {type: inventory_add, item: coin, quantity: reserved.ropeworks_cash}
+        - {type: public_event, event: river.warehouse.dispatched, summary: 叶杏的整批仓货交给了下游，下一批托款已回到仓位账。, data: {contract_id: W2, owner_id: ye_xing, units: 10, sale: 70, commission: 10}}
+        result: dispatch_rope
+        description: 送交叶杏的整批仓货 · 收 10 币佣金
+      details:
+        summary: 下游整批买走叶杏的绳材，叶杏再托管下一批并付仓方佣金。
+        purpose: 让第二个货位也能重复周转。
+        success_results: [仓位腾空，托款回位，十币佣金到账。]
+        failure_results: [货、下游款或佣金不足时不交割。]

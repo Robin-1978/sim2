@@ -242,6 +242,48 @@ def test_warehouse_intake_terms_settle_independently_and_only_once(river):
     assert submit(river, "warehouse_receive_a")["status"] == "rejected"
 
 
+def test_residents_get_scheduled_turns(river):
+    rows = river.platform.store.connection.execute(
+        "SELECT actor_id,due_minute,cadence_minutes FROM evolution_task WHERE task_type='resident_turn'"
+    ).fetchall()
+    assert {str(row[0]) for row in rows} == {
+        "lin_xi", "cen_he", "song_hui", "pei_shi", "ye_xing", "ruan_chuan", "peng_qu",
+    }
+    assert all(int(row[1]) == 120 and int(row[2]) == 120 for row in rows)
+
+
+def test_bridge_opens_a_sixteen_bag_cart_order(river):
+    perform(river, "first_bridge")
+    perform(river, "travel", parameters={"location_id": "east_farm"})
+    perform(river, "cart_load")
+    perform(river, "travel", parameters={"location_id": "west_market"})
+    _, player = perform(river, "cart_deliver")
+    assert player["inventory"]["coin"] == 188
+    delivery, = river.platform.store.repositories.events.recent_events_by_types(["river.delivery.settled"])
+    assert (delivery["delivered"], delivery["paid"]) == (16, 112)
+
+
+def test_ferry_charter_repeats_after_the_trial(river):
+    perform(river, "first_ferry")
+    perform(river, "travel", parameters={"location_id": "east_pier"})
+    _, player = perform(river, "charter_cross")
+    assert player["inventory"]["coin"] == 126
+    assert player["initial_state"]["location_id"] == "west_market"
+
+
+def test_warehouse_goods_can_be_dispatched_downstream(river):
+    perform(river, "travel", parameters={"location_id": "east_warehouse"})
+    for behavior in ("warehouse_lease", "warehouse_boards", "warehouse_prepare",
+                     "warehouse_receive_a", "warehouse_receive_b"):
+        perform(river, behavior)
+    _, player = perform(river, "dispatch_grower")
+    assert player["inventory"]["coin"] == 146
+    _, player = perform(river, "dispatch_rope")
+    assert player["inventory"]["coin"] == 156
+    world = river.platform.store.repositories.metadata.world_properties()
+    assert (world["warehouse_a_stock"], world["warehouse_b_stock"]) == (0, 0)
+
+
 def test_runner_and_player_bind_the_same_freight_actions_to_different_accounts(river):
     repo = river.platform.store.repositories
     variants = {row["id"]: row for row in repo.entities.get_definitions("action_def")}

@@ -161,6 +161,7 @@ agent_roles:
 cadence:
   reflection: 120m
   innovation: 360m
+  resident_turn: 120m
 wakes:
 - id: opening_chronicle
   for: river_chronicle
@@ -180,14 +181,17 @@ contracts:
     - propose_world_change
     - wait
     require_resident_assignee: true
-    max_read_tool_calls: 2
+    max_read_tool_calls: 4
+    max_tool_calls: 8
     max_proposals: 1
     purpose: 从实际工期、材料和付款方入手，解决河账中已证实的障碍。
     result: >-
       先查议题所涉的现有报价、资金和可行动的居民。已有可执行做法时调用 wait，
       assessment.state 为 existing_path，填入查到的 actor_id 与 behavior_id。
       明确缺一个条件且暂时无法解决时，用 wait 提交 blocked 并写明该条件。
-      确须建设时只提交一项资金、货源和承作者均已落实的补足。
+      确须建设时只提交一项资金、货源和承作者均已落实的补足。资源、账户和地点
+      必须使用 query_world_index 返回的精确 id，不要用界面显示名，也不要把
+      未注册的公式当成 id。
   agenda_story:
     purpose: 将河账中已证实的成果写进两岸志。
     result: 依据引用的收货、缺货或验工回执，简述一个已发生的改变和接下来能做的事。

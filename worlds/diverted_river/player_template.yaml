@@ -31,6 +31,12 @@ initial_bt_ids:
 - ferry_recover_deposit
 - buy_grain_foot
 - sell_grain_foot
+- cart_load
+- cart_deliver
+- charter_cross
+- short_haul
+- dispatch_grower
+- dispatch_rope
 origins:
 - id: carrier
   name: 归乡承运人
