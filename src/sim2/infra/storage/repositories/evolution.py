@@ -45,6 +45,9 @@ class EvolutionRepository:
         llm_resident = controller_mode(agent) == "llm"
         agent_id = str(agent["id"])
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        turn_role = actor_workflow(evolution, agent, "resident_turn")
+        turn_cadence = int(schedule.get("agent_turn_minutes", 0) or 0) if llm_resident else 0
+        self.sync_recurring_task(f"turn:{agent_id}", turn_role, agent_id, "resident_turn", minute, turn_cadence)
         role = actor_workflow(evolution, agent, "resident_review")
         for prefix, task_type, key in (
             ("reflection", "daily_reflection", "agent_reflection_minutes"),

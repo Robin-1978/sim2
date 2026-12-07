@@ -515,18 +515,21 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                     raise ValueError(f"contract {task_type}.max_read_tool_calls must be a non-negative integer")
 
     cadence = root.get("cadence") if isinstance(root.get("cadence"), dict) else {}
-    cadence_known = {"reflection", "innovation"}
+    cadence_known = {"reflection", "innovation", "resident_turn"}
     unknown_cadence = sorted(str(key) for key in cadence if key not in cadence_known)
     if unknown_cadence:
-        raise ValueError("unknown cadence field(s): " + ", ".join(unknown_cadence) + "; use reflection, innovation or agent_roles.<role>.task_runtime.<task>.every")
+        raise ValueError("unknown cadence field(s): " + ", ".join(unknown_cadence) + "; use reflection, innovation, resident_turn or agent_roles.<role>.task_runtime.<task>.every")
     schedule: dict[str, int] = {}
     if cadence:
         reflection = cadence.get("reflection")
         innovation = cadence.get("innovation")
+        resident_turn = cadence.get("resident_turn")
         if reflection is not None:
             schedule["agent_reflection_minutes"] = duration_minutes(reflection)
         if innovation is not None:
             schedule["agent_innovation_minutes"] = duration_minutes(innovation)
+        if resident_turn is not None:
+            schedule["agent_turn_minutes"] = duration_minutes(resident_turn)
 
     wakes = root.get("wakes") or []
     if isinstance(wakes, dict):
