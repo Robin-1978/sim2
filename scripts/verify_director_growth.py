@@ -57,7 +57,7 @@ def _template() -> dict[str, Any]:
         "window": "30m",
         "targets": ["social", "rule"],
     }
-    template["evolution"]["limits"] = {"max_ready_god_tasks": 2}
+    template["evolution"]["agent_roles"]["god"]["dispatch"] = {"max_per_pass": 2, "max_pending": 2}
     template["evolution"]["contracts"] = {
         "god_structural": {
             "tools": ["query_history", "propose_entity", "propose_definition", "propose_world_change", "wait"],

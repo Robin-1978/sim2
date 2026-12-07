@@ -253,7 +253,8 @@ def test_changed_world_evidence_invalidates_even_an_unchanged_choice(platform):
 
 
 
-def test_explicit_world_change_grant_cannot_bypass_property_settlement(platform):
+@pytest.mark.parametrize("explicit", [True, False])
+def test_world_change_grant_cannot_bypass_property_settlement(platform, explicit):
     from sim2.agents.intent_gateway import AgentIntentGateway
 
     metadata = platform.store.repositories.metadata
@@ -263,10 +264,11 @@ def test_explicit_world_change_grant_cannot_bypass_property_settlement(platform)
         metadata.set("evolution", normalize_evolution_config({"agent_roles": {"quartermaster": declaration}}))
     before = metadata.world_properties()
     key, value = next((key, value) for key, value in before.items() if type(value) in (int, float))
-    result = AgentIntentGateway(platform).submit("quartermaster", "mei_lan", {
-        "intent_type": "propose_world_change", "change_type": "world_property",
-        "summary": "Change this balance immediately.", "property": key, "value": value + 1,
-    })
+    response = {"change_type": "world_property", "summary": "Change this balance immediately.",
+                "property": key, "value": value + 1}
+    if explicit:
+        response["intent_type"] = "propose_world_change"
+    result = AgentIntentGateway(platform).submit("quartermaster", "mei_lan", response)
     assert result["failed_check"] == "agent_direct_property_change"
     assert metadata.world_properties() == before
 
@@ -321,3 +323,34 @@ def test_workflow_rejects_implicit_or_invalid_grants(fields):
         normalize_evolution_config({"agent_roles": {"observer": {
             "workflow": "resident_turn", "objective": "Observe actual events.", **fields,
         }}})
+
+
+def test_event_role_can_run_before_tick_with_the_same_submission_path(platform):
+    metadata = platform.store.repositories.metadata
+    config = role_config()
+    config["agent_roles"]["freight_auditor"]["dispatch"] = {"before_tick": True, "max_per_pass": 1}
+    with platform.store.transaction():
+        metadata.set("evolution", normalize_evolution_config(config))
+    minute = metadata.world_minute()
+    source = platform.inject_event("freight.delivered", {"delivered": 8, "promised": 10})["event_id"]
+    turns = []
+    platform.run(1, providers={"freight_auditor": Json([submit("shortage", source)])},
+                 turn_observer=lambda turn, _: turns.append(turn))
+    result, = platform.store.repositories.events.events_by_ids([turns[0].result["event_id"]])
+    assert result["world_minute"] == minute
+    assert metadata.world_minute() == minute + 1
+
+
+def test_implicit_proposal_uses_granted_operation_instead_of_workflow(platform):
+    from sim2.agents.intent_gateway import AgentIntentGateway
+
+    roles = {"surveyor": {"workflow": "world_buildout", "objective": "Review observed conditions.",
+                          "tools": ["propose_world_change", "record_experience", "propose_story_beat"]}}
+    with platform.store.transaction():
+        platform.store.repositories.metadata.set("evolution", normalize_evolution_config({"agent_roles": roles}))
+    gateway = AgentIntentGateway(platform)
+    assert gateway._shape_intent_type({"summary": "A receipt was recorded."}, {"propose_story_beat"}) == "propose_story_beat"
+    assert gateway._shape_intent_type({"summary": "A receipt was recorded."}, set(roles["surveyor"]["tools"])) is None
+    result = gateway.submit("surveyor", "surveyor", {"change_type": "world_property", "summary": "Change the reserve."},
+                            allowed_tools=["wait"])
+    assert result["status"] == "rejected"

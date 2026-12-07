@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from graphlib import TopologicalSorter
 from typing import Any
+
+from jsonschema import Draft202012Validator
 
 from ...dsl.expressions import parse_expression, reference_paths
 from ..agent_tools import AGENDA_TOOLS, ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL, TOOL_DEFINITIONS
 from ..visibility import public_event as public_role_source
-from .project import PROJECT_TOOL, normalize_project_profile
+from .project import PROJECT_PROFILE_SCHEMA, PROJECT_TOOL, normalize_project_profile
 
 WORKFLOWS = {
     "resident_turn": "agent_decision", "resident_review": "agent_reflection", "world_agenda": "director",
@@ -23,7 +26,77 @@ TASK_LIMITS = {
     "max_iterations": (1, 64), "max_tool_calls": (1, 64), "max_read_tool_calls": (0, 64),
     "max_context_chars": (512, 131072), "default_iterations": (1, 64),
 }
+ROLE_DISPATCH_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "before_tick": {"type": "boolean"},
+        "max_per_pass": {"type": "integer", "minimum": 1, "maximum": 64},
+        "max_pending": {"type": "integer", "minimum": 1, "maximum": 64},
+    },
+}
+ROLE_EVIDENCE_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "chapter_notices": {"type": "boolean"},
+        "relationship_receipts": {"type": "boolean"},
+        "trigger_limit": {"type": "integer", "minimum": 1, "maximum": 16},
+    },
+}
+_ROLE_OPTION_VALIDATORS = {name: Draft202012Validator(schema) for name, schema in (
+    ("dispatch", ROLE_DISPATCH_SCHEMA), ("evidence", ROLE_EVIDENCE_SCHEMA),
+)}
 WORLD_READ_TOOLS = frozenset({"inspect_entity", "read_public_record", "query_history", "query_knowledge_gaps", "preview_behavior"})
+
+
+_TOOL_LIST = {"type": "array", "items": {"type": "string", "enum": sorted(TOOL_DEFINITIONS)}}
+_ROLE_COMMON = {
+    "objective": {"type": "string", "minLength": 1, "maxLength": 400},
+    "instructions": {"type": "string", "minLength": 1, "maxLength": 600},
+    "planning": PROJECT_PROFILE_SCHEMA, "dispatch": ROLE_DISPATCH_SCHEMA,
+}
+_WORKFLOW_FIELDS = {
+    "workflow": {"enum": list(WORKFLOWS)}, "tools": _TOOL_LIST,
+    "task_tools": {"type": "object", "maxProperties": 24, "additionalProperties": _TOOL_LIST},
+    "world_read_tools": {"type": "array", "items": {"enum": sorted(WORLD_READ_TOOLS)}},
+    "source_policy": {"const": "eligible_story_event"}, "allow_multiple_submissions": {"type": "boolean"},
+    "evidence": ROLE_EVIDENCE_SCHEMA,
+    "task_runtime": {"type": "object", "maxProperties": 24, "additionalProperties": {
+        "type": "object", "additionalProperties": False, "properties": {
+            **{name: {"type": "integer", "minimum": minimum, "maximum": maximum}
+               for name, (minimum, maximum) in TASK_LIMITS.items()},
+            "completion": {"enum": ["single", "structural"]}, "every": {"type": ["string", "integer"]},
+        },
+    }},
+}
+_TYPED_FIELDS = {"type": "object", "maxProperties": 8, "additionalProperties": {"enum": list(_TYPES)}}
+_TASK_FIELDS = {
+    "objective": {"type": "string", "minLength": 1, "maxLength": 500},
+    "completion": {"type": "string", "minLength": 1, "maxLength": 500},
+    "events": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "string", "maxLength": 128}},
+    "inputs": {"type": "object", "additionalProperties": False, "properties": {"source": _TYPED_FIELDS, "world": _TYPED_FIELDS}},
+    "outputs": {"type": "object", "minProperties": 1, "maxProperties": 8, "additionalProperties": {
+        "type": "object", "additionalProperties": False, "required": ["description"],
+        "properties": {key: {"type": "string", "minLength": 1, "maxLength": 240} for key in ("description", "when")},
+    }},
+    "history_limit": {"type": "integer", "minimum": 0, "maximum": 4},
+}
+_TASK_REQUIRED = set(_TASK_FIELDS) - {"history_limit"}
+_EVENT_FIELDS = {"tasks": {"type": "object", "minProperties": 1, "maxProperties": 12, "additionalProperties": {
+    "type": "object", "properties": _TASK_FIELDS, "required": sorted(_TASK_REQUIRED), "additionalProperties": False,
+}}}
+
+
+def agent_roles_schema() -> dict[str, Any]:
+    return deepcopy({"type": "object", "maxProperties": 24,
+        "propertyNames": {"pattern": r"^[a-z][a-z0-9_]{0,47}$"},
+        "additionalProperties": {
+            "type": "object", "properties": {**_ROLE_COMMON, **_WORKFLOW_FIELDS, **_EVENT_FIELDS},
+            "required": ["objective"], "additionalProperties": False,
+            "if": {"required": ["workflow"]},
+            "then": {"required": ["tools"], "not": {"required": ["tasks"]}},
+            "else": {"required": ["tasks"], "not": {"anyOf": [{"required": [key]} for key in _WORKFLOW_FIELDS]}},
+        },
+    })
 
 
 def _declarations(evolution: dict[str, Any]) -> dict[str, Any]:
@@ -56,6 +129,10 @@ def workflow_profile(evolution: dict[str, Any], workflow_role: str) -> tuple[str
     declarations = _declarations(evolution)
     name = workflow_role if workflow_role in declarations else workflow_roles(evolution).get(workflow_role, workflow_role)
     return name, _declarations(evolution).get(name, {})
+
+
+def role_dispatch(evolution: dict[str, Any], role: str) -> dict[str, Any]:
+    return workflow_profile(evolution, role)[1].get("dispatch", {})
 
 
 def actor_workflow(evolution: dict[str, Any], actor: dict[str, Any], workflow: str) -> str:
@@ -208,6 +285,15 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
             raise ValueError(f"{path} is reserved by the Platform")
         if not isinstance(definition, dict):
             raise ValueError(f"{path} must be an object")
+        for key, validator in _ROLE_OPTION_VALIDATORS.items():
+            if key in definition and (error := next(validator.iter_errors(definition[key]), None)):
+                field = ".".join([path, key, *map(str, error.absolute_path)])
+                raise ValueError(f"{field}: {error.message}")
+        for key in ("max_per_pass", "max_pending"):
+            if key in definition.get("dispatch", {}):
+                definition["dispatch"][key] = int(definition["dispatch"][key])
+        if "trigger_limit" in definition.get("evidence", {}):
+            definition["evidence"]["trigger_limit"] = int(definition["evidence"]["trigger_limit"])
         if "planning" in definition:
             planning = normalize_project_profile(definition["planning"])
             definition["planning"] = planning
@@ -217,7 +303,7 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
             if planning.get("review_task") in (definition.get("tasks") or {}):
                 raise ValueError(f"{path}.planning.review_task conflicts with an event task")
         if "workflow" in definition:
-            _object(definition, path, {"objective", "instructions", "workflow", "tools", "task_tools", "world_read_tools", "task_runtime", "source_policy", "allow_multiple_submissions", "planning"}, {"objective", "workflow", "tools"})
+            _object(definition, path, _ROLE_COMMON.keys() | _WORKFLOW_FIELDS.keys(), {"objective", "workflow", "tools"})
             workflow = definition["workflow"]
             if not isinstance(workflow, str) or workflow not in WORKFLOWS:
                 raise ValueError(f"{path}.workflow must name a registered workflow")
@@ -276,7 +362,7 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
             continue
         if role in WORKFLOWS.values():
             raise ValueError(f"{path} conflicts with a workflow key")
-        _object(definition, path, {"objective", "instructions", "tasks", "planning"}, {"objective", "tasks"})
+        _object(definition, path, _ROLE_COMMON.keys() | _EVENT_FIELDS.keys(), {"objective", "tasks"})
         definition["objective"] = _text(definition["objective"], f"{path}.objective", 400)
         if "instructions" in definition:
             definition["instructions"] = _text(definition["instructions"], f"{path}.instructions", 600)
@@ -296,8 +382,7 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
 
 
 def _normalize_task(spec: Any, path: str) -> None:
-    required = {"objective", "completion", "events", "inputs", "outputs"}
-    _object(spec, path, required | {"history_limit"}, required)
+    _object(spec, path, set(_TASK_FIELDS), _TASK_REQUIRED)
     for key in ("objective", "completion"):
         spec[key] = _text(spec[key], f"{path}.{key}", 500)
     events = spec["events"]

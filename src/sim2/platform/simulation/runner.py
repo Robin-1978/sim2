@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 import fcntl
 from functools import partial
@@ -13,7 +14,7 @@ from ...agents.engine import AgentEngine, AgentTurn
 from ...agents.memory.reflection import daily_reflection_evidence
 from ...world.behavior.controllers import controller_mode
 from ...world.evolution.agent_roles import (
-    actor_workflow, agenda_followup, bind_workflow_providers, configured_roles, growth_task, role_task_runtime, workflow_key,
+    WORKFLOWS, actor_workflow, agenda_followup, bind_workflow_providers, growth_task, role_dispatch, role_task_runtime, workflow_profile,
 )
 from ...world.intents.models import BehaviorIntent
 from ...infra.models.request_budget import model_request_available
@@ -84,7 +85,6 @@ class SimulationRunner:
         evolution = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
         self.providers = bind_workflow_providers(evolution, providers)
         limits = evolution.get("limits") if isinstance(evolution, dict) else {}
-        self.max_ready_god_tasks = max(1, int((limits or {}).get("max_ready_god_tasks", 4) or 4))
         self.continue_during_cooldown = bool((limits or {}).get("continue_during_cooldown"))
         director = evolution.get("director") if isinstance(evolution, dict) else {}
         self.autonomous_agenda = bool((director or {}).get("autonomous_agenda"))
@@ -209,11 +209,12 @@ class SimulationRunner:
                     report.stop_reason = "provider_cooldown:" + ",".join(cooling_roles)
                     break
                 self._persist_scheduler_state()
-            # Give Story a chance to react at the same minute as its evidence.
-            # Cooling roles may keep their pending work in opted-in worlds.
-            if any(task.get("role") == "story" and (self.autonomous_agenda or not task.get("agenda_phase"))
-                   for task in self.platform.ready_evolution_tasks()):
-                self._run_due_evolution(report)
+            evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+            early = [task for task in self.platform.ready_evolution_tasks()
+                     if role_dispatch(evolution, task["role"]).get("before_tick")
+                     and (self.autonomous_agenda or not task.get("agenda_phase"))]
+            if early:
+                self._run_due_evolution(report, tasks=early)
                 if require_running and self.platform.status().get("status") != "running":
                     break
             use_director_provider = director_provider is not None and not self._provider_cooling_down(director_provider)
@@ -731,25 +732,30 @@ class SimulationRunner:
             self._last_director_plan_id = plan_id
             report.director_plans += 1
 
-    def _run_due_evolution(self, report: SimulationReport) -> None:
-        god_runs = 0
+    def _run_due_evolution(self, report: SimulationReport, *, tasks: list[dict] | None = None) -> None:
+        claimed_by_role: Counter[str] = Counter()
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
         evolution = evolution.get("evolution", evolution)
         binding = growth_task(evolution)
         structural = ((evolution.get("contracts") or {}).get(binding["task"]) or {}) if binding else {}
         metadata = self.platform.store.repositories.metadata
         decision_policy = (metadata.get("rules", {}) or {}).get("decision_policy") or {}
-        tasks = self.platform.ready_evolution_tasks()
+        if tasks is None:
+            tasks = self.platform.ready_evolution_tasks()
         if self.autonomous_agenda and any(task.get("agenda_phase") == "chronicle" for task in tasks):
-            tasks = self._current_story_tasks(tasks)
+            tasks = self._current_chronicle_tasks(tasks)
         ordered = sorted(tasks, key=lambda task: (
             -int(task.get("agenda_priority", 0)),
             task["due_minute"], task["task_id"],
         ))
         for task in ordered:
             registered = task["role"]
-            role = workflow_key(evolution, registered)
-            configured = role in configured_roles(evolution)
+            name, profile = workflow_profile(evolution, registered)
+            workflow = profile.get("workflow")
+            resident_task = workflow in {"resident_turn", "resident_review"}
+            configured = "tasks" in profile
+            if not profile:
+                continue
             task_type = str(task.get("task_type", "evolution"))
             agenda_phase = task.get("agenda_phase")
             if agenda_phase:
@@ -779,7 +785,7 @@ class SimulationRunner:
                 if task.get("event_group") and structural.get("behavior_constraints") and active_plan.get("status") == "saturated":
                     self.platform.complete_evolution_task(task["task_id"])
                     continue
-            if (role == "god" or task.get("use_review")) and task_plan.get("plan_id"):
+            if task_plan.get("plan_id"):
                 active_plan = self.platform.store.repositories.metadata.get("season_plan", {}) or {}
                 if active_plan.get("status") != "active" or active_plan.get("plan_id") != task_plan["plan_id"]:
                     self.platform.complete_evolution_task(task["task_id"])
@@ -788,26 +794,24 @@ class SimulationRunner:
                                               or growth_outcome_event(self.platform.store, active_plan)):
                     self.platform.complete_evolution_task(task["task_id"])
                     continue
-            if role == "god" and god_runs >= self.max_ready_god_tasks:
-                # Bound one scheduler pass.  The remaining ready tasks stay
-                # queued for the next minute instead of fanning out an
-                # unbounded number of provider calls at once.
+            actor_id = task.get("actor_id") or (name if not resident_task else None)
+            if resident_task and actor_id:
+                if not self._uses_model_controller(str(actor_id)):
+                    self.platform.complete_evolution_task(task["task_id"])
+                    continue
+                resident = self.platform.store.repositories.entities.get_agent(str(actor_id))
+                if registered == WORKFLOWS[workflow]:
+                    registered = actor_workflow(evolution, resident, workflow)
+            limit = role_dispatch(evolution, registered).get("max_per_pass")
+            if limit is not None and claimed_by_role[registered] >= limit:
                 continue
-            actor_id = task.get("actor_id") or (role if role in {"god", "story"} else None)
-            if role in {"agent_decision", "agent_reflection"} and actor_id and not self._uses_model_controller(str(actor_id)):
-                self.platform.complete_evolution_task(task["task_id"])
-                continue
-            if role in {"agent_decision", "agent_reflection"} and actor_id and registered == role:
-                actor = self.platform.store.repositories.entities.get_agent(str(actor_id))
-                registered = actor_workflow(evolution, actor, "resident_turn" if role == "agent_decision" else "resident_review")
             provider = self.providers.get(registered)
-            if role == "agent_reflection" and task_type == "daily_reflection" and actor_id:
+            if workflow == "resident_review" and task_type == "daily_reflection" and actor_id:
                 _, _, fresh = daily_reflection_evidence(self.platform.store, str(actor_id))
                 if not fresh:
                     self.platform.complete_evolution_task(task["task_id"])
                     continue
-            if role == "agent_decision" and actor_id:
-                resident = self.platform.store.repositories.entities.get_agent(str(actor_id))
+            if workflow == "resident_turn" and actor_id:
                 if task_type.startswith("behavior_assigned:"):
                     source_id = task.get("source_event_id")
                     assigned = any(
@@ -832,24 +836,18 @@ class SimulationRunner:
                 if self.continue_during_cooldown:
                     continue
                 return
-            resident_task = role in {"agent_decision", "agent_reflection"}
             if structural_task and structural.get("behavior_constraints") and "player" in (structural.get("assign_to") or []):
                 players = self.platform.store.repositories.entities.list_agents()
                 if sum(agent.get("role") == "player" for agent in players) != 1:
                     continue
-            if not model_request_available(self.platform.store, role, task_type):
+            if not model_request_available(self.platform.store, WORKFLOWS.get(workflow, registered), task_type):
                 continue
             claimed = self.platform.claim_evolution_task(task["task_id"])
             if claimed is None:
                 continue
-            if role == "god":
-                god_runs += 1
-            # WorldStore returns evolution data flattened into the task view.
-            # Some API callers may wrap it under ``data``; accept both without
-            # dropping the causal source event at the Agent boundary.
-            task_data = claimed.get("data") if isinstance(claimed.get("data"), dict) else claimed
-            source_events = [item for item in (task_data.get("source_events") or []) if isinstance(item, dict)]
-            source_event_id = task_data.get("source_event_id")
+            claimed_by_role[registered] += 1
+            source_events = [item for item in claimed.get("source_events", []) if isinstance(item, dict)]
+            source_event_id = claimed.get("source_event_id")
             if source_event_id is None and source_events:
                 source_event_id = source_events[-1].get("event_id")
             engine_kwargs: dict[str, Any] = {}
@@ -870,18 +868,18 @@ class SimulationRunner:
                     source_event_id=int(source_event_id) if source_event_id is not None else None,
                     source_events=source_events,
                     evolution_task_id=task["task_id"],
-                    evolution_trigger_id=task_data.get("trigger_id"),
+                    evolution_trigger_id=claimed.get("trigger_id"),
                     commit_intent=commit_intent,
                 )
             except Exception:
                 self.platform.retry_evolution_task(task["task_id"], int(task["due_minute"]), "agent session interrupted")
                 raise
             self._observe_turn(turn, actor_id)
-            if role == "god":
+            if workflow == "world_buildout":
                 report.god_sessions += 1
-            elif role == "story":
+            elif workflow == "world_chronicle":
                 report.story_sessions += 1
-            elif role == "agent_decision":
+            elif workflow == "resident_turn":
                 report.decisions += 1
                 minute = metadata.world_minute()
                 self._refresh_decision_wakes(minute)
@@ -890,7 +888,7 @@ class SimulationRunner:
                     self._schedule_after_decision(actor_id, minute, turn, report)
                     self._persist_scheduler_state()
             elif configured:
-                report.configured_sessions[role] = report.configured_sessions.get(role, 0) + 1
+                report.configured_sessions[registered] = report.configured_sessions.get(registered, 0) + 1
             else:
                 report.reflections += 1
             self._record_turn(report, turn.result, actor_id)
@@ -925,7 +923,7 @@ class SimulationRunner:
                     continue
                 return
 
-    def _current_story_tasks(self, tasks: list[dict]) -> list[dict]:
+    def _current_chronicle_tasks(self, tasks: list[dict]) -> list[dict]:
         from ...world.evolution.agenda_evidence import verified_agenda_resolution
 
         repo = self.platform.store.repositories

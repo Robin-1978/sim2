@@ -186,6 +186,8 @@ evolution:
         for people to address.
     god:
       workflow: world_buildout
+      evidence: {chapter_notices: true, relationship_receipts: true, trigger_limit: 8}
+      dispatch: {max_per_pass: 1, max_pending: 1}
       allow_multiple_submissions: true
       planning:
         scope: world
@@ -206,6 +208,8 @@ evolution:
         or verified obstacle.
     story:
       workflow: world_chronicle
+      evidence: {chapter_notices: true}
+      dispatch: {before_tick: true}
       allow_multiple_submissions: true
       source_policy: eligible_story_event
       tools: [query_history, query_knowledge_gaps, record_world_progress, propose_story_beat, manage_project, wait]
@@ -455,7 +459,7 @@ evolution:
     - inn_paid_stays
     - kitchen_game
     - wild_herbs
-  limits: {manual_without_model: true, manual_provider_opt_in: true, continue_during_cooldown: true, max_ready_god_tasks: 1}
+  limits: {manual_without_model: true, manual_provider_opt_in: true, continue_during_cooldown: true}
   contracts:
     agenda_god:
       projection: agenda_obstacle

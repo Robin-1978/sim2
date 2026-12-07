@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from agent_role_fixtures import AgendaChoice
+
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance, describe_config, validate_config
 from sim2.world.intents.models import BehaviorIntent
@@ -284,7 +286,7 @@ def test_director_plan_and_god_task_use_the_shared_growth_ledger(tmp_path: Path)
         assert platform.enter_player("hero", "peddler", name="阿岚")["status"] == "accepted"
         with platform.store.transaction():
             platform.store.repositories.metadata.set("world_minute", 2879)
-        platform.step()
+        platform.run(1, providers={"director": AgendaChoice("place")})
         plan = platform.store.repositories.metadata.get("season_plan") or {}
         assert plan.get("status") == "active"
         assert plan.get("target_cell") in {"verb", "social", "rule", "place"}
@@ -406,10 +408,14 @@ def test_director_kickoff_creates_the_first_plan_immediately(tmp_path: Path) -> 
     try:
         assert platform.store.repositories.metadata.get("season_plan") is None
         platform.step()
+        assert platform.store.repositories.metadata.get("season_plan") is None
+        turns = []
+        platform.run(1, providers={"director": AgendaChoice("place")},
+                     turn_observer=lambda turn, _: turns.append(turn))
         plan = platform.store.repositories.metadata.get("season_plan") or {}
         assert plan.get("status") == "active"
         assert plan.get("target_cell") in {"verb", "social", "rule", "place"}
-        assert "fair_act" in str(plan.get("reason") or "")
+        assert "fair_act" in "\n".join(turns[0].prompt_history)
         assert any(task.get("task_type") == "god_structural" for task in platform.store.repositories.evolution.ready_evolution_tasks())
     finally:
         platform.close()

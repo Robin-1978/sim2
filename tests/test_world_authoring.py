@@ -634,3 +634,22 @@ def test_builder_reports_nested_provider_cache_usage():
     draft = WorldBuilderService(CachedBuilder(orbital_template())).build("An orbital station.")
     assert draft.usage["cached_tokens"] == 120
     assert draft.usage["cache_measured_input_tokens"] == 200
+
+
+def test_project_form_and_compiler_share_structural_validation():
+    from jsonschema import Draft202012Validator
+
+    from sim2.platform.instances.service import world_template_schema
+    from sim2.world.evolution.project import normalize_project_profile
+
+    schema = world_template_schema()["properties"]["evolution"]["properties"]["agent_roles"]["additionalProperties"]["properties"]["planning"]
+    validate = Draft202012Validator(schema).is_valid
+    profile = {"scope": "world", "receipts": {"delivery.settled": ["units"]}}
+    assert validate(profile) and normalize_project_profile(profile)["max_projects"] == 3
+    for invalid in ({"receipts": {}}, {"review_delay": 2}, {"scope": "actor", "review_task": "review_delivery"}):
+        invalid_profile = {**profile, **invalid}
+        assert not validate(invalid_profile)
+        with pytest.raises(ValueError, match="planning"):
+            normalize_project_profile(invalid_profile)
+    with pytest.raises(ValueError, match="urgent_within"):
+        normalize_project_profile({**profile, "max_minutes": 5, "urgent_within": 6})

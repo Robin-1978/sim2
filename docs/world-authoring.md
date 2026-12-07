@@ -35,6 +35,7 @@ agent_roles:
   delivery_auditor:
     objective: Resolve discrepancies in confirmed deliveries.
     instructions: Compare quantities using verified receipts.
+    dispatch: {before_tick: true, max_per_pass: 1}
     tasks:
       review_delivery:
         objective: Check this delivery against its commitment.
@@ -59,6 +60,10 @@ Use `resident_turn`, `resident_review`, `world_agenda`, `world_buildout` and `wo
 Agenda tasks use `submit_review` to open, revise or resolve observed issues, optionally with `review_history`. Growth planning uses `submit_growth_plan`. Both use the shared ReAct session. An agenda can observe outcomes on its own. An eligible `director.gaps` entry with `observe` supplies a receipt relationship when its source is in the briefing. Add `director.agenda_followups.intervention` or `director.agenda_followups.chronicle` as `{role: <role ID>, task: <contract ID>}` to dispatch a task. Use the `agenda_obstacle` projection when intervention needs the verified obstacle and a structured assessment. A contract can override tools, policy and limits for a named event in `event_overrides`. Set `story.source_context.<event>.receipts_only: true` to base a closing chapter on the source's confirmed receipts.
 
 `task_runtime.<task>` declares default iterations, request and tool limits, and the completion mode. A buildout task with `completion: structural` is validated against its authored stages and the current plan. Set `director.growth_task` to its role and task ID when choosing among several structural tasks. When one structural task is declared, it is the default recipient. Buildout and chronicle tasks can set `every` for a recurring world-level task.
+
+A role can set `dispatch.before_tick` to take ready work before the next world minute advances. `dispatch.max_per_pass` limits claims for that role within one scheduler pass. An agenda intervention role can set `dispatch.max_pending` to cap its queued interventions. Roles that share a workflow keep independent limits. The retired `limits.max_ready_god_tasks` field is rejected.
+
+Workflow roles may configure `evidence.trigger_limit`, `evidence.chapter_notices` and `evidence.relationship_receipts`. A chapter notice reports that a restricted chapter exists. Its body still follows the chapter audience. The role and project schema describes structural constraints. The shared compiler checks relationships between fields, including whether `urgent_within` fits `max_minutes` and whether wake events appear in `receipts`.
 
 ### Agent projects across turns
 

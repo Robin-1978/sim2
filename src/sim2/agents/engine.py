@@ -121,7 +121,7 @@ class AgentEngine:
                 compiled.context["role_profile"] = {"name": name, "objective": profile["objective"]}
         compiled.context["registered_role"] = registered
         if not task_type.startswith("instant:") and (project := self.platform.project_view(registered, actor_id)):
-            if PROJECT_TOOL in (compiled.session_tools or []) and role in ("agent_decision", "agent_reflection"):
+            if PROJECT_TOOL in (compiled.session_tools or []) and (profile.get("planning") or {}).get("scope") == "actor":
                 project["blocked_targets"] = [
                     {"choice": item["choice"], "requires": item["requirements"]}
                     for item in self.view.project_behavior_options(compiled.context) if item.get("requirements")
@@ -302,9 +302,11 @@ class AgentEngine:
             context["tools"] = describe_tools(grants, world_reads=world_read_tools(evolution, registered))
         repo = self.platform.store.repositories
         source_rows = repo.events.events_by_ids([source_event_id]) if source_event_id is not None else []
-        source = (visible_evidence(source_rows[0], actor_id, chapter_notice=role in {"god", "story"}) or {}) if source_rows else {}
+        evidence_policy = profile.get("evidence", {})
+        notices = evidence_policy.get("chapter_notices", False)
+        source = (visible_evidence(source_rows[0], actor_id, chapter_notice=notices) or {}) if source_rows else {}
         trigger_contract = self._attach_evolution_trigger(context, task_type, evolution_trigger_id, source)
-        event_ids = self._attach_triggering_evidence(context, actor_id, source_event_id, source_events)
+        event_ids = self._attach_triggering_evidence(context, actor_id, source_event_id, source_events, evidence_policy)
         if projection := (trigger_contract or {}).get("projection"):
             facts = TASK_PROJECTIONS[projection](repo, source)
             if facts is None:
@@ -316,7 +318,7 @@ class AgentEngine:
                     for item in context["tools"]
                 ]
                 context["season_plan"] = {}
-        if role == "story" and source_event_id is not None:
+        if profile.get("source_policy") == "eligible_story_event" and source_event_id is not None:
             event_ids = [source_event_id] if source else []
         if interaction:
             context["interaction"] = dict(interaction)
@@ -380,6 +382,7 @@ class AgentEngine:
         actor_id: str,
         source_event_id: int | None,
         source_events: list[dict[str, Any]] | None,
+        policy: dict[str, Any],
     ) -> list[int]:
         """Show the validated source events once as evidence; return their ids."""
 
@@ -396,18 +399,18 @@ class AgentEngine:
         ]
         if event_ids:
             rows = self.platform.store.repositories.events.events_by_ids(event_ids)
-            chapter_notice = context.get("role") in {"god", "story"}
+            chapter_notice = policy.get("chapter_notices", False)
             verified_events = [event for row in rows if (event := visible_evidence(row, actor_id, chapter_notice=chapter_notice))]
             event_ids = [event["event_id"] for event in verified_events]
             context["triggering_evidence"] = []
+            evidence_limit = policy.get("trigger_limit", 16)
             if "recent_history" in context:
                 # The validated trigger is shown once as evidence; repeating
                 # it in the history would spend prompt budget on the same text.
-                shown = {int(item.get("event_id", 0) or 0) for item in verified_events[-16:]}
+                shown = {int(item.get("event_id", 0) or 0) for item in verified_events[-evidence_limit:]}
                 context["recent_history"] = [
                     item for item in context["recent_history"] if int(item.get("event_id", 0) or 0) not in shown
                 ]
-            evidence_limit = 8 if context.get("role") == "god" else 16
             for item in verified_events[-evidence_limit:]:
                 evidence = {
                     "event_type": item.get("event_type"),
@@ -419,7 +422,7 @@ class AgentEngine:
                     evidence["research_source"] = self._visible_entity_name(item.get("source_id"))
                 if item.get("stage_id"):
                     evidence["research_stage"] = item.get("stage_id")
-                if (context.get("role") == "god" and item.get("relationship_created")
+                if (policy.get("relationship_receipts") and item.get("relationship_created")
                         and item.get("event_type") in {"world.change.relationship", "relationship.changed"}):
                     relation = (item.get("effect") or {}).get("relationship") or {}
                     source = relation.get("from") or item.get("actor_id")

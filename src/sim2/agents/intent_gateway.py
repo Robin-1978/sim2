@@ -6,7 +6,7 @@ from typing import Any, Callable, TYPE_CHECKING
 
 from .context.action_text import choice_key
 from .context.tool_registry import TOOL_DEFINITIONS, validate_tool_arguments
-from ..world.evolution.agent_roles import ROLE_RESULT_TOOL, role_task, role_tools, workflow_key
+from ..world.evolution.agent_roles import ROLE_RESULT_TOOL, role_tools, workflow_key
 from ..world.evolution.project import PROJECT_TOOL
 from ..world.intents.models import BehaviorIntent
 from .intent_normalization import normalize_provider_intent
@@ -32,33 +32,16 @@ REFLECTION_DECLINE_MARKERS = (
     "无需记录",
     "没有值得保留",
 )
-# Providers sometimes emit the visible action as ``intent``.  The alias is
-# accepted only at this protocol boundary; Platform still validates the
-# resulting Intent and all side effects.
-PROVIDER_COMMAND_ALIASES = {
-    "request_behavior": "select_behavior",
-    "select_behavior": "select_behavior",
-    "send_message": "send_message",
-    "create_trade_offer": "create_trade_offer",
-    "accept_trade_offer": "accept_trade_offer",
-    "counter_trade_offer": "counter_trade_offer",
-    "reject_trade_offer": "reject_trade_offer",
-    "record_experience": "record_experience",
-    "update_capability": "update_capability",
-    "record_world_progress": "record_world_progress",
-    "update_belief": "update_belief",
-    "update_goal": "update_goal",
-    "propose_behavior": "propose_behavior",
-    "propose_entity": "propose_entity",
-    "propose_definition": "propose_definition",
-    "propose_world_change": "propose_world_change",
-    "propose_story_beat": "propose_story_beat",
-    "propose_institution": "propose_institution",
-    "approve_institution": "approve_institution",
-    "revise_institution": "revise_institution",
-    PROJECT_TOOL: PROJECT_TOOL,
-    "wait": "wait",
+_INTENT_SHAPES = {
+    "propose_world_change": ("change_type",),
+    "propose_entity": ("entity_type", "name"),
+    "propose_definition": ("definition_type", "definition", "name"),
+    "propose_story_beat": ("beat",),
+    PROJECT_TOOL: ("operation", "revision"),
 }
+_SUMMARY_INTENTS = frozenset({"propose_story_beat", "record_experience"})
+
+
 # Fields that make an otherwise typeless answer a real proposal, so a bare
 # ``reason`` next to them is not an implicit wait.
 _INSTANT_REPLY_FIELDS = ("message", "recipient", "offer", "give", "want")
@@ -114,6 +97,7 @@ class AgentIntentGateway:
             "update_belief": self._update_belief,
             "update_goal": self._update_goal,
             PROJECT_TOOL: self._manage_project,
+            ROLE_RESULT_TOOL: self._submit_role_result,
             "propose_behavior": self._propose_behavior,
             "propose_entity": self._propose_entity,
             "propose_definition": self._propose_definition,
@@ -126,6 +110,17 @@ class AgentIntentGateway:
     def _manage_project(self, call: IntentCall) -> dict[str, Any]:
         registered = (call.context or {}).get("registered_role", call.role)
         return self.platform.submit_project(registered, call.actor_id, call.task_type, call.data)
+
+    def _submit_role_result(self, call: IntentCall) -> dict[str, Any]:
+        source_id = call.data["source_event_id"]
+        if source_id not in (call.source_event_ids or []):
+            return {"status": "rejected", "failed_check": "role_source", "retryable": True,
+                    "message": "Use the event_id of this task's triggering receipt."}
+        context = call.context or {}
+        return self.platform.submit_configured_role(
+            context.get("registered_role", call.role), call.task_type, context.get("role_task_id", ""),
+            source_id, call.data["choice"], context.get("role_brief") or {}, model_call_id=call.model_call_id,
+        )
 
     @staticmethod
     def reflection_has_evidence(context: dict[str, Any]) -> bool:
@@ -177,38 +172,32 @@ class AgentIntentGateway:
         data = response["intent"] if isinstance(response.get("intent"), dict) else response
         evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
         registered = (context or {}).get("registered_role", role)
-        configured = role_task(evolution, registered, task_type)
         grants = role_tools(evolution, registered, task_type)
         role = workflow_key(evolution, registered)
-        if configured is not None:
-            brief = (context or {}).get("role_brief") or {}
-            args = {key: value for key, value in data.items() if key != "intent_type"}
-            errors = validate_tool_arguments(ROLE_RESULT_TOOL, args)
-            if (ROLE_RESULT_TOOL not in grants or ROLE_RESULT_TOOL not in (allowed_tools or [])
-                    or data.get("intent_type") != ROLE_RESULT_TOOL or errors):
-                return {"status": "rejected", "failed_check": "role_output_schema", "retryable": True,
-                        "message": "Use submit_role_result with only choice and source_event_id.", "errors": errors}
-            if args["source_event_id"] not in (source_event_ids or []):
-                return {"status": "rejected", "failed_check": "role_source", "retryable": True,
-                        "message": "Use the event_id of this task's triggering receipt."}
-            return self.platform.submit_configured_role(
-                role, task_type, (context or {}).get("role_task_id", ""), args["source_event_id"], args["choice"], brief,
-                model_call_id=executor.model_call_id if self.model_selected and executor is not None else None,
-            )
         data = self.normalize_provider_intent_data(role, data)
         if data.get("type") == "intent":
             data.pop("type", None)
-        intent_type = self._resolve_intent_type(role, data, context, task_type)
+        contract = (context or {}).get("evolution_trigger") or {}
+        allowed = contract.get("allowed_tools", contract.get("tools"))
+        effective_tools = set(grants)
+        for names in (allowed_tools, allowed):
+            if isinstance(names, list):
+                effective_tools.intersection_update(names)
+        intent_type = self._resolve_intent_type(role, data, context, task_type, effective_tools)
         tool_name = "request_behavior" if intent_type == "select_behavior" else intent_type
         rejection = self._reject_disallowed(tool_name, task_type)
         if rejection is not None:
             return rejection
-        contract = (context or {}).get("evolution_trigger") or {}
-        allowed = contract.get("allowed_tools", contract.get("tools"))
-        if any(isinstance(names, list) and tool_name not in names for names in (grants, allowed_tools, allowed)):
+        if tool_name not in effective_tools:
             return {"status": "rejected", "failed_check": "task_tool", "retryable": True, "message": "This task accepts only its configured submission tools."}
         if not from_tool:
-            errors = self._validate_direct_arguments(tool_name, data)
+            if tool_name == ROLE_RESULT_TOOL:
+                errors = validate_tool_arguments(tool_name, {key: value for key, value in data.items() if key != "intent_type"})
+                if errors or data.get("intent_type") != ROLE_RESULT_TOOL:
+                    return {"status": "rejected", "failed_check": "role_output_schema", "retryable": True,
+                            "message": "Use submit_role_result with only choice and source_event_id.", "errors": errors}
+            else:
+                errors = self._validate_direct_arguments(tool_name, data)
             if errors:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True, "message": "; ".join(errors)}
         if intent_type == "wait":
@@ -256,11 +245,11 @@ class AgentIntentGateway:
 
     # ------------------------------------------------------ intent resolution
 
-    def _resolve_intent_type(self, role: str, data: dict[str, Any], context: dict[str, Any] | None, task_type: str) -> str:
-        # Some JSON providers encode a deliberate wait in the behavior-choice slot.
-        # Preserve a real visible behavior of the same name and typed tool calls.
+    def _resolve_intent_type(
+        self, role: str, data: dict[str, Any], context: dict[str, Any] | None, task_type: str, tools: set[str],
+    ) -> str:
         if (
-            role == "agent_decision" and not task_type.startswith("instant:")
+            "request_behavior" in tools and not task_type.startswith("instant:")
             and data.keys() <= {"choice", "reason"}
             and str(data.get("choice", "")).strip().casefold() == "wait"
             and context is not None
@@ -268,42 +257,28 @@ class AgentIntentGateway:
             and not any(choice_key(item.get("choice")) == "wait" for item in context.get("executable_behaviors", []))
         ):
             return "wait"
-        command = next((data.get(key) for key in ("intent", "decision", "action") if isinstance(data.get(key), str)), "")
-        declared = data.get("intent_type") or data.get("kind") or self._shape_intent_type(role, data)
-        if not declared and isinstance(command, str) and command:
-            declared = PROVIDER_COMMAND_ALIASES.get(str(command).casefold())
-        if role == "agent_reflection" and not declared and data.get("summary"):
-            # A reflection response containing only a concise lesson is an
-            # unambiguous record-experience proposal.
-            declared = "record_experience"
-            self._default_event_ref(data, context)
-        intent_type = str(declared or ("select_behavior" if self._names_behavior(data) else ""))
-        intent_type = PROVIDER_COMMAND_ALIASES.get(intent_type.casefold(), intent_type)
-        if data.get("wait") is True or str(command).casefold() == "wait":
+        command = next((data[key].casefold() for key in ("intent", "decision", "action") if isinstance(data.get(key), str)), "")
+        declared = data.get("intent_type") or data.get("kind")
+        if not declared and (command in TOOL_DEFINITIONS or command == "select_behavior"):
+            declared = command
+        if not declared:
+            declared = self._shape_intent_type(data, tools)
+            if declared == "record_experience":
+                self._default_event_ref(data, context)
+        intent_type = str(declared or ("select_behavior" if self._names_behavior(data) else "")).casefold()
+        if intent_type == "request_behavior":
+            intent_type = "select_behavior"
+        if data.get("wait") is True or command == "wait":
             return "wait"
         return "wait" if self._implies_wait(role, data, intent_type, context, task_type) else intent_type
 
     @staticmethod
-    def _shape_intent_type(role: str, data: dict[str, Any]) -> str | None:
-        """Infer a missing intent name from the required payload shape.
-
-        Native tool-capable models sometimes return the proposal fields
-        directly instead of repeating the tool name; Platform still validates
-        the proposal.
-        """
-
-        if "operation" in data and "revision" in data and data.keys() <= TOOL_DEFINITIONS[PROJECT_TOOL]["parameters"]["properties"].keys():
-            return PROJECT_TOOL
-        if role == "god":
-            if data.get("change_type"):
-                return "propose_world_change"
-            if data.get("entity_type") and data.get("name"):
-                return "propose_entity"
-            if data.get("definition_type") and data.get("definition") and data.get("name"):
-                return "propose_definition"
-        elif role == "story" and (data.get("beat") or data.get("summary")):
-            return "propose_story_beat"
-        return None
+    def _shape_intent_type(data: dict[str, Any], tools: set[str]) -> str | None:
+        candidates = [tool for tool, fields in _INTENT_SHAPES.items() if tool in tools
+                      and all(field in data for field in fields)]
+        if not candidates and data.get("summary"):
+            candidates = sorted(tools & _SUMMARY_INTENTS)
+        return candidates[0] if len(candidates) == 1 else None
 
     @staticmethod
     def _default_event_ref(data: dict[str, Any], context: dict[str, Any] | None) -> None:

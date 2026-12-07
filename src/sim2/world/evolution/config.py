@@ -327,11 +327,8 @@ def _limits(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("limits must be an object")
     compiled = {str(key): item for key, item in value.items()}
-    if value.get("max_ready_god_tasks") is not None:
-        count = value["max_ready_god_tasks"]
-        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 64:
-            raise ValueError("limits.max_ready_god_tasks must be an integer from 1 to 64")
-        compiled["max_ready_god_tasks"] = count
+    if "max_ready_god_tasks" in value:
+        raise ValueError("Declare per-role dispatch.max_per_pass and dispatch.max_pending in agent_roles")
     for flag in ("continue_during_cooldown", "manual_without_model", "manual_provider_opt_in"):
         if flag in value and not isinstance(value[flag], bool):
             raise ValueError(f"limits.{flag} must be a boolean")

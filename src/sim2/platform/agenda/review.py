@@ -13,7 +13,7 @@ from ...agents.prompts.agenda import SYSTEM
 from ...world.evolution.observation import observation_receipts, observed_completion, validate_observation_stage
 from ...world.agent_tools import AGENDA_HISTORY_TOOL, AGENDA_SUBMIT_TOOL
 from ...world.evolution.model_task import ModelTask
-from ...world.evolution.agent_roles import agenda_followup, role_tools, workflow_profile
+from ...world.evolution.agent_roles import agenda_followup, role_dispatch, role_tools, workflow_profile
 from ...world.evolution.agenda_progress import observation_progress
 from ...world.lifecycle import BUSY_STATUSES, is_inactive
 from ...world.agent_policies import objective_contract
@@ -205,8 +205,8 @@ class AgendaReview:
         if binding is None:
             return
         role, task = binding["role"], binding["task"]
-        limit = (self.repo.metadata.get("evolution", {}) or {})
-        limit = limit.get("evolution", limit).get("limits", {}).get("max_ready_god_tasks", 1)
+        evolution = self.repo.metadata.get("evolution", {}) or {}
+        limit = role_dispatch(evolution, role).get("max_pending", 1)
         queued = self.store.connection.execute(
             "SELECT count(*) FROM evolution_task WHERE role=? AND status IN ('ready','claimed','scheduled') "
             "AND task_id LIKE 'agenda:intervention:%'", (role,)

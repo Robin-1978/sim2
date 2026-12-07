@@ -24,6 +24,8 @@ agent_roles:
       for people to address.
   god:
     workflow: world_buildout
+    evidence: {chapter_notices: true, relationship_receipts: true, trigger_limit: 8}
+    dispatch: {max_per_pass: 4, max_pending: 4}
     allow_multiple_submissions: true
     task_runtime:
       god_local: {every: 3d}
@@ -34,6 +36,8 @@ agent_roles:
       or verified obstacle.
   story:
     workflow: world_chronicle
+    evidence: {chapter_notices: true}
+    dispatch: {before_tick: true}
     allow_multiple_submissions: true
     source_policy: eligible_story_event
     tools: [query_history, query_knowledge_gaps, record_world_progress, propose_story_beat, wait]
@@ -81,7 +85,6 @@ director:
   # policy inside the world tick.
   context_properties: [storm_eta_hours, public_confidence, supply_consultation, supply_relief_due]
 limits:
-  max_ready_god_tasks: 4
   continue_during_cooldown: true
 contracts:
   commons_social_use:

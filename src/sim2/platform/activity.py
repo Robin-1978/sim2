@@ -607,6 +607,10 @@ class ActivityRuntimeMixin:
                 {"capability": capability, "source": action_id, "xp_rule": definition.get("xp_rule"), "requires_agent_review": True},
             )
 
+    def _effect_resource(self, effect: dict) -> str:
+        reference = str(effect.get("resource_id") or effect.get("resource") or "")
+        return str(self.targets.canonical_id(reference) or reference)
+
     @staticmethod
     def _retail_receipt(action: dict, effects: list[dict], reservations: list[dict]) -> dict:
         """Recover the purchase fields for already compiled retail variants."""
@@ -680,48 +684,9 @@ class ActivityRuntimeMixin:
                 else:
                     self.apply_relationship_effect(agent, related, resolved_effect, minute)
             elif effect_type == "public_event":
-                event_type = str(effect["event"])
-
-                def _resolve_public_value(value: Any) -> Any:
-                    if value == "actor.id":
-                        return agent["id"]
-                    if value == "actor.state.location_id":
-                        return agent["initial_state"].get("location_id")
-                    if isinstance(value, str) and value.startswith("context."):
-                        return parameters.get(value.removeprefix("context."), value)
-                    if isinstance(value, str) and value.startswith("world."):
-                        return self.store.repositories.metadata.world_properties().get(value.removeprefix("world."))
-                    if isinstance(value, str) and value.startswith("reserved."):
-                        key = value.removeprefix("reserved.")
-                        if key not in reserved_quantities:
-                            errors.append(f"event data requires a held amount for {value}")
-                        return reserved_quantities.get(key)
-                    if isinstance(value, dict):
-                        return {key: _resolve_public_value(item) for key, item in value.items()}
-                    if isinstance(value, list):
-                        return [_resolve_public_value(item) for item in value]
-                    return value
-
-                payload = {
-                    **_resolve_public_value(dict(effect.get("data") or {}) if isinstance(effect.get("data"), dict) else {}),
-                    "action_id": action.get("id"),
-                    "parameters": parameters,
-                }
-                state = agent.get("initial_state") or {}
-                if "paid" not in payload and (retail := self._retail_receipt(action, effects, reservations or [])):
-                    payload.update(buyer_id=agent["id"], **retail)
-                if execution_id := state.get("active_bt_instance"):
-                    payload["execution_id"] = execution_id
-                    payload["correlation_id"] = execution_id
-                if state.get("location_id"):
-                    payload.setdefault("location_id", state["location_id"])
+                self._publish_action_effect(agent, action, parameters, minute, effect, reservations or [], errors)
                 if errors:
                     return errors
-                summary = str(effect.get("summary") or "").strip()
-                if summary:
-                    payload["summary"] = summary
-                wake = {"configured": True, "followups": effect["wake"]} if effect.get("wake") else "configured"
-                self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake=wake)
             elif effect_type in PROPERTY_EFFECTS:
                 ref = str(resolved_effect.get("property") or resolved_effect.get("world_property") or "")
                 if not ref:
@@ -746,86 +711,17 @@ class ActivityRuntimeMixin:
                      **({"mode": "set", "delta": None} if is_set else {"delta": after - float(before or 0)})},
                 )
             elif effect_type == "world_resource_delta":
-                # Public work may deliberately move a shared stock (for
-                # example, a daily rationing decision).  This is distinct from
-                # ``resource_transfer``: no carried item is reserved because
-                # the world, not one inventory, is the source or sink.
-                resource_ref = resolved_effect.get("resource_id") or resolved_effect.get("resource")
-                resource_id = str(self.targets.canonical_id(str(resource_ref or "")) or resource_ref or "")
-                delta = float(resolved_effect.get("delta", resolved_effect.get("value", 0)) or 0)
-                current = self.resources._world_resource(resource_id) if resource_id else None
-                if not resource_id or current is None:
-                    errors.append("world_resource_delta target must be an existing world resource")
+                if error := self.resources.adjust_stock(agent, self._effect_resource(resolved_effect), resolved_effect):
+                    errors.append(error)
                     continue
-                target_amount = float(current.get("amount", 0) or 0) + delta
-                if isinstance(resolved_effect.get("minimum"), (int, float)):
-                    target_amount = max(float(resolved_effect["minimum"]), target_amount)
-                if isinstance(resolved_effect.get("maximum"), (int, float)):
-                    target_amount = min(float(resolved_effect["maximum"]), target_amount)
-                caps = ((self.store.repositories.metadata.get("rules", {}) or {}).get("resource_caps", {}) or {})
-                try:
-                    resource_entity = self.store.repositories.entities.get_entity(resource_id)
-                except KeyError:
-                    resource_entity = {}
-                cap = caps.get(resource_id) or caps.get(str(resource_entity.get("name") or "")) or {}
-                if isinstance(cap, dict):
-                    if isinstance(cap.get("min"), (int, float)):
-                        target_amount = max(float(cap["min"]), target_amount)
-                    if isinstance(cap.get("max"), (int, float)):
-                        target_amount = min(float(cap["max"]), target_amount)
-                self.resources.change_for_behavior(
-                    agent,
-                    resource_id,
-                    target_amount - float(current.get("amount", 0) or 0),
-                )
             elif effect_type == "resource_withdrawal":
-                # Two-phase shared-resource withdrawal.  The admission
-                # transaction already recorded resource.withdrawal.started;
-                # this completion transaction owns the single stock change and
-                # its completed fact.  A later completion failure never erases
-                # the committed start.
-                resource_ref = resolved_effect.get("resource_id") or resolved_effect.get("resource")
-                resource_id = str(self.targets.canonical_id(str(resource_ref or "")) or resource_ref or "")
-                amount = float(resolved_effect.get("amount", resolved_effect.get("quantity", 1)) or 0)
-                current = self.resources._world_resource(resource_id) if resource_id else None
-                output_item = str(resolved_effect.get("output_item") or resolved_effect.get("inventory_item") or "")
-                only_if_missing = bool(resolved_effect.get("only_if_missing"))
-                inventory = dict(agent.get("inventory") or {})
-                if only_if_missing and output_item and float(inventory.get(output_item, 0) or 0) >= amount:
-                    # A reusable step such as "take a repair kit from the
-                    # commons rack" becomes idempotent: an actor who already
-                    # carries one can still run the combined behavior without
-                    # stripping the shared stock, even when the rack is empty.
+                receipt, error = self.resources.withdraw(agent, self._effect_resource(resolved_effect), resolved_effect, minute)
+                if error:
+                    errors.append(error)
+                elif receipt is None:
                     continue
-                if not resource_id or current is None:
-                    errors.append("resource_withdrawal target must be an existing world resource")
-                elif amount <= 0:
-                    errors.append("resource_withdrawal amount must be positive")
-                elif float(current.get("amount", 0) or 0) < amount:
-                    errors.append("the shared resource has insufficient stock")
                 else:
-                    before = float(current.get("amount", 0) or 0)
-                    self.resources.change_for_behavior(agent, resource_id, -amount)
-                    after = before - amount
-                    if output_item:
-                        inventory[output_item] = float(inventory.get(output_item, 0) or 0) + amount
-                        agent["inventory"] = inventory
-                    state = agent.get("initial_state") or {}
-                    self._context.services["events"].append(
-                        "resource.withdrawal.completed",
-                        agent["id"],
-                        minute,
-                        {
-                            "intent_id": str(state.get("active_bt_instance") or ""),
-                            "actor": str(agent["id"]),
-                            "target": resource_id,
-                            "authorization": state.get("active_resource_authorization"),
-                            "amount": amount,
-                            "before": before,
-                            "after": after,
-                            "minute": int(minute),
-                        },
-                    )
+                    self._context.services["events"].append("resource.withdrawal.completed", agent["id"], minute, receipt)
             elif effect_type == "resource_take":
                 # One unauthorized take commits its stock change, violation
                 # record, witness set and social consequences together.  The
@@ -834,100 +730,15 @@ class ActivityRuntimeMixin:
                     self._context.services["contested"].complete_take(agent, resolved_effect, minute)
                 )
             elif effect_type == "catalog_action":
-                catalog = str(resolved_effect.get("catalog") or "")
-                entry_value = resolved_effect.get("entry") or parameters.get("entry_id") or parameters.get("entry")
-                entry = resolve_catalog_entry(self.store, catalog, entry_value)
-                if entry is None:
-                    errors.append(f"catalog_action has no entry {entry_value!r} in {catalog or 'an unspecified catalog'}")
-                else:
-                    state = agent.get("initial_state") or {}
-                    location_id = str(state.get("location_id") or "")
-                    entry_location = str(entry.get("location") or "")
-                    if entry_location and entry_location != location_id:
-                        errors.append(f"catalog entry requires location {entry_location}")
-                    condition_context = self._action_condition_context(agent, action, parameters, target, minute)
-                    for predicate in entry_requirements(entry):
-                        if not self.conditions.evaluate(
-                            str(predicate),
-                            agent=agent,
-                            target=target or {},
-                            context=condition_context,
-                            world=self.store.repositories.metadata.get("world_properties", {}) or {},
-                        ):
-                            errors.append(f"catalog entry requirement not met: {predicate}")
-                            break
-                    if not errors:
-                        synthetic = {
-                            "id": action.get("id"),
-                            "costs": entry.get("costs") or {},
-                            "effects": entry.get("effects") or [],
-                        }
-                        accepted, reason, reservations = self.resources.reserve(agent, synthetic, parameters, commit=True)
-                        if not accepted:
-                            errors.append(reason or "catalog entry costs are unavailable")
-                        else:
-                            nested_errors = self._apply_success_effects(
-                                agent, synthetic, parameters, minute, target=target, reservations=reservations,
-                            )
-                            errors.extend(nested_errors)
-                            if not nested_errors:
-                                event_type = str(entry.get("event_type") or "").strip()
-                                if event_type:
-                                    payload = dict(entry.get("event_data") or {})
-                                    payload.update({
-                                        "entry_id": str(entry.get("id") or ""),
-                                        "entry_label": str(entry.get("label") or ""),
-                                        "action_id": str(action.get("id") or ""),
-                                    })
-                                    self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake="configured")
+                self._apply_catalog_effect(agent, action, parameters, target, minute, resolved_effect, errors)
             elif effect_type == "resource_transfer":
-                # Deposit a locked reservation. The source may be a wallet,
-                # a shared stock or a budget account.
-                resource_ref = resolved_effect.get("resource_id") or resolved_effect.get("resource")
-                resource_id = str(self.targets.canonical_id(str(resource_ref or "")) or resource_ref or "")
-                quantity_parameter = resolved_effect.get("quantity_parameter")
-                quantity_value = parameters.get(str(quantity_parameter)) if quantity_parameter else resolved_effect.get("quantity", resolved_effect.get("amount", 0))
-                source_resource = resolved_effect.get("source_resource")
-                source_scope = "world" if source_resource else "agent"
-                source_hint = source_resource or resolved_effect.get("source_item")
-                source_parameter = resolved_effect.get("source_item_parameter")
-                if source_parameter:
-                    source_hint = parameters.get(str(source_parameter))
-                source_reservations = [
-                    item for item in (reservations or [])
-                    if item.get("scope") == source_scope and float(item.get("amount", 0) or 0) > 0
-                    and (not source_hint or item.get("key") == source_hint)
-                ]
-                keys = {str(item.get("key")) for item in source_reservations}
-                if len(keys) != 1:
-                    errors.append(f"resource_transfer must identify exactly one reserved {source_scope} resource")
+                error = self.resources.transfer_reserved(
+                    agent, self._effect_resource(resolved_effect), resolved_effect, parameters,
+                    reservations or [], transferred_reservations,
+                )
+                if error:
+                    errors.append(error)
                     continue
-                source_key = (source_scope, keys.pop())
-                if source_key in transferred_reservations:
-                    errors.append("a reservation can only fund one resource_transfer")
-                    continue
-                reserved_quantity = sum(float(item["amount"]) for item in source_reservations)
-                quantity = reserved_quantity if quantity_value == "reserved" else float(quantity_value or 0)
-                if abs(quantity - reserved_quantity) > 1e-9:
-                    errors.append("resource_transfer quantity must equal the reserved amount")
-                    continue
-                try:
-                    resource = self.store.repositories.entities.get_entity(resource_id)
-                except KeyError:
-                    resource = None
-                if not resource or str(resource.get("entity_type") or "") not in {"resource", "material"}:
-                    errors.append("resource_transfer target must be an existing resource or material")
-                    continue
-                caps = ((self.store.repositories.metadata.get("rules", {}) or {}).get("resource_caps", {}) or {})
-                cap = caps.get(resource_id) or caps.get(str(resource.get("name") or "")) or {}
-                resource_state = resource.get("initial_state") if isinstance(resource.get("initial_state"), dict) else {}
-                current = float(resource_state.get("quantity", resource_state.get("amount", 0)) or 0)
-                maximum = cap.get("max") if isinstance(cap, dict) else None
-                if isinstance(maximum, (int, float)) and current + quantity > float(maximum):
-                    errors.append("the shared resource is at capacity")
-                    continue
-                self.resources.change_for_behavior(agent, resource_id, quantity)
-                transferred_reservations.add(source_key)
             elif effect_type == "entity_state_set":
                 if error := self._set_entity_state(resolved_effect, agent["id"], action.get("id"), minute):
                     errors.append(error)
@@ -960,7 +771,7 @@ class ActivityRuntimeMixin:
                         "execution_id": str(agent.get("initial_state", {}).get("active_bt_instance") or ""),
                         "action_id": str(action.get("id") or ""),
                     })
-                    allocation_event_id = self._context.services["events"].publish(
+                    self._context.services["events"].publish(
                         "institution.allocation_completed", agent["id"], minute, allocation_event,
                         wake="configured",
                     )
@@ -981,7 +792,110 @@ class ActivityRuntimeMixin:
             capability = effect.get("capability")
             if capability:
                 self._context.services["events"].append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
-        recipe_id = parameters.get("recipe_id")
+        return self._apply_recipe_results(agent, action, parameters.get("recipe_id"), minute, errors)
+
+    def _publish_action_effect(
+        self, agent: dict, action: dict, parameters: dict, minute: int,
+        effect: dict, reservations: list[dict], errors: list[str],
+    ) -> None:
+        event_type = str(effect["event"])
+        reserved_quantities = held_amounts(reservations)
+
+        def _resolve_public_value(value: Any) -> Any:
+            if value == "actor.id":
+                return agent["id"]
+            if value == "actor.state.location_id":
+                return agent["initial_state"].get("location_id")
+            if isinstance(value, str) and value.startswith("context."):
+                return parameters.get(value.removeprefix("context."), value)
+            if isinstance(value, str) and value.startswith("world."):
+                return self.store.repositories.metadata.world_properties().get(value.removeprefix("world."))
+            if isinstance(value, str) and value.startswith("reserved."):
+                key = value.removeprefix("reserved.")
+                if key not in reserved_quantities:
+                    errors.append(f"event data requires a held amount for {value}")
+                return reserved_quantities.get(key)
+            if isinstance(value, dict):
+                return {key: _resolve_public_value(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [_resolve_public_value(item) for item in value]
+            return value
+
+        payload = {
+            **_resolve_public_value(dict(effect.get("data") or {}) if isinstance(effect.get("data"), dict) else {}),
+            "action_id": action.get("id"),
+            "parameters": parameters,
+        }
+        state = agent.get("initial_state") or {}
+        if "paid" not in payload and (retail := self._retail_receipt(action, action.get("effects") or [], reservations)):
+            payload.update(buyer_id=agent["id"], **retail)
+        if execution_id := state.get("active_bt_instance"):
+            payload["execution_id"] = execution_id
+            payload["correlation_id"] = execution_id
+        if state.get("location_id"):
+            payload.setdefault("location_id", state["location_id"])
+        if errors:
+            return
+        summary = str(effect.get("summary") or "").strip()
+        if summary:
+            payload["summary"] = summary
+        wake = {"configured": True, "followups": effect["wake"]} if effect.get("wake") else "configured"
+        self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake=wake)
+
+    def _apply_catalog_effect(
+        self, agent: dict, action: dict, parameters: dict, target: dict | None, minute: int,
+        resolved_effect: dict, errors: list[str],
+    ) -> None:
+        catalog = str(resolved_effect.get("catalog") or "")
+        entry_value = resolved_effect.get("entry") or parameters.get("entry_id") or parameters.get("entry")
+        entry = resolve_catalog_entry(self.store, catalog, entry_value)
+        if entry is None:
+            errors.append(f"catalog_action has no entry {entry_value!r} in {catalog or 'an unspecified catalog'}")
+        else:
+            state = agent.get("initial_state") or {}
+            location_id = str(state.get("location_id") or "")
+            entry_location = str(entry.get("location") or "")
+            if entry_location and entry_location != location_id:
+                errors.append(f"catalog entry requires location {entry_location}")
+            condition_context = self._action_condition_context(agent, action, parameters, target, minute)
+            for predicate in entry_requirements(entry):
+                if not self.conditions.evaluate(
+                    str(predicate),
+                    agent=agent,
+                    target=target or {},
+                    context=condition_context,
+                    world=self.store.repositories.metadata.get("world_properties", {}) or {},
+                ):
+                    errors.append(f"catalog entry requirement not met: {predicate}")
+                    break
+            if not errors:
+                synthetic = {
+                    "id": action.get("id"),
+                    "costs": entry.get("costs") or {},
+                    "effects": entry.get("effects") or [],
+                }
+                accepted, reason, reservations = self.resources.reserve(agent, synthetic, parameters, commit=True)
+                if not accepted:
+                    errors.append(reason or "catalog entry costs are unavailable")
+                else:
+                    nested_errors = self._apply_success_effects(
+                        agent, synthetic, parameters, minute, target=target, reservations=reservations,
+                    )
+                    errors.extend(nested_errors)
+                    if not nested_errors:
+                        event_type = str(entry.get("event_type") or "").strip()
+                        if event_type:
+                            payload = dict(entry.get("event_data") or {})
+                            payload.update({
+                                "entry_id": str(entry.get("id") or ""),
+                                "entry_label": str(entry.get("label") or ""),
+                                "action_id": str(action.get("id") or ""),
+                            })
+                            self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake="configured")
+
+    def _apply_recipe_results(
+        self, agent: dict, action: dict, recipe_id: str | None, minute: int, errors: list[str],
+    ) -> list[str]:
         if not recipe_id:
             return errors
         recipe = execution_recipe(self.store, action, recipe_id)

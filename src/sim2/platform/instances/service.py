@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+
 import base64
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ import yaml
 from ...world.action_variants import bind_action_kind
 from ...world.behavior.bindings import departure_conditions, expand_behavior_binding
 from ...world.evolution.config import normalize_evolution_config
-from ...world.evolution.agent_roles import WORKFLOWS, result_event_type, role_task_id, role_wake_targets, workflow_key
+from ...world.evolution.agent_roles import agent_roles_schema, result_event_type, role_task_id, role_wake_targets, workflow_key
 from ...infra.storage.repositories.metadata import MetadataRepository
 from ...infra.storage.store import WorldStore
 from ...world.player_template import PlayerTemplateError, parse_player_template
@@ -381,50 +382,7 @@ def world_template_schema() -> dict[str, Any]:
             "relationships": {"type": "array", "items": {"type": "object"}},
             "rules": rules_schema,
             "evolution": {"type": "object", "properties": {
-                "agent_roles": {"type": "object", "additionalProperties": {
-                    "type": "object", "required": ["objective"], "properties": {
-                        "objective": {"type": "string"}, "instructions": {"type": "string"},
-                        "workflow": {"enum": list(WORKFLOWS)},
-                        "tools": {"type": "array", "items": {"type": "string"}},
-                        "task_tools": {"type": "object", "additionalProperties": {
-                            "type": "array", "items": {"type": "string"},
-                        }},
-                        "world_read_tools": {"type": "array", "items": {"type": "string"}},
-                        "source_policy": {"enum": ["eligible_story_event"]},
-                        "allow_multiple_submissions": {"type": "boolean"},
-                        "planning": {"type": "object", "required": ["scope", "receipts"], "properties": {
-                            "scope": {"enum": ["actor", "world"]},
-                            "receipts": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
-                            "max_steps": {"type": "integer", "minimum": 1, "maximum": 8},
-                            "max_projects": {"type": "integer", "minimum": 1, "maximum": 8},
-                            "max_minutes": {"type": "integer", "minimum": 1, "maximum": 43200},
-                            "urgent_within": {"type": "integer", "minimum": 1},
-                            "important_at": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
-                            "review_task": {"type": "string"},
-                            "review_delay": {"type": "integer", "minimum": 1, "maximum": 1440},
-                            "wake_on": {"type": "array", "items": {"type": "string"}},
-                            "public": {"type": "boolean"},
-                        }, "additionalProperties": False},
-                        "task_runtime": {"type": "object", "additionalProperties": {
-                            "type": "object", "properties": {
-                                "completion": {"enum": ["single", "structural"]},
-                                "every": {"type": ["string", "integer"]},
-                                "default_iterations": {"type": "integer"},
-                                "max_iterations": {"type": "integer"}, "max_tool_calls": {"type": "integer"},
-                                "max_read_tool_calls": {"type": "integer"}, "max_context_chars": {"type": "integer"},
-                            }, "additionalProperties": False,
-                        }},
-                        "tasks": {"type": "object", "additionalProperties": {
-                            "type": "object", "required": ["objective", "completion", "events", "inputs", "outputs"],
-                            "properties": {
-                                "objective": {"type": "string"}, "completion": {"type": "string"},
-                                "events": {"type": "array", "items": {"type": "string"}},
-                                "inputs": {"type": "object"}, "outputs": {"type": "object"},
-                                "history_limit": {"type": "integer", "minimum": 0, "maximum": 4},
-                            },
-                        }},
-                    },
-                }},
+                "agent_roles": agent_roles_schema(),
             }},
             "story": {"type": "object"},
             "player_template": {"type": "object"},

@@ -1369,33 +1369,42 @@ def test_created_place_and_resource_emit_typed_followup_events(tmp_path: Path) -
         platform.close()
 
 
-def test_god_queue_is_bounded_per_scheduler_pass(tmp_path: Path) -> None:
+def test_roles_with_one_workflow_have_independent_scheduler_limits(tmp_path: Path) -> None:
     from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+    from sim2.world.evolution.agent_roles import workflow_instance
 
-    platform = _town(tmp_path, "god-queue-bound")
+    platform = _town(tmp_path, "configured-queue-bound")
     try:
+        roles = {
+            name: {"workflow": "world_buildout", "objective": f"Review {name} evidence.", "tools": ["wait"],
+                   "dispatch": {"max_per_pass": limit}}
+            for name, limit in (("field_survey", 1), ("route_review", 2))
+        }
+        config = normalize_evolution_config({"agent_roles": roles})
         with platform.store.transaction():
-            platform.store.repositories.metadata.set("evolution", normalize_evolution_config({
-                "agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"],
-                "limits": {"max_ready_god_tasks": 4},
-            }))
-            for index in range(6):
-                platform.store.repositories.evolution.put_evolution_task(
-                    f"god:test:{index}", "god", "god", "test_god", 0, 0, status="ready"
-                )
-        runner = SimulationRunner(platform, {"god": WaitProvider()})
+            platform.store.repositories.metadata.set("evolution", config)
+            for name in roles:
+                role = workflow_instance(config, name)
+                for index in range(3):
+                    platform.store.repositories.evolution.put_evolution_task(
+                        f"{name}:{index}", role, None, "review", 0, 0, status="ready",
+                    )
+        runner = SimulationRunner(platform, {name: WaitProvider() for name in roles})
         report = SimulationReport(1, 1)
         runner._run_due_evolution(report)
-        assert report.god_sessions == 4
-        ready = [item for item in platform.ready_evolution_tasks() if item["role"] == "god"]
-        assert len(ready) == 2
+        assert report.god_sessions == 3
+        assert {task["task_id"] for task in platform.ready_evolution_tasks()} == {"field_survey:1", "field_survey:2", "route_review:2"}
     finally:
         platform.close()
 
 
 def test_limits_config_rejects_bad_values() -> None:
-    assert normalize_evolution_config({"limits": {"max_ready_god_tasks": 2}})["limits"]["max_ready_god_tasks"] == 2
-    with pytest.raises(ValueError, match="max_ready_god_tasks must be an integer"):
+    with pytest.raises(ValueError, match="dispatch.max_per_pass"):
         normalize_evolution_config({"limits": {"max_ready_god_tasks": 0}})
+    with pytest.raises(ValueError, match=r"dispatch\.max_per_pass"):
+        normalize_evolution_config({"agent_roles": {"auditor": {
+            "workflow": "world_buildout", "objective": "Verify construction.", "tools": ["wait"],
+            "dispatch": {"max_per_pass": 0},
+        }}})
     preserved = normalize_evolution_config({"limits": {"legacy_weekly_calls": 2}})
     assert preserved["limits"]["legacy_weekly_calls"] == 2

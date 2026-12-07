@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..world.actions.conditions import ConditionEngine
 from ..world.actions.effects import EffectPipeline
@@ -14,7 +14,6 @@ from ..agents.perception.service import PerceptionService
 from ..infra.storage.store import WorldStore
 from ..infra.storage.uow import UnitOfWork
 from ..world.schema import AttributeSchema
-from ..world.evolution.model_task import ModelTask
 from .behavior_service import BehaviorExecutionService
 from .services import PlatformContext, build_platform_services
 from .snapshot_service import SnapshotService
@@ -77,172 +76,66 @@ class Platform:
         self.proposal_evaluator = WorldProposalEvaluator(self.store, self.targets)
         self._service_context.set_dependency("proposal_evaluator", self.proposal_evaluator)
 
-    # Public operations are explicit facade methods. Each method has one
-    # concrete service owner; there is no runtime method-name scan or dynamic
-    # fallback that can silently route a new operation to the wrong service.
-    def run(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].run(*args, **kwargs)
-
-    def status(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].status(*args, **kwargs)
-
-    def health(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].health(*args, **kwargs)
-
-    def pause(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].pause(*args, **kwargs)
-
-    def resume(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].resume(*args, **kwargs)
-
-    def inject_event(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].inject_event(*args, **kwargs)
-
-    def submit_configured_role(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["configured_roles"].submit(*args, **kwargs)
-
-    def project_view(self, role: str, actor: str) -> dict | None:
-        return self._services["projects"].view_for(role, actor)
-
-    def submit_project(self, role: str, actor: str, task: str, data: dict) -> dict:
-        return self._services["projects"].submit(role, actor, task, data)
-
-    def public_projects(self) -> list[dict]:
-        return self._services["projects"].public_projects()
-
-    def enter_player(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].enter_player(*args, **kwargs)
-
-    def enter_owned_player(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].enter_owned_player(*args, **kwargs)
-
-    def sync_player_template(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].sync_player_template(*args, **kwargs)
-
-    def decision_view(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].decision_view(*args, **kwargs)
-
-    def observer_view(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].observer_view(*args, **kwargs)
-
-    def map_view(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].map_view(*args, **kwargs)
-
-    def timeline(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].timeline(*args, **kwargs)
-
-    def tick_snapshot(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].tick_snapshot(*args, **kwargs)
-
-    def metrics(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].metrics(*args, **kwargs)
-
-    def export_audit(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].export_audit(*args, **kwargs)
-
-    def snapshot(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].snapshot(*args, **kwargs)
-
-    def restore_snapshot(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["api"].restore_snapshot(*args, **kwargs)
-
-    def submit_behavior(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["intent"].submit_behavior(*args, **kwargs)
-
-    def interrupt_behavior(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["execution"].interrupt_behavior(*args, **kwargs)
-
-    def resume_behavior(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["execution"].resume_behavior(*args, **kwargs)
-
-    def step(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["tick"].step(*args, **kwargs)
-
-    def ready_evolution_tasks(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["evolution"].ready_evolution_tasks(*args, **kwargs)
-
-    def claim_evolution_task(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["evolution"].claim_evolution_task(*args, **kwargs)
-
-    def recover_claimed_evolution_tasks(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["evolution"].recover_claimed_evolution_tasks(*args, **kwargs)
-
-    def complete_evolution_task(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["evolution"].complete_evolution_task(*args, **kwargs)
-
-    def retry_evolution_task(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["evolution"].retry_evolution_task(*args, **kwargs)
-
-    def review_direction(self, execute: Callable[[ModelTask], dict], minute: int) -> Any:
-        """Ask the LLM Director for the next structural target."""
-
-        return self._services["agenda"].review_direction(execute, minute)
-
-    def plan_structure(self, minute: int) -> Any:
-        return self._services["agenda"].tick(minute)
-
-    def submit_experience(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["learning"].submit_experience(*args, **kwargs)
-
-    def submit_capability_update(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["learning"].submit_capability_update(*args, **kwargs)
-
-    def submit_world_progress(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["learning"].submit_world_progress(*args, **kwargs)
-
-    def submit_belief_update(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["learning"].submit_belief_update(*args, **kwargs)
-
-    def submit_goal_update(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["learning"].submit_goal_update(*args, **kwargs)
-
-    def submit_behavior_proposal(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["learning"].submit_behavior_proposal(*args, **kwargs)
-
-    def submit_institution_proposal(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].submit_institution_proposal(*args, **kwargs)
-
-    def activate_institution(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].activate_institution(*args, **kwargs)
-
-    def revise_institution(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].revise_institution(*args, **kwargs)
-
-    def count_verified_evidence(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].count_verified_evidence(*args, **kwargs)
-
-    def institution_ledger(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].institution_ledger(*args, **kwargs)
-
-    def calculate_institution_allocation(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].calculate_institution_allocation(*args, **kwargs)
-
-    def submit_dialogue(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].submit_dialogue(*args, **kwargs)
-
-    def create_trade_offer(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].create_trade_offer(*args, **kwargs)
-
-    def accept_trade_offer(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].accept_trade_offer(*args, **kwargs)
-
-    def counter_trade_offer(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].counter_trade_offer(*args, **kwargs)
-
-    def reject_trade_offer(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["social"].reject_trade_offer(*args, **kwargs)
-
-    def submit_entity_proposal(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["entities"].submit_entity_proposal(*args, **kwargs)
-
-    def submit_definition_proposal(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["definitions"].submit_definition_proposal(*args, **kwargs)
-
-    def submit_story_beat(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["story"].submit_story_beat(*args, **kwargs)
-
-    def submit_world_change(self, *args: Any, **kwargs: Any) -> Any:
-        return self._services["world_changes"].submit_world_change(*args, **kwargs)
+        # Bind the public operations to their service owners and keep their signatures.
+        api = self._services["api"]
+        self.run = api.run
+        self.status = api.status
+        self.health = api.health
+        self.pause = api.pause
+        self.resume = api.resume
+        self.inject_event = api.inject_event
+        self.enter_player = api.enter_player
+        self.enter_owned_player = api.enter_owned_player
+        self.sync_player_template = api.sync_player_template
+        self.decision_view = api.decision_view
+        self.observer_view = api.observer_view
+        self.map_view = api.map_view
+        self.timeline = api.timeline
+        self.tick_snapshot = api.tick_snapshot
+        self.metrics = api.metrics
+        self.export_audit = api.export_audit
+        self.snapshot = api.snapshot
+        self.restore_snapshot = api.restore_snapshot
+        self.submit_configured_role = self._services["configured_roles"].submit
+        projects = self._services["projects"]
+        self.project_view = projects.view_for
+        self.submit_project = projects.submit
+        self.public_projects = projects.public_projects
+        self.submit_behavior = self._services["intent"].submit_behavior
+        self.interrupt_behavior = self._services["execution"].interrupt_behavior
+        self.resume_behavior = self._services["execution"].resume_behavior
+        self.step = self._services["tick"].step
+        evolution = self._services["evolution"]
+        self.ready_evolution_tasks = evolution.ready_evolution_tasks
+        self.claim_evolution_task = evolution.claim_evolution_task
+        self.recover_claimed_evolution_tasks = evolution.recover_claimed_evolution_tasks
+        self.complete_evolution_task = evolution.complete_evolution_task
+        self.retry_evolution_task = evolution.retry_evolution_task
+        self.review_direction = self._services["agenda"].review_direction
+        self.plan_structure = self._services["agenda"].tick
+        learning = self._services["learning"]
+        self.submit_experience = learning.submit_experience
+        self.submit_capability_update = learning.submit_capability_update
+        self.submit_world_progress = learning.submit_world_progress
+        self.submit_belief_update = learning.submit_belief_update
+        self.submit_goal_update = learning.submit_goal_update
+        self.submit_behavior_proposal = learning.submit_behavior_proposal
+        social = self._services["social"]
+        self.submit_institution_proposal = social.submit_institution_proposal
+        self.activate_institution = social.activate_institution
+        self.revise_institution = social.revise_institution
+        self.count_verified_evidence = social.count_verified_evidence
+        self.institution_ledger = social.institution_ledger
+        self.calculate_institution_allocation = social.calculate_institution_allocation
+        self.submit_dialogue = social.submit_dialogue
+        self.create_trade_offer = social.create_trade_offer
+        self.accept_trade_offer = social.accept_trade_offer
+        self.counter_trade_offer = social.counter_trade_offer
+        self.reject_trade_offer = social.reject_trade_offer
+        self.submit_entity_proposal = self._services["entities"].submit_entity_proposal
+        self.submit_definition_proposal = self._services["definitions"].submit_definition_proposal
+        self.submit_story_beat = self._services["story"].submit_story_beat
+        self.submit_world_change = self._services["world_changes"].submit_world_change
 
     @staticmethod
     def _resolve_parameters(parameters: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
