@@ -284,6 +284,17 @@ def test_warehouse_goods_can_be_dispatched_downstream(river):
     assert (world["warehouse_a_stock"], world["warehouse_b_stock"]) == (0, 0)
 
 
+def test_three_player_absent_days_keep_the_ledger_and_market_alive(river):
+    repo = river.platform.store.repositories
+    for _ in range(360):
+        river.platform.step()
+        assert cash_in_world(river) == 950
+    world = repo.metadata.world_properties()
+    assert world["grain_price"] in (8, 9, 10)
+    assert world["retail_units"] > 0
+    assert repo.events.recent_events_by_types(["market.quote_changed"])
+
+
 def test_runner_and_player_bind_the_same_freight_actions_to_different_accounts(river):
     repo = river.platform.store.repositories
     variants = {row["id"]: row for row in repo.entities.get_definitions("action_def")}
