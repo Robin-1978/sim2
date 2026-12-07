@@ -639,6 +639,10 @@ export function renderActions() {
     const unavailable = Array.isArray(view?.unavailable_actions) ? view.unavailable_actions : [];
     const locked = $("locked-actions");
     locked.classList.toggle("hidden", !unavailable.length);
+    // When the executable list is short, open the gated list so a new player
+    // can see what the world will offer once the current step is done.
+    if (!unavailable.length) locked.open = false;
+    else if (actions.length <= 3) locked.open = true;
     $("locked-count").textContent = `（${unavailable.length}）`;
     const lockedList = $("locked-list");
     lockedList.replaceChildren();
