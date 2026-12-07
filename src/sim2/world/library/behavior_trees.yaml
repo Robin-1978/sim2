@@ -37,6 +37,28 @@ templates:
     admission: {call: operation}
     ports: {operation: *operation}
     nodes: [*call]
+  common.action_sequence:
+    ports:
+      steps:
+        type: array
+        minItems: 1
+        items:
+          oneOf:
+            - *operation
+            - type: object
+              required: [when]
+              additionalProperties: false
+              properties: {when: *reference}
+    nodes:
+      - for_each: steps
+        as: step
+        emit:
+          if_present: step.when
+          then: {type: condition, expression: {arg: step.when}}
+          else:
+            type: action
+            action_id: {arg: step.action}
+            parameters: {arg: step.params, default: {}}
   common.go_and_act:
     admission: {call: operation, destination: destination}
     ports: {destination: *reference, operation: *operation}
