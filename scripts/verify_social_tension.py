@@ -340,8 +340,6 @@ def _summarize(
     waits = sum(1 for item in turns if not item.get("choice"))
     final = final or {}
     violation_statuses = list(final.get("violations") or [])
-    observed = sum(1 for status in violation_statuses if status == "observed")
-    undetected = sum(1 for status in violation_statuses if status == "undetected")
     restricted = bool(final.get("restricted"))
     adversarial = takes + rejections + sanctions + revocations
     cooperative = requests + approvals + withdrawals + messages + forgives

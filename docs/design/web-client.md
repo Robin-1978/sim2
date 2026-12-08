@@ -459,7 +459,8 @@ src/sim2/web/
   app.js                 仅 import ./js/app.js
   js/app.js              boot、wireUi、renderAll
   js/core.js             共享 state、DOM/格式化/存储/提示
-  js/api.js              fetch、错误信封、幂等键、owner link
+  js/api.js              游戏会话、视图读取、owner link
+  js/http.js             共用 JSON 请求、错误信封和幂等重试
   js/audio.js            Web Audio 环境音
   js/art.js              世界调色板与分层 SVG 场景
   js/render_*.js         入口、角色、场景、世界、行动、侧栏、账本渲染

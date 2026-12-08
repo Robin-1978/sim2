@@ -307,9 +307,6 @@ class MemoryService:
         with self.store.transaction():
             archived = repo.archive_overflow(agent_id, maximum)
             if not archived:
-                count = self.store.connection.execute(
-                    "SELECT count(*) FROM memory_item WHERE agent_id=? AND COALESCE(json_extract(data_json,'$.archived'),0)=0",
-                    (agent_id,),
-                ).fetchone()[0]
+                count = repo.memory_count(agent_id, active_only=True)
                 return {"status": "unchanged", "count": count}
         return {"status": "forgotten", "archived": archived, "remaining": maximum}

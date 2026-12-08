@@ -306,19 +306,12 @@ class ContestedService(PlatformService):
         """Sanction or forgive one observed violation in a reversible transaction."""
 
         minute = int(self.store.repositories.metadata.get("world_minute", 0) if minute is None else minute)
-        savepoint = f"violation_review_{uuid4().hex}"
-        self.store.connection.execute(f"SAVEPOINT {savepoint}")
         try:
-            result = self._apply_review(agent, violation, str(decision).strip().casefold(), reason=reason, minute=minute)
-            self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
-            return result
+            with self.store.transaction(savepoint=True):
+                return self._apply_review(agent, violation, str(decision).strip().casefold(), reason=reason, minute=minute)
         except ContestedRejected:
-            self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-            self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
             raise
         except Exception as exc:
-            self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-            self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
             raise ContestedRejected("violation_review_failed", str(exc)) from exc
 
     def _apply_review(

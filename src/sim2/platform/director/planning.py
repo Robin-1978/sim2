@@ -205,9 +205,7 @@ class DirectorService(PlatformService):
         store = self.store
         limit = config["context_residents"]
         salt = f"{store.repositories.metadata.get('instance_id')}:{minute}:"
-        resident_ids = [row["id"] for row in store.connection.execute(
-            "SELECT id FROM agent_state WHERE COALESCE(json_extract(data_json,'$.role'),'') != 'player'"
-        )]
+        resident_ids = store.repositories.entities.agent_ids(exclude_player=True)
         resident_ids.sort(key=lambda actor: hashlib.sha256((salt + actor).encode()).digest())
         # Funders and workers in the freshest evidence get the first seats.
         evidence = sorted((row for gap in gaps for row in gap["events"]), key=lambda row: -row["event_id"])

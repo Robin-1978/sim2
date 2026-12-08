@@ -1,6 +1,8 @@
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shutil import copytree
+from threading import Event
 
 import pytest
 
@@ -14,6 +16,108 @@ from sim2.bridge.simulation.runner import SimulationRunner
 
 
 WORLDS = Path(__file__).parents[1] / "worlds"
+
+
+def test_player_view_cache_discards_a_rolled_back_player(tmp_path):
+    db = create_instance(WORLDS / "tidebound_commons", "rolled-back-player", tmp_path)
+    with closing(Platform(db)) as platform:
+        with pytest.raises(RuntimeError, match="abort opening"):
+            with platform.store.transaction():
+                assert platform.enter_player("preview", "forager")["status"] == "accepted"
+                reserved = platform.players.view("preview")["revision"]
+                raise RuntimeError("abort opening")
+        platform.inject_event("audit.committed", {})
+        assert platform.world_revision() == reserved
+        assert not platform.player_state("preview")["exists"]
+        assert platform.players.view("preview")["status"] == "rejected"
+
+
+def test_decision_view_does_not_cache_a_rolled_back_rule(tmp_path):
+    db = create_instance(WORLDS / "starter_village", "rolled-back-view-rule", tmp_path)
+    with closing(Platform(db)) as platform:
+        metadata = platform.store.repositories.metadata
+        actor_id = platform.store.repositories.entities.list_agents()[0]["id"]
+        key, value = next((key, value) for key, value in metadata.world_properties().items()
+                          if key.isidentifier() and type(value) in (int, float))
+        choice = platform.decision_view(actor_id)["executable_behaviors"][0]["ref"]
+        proposal = {"change_type": "rule", "summary": "Temporary review of one local behavior.", "rule": {
+            "id": "temporary_view_rule", "condition": f"world.{key} >= {value}",
+            "effect": {"type": "deny", "message": "Temporary restriction"},
+            "behavior_names": [choice.removeprefix("behavior:")],
+        }}
+        with pytest.raises(RuntimeError, match="abort rule"):
+            with platform.store.transaction():
+                assert platform.submit_world_change("god", proposal)["status"] == "accepted"
+                preview = platform.decision_view(actor_id)
+                assert choice not in {item["ref"] for item in preview["executable_behaviors"]}
+                raise RuntimeError("abort rule")
+        platform.inject_event("audit.committed", {})
+        committed = platform.decision_view(actor_id)
+        assert committed["world_revision"] == preview["world_revision"]
+        assert choice in {item["ref"] for item in committed["executable_behaviors"]}
+
+
+def test_decision_view_pins_inventory_and_revision_across_saved_writes(tmp_path, monkeypatch):
+    db = create_instance(WORLDS / "tidebound_commons", "view-snapshot", tmp_path)
+    with closing(Platform(db)) as platform, closing(Platform(db)) as writer:
+        assert platform.enter_player("player_one", "forager")["status"] == "accepted"
+        initial = platform.decision_view("player_one")
+        read_agent, writer_committed = Event(), Event()
+        repository = platform.store.repositories.entities
+        original = repository.get_agent
+
+        def pause_after_actor(actor_id):
+            actor = original(actor_id)
+            if actor_id == "player_one" and not read_agent.is_set():
+                read_agent.set()
+                assert writer_committed.wait(10)
+            return actor
+
+        monkeypatch.setattr(repository, "get_agent", pause_after_actor)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(platform.decision_view, "player_one")
+            try:
+                assert read_agent.wait(10)
+                with writer.store.transaction():
+                    entities = writer.store.repositories.entities
+                    updated = entities.get_agent("player_one")
+                    updated["inventory"]["shellfish"] += 5
+                    entities.update_agent("player_one", updated)
+            finally:
+                writer_committed.set()
+            view = pending.result(timeout=10)
+        assert (view["world_revision"], view["agent_revision"], view["inventory"]) == (
+            initial["world_revision"], initial["agent_revision"], initial["inventory"],
+        )
+        assert platform.decision_view("player_one")["inventory"]["shellfish"] == initial["inventory"]["shellfish"] + 5
+
+
+def test_minute_effect_projection_matches_full_actor_state_and_keeps_profile(tmp_path, monkeypatch):
+    world = WORLDS / "starter_village"
+    db = create_instance(world, "tick-projection", tmp_path / "projected")
+    full_db = create_instance(world, "tick-projection", tmp_path / "full")
+    with closing(Platform(db)) as projected, closing(Platform(full_db)) as full:
+        full_entities = full.store.repositories.entities
+        monkeypatch.setattr(full_entities, "agent_runtime_states", full_entities.list_agents)
+        actor_id = "fei_lan"
+        for platform in (projected, full):
+            entities = platform.store.repositories.entities
+            with platform.store.transaction():
+                actor = entities.get_agent(actor_id)
+                actor["needs"]["satiety"] = 40.01
+                actor.setdefault("goals", []).append({"id": "settled", "status": "completed"})
+                entities.update_agent(actor_id, actor)
+            platform.step()
+
+        repo = projected.store.repositories
+        actor = repo.entities.get_agent(actor_id)
+        assert actor == full_entities.get_agent(actor_id)
+        assert repo.entities.get_entity(actor_id) == full_entities.get_entity(actor_id)
+        assert actor["needs"]["satiety"] == pytest.approx(39.99)
+        assert "fei_lan:settled" in repo.metadata.get("evolution_trigger_state")["goal_completed"]
+        signals = repo.events.recent_events_by_types(("need.satiety_low",), actor_id=actor_id)
+        signal, = signals
+        assert signal["changes"]["satiety"]["before"] == 40.01
 
 
 def test_bridge_dispatches_via_the_public_platform_boundary(tmp_path):

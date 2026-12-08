@@ -25,6 +25,11 @@ from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 from sim2.platform.growth import build_growth_ledger
 
+if __package__:
+    from .growth_probe_helpers import call_names
+else:
+    from growth_probe_helpers import call_names
+
 PROBE_SCRIPT = Path(__file__).with_name("audit_dynamic_evolution_loop.py")
 
 
@@ -89,22 +94,10 @@ def _template() -> dict[str, Any]:
     return template
 
 
-def _call_names(turn: Any) -> list[str]:
-    names = []
-    for item in (turn.response or {}).get("tool_calls") or []:
-        function = item.get("function") if isinstance(item, dict) else {}
-        if isinstance(function, dict):
-            names.append(str(function.get("name")))
-    return names
-
-
 def _research_sources(platform: Platform) -> list[str]:
     names = []
-    for row in platform.store.connection.execute("SELECT name,data_json FROM entity").fetchall():
-        try:
-            data = json.loads(row["data_json"] or "{}")
-        except json.JSONDecodeError:
-            data = {}
+    for row in platform.store.repositories.entities.entity_records():
+        data = row["data"]
         state = data.get("initial_state") if isinstance(data.get("initial_state"), dict) else {}
         if state.get("research_discoveries") or state.get("research_required"):
             names.append(str(row["name"]))
@@ -173,7 +166,7 @@ def main() -> int:
                 "before": before,
                 "after": after,
                 "god_status": god_turn.result.get("status") if god_turn else "no_task",
-                "god_calls": _call_names(god_turn) if god_turn else [],
+                "god_calls": call_names(god_turn) if god_turn else [],
                 "god_check": god_turn.result.get("failed_check") if god_turn else None,
                 "story": story_status,
                 "research_sources": _research_sources(platform),

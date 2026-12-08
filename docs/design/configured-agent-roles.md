@@ -163,7 +163,7 @@ Python 直接入口可以按服务身份或居民绑定推导角色。已注册�
 | --- | --- |
 | API 到 Platform | 玩家、观察者、地图、快照和推进任务使用 Platform 的公开操作。Platform 控制读取范围并保证投影与存档修订一致。API 负责用户鉴权、HTTP/SSE、命令表现及运行编排。 [玩家视图](../../src/sim2/platform/view/player/projection.py) · [观察者视图](../../src/sim2/platform/view/observer.py) |
 | 配图 | Platform 根据公开回执领取任务、管理租约并原子发布图片。Bridge 渲染请求并调用供应商。过期领取者无法释放新租约或发布。 [配图结算](../../src/sim2/platform/artwork.py) · [配图工作进程](../../src/sim2/bridge/artwork.py) |
-| Platform 内部 | 服务拥有显式的类型化构造依赖。活动服务维护执行过程，社会服务结算关系和制度账目，叙事服务结算故事后续。属性投影与库存更新共用事务，配置只随成功提交发布。组合测试校验服务调用图无环。 [服务组装](../../src/sim2/platform/services.py) · [组合与回滚测试](../../tests/test_platform_composition.py) |
+| Platform 内部 | 活动推进、动作效果、信息记录分别由显式依赖的服务负责，在同一存储事务内结算。叙事提交按已注册角色和任务核对工具权限，剧情结束时更新提交者的记忆。Infra 执行 SQL、备份和恢复。组合测试校验服务调用图无环。 [服务组装](../../src/sim2/platform/services.py) · [组合与回滚测试](../../tests/test_platform_composition.py) |
 | World 到存储 | World 以规则、图和证据值为输入。Platform 按当前实例与观察窗口读取事实。增长匹配的去重、归因和角色采用规则可独立测试。 [增长证据规则](../../src/sim2/world/growth_evidence.py) · [增长事实读取](../../src/sim2/platform/growth.py) |
 | WorldBuilder 到 Agent | 创作层管理草稿、校验和最终提交。Agent 管理上下文、预算和工具循环，Platform 用临时实例核验开局效果。 [创作服务](../../src/sim2/world_builder/service.py) · [临时试玩](../../src/sim2/platform/instances/smoke.py) |
 

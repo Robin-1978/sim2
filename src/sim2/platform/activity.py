@@ -3,41 +3,27 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import copy
-import json
 import logging
 from collections import Counter
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
-from uuid import uuid4
 
-from .action_catalogs import entry_requirements, resolve_catalog_entry
-from ..world.actions.effects import PROPERTY_EFFECTS, held_amounts, property_effect_value, resolve_effect, resolve_effect_target
-from .institution_allocation import allocation_preflight
 from .action_pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
-from ..world.behavior.controllers import controller_mode
-from ..world.bindings import context_parameter_name
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from .context import entity_for_context, recent_event_types, world_trigger_context, action_condition_context, calendar_context, configured_context_values, conflict_context
-from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
+from .context import execution_condition_context, entity_for_context, recent_event_types, world_trigger_context, calendar_context, configured_context_values, conflict_context
+from ..world.definition_compiler import condition_syntax_error
 from ..world.evolution.agent_roles import has_narrative_wake, wake_consumers
 from .execution_recipes import execution_recipe, pin_execution_recipe
-from ..world.lifecycle import clear_active_action, trim_unlocked_behaviors, unlocked_behavior_limit
+from ..world.lifecycle import clear_active_action
 from ..world.stock_location import stock_location_error
-from .properties import set_world_property, world_property_key
 from .service import PlatformService
 
 _LOGGER = logging.getLogger("sim2.activity")
 
 
-@lru_cache(maxsize=32)
-def _read_execution_plan(serialized: str) -> dict[str, Any]:
-    """Decode a pinned execution snapshot shared by successive progress reads."""
-    return json.loads(serialized)
-
-
 if TYPE_CHECKING:
+    from .action_effects import ActionEffects
+    from .action_information import ActionInformation
     from .behavior_service import BehaviorExecutionService
-    from .contested import ContestedService
     from .events import EventService
     from .projects import ProjectService
     from .resources import ResourceLedger
@@ -45,14 +31,18 @@ if TYPE_CHECKING:
     from .social import SocialService
     from .story_runtime import StoryService
     from .targets import TargetResolver
-    from .world_changes import WorldChangesService
+
+
+class _ActionRejected(Exception):
+    """Roll back an Action whose reservation or outcome failed validation."""
 
 
 @dataclass(eq=False, repr=False)
 class ActivityService(PlatformService):
     """Long-running BT and Action execution service."""
 
-    contested: ContestedService
+    action_effects: ActionEffects
+    action_information: ActionInformation
     events: EventService
     execution: BehaviorExecutionService
     projects: ProjectService
@@ -61,7 +51,6 @@ class ActivityService(PlatformService):
     social: SocialService
     story: StoryService
     targets: TargetResolver
-    world_changes: WorldChangesService
 
     def _action_definition(self, action_info: dict[str, Any]) -> dict[str, Any] | None:
         if "definition_snapshot" in action_info:
@@ -98,7 +87,7 @@ class ActivityService(PlatformService):
             for key in self.targets.TARGET_KEYS:
                 if parameters.get(key):
                     parameters[key] = resolved_target["id"]
-        condition_context = self._action_condition_context(agent, action, parameters, resolved_target, minute)
+        condition_context = execution_condition_context(self.store, self.targets.canonical_id, agent, action, parameters, resolved_target, minute)
         condition_target = {**parameters, **(resolved_target or {})}
         world = self.store.repositories.metadata.get("world_properties", {}) or {}
         denial = self.rules.rule_compiler.denial(
@@ -113,8 +102,8 @@ class ActivityService(PlatformService):
         for predicate in action.get("preconditions", []) or []:
             if not self.rules.conditions.evaluate(str(predicate), agent=agent, target=condition_target, context=condition_context, world=world):
                 return False, f"precondition failed: {predicate}"
-        location_ok, location_reason = self._resource_effect_location(agent, action, parameters, state)
-        if not location_ok:
+        location_reason = stock_location_error(action, parameters, str(state.get("location_id") or ""), self.store.repositories, self.targets)
+        if location_reason:
             return False, location_reason
         duration = self.execution.action_duration(agent, action, parameters, state.get("location_id"))
         if already_at_destination:
@@ -156,18 +145,6 @@ class ActivityService(PlatformService):
         self.events.append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": duration, "no_op": already_at_destination})
         return True, ""
 
-    def _resource_effect_location(
-        self,
-        agent: dict[str, Any],
-        action: dict[str, Any],
-        parameters: dict[str, Any],
-        state: dict[str, Any],
-    ) -> tuple[bool, str]:
-        error = stock_location_error(
-            action, parameters, str(state.get("location_id") or ""), self.store.repositories, self.targets,
-        )
-        return not error, error
-
     def _prepare_parallel_action(self, agent: dict[str, Any], action_info: dict[str, Any], bt_data: dict[str, Any], minute: int) -> tuple[dict[str, Any] | None, str]:
         action = self._action_definition(action_info)
         if not action:
@@ -190,10 +167,10 @@ class ActivityService(PlatformService):
             for key in self.targets.TARGET_KEYS:
                 if parameters.get(key):
                     parameters[key] = target["id"]
-        location_ok, location_reason = self._resource_effect_location(agent, action, parameters, state)
-        if not location_ok:
+        location_reason = stock_location_error(action, parameters, str(state.get("location_id") or ""), self.store.repositories, self.targets)
+        if location_reason:
             return None, location_reason
-        context = self._action_condition_context(agent, action, parameters, target, minute)
+        context = execution_condition_context(self.store, self.targets.canonical_id, agent, action, parameters, target, minute)
         condition_target = {**parameters, **(target or {})}
         world = self.store.repositories.metadata.get("world_properties", {}) or {}
         denial = self.rules.rule_compiler.denial(
@@ -220,29 +197,6 @@ class ActivityService(PlatformService):
             if not allowed:
                 return None, reason
         return {"action": action, "parameters": parameters, "target": target, "duration": duration, "reservation": reservation, "no_op": already_at_destination}, ""
-
-    def _institution_action_context(self, action: dict[str, Any], parameters: dict[str, Any]) -> dict[str, Any]:
-        """Expose declarative institution capacity to the condition engine."""
-
-        for effect in action.get("effects", []) or []:
-            if not isinstance(effect, dict) or str(effect.get("type") or effect.get("op") or "") != "institution_allocation":
-                continue
-            def resolve(value: Any) -> Any:
-                if isinstance(value, str) and value.startswith("context."):
-                    return parameters.get(value.removeprefix("context."), value)
-                return value
-            institution = resolve(effect.get("institution"))
-            pool_entity = resolve(effect.get("pool_entity"))
-            subjects = resolve(effect.get("subjects"))
-            if isinstance(subjects, str):
-                subjects = [subjects]
-            check = allocation_preflight(self.store, institution, pool_entity, subjects if isinstance(subjects, list) else None)
-            return {
-                "institution.allocation_possible": bool(check.get("possible")),
-                "institution.allocation_available": check.get("available", 0.0),
-                "institution.allocation_required": check.get("required", 0.0),
-            }
-        return {}
 
     def _progress_parallel_group(self, agent: dict[str, Any], execution_id: str, behavior_id: str, bt_data: dict[str, Any], index: int, minute: int) -> bool:
         state = dict(agent.get("initial_state") or {})
@@ -349,23 +303,24 @@ class ActivityService(PlatformService):
     def _reserve_parallel_group(self, agent: dict[str, Any], prepared: list[dict[str, Any]]) -> str:
         """Reserve all concurrent costs before any Action in the group starts."""
 
-        savepoint = f"parallel_reserve_{uuid4().hex}"
-        self.store.connection.execute(f"SAVEPOINT {savepoint}")
         staged_agent = copy.deepcopy(agent)
         group_outputs: Counter[str] = Counter()
-        for info in prepared:
-            if info["no_op"]:
-                continue
-            allowed, reason, reservation = self.resources.reserve(staged_agent, info["action"], info["parameters"], group_outputs=group_outputs)
-            if not allowed:
-                self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-                self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
-                return reason
-            info["reservation"] = reservation
-            recipe = execution_recipe(self.store, info["action"], info["parameters"].get("recipe_id"))
-            for output in (recipe or {}).get("outputs") or []:
-                group_outputs[output["item"]] += output["quantity"]
-        self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+        try:
+            with self.store.transaction(savepoint=True):
+                for info in prepared:
+                    if info["no_op"]:
+                        continue
+                    allowed, reason, reservation = self.resources.reserve(
+                        staged_agent, info["action"], info["parameters"], group_outputs=group_outputs,
+                    )
+                    if not allowed:
+                        raise _ActionRejected(reason)
+                    info["reservation"] = reservation
+                    recipe = execution_recipe(self.store, info["action"], info["parameters"].get("recipe_id"))
+                    for output in (recipe or {}).get("outputs") or []:
+                        group_outputs[output["item"]] += output["quantity"]
+        except _ActionRejected as exc:
+            return str(exc)
         agent["inventory"] = staged_agent.get("inventory") or {}
         return ""
 
@@ -377,14 +332,14 @@ class ActivityService(PlatformService):
         behavior_id = state.get("active_behavior_id")
         if not execution_id or not behavior_id:
             return
-        bt_rows = self.store.connection.execute("SELECT data_json,current_node FROM bt_instance WHERE execution_id=?", (execution_id,)).fetchone()
+        bt_rows = self.store.repositories.activity.get_behavior_instance(execution_id)
         if bt_rows is None:
             state["status"] = "failed"
             state["last_platform_result"] = {"status": "failed", "message": "BT instance is missing."}
             agent["initial_state"] = state
             self.store.repositories.entities.update_agent(agent["id"], agent)
             return
-        execution = _read_execution_plan(bt_rows["data_json"])
+        execution = bt_rows["data"]
         bt_data = self.store.repositories.activity.execution_plan(execution)
         actions = bt_data.get("actions", [])
         index = int(state.get("active_action_index", bt_rows["current_node"] or 0))
@@ -435,7 +390,7 @@ class ActivityService(PlatformService):
                     target, context = None, simple_context
                 else:
                     target, _ = self.targets.resolve(agent, parameters)
-                    context = self._action_condition_context(agent, {}, parameters, target, minute)
+                    context = execution_condition_context(self.store, self.targets.canonical_id, agent, {}, parameters, target, minute)
                     context.update(conflict_context(self.store, agent["id"], self.targets.visible_agents(agent)))
                 if expression and self.rules.conditions.evaluate(
                     expression, agent=agent, target={**parameters, **(target or {})},
@@ -624,399 +579,6 @@ class ActivityService(PlatformService):
                 {"capability": capability, "source": action_id, "xp_rule": definition.get("xp_rule"), "requires_agent_review": True},
             )
 
-    def _effect_resource(self, effect: dict) -> str:
-        reference = str(effect.get("resource_id") or effect.get("resource") or "")
-        return str(self.targets.canonical_id(reference) or reference)
-
-    @staticmethod
-    def _retail_receipt(action: dict, effects: list[dict], reservations: list[dict]) -> dict:
-        """Recover the purchase fields for already compiled retail variants."""
-        if action.get("verb") != "trade" or len(effects) != 3:
-            return {}
-        delivery, payment, receipt = effects
-        if (delivery.get("type") != "inventory_add" or payment.get("type") != "resource_transfer"
-                or payment.get("quantity") != "reserved" or receipt.get("type") != "public_event"
-                or len(reservations) != 2):
-            return {}
-        cash = next((row for row in reservations if row["scope"] == "agent"
-                     and row["key"] == payment.get("source_item")), None)
-        stock = next((row for row in reservations if row["scope"] == "world"), None)
-        if not cash or not stock or delivery.get("quantity") not in (stock["amount"], f'reserved.{stock["key"]}'):
-            return {}
-        return {"resource_id": stock["key"], "account_id": payment["resource_id"], "item_id": delivery["item"],
-                "currency_id": cash["key"], "paid": cash["amount"], "units": stock["amount"]}
-
-    def _apply_success_effects(
-        self,
-        agent: dict[str, Any],
-        action: dict[str, Any],
-        parameters: dict[str, Any],
-        minute: int,
-        *,
-        target: dict[str, Any] | None = None,
-        reservations: list[dict[str, Any]] | None = None,
-    ) -> list[str]:
-        errors: list[str] = []
-        transferred_reservations: set[tuple[str, str]] = set()
-        location_ok, location_reason = self._resource_effect_location(
-            agent, action, parameters, agent.get("initial_state") or {}
-        )
-        if not location_ok:
-            return [location_reason]
-        reserved_quantities = held_amounts(reservations or [])
-        effects = list(action.get("effects", []) or [])
-        for effect in effects:
-            effect = bind_legacy_inventory_effect(effect, action.get("parameters") or {}, parameters)
-            if error := effect_payload_error(effect):
-                return [*errors, error]
-            try:
-                resolved_effect = resolve_effect(effect, parameters, agent, minute, reservations or [], transferred_reservations)
-            except ValueError as error:
-                errors.append(str(error))
-                continue
-            effect_target = resolve_effect_target(agent, parameters, target, effect)
-            receiver = agent
-            if effect.get("target") == "target" and target and target.get("id"):
-                try:
-                    receiver = self.store.repositories.entities.get_agent(str(target["id"]))
-                except KeyError:
-                    receiver = agent
-            effect_type = str(effect.get("type") or effect.get("op") or "")
-            if effect_type == "relationship_delta":
-                related = target or effect_target
-                explicit = resolved_effect.get("target_id") or resolved_effect.get("target")
-                if isinstance(explicit, str) and explicit.startswith("world."):
-                    explicit = self.store.repositories.metadata.world_properties().get(explicit.removeprefix("world."))
-                    if not isinstance(explicit, str) or not explicit:
-                        errors.append("relationship_delta has no recorded world target")
-                        continue
-                if explicit and explicit not in ("actor", "target"):
-                    related_id = self.targets.canonical_id(explicit)
-                    if not related_id or related_id == agent["id"] or (target and target.get("id") != related_id):
-                        errors.append(f"relationship_delta target is invalid or conflicts with action target: {explicit}")
-                        continue
-                    related = {"id": related_id}
-                if resolved_effect.get("direction") == "incoming" and related.get("id"):
-                    self.social.apply_relationship_effect(related, agent, resolved_effect, minute)
-                else:
-                    self.social.apply_relationship_effect(agent, related, resolved_effect, minute)
-            elif effect_type == "public_event":
-                self._publish_action_effect(agent, action, parameters, minute, effect, reservations or [], errors)
-                if errors:
-                    return errors
-            elif effect_type in PROPERTY_EFFECTS:
-                ref = str(resolved_effect.get("property") or resolved_effect.get("world_property") or "")
-                if not ref:
-                    continue
-                property_id = world_property_key(self.store, ref)
-                properties = self.store.repositories.metadata.world_properties()
-                before = properties.get(property_id)
-                is_set = effect_type == "world_property_set"
-                delta = resolved_effect.get("delta", resolved_effect.get("value"))
-                if not is_set and isinstance(delta, str) and delta.startswith("reserved."):
-                    if self.resources.world_stock(property_id) is not None:
-                        return [*errors, "use resource_transfer to credit a reserved amount to stock"]
-                try:
-                    value = property_effect_value(resolved_effect, before, parameters, reserved_quantities)
-                except (TypeError, ValueError) as error:
-                    return [*errors, str(error)]
-                after = set_world_property(self.store, property_id, value)["after"]
-                self.events.append(
-                    "world.property_changed", agent["id"], minute,
-                    {"property": property_id, "before": before, "after": after, "source": action.get("id"),
-                     **({"mode": "set", "delta": None} if is_set else {"delta": after - float(before or 0)})},
-                )
-            elif effect_type == "world_resource_delta":
-                if error := self.resources.adjust_stock(agent, self._effect_resource(resolved_effect), resolved_effect):
-                    errors.append(error)
-                    continue
-            elif effect_type == "resource_withdrawal":
-                receipt, error = self.resources.withdraw(agent, self._effect_resource(resolved_effect), resolved_effect, minute)
-                if error:
-                    errors.append(error)
-                elif receipt is None:
-                    continue
-                else:
-                    self.events.append("resource.withdrawal.completed", agent["id"], minute, receipt)
-            elif effect_type == "resource_take":
-                # One unauthorized take commits its stock change, violation
-                # record, witness set and social consequences together.  The
-                # caller's savepoint owns rollback on any failure.
-                errors.extend(
-                    self.contested.complete_take(agent, resolved_effect, minute)
-                )
-            elif effect_type == "catalog_action":
-                self._apply_catalog_effect(agent, action, parameters, target, minute, resolved_effect, errors)
-            elif effect_type == "resource_transfer":
-                error = self.resources.transfer_reserved(
-                    agent, self._effect_resource(resolved_effect), resolved_effect, parameters,
-                    reservations or [], transferred_reservations,
-                )
-                if error:
-                    errors.append(error)
-                    continue
-            elif effect_type == "entity_state_set":
-                if error := self._set_entity_state(resolved_effect, agent["id"], action.get("id"), minute):
-                    errors.append(error)
-            elif effect_type == "route_edit":
-                if error := self.world_changes.edit_route_from_action(resolved_effect, agent["id"], minute):
-                    errors.append(error)
-            elif effect_type == "resident_controller_set":
-                if error := self._set_resident_controller(agent, resolved_effect["controller"], minute):
-                    errors.append(error)
-            elif effect_type == "institution_allocation":
-                allocation = self.social.apply_institution_allocation(
-                    str(resolved_effect.get("institution") or ""),
-                    str(resolved_effect.get("pool_entity") or ""),
-                    str(resolved_effect.get("item") or ""),
-                    str(resolved_effect.get("period") or "world"),
-                    agent["id"],
-                    minute,
-                    list(resolved_effect.get("subjects") or []),
-                )
-                if allocation.get("status") == "accepted":
-                    for row in allocation.get("allocations", []) or []:
-                        if str(row.get("subject")) == str(agent.get("id")):
-                            inventory = dict(agent.get("inventory") or {})
-                            key = str(resolved_effect.get("item") or "")
-                            inventory[key] = float(inventory.get(key, 0) or 0) + float(row.get("total", 0) or 0)
-                            agent["inventory"] = inventory
-                    allocation_event = dict(allocation)
-                    allocation_event.update({
-                        "behavior_id": str(agent.get("initial_state", {}).get("active_behavior_id") or ""),
-                        "execution_id": str(agent.get("initial_state", {}).get("active_bt_instance") or ""),
-                        "action_id": str(action.get("id") or ""),
-                    })
-                    self.events.publish(
-                        "institution.allocation_completed", agent["id"], minute, allocation_event,
-                        wake="configured",
-                    )
-                else:
-                    self.events.append("institution.allocation_failed", agent["id"], minute, allocation)
-                    errors.append(str(allocation.get("message") or allocation.get("failed_check") or "institution allocation failed"))
-            elif effect_type not in {"capability_xp", "capability.add_xp"}:
-                outcome = self.rules.effects.apply(receiver, resolved_effect, target=effect_target, formula_agent=agent)
-                if outcome.get("error"):
-                    errors.append(str(outcome["error"]))
-            if receiver is not agent:
-                self.store.repositories.entities.update_agent(receiver["id"], receiver)
-            if effect.get("type") in {"capability_xp", "capability.add_xp"} or effect.get("op") == "capability.add_xp":
-                capability = effect.get("capability")
-                if capability:
-                    self.events.append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", effect.get("delta", 0)) or 0), "requires_agent_review": True})
-        for effect in action.get("capability_effects", []) or []:
-            capability = effect.get("capability")
-            if capability:
-                self.events.append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
-        return self._apply_recipe_results(agent, action, parameters.get("recipe_id"), minute, errors)
-
-    def _publish_action_effect(
-        self, agent: dict, action: dict, parameters: dict, minute: int,
-        effect: dict, reservations: list[dict], errors: list[str],
-    ) -> None:
-        event_type = str(effect["event"])
-        reserved_quantities = held_amounts(reservations)
-
-        def _resolve_public_value(value: Any, seen: set[str] | None = None) -> Any:
-            seen = set(seen or ())
-            if value == "actor.id":
-                return agent["id"]
-            if value == "actor.name":
-                return agent.get("name") or agent["id"]
-            if value == "context.actor":
-                return agent["id"]
-            if value == "context.actor.id":
-                return agent["id"]
-            if value == "context.actor.name":
-                return agent.get("name") or agent["id"]
-            if value == "actor.state.location_id":
-                return agent["initial_state"].get("location_id")
-            if name := context_parameter_name(value):
-                if name in seen:
-                    errors.append(f"event data contains a cyclic context binding at {value}")
-                    return None
-                if name not in parameters:
-                    errors.append(f"event data could not resolve {value}")
-                    return None
-                return _resolve_public_value(parameters[name], seen | {name})
-            if isinstance(value, str) and value.startswith("world."):
-                return self.store.repositories.metadata.world_properties().get(value.removeprefix("world."))
-            if isinstance(value, str) and value.startswith("reserved."):
-                key = value.removeprefix("reserved.")
-                if key not in reserved_quantities:
-                    errors.append(f"event data requires a held amount for {value}")
-                return reserved_quantities.get(key)
-            if isinstance(value, dict):
-                return {key: _resolve_public_value(item, seen) for key, item in value.items()}
-            if isinstance(value, list):
-                return [_resolve_public_value(item, seen) for item in value]
-            return value
-
-        payload = {
-            **_resolve_public_value(dict(effect.get("data") or {}) if isinstance(effect.get("data"), dict) else {}),
-            "action_id": action.get("id"),
-            "parameters": _resolve_public_value(dict(parameters)),
-        }
-        state = agent.get("initial_state") or {}
-        if "paid" not in payload and (retail := self._retail_receipt(action, action.get("effects") or [], reservations)):
-            payload.update(buyer_id=agent["id"], **retail)
-        if execution_id := state.get("active_bt_instance"):
-            payload["execution_id"] = execution_id
-            payload["correlation_id"] = execution_id
-        if state.get("location_id"):
-            payload.setdefault("location_id", state["location_id"])
-        if errors:
-            return
-        summary = str(effect.get("summary") or "").strip()
-        if summary:
-            payload["summary"] = summary
-        wake = {"configured": True, "followups": effect["wake"]} if effect.get("wake") else "configured"
-        self.events.publish(event_type, agent["id"], minute, payload, wake=wake)
-
-    def _apply_catalog_effect(
-        self, agent: dict, action: dict, parameters: dict, target: dict | None, minute: int,
-        resolved_effect: dict, errors: list[str],
-    ) -> None:
-        catalog = str(resolved_effect.get("catalog") or "")
-        entry_value = resolved_effect.get("entry") or parameters.get("entry_id") or parameters.get("entry")
-        entry = resolve_catalog_entry(self.store, catalog, entry_value)
-        if entry is None:
-            errors.append(f"catalog_action has no entry {entry_value!r} in {catalog or 'an unspecified catalog'}")
-        else:
-            state = agent.get("initial_state") or {}
-            location_id = str(state.get("location_id") or "")
-            entry_location = str(entry.get("location") or "")
-            if entry_location and entry_location != location_id:
-                errors.append(f"catalog entry requires location {entry_location}")
-            condition_context = self._action_condition_context(agent, action, parameters, target, minute)
-            for predicate in entry_requirements(entry):
-                if not self.rules.conditions.evaluate(
-                    str(predicate),
-                    agent=agent,
-                    target=target or {},
-                    context=condition_context,
-                    world=self.store.repositories.metadata.get("world_properties", {}) or {},
-                ):
-                    errors.append(f"catalog entry requirement not met: {predicate}")
-                    break
-            if not errors:
-                synthetic = {
-                    "id": action.get("id"),
-                    "costs": entry.get("costs") or {},
-                    "effects": entry.get("effects") or [],
-                }
-                accepted, reason, reservations = self.resources.reserve(agent, synthetic, parameters, commit=True)
-                if not accepted:
-                    errors.append(reason or "catalog entry costs are unavailable")
-                else:
-                    nested_errors = self._apply_success_effects(
-                        agent, synthetic, parameters, minute, target=target, reservations=reservations,
-                    )
-                    errors.extend(nested_errors)
-                    if not nested_errors:
-                        event_type = str(entry.get("event_type") or "").strip()
-                        if event_type:
-                            payload = dict(entry.get("event_data") or {})
-                            payload.update({
-                                "entry_id": str(entry.get("id") or ""),
-                                "entry_label": str(entry.get("label") or ""),
-                                "action_id": str(action.get("id") or ""),
-                            })
-                            self.events.publish(event_type, agent["id"], minute, payload, wake="configured")
-
-    def _apply_recipe_results(
-        self, agent: dict, action: dict, recipe_id: str | None, minute: int, errors: list[str],
-    ) -> list[str]:
-        if not recipe_id:
-            return errors
-        recipe = execution_recipe(self.store, action, recipe_id)
-        if not recipe:
-            return errors
-        if reason := self.resources.recipe_output_limit_error(recipe, agent):
-            return [*errors, reason]
-        for output in recipe.get("outputs", []) or []:
-            item = str(output.get("item"))
-            agent.setdefault("inventory", {})[item] = agent["inventory"].get(item, 0) + output.get("quantity", 0)
-        for effect in recipe.get("effects", []) or []:
-            if error := effect_payload_error(effect, "recipe.effects"):
-                return [*errors, error]
-            effect_type = str(effect.get("type") or effect.get("op") or "")
-            if effect_type == "entity_state_set":
-                if error := self._set_entity_state(effect, agent["id"], f"recipe:{recipe_id}", minute):
-                    errors.append(error)
-            elif effect_type in {"capability.add_xp", "capability_xp"}:
-                capability = effect.get("capability")
-                if capability:
-                    self.events.append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": f"recipe:{recipe_id}", "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
-        return errors
-
-    def _set_resident_controller(self, resident: dict[str, Any], controller: str, minute: int) -> str | None:
-        previous = controller_mode(resident)
-        if previous == "manual" or not resident.get("routine_bt_id"):
-            return "only residents with an assigned routine can change controller"
-        if previous == controller:
-            return "resident already has this controller"
-        metadata = self.store.repositories.metadata
-        policy = (metadata.get("rules", {}) or {}).get("decision_policy") or {}
-        cap = policy.get("max_model_residents")
-        if controller == "llm" and cap is not None:
-            active = sum(controller_mode(item) == "llm" for item in self.store.repositories.entities.list_agents())
-            if active >= cap:
-                return "all resident model slots are in use"
-        resident["controller"] = controller
-        if controller == "llm":
-            resident["controller_fallback"] = "bt"
-        else:
-            resident.pop("controller_fallback", None)
-        evolution = metadata.get("evolution", {}) or {}
-        schedule = evolution.get("evolution", evolution).get("schedule") or {}
-        self.store.repositories.evolution.sync_resident_cadence(resident, minute, schedule)
-        self.events.publish(
-            "resident.controller_changed", resident["id"], minute, {"before": previous, "after": controller}, wake="configured",
-        )
-        return None
-
-    def _set_entity_state(
-        self, effect: dict[str, Any], actor_id: str, action_id: str | None, minute: int,
-    ) -> str | None:
-        entity_ref = effect.get("entity_id") or effect.get("target_entity")
-        state_key = str(effect.get("state") or effect.get("property") or "")
-        if not state_key:
-            return "entity_state_set requires a state field"
-        entity = self.targets.named_entity(entity_ref)
-        if entity is None:
-            return f"entity_state_set target does not exist or is ambiguous: {entity_ref}"
-        state = dict(entity.get("initial_state") or {})
-        before = state.get(state_key)
-        state[state_key] = effect["value"]
-        entity["initial_state"] = state
-        self.store.repositories.entities.put_entity(
-            entity["id"], entity["entity_type"], entity["name"],
-            {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}},
-        )
-        self.events.append(
-            "entity.state_changed", actor_id, minute,
-            {"entity_id": entity["id"], "state": state_key, "before": before, "after": state[state_key], "action_id": action_id},
-        )
-        return None
-
-    def _action_condition_context(
-        self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any],
-        target: dict[str, Any] | None, minute: int,
-    ) -> dict[str, Any]:
-        context = action_condition_context(
-            self.store, agent, parameters, target, canonical_id=self.targets.canonical_id,
-            recent_event_types=recent_event_types(self.store), minute=minute,
-        )
-        context.update(self._institution_action_context(action, parameters))
-        if (
-            action.get("duration", {}).get("mode") == "recipe_duration"
-            or "recipe_inputs" in (action.get("costs", {}).get("reserve", {}) or {})
-        ):
-            recipe = execution_recipe(self.store, action, parameters.get("recipe_id")) or {}
-            context["station_tags"] = list(recipe.get("station_tags") or [])
-        return context
-
     def _action_failure_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], target: dict[str, Any] | None, minute: int) -> str | None:
         condition = str((action.get("failure") or {}).get("condition") or "").strip()
         if not condition:
@@ -1026,7 +588,7 @@ class ActivityService(PlatformService):
         if condition in {"actor.alive", "actor.incapacitated"}:
             failed = self.rules.conditions.evaluate(condition, agent=agent)
         else:
-            context = self._action_condition_context(agent, action, parameters, target, minute)
+            context = execution_condition_context(self.store, self.targets.canonical_id, agent, action, parameters, target, minute)
             failed = self.rules.conditions.evaluate(condition, agent=agent, target={**parameters, **(target or {})}, context=context, world=self.store.repositories.metadata.get("world_properties", {}) or {})
         if failed:
             return str((action.get("failure") or {}).get("result") or condition)
@@ -1046,7 +608,7 @@ class ActivityService(PlatformService):
         if not condition:
             return None
         self_only = condition in {"actor.alive", "actor.incapacitated"}
-        context = None if self_only else self._action_condition_context(agent, action, parameters, target, minute)
+        context = None if self_only else execution_condition_context(self.store, self.targets.canonical_id, agent, action, parameters, target, minute)
         verdict = self.rules.conditions.evaluate_known(
             condition,
             agent=agent,
@@ -1082,38 +644,21 @@ class ActivityService(PlatformService):
         if reason := generated_action_unavailable(self.store, action, agent, minute):
             return reason, None
         original_agent = copy.deepcopy(agent)
-        savepoint = f"action_effects_{uuid4().hex}"
-        self.store.connection.execute(f"SAVEPOINT {savepoint}")
         try:
-            effect_errors = self._apply_success_effects(
-                agent,
-                action,
-                parameters,
-                minute,
-                target=target,
-                reservations=reservations,
-            )
-            if effect_errors:
-                self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-                self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
-                agent.clear()
-                agent.update(original_agent)
-                return "; ".join(dict.fromkeys(effect_errors)), None
-            failure = self._action_success_reason(agent, action, parameters, target, minute)
-            if failure:
-                self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-                self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
-                agent.clear()
-                agent.update(original_agent)
-                return failure, None
-            information_result = self._record_information_result(agent, action, parameters, minute)
-            self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
-            return None, information_result
+            with self.store.transaction(savepoint=True):
+                effect_errors = self.action_effects.apply(
+                    agent, action, parameters, minute, target=target, reservations=reservations,
+                )
+                if effect_errors:
+                    raise _ActionRejected("; ".join(dict.fromkeys(effect_errors)))
+                if failure := self._action_success_reason(agent, action, parameters, target, minute):
+                    raise _ActionRejected(failure)
+                return None, self.action_information.record(agent, action, parameters, minute)
         except Exception as exc:
-            self.store.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-            self.store.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
             agent.clear()
             agent.update(original_agent)
+            if isinstance(exc, _ActionRejected):
+                return str(exc), None
             # A withdrawal is a two-phase transaction.  The stock change and
             # its completed fact roll back together, while the already
             # committed started fact remains.  Convert the failure into a
@@ -1132,247 +677,6 @@ class ActivityService(PlatformService):
             ):
                 return f"resource.take.failed: {exc}", None
             raise
-
-    def _advance_information_progress(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], minute: int) -> dict[str, Any] | None:
-        definition = action.get("progress") or {}
-        if not isinstance(definition, dict) or not definition.get("key"):
-            return None
-        source_id = str(parameters.get("source_id") or "")
-        discoveries = self.store.repositories.memory.research_discoveries(source_id) if source_id else []
-        source = {}
-        if source_id:
-            try:
-                source = self.store.repositories.entities.get_entity(source_id)
-            except KeyError:
-                source = {}
-        source_state = source.get("initial_state") if isinstance(source.get("initial_state"), dict) else {}
-        # Research effort belongs to the source definition, not to the
-        # generic Action.  A source can require a different number of
-        # completed work units without creating another Action or BT.
-        source_required = source.get("research_required")
-        if source_required is None:
-            source_required = source_state.get("research_required")
-        if source_required is None:
-            source_required = (self.store.repositories.metadata.get("rules", {}) or {}).get("research_default_required")
-        try:
-            source_required = max(1.0, float(source_required)) if source_required is not None else None
-        except (TypeError, ValueError):
-            source_required = None
-        known_fact_keys = {
-            str(item.get("fact_key"))
-            for item in self.store.repositories.memory.list_knowledge_facts(agent["id"], limit=1000)
-            if item.get("fact_key")
-        }
-        pending = [
-            item for item in discoveries
-            if str(item.get("id") or "") not in known_fact_keys
-            and str(item.get("status") or "active").casefold() not in {"obsolete", "disabled"}
-        ]
-        discovery = pending[0] if pending else None
-        key = str(definition["key"])
-        for name, value in parameters.items():
-            key = key.replace("{" + str(name) + "}", str(value))
-        # Preserve the original key for one-stage legacy sources.  Multi-stage
-        # sources receive an independent progress record per question, so a
-        # completed stage never consumes the entire source.
-        if discovery and len(discoveries) > 1:
-            key = f"{key}:{discovery['id']}"
-        scope = str(definition.get("scope", "agent"))
-        owner = str(self.store.repositories.metadata.get("world_id", "world")) if scope == "world" else str(agent["id"])
-        required_value = (discovery or {}).get("required")
-        if required_value is None:
-            required_value = source_required
-        if required_value is None:
-            required_value = 1
-        try:
-            required = max(1.0, float(required_value))
-        except (TypeError, ValueError):
-            required = 1.0
-        progress = self.store.repositories.activity.advance_progress(owner, key, float(definition.get("amount", 1) or 1), required, minute, {"source_action": action.get("id"), "source_agent": agent["id"], "stage_id": (discovery or {}).get("id")})
-        event_type = "research.completed" if progress["completed"] else "research.progressed"
-        event_id = self.events.append(event_type, agent["id"], minute, {"progress_key": key, "progress": progress, "source_action": action.get("id"), "parameters": parameters, "source_id": source_id, "stage_id": (discovery or {}).get("id"), "discovery_status": (discovery or {}).get("status", "active")})
-        if progress["completed"]:
-            self.store.repositories.memory.update_research_gap(
-                source_id,
-                stage_id=(discovery or {}).get("id"),
-                completed=True,
-                progress=progress,
-                fact=str((discovery or {}).get("fact") or ""),
-                event_id=event_id,
-                world_minute=minute,
-            )
-        # Partial work is retained in SQLite for the next attempt. Story
-        # feedback is a completion boundary, so an incomplete sample does not
-        # pause the world or wake the Story Agent without a new fact.
-        if progress["completed"]:
-            wake = definition.get("wake")
-            wake_spec: str | dict[str, Any] = "story_source" if wake is None else {"wake": wake}
-            self.events.wake(event_id, event_type, agent["id"], minute, wake=wake_spec)
-        return {**progress, "discovery": discovery, "stage_id": (discovery or {}).get("id"), "progress_key": key}
-
-    def _record_information_result(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], minute: int) -> dict[str, Any]:
-        """Persist information produced by configured information channels."""
-
-        information = action.get("information", {}) or {}
-        configured_event = information.get("event_type")
-        result: dict[str, Any] = {}
-        area_id = parameters.get("area_id") or information.get("area_parameter") and parameters.get(information["area_parameter"])
-        source_id = parameters.get("source_id") or information.get("source_parameter") and parameters.get(information["source_parameter"])
-        target_id = parameters.get("target_id")
-        topic = parameters.get("topic")
-        message = str(parameters.get("message") or "").strip()
-        if area_id:
-            area_id = str(area_id)
-            authored_exploration = configured_event == "exploration.completed"
-            if authored_exploration:
-                configured_event = None
-            if area_id not in self.store.repositories.memory.explored_areas(agent["id"]):
-                result_id = self.store.repositories.activity.put_exploration_result(agent["id"], area_id, minute, {"source": action.get("id"), "parameters": parameters})
-                area = self.store.repositories.entities.get_entity(area_id) if area_id else {}
-                discoveries = list(area.get("discoveries", []) or []) if isinstance(area, dict) else []
-                discoveries = [{"id": f"explored:{area_id}", "fact": f"Area {area_id} was explored."}, *discoveries]
-                for discovery in discoveries:
-                    discovery_id = str(discovery.get("id") or f"explored:{area_id}")
-                    fact = str(discovery.get("fact") or f"Area {area_id} was explored.")
-                    self.store.repositories.memory.merge_knowledge_fact(agent["id"], discovery_id, {"fact": fact, "source_type": "exploration", "source_id": result_id, "behavior": action.get("id"), "confidence": 0.8, "observed_at": minute})
-                    unlocks = discovery.get("unlocks", []) if isinstance(discovery, dict) else []
-                    for unlock in unlocks or []:
-                        behavior_id = str(unlock.get("behavior_id") if isinstance(unlock, dict) else unlock)
-                        if not behavior_id:
-                            continue
-                        registered = any(item.get("id") == behavior_id for item in self.store.repositories.entities.get_definitions("bt_def"))
-                        if not registered:
-                            continue
-                        unlocked = list(agent.get("unlocked_bt_ids", []) or [])
-                        if behavior_id not in unlocked:
-                            unlocked.append(behavior_id)
-                            agent["unlocked_bt_ids"] = trim_unlocked_behaviors(
-                                {**agent, "unlocked_bt_ids": unlocked},
-                                unlocked_behavior_limit(self.store.repositories.metadata.get("rules", {}) or {}),
-                            )
-                            self.events.append("behavior.unlocked", agent["id"], minute, {"behavior_id": behavior_id, "discovery_id": discovery_id, "source": "exploration"})
-                payload = {"area_id": area_id, "result_id": result_id, "discoveries": [str(item.get("id")) for item in discoveries]}
-                wake: str | dict[str, Any] = "story_source"
-                if authored_exploration:
-                    payload = {**(information.get("data") or {}), **payload, "action_id": action.get("id"), "parameters": parameters}
-                    if information.get("summary"):
-                        payload["summary"] = str(information["summary"])
-                    if information.get("configured") or information.get("wake"):
-                        wake = information
-                event_id = self.events.publish("exploration.completed", agent["id"], minute, payload, wake=wake)
-                result = {"result": "exploration_completed", "event_id": event_id}
-        if source_id:
-            source_id = str(source_id)
-            progress = self._advance_information_progress(agent, action, parameters, minute)
-            if progress is not None and not progress["completed"]:
-                result = {"result": "research_progressed", "progress": progress}
-            else:
-                discovery = (progress or {}).get("discovery") if isinstance(progress, dict) else None
-                if discovery is None:
-                    candidates = [item for item in self.store.repositories.memory.research_discoveries(source_id) if str(item.get("id") or "") not in {str(row.get("fact_key")) for row in self.store.repositories.memory.list_knowledge_facts(agent["id"], limit=1000)}]
-                    discovery = candidates[0] if candidates else None
-                if discovery is not None or source_id not in self.store.repositories.memory.researched_sources(agent["id"]):
-                    source = self.store.repositories.entities.get_entity(source_id) if source_id else {}
-                    discovery = discovery or {}
-                    fact_key = str(discovery.get("id") or f"researched:{source_id}")
-                    fact = str(discovery.get("fact") or f"Source {source_id} was researched.")
-                    self.store.repositories.memory.merge_knowledge_fact(agent["id"], fact_key, {"fact": fact, "source_type": "research", "source_id": source_id, "behavior": action.get("id"), "confidence": 0.8, "observed_at": minute, "status": str(discovery.get("status") or "active"), "supersedes": discovery.get("supersedes", [])})
-                    # A configured progress action already emitted the
-                    # completion event; without progress keep the legacy
-                    # single-attempt event contract.
-                    if progress is None:
-                        event_id = self.events.publish("research.completed", agent["id"], minute, {"source_id": source_id, "fact": fact}, wake="story_source")
-                        self.store.repositories.memory.update_research_gap(
-                            source_id,
-                            completed=True,
-                            fact=fact,
-                            event_id=event_id,
-                            world_minute=minute,
-                        )
-                        result = {"result": "research_completed", "event_id": event_id, "progress": progress}
-                    elif progress is not None:
-                        result = {"result": "research_completed", "progress": progress}
-        object_id = parameters.get("object_id") or information.get("object_parameter") and parameters.get(information["object_parameter"])
-        # An information channel is an observation by default. Recovery is a
-        # stronger world fact and must be explicitly declared by the Action;
-        # otherwise an inspection would emit ``object.recovered`` on every
-        # repeat and falsely wake Story with the same evidence.
-        if object_id and information.get("record_object_discovery", False):
-            object_id = str(object_id)
-            try:
-                discovered_object = self.store.repositories.entities.get_entity(object_id)
-            except KeyError:
-                discovered_object = {}
-            discovery = (discovered_object.get("recovery_discovery") or {}) if isinstance(discovered_object, dict) else {}
-            fact_key = str(discovery.get("id") or f"recovered:{object_id}")
-            fact = str(discovery.get("fact") or f"Object {object_id} was recovered.")
-            self.store.repositories.memory.merge_knowledge_fact(
-                agent["id"], fact_key,
-                {"fact": fact, "source_type": "recovery", "source_id": object_id, "object_id": object_id, "behavior": action.get("id"), "confidence": 0.9, "observed_at": minute},
-            )
-            event_id = self.events.publish("object.recovered", agent["id"], minute, {"object_id": object_id, "fact": fact}, wake="story_source")
-            result = {"result": "object_recovered", "event_id": event_id}
-        if target_id and topic:
-            target_id = str(target_id)
-            try:
-                listener = self.store.repositories.entities.get_agent(target_id)
-            except KeyError:
-                listener = None
-            testimony = self.social.testimony_metadata(agent, listener) if listener else {}
-            dialogue_id = self.store.repositories.social.put_dialogue_exchange(agent["id"], target_id if listener else None, str(topic), minute, {"source": action.get("id"), "message": message, "parameters": parameters})
-            self.store.repositories.memory.put_memory(agent["id"], "dialogue", {"topic": str(topic), "message": message, "target_id": target_id, "world_minute": minute, "dialogue_id": dialogue_id, "claim_status": "observed", "source_type": "own_statement"})
-            if listener:
-                self.store.repositories.memory.put_memory(target_id, "testimony", {"topic": str(topic), "message": message, "speaker_id": agent["id"], "world_minute": minute, "dialogue_id": dialogue_id, "claim_status": "reported", "source_type": "testimony", **testimony})
-                self.social.apply_configured_relationship_effect(agent, listener, "dialogue.completed", minute)
-                self.store.repositories.entities.update_agent(listener["id"], listener)
-            event_id = self.events.append("dialogue.completed", agent["id"], minute, {"target_id": target_id, "topic": str(topic), "message": message, "dialogue_id": dialogue_id, **testimony})
-            result = {"result": "dialogue_recorded", "event_id": event_id}
-        observed: dict[str, Any] = {}
-        observed_id = parameters.get("object_id") or parameters.get("entity_id") or parameters.get("item_id") or parameters.get("source_id") or parameters.get("area_id")
-        if observed_id:
-            try:
-                entity = self.store.repositories.entities.get_entity(str(observed_id))
-            except KeyError:
-                entity = {}
-            if entity:
-                entity_state = entity.get("initial_state") if isinstance(entity.get("initial_state"), dict) else {}
-                amount = entity.get("amount", entity_state.get("quantity", entity_state.get("amount")))
-                observed = {
-                    "name": entity.get("name", observed_id),
-                    "entity_type": entity.get("entity_type"),
-                    "amount": amount,
-                    "location": entity_state.get("location_id") or entity.get("location_id"),
-                    "status": {key: value for key, value in entity_state.items() if key in {"recovered", "created", "readable", "durability"}},
-                }
-        if configured_event:
-            event_data = dict(information.get("data") or {})
-            event_data.update({"action_id": action.get("id"), "parameters": parameters})
-            if observed:
-                event_data["observed"] = observed
-            if information.get("summary"):
-                event_data["summary"] = str(information["summary"])
-            if information.get("trend") is True:
-                event_data["trend"] = True
-            consumers = wake_consumers(information)
-            if consumers and has_narrative_wake(self.store.repositories.metadata.get("evolution", {}) or {}, consumers):
-                event_data["story_source"] = True
-            event_id = self.events.publish(str(configured_event), agent["id"], minute, event_data, wake=information)
-            result.setdefault("event_id", event_id)
-            result.setdefault("result", str(information.get("result") or "information_recorded"))
-        fact_template = information.get("fact_template")
-        if fact_template:
-            template_values = {"id": observed_id or "", **observed}
-            try:
-                fact = str(fact_template).format_map(template_values)
-            except (KeyError, ValueError):
-                fact = str(fact_template)
-        else:
-            fact = information.get("fact") or information.get("knowledge_fact")
-        if fact:
-            fact_key = str(information.get("fact_key") or f"{action.get('id', 'action')}:{parameters.get('object_id') or parameters.get('source_id') or parameters.get('area_id') or 'result'}")
-            self.store.repositories.memory.merge_knowledge_fact(agent["id"], fact_key, {"fact": str(fact), "source_type": str(information.get("source_type") or "action"), "source_id": str(action.get("id", "action")), "behavior": str(action.get("id", "action")), "confidence": float(information.get("confidence", 0.8)), "observed_at": minute})
-            result.setdefault("result", str(information.get("result") or "information_recorded"))
-        return result
 
     def abort_active_behavior(self, agent: dict[str, Any], reason: str, minute: int) -> bool:
         """Fail the behavior the character is executing, if any.
@@ -1401,19 +705,12 @@ class ActivityService(PlatformService):
                 action_ids.append(entry["action_instance_id"])
         self.resources.release(agent, reservations)
         for action_id in action_ids:
-            row = self.store.connection.execute(
-                "SELECT elapsed_minutes,remaining_minutes FROM action_instance WHERE action_instance_id=?", (action_id,),
-            ).fetchone()
-            if row is not None:
-                self.store.repositories.activity.update_action_instance(
-                    action_id, status="failed", elapsed_minutes=row["elapsed_minutes"],
-                    remaining_minutes=row["remaining_minutes"], updated_minute=minute,
-                )
+            self.store.repositories.activity.set_action_status(action_id, "failed", minute)
 
     def _finish_behavior(self, agent: dict[str, Any], execution_id: str, behavior_id: str, status: str, result: str, minute: int) -> None:
         state = dict(agent.get("initial_state") or {})
-        bt_row = self.store.connection.execute("SELECT data_json FROM bt_instance WHERE execution_id=?", (execution_id,)).fetchone()
-        bt_data = json.loads(bt_row["data_json"]) if bt_row is not None else {}
+        bt_row = self.store.repositories.activity.get_behavior_instance(execution_id)
+        bt_data = bt_row["data"] if bt_row else {}
         before = dict(bt_data.get("before") or {})
         pinned = self.store.repositories.activity.execution_plan(bt_data)
         behavior_definition = self._behavior_definition(pinned, behavior_id)

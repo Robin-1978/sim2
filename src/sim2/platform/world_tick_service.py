@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from typing import TYPE_CHECKING, Any
 
+from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from .context import entity_for_context, calendar_context, configured_context_values
 from ..world.bindings import resolve_binding
 from ..world.lifecycle import (
@@ -33,6 +34,44 @@ if TYPE_CHECKING:
     from .story_runtime import StoryService
 
 
+@dataclass(frozen=True)
+class MinuteEvent:
+    key: str
+    event_type: str
+    condition: str
+    edge: str
+    config: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class AgentMinuteEffect:
+    rule_id: str | None
+    effect: dict[str, Any]
+    condition: str
+    events: list[MinuteEvent]
+    event_location: bool
+    event_resolvers: bool
+
+    def uses_runtime_fields(self) -> bool:
+        if self.effect.get("formula"):
+            return False
+        for condition in (self.condition, *(event.condition for event in self.events)):
+            if not condition or condition == "action.none":
+                continue
+            # Dynamically indexed predicates and custom actor context need the full record.
+            if "[" in condition:
+                return False
+            try:
+                paths = reference_paths(parse_expression(condition))
+                if any(not path.removeprefix("agent.").removeprefix("actor.").startswith((
+                    "need.", "state.", "inventory.", "world.", "context.",
+                )) for path in paths):
+                    return False
+            except ExpressionSyntaxError:
+                return False
+        return True
+
+
 @dataclass(eq=False, repr=False)
 class WorldTickService(PlatformService):
     """One-minute effects, signals and activity progression."""
@@ -51,9 +90,21 @@ class WorldTickService(PlatformService):
     def world_minute(self) -> int:
         return self.store.repositories.metadata.world_minute()
 
-    def _apply_minute_effects(self, minute: int, *, agents: list[dict[str, Any]] | None = None) -> None:
-        rules = self.store.repositories.metadata.get("rules", {}) or {}
-        minute_event_state = dict(self.store.repositories.metadata.get("minute_effect_event_state", {}) or {})
+    def _apply_minute_effects(self, minute: int, *, agents: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        repo = self.store.repositories
+        rules = repo.metadata.rules()
+        due_effects = [
+            effect for effect in (rules.get("minute_effects", []) or [])
+            if minute % max(1, int(effect.get("every_minutes", 1))) == 0
+        ]
+        agent_effects = [self._prepare_agent_effect(effect, rules) for effect in due_effects if effect.get("scope") == "agent"]
+        if agents is None:
+            if all(effect.uses_runtime_fields() for effect in agent_effects):
+                agents = repo.entities.agent_runtime_states()
+            else:
+                agents = repo.entities.list_agents()
+            self._recover_incapacitated(minute, agents)
+        minute_event_state = dict(repo.metadata.get("minute_effect_event_state", {}) or {})
         minute_event_state_changed = False
         world_properties = self.store.repositories.metadata.get("world_properties", {}) or {}
         static_context_values = configured_context_values(rules, include_resolvers=False)
@@ -82,23 +133,15 @@ class WorldTickService(PlatformService):
             self.store.repositories.entities.put_entity(entity["id"], entity["entity_type"], entity["name"], payload)
             self.store.repositories.entities.sync_world_property_from_resource(entity["id"], after)
             self.events.append("resource.regenerated", None, minute, {"resource_id": entity["id"], "amount": after - before, "total": after})
-        due_effects = [
-            effect
-            for effect in (rules.get("minute_effects", []) or [])
-            if minute % max(1, int(effect.get("every_minutes", 1))) == 0
-        ]
-        agent_effects = [effect for effect in due_effects if effect.get("scope") == "agent"]
         if agent_effects:
             changed_agents: list[dict[str, Any]] = []
             vital = self.rules.attribute_schema.vital_attribute()
             vital_minimum = self.rules.attribute_schema.minimum(vital) if vital else 0
-            for agent in agents if agents is not None else self.store.repositories.entities.list_agents():
+            for agent in agents:
                 agent_changed = False
                 for effect in agent_effects:
-                    state = dict(agent.get("initial_state") or {})
-                    before_state = dict(state)
-                    before_needs = dict(agent.get("needs") or {})
-                    condition = str(effect.get("condition") or "").strip()
+                    state = agent.get("initial_state") or {}
+                    condition = effect.condition
                     if condition == "action.none" and state.get("status") in BUSY_STATUSES:
                         continue
                     if condition and condition != "action.none" and not self.rules.conditions.evaluate(
@@ -112,27 +155,30 @@ class WorldTickService(PlatformService):
                         world=world_properties,
                     ):
                         continue
-                    self._apply_simple_effect(agent, effect.get("effect", {}) or {})
+                    before_needs = agent.get("needs") or {}
+                    self.rules.effects.apply(agent, effect.effect)
                     agent_changed = True
-                    if effect.get("events"):
+                    if effect.events:
                         minute_event_state_changed = self._emit_minute_effect_events(
-                            effect,
+                            effect.rule_id,
+                            effect.events,
                             agent,
                             minute,
-                            before_state,
+                            state,
                             before_needs,
                             event_state=minute_event_state,
-                            rules=rules,
+                            resolver_rules=rules if effect.event_resolvers else None,
+                            include_location=effect.event_location,
                             world=world_properties,
                             static_context=tick_context,
                         ) or minute_event_state_changed
-                    state = dict(agent.get("initial_state") or {})
+                    state = agent.get("initial_state") or {}
                     vital_value = float(state.get(vital, 1) or 0) if vital else 1
                     if vital and vital_value <= vital_minimum and state.get("status") not in INACTIVE_STATUSES:
                         # An unconscious character is never progressed again, so the
                         # behavior in flight fails now (its Actions declare
                         # ``actor.incapacitated`` as a failure condition).
-                        self.activity.abort_active_behavior(agent, "incapacitated", minute)
+                        self._abort_incapacitated_behavior(agent, minute)
                         state = dict(agent.get("initial_state") or {})
                         state["status"] = UNCONSCIOUS
                         state[INCAPACITATED_SINCE_KEY] = minute
@@ -141,10 +187,10 @@ class WorldTickService(PlatformService):
                             conditions.append(INCAPACITATED_CONDITION)
                         state["conditions"] = conditions
                         agent["initial_state"] = state
-                        self.events.append("agent.incapacitated", agent["id"], minute, {"reason": effect.get("id", "minute_effect")})
+                        self.events.append("agent.incapacitated", agent["id"], minute, {"reason": effect.rule_id or "minute_effect"})
                 if agent_changed:
                     changed_agents.append(agent)
-            self.store.repositories.entities.update_agents_bulk(changed_agents)
+            repo.entities.update_agent_runtime_bulk(changed_agents)
 
         for effect in due_effects:
             scope = effect.get("scope")
@@ -199,6 +245,7 @@ class WorldTickService(PlatformService):
             # encode and decode the same JSON thousands of times.
             self.store.repositories.metadata.set("minute_effect_event_state", minute_event_state)
         self._reprice_markets(rules.get("market_quotes") or {}, minute)
+        return agents
 
     def _reprice_markets(self, markets: dict[str, Any], minute: int) -> None:
         for key, market in markets.items():
@@ -213,10 +260,7 @@ class WorldTickService(PlatformService):
             calendar = self.store.repositories.metadata.setting().get("calendar") or {}
             day_minutes = max(1, int(calendar.get("minutes_per_day", 1440)))
             days = min(market.get("history_days", 3), max(1, minute // day_minutes))
-            observed = self.store.connection.execute(
-                "SELECT SUM(json_extract(data_json, '$.units')) FROM event_log WHERE event_type=? AND world_minute>?",
-                (market["sales_event"], minute - days * day_minutes),
-            ).fetchone()[0]
+            observed = self.store.repositories.events.sales_units_since(market["sales_event"], minute - days * day_minutes)
             expected = (float(observed) / days) if observed is not None else market["opening_demand"]
             target = expected + market.get("reserve", 0)
             price = market_quote(
@@ -344,7 +388,7 @@ class WorldTickService(PlatformService):
             elapsed = minute - int(since)
             if elapsed < rule.after_minutes:
                 continue
-            self.activity.abort_active_behavior(agent, "incapacitated", minute)
+            self._abort_incapacitated_behavior(agent, minute)
             state = dict(agent.get("initial_state") or {})
             restored = rule.restored_vital(minimum, maximum, float(state.get(vital) or minimum))
             state[vital] = restored
@@ -358,7 +402,13 @@ class WorldTickService(PlatformService):
                 {"after_minutes": elapsed, "attribute": vital, "value": restored},
             )
         if changed:
-            self.store.repositories.entities.update_agents_bulk(changed)
+            self.store.repositories.entities.update_agent_runtime_bulk(changed)
+
+    def _abort_incapacitated_behavior(self, agent: dict[str, Any], minute: int) -> None:
+        if (agent.get("initial_state") or {}).get("active_bt_instance"):
+            persisted = self.store.repositories.entities.get_agent(agent["id"])
+            agent.update({**persisted, **agent})
+            self.activity.abort_active_behavior(agent, "incapacitated", minute)
 
     def _emit_resource_safety_signals(self, minute: int) -> None:
         """Publish configured stock-safety signals at a crossing or repeat interval.
@@ -416,57 +466,64 @@ class WorldTickService(PlatformService):
         if changed:
             self.store.repositories.metadata.set("resource_safety_signal_state", state)
 
-    def _apply_simple_effect(self, agent: dict[str, Any], effect: dict[str, Any]) -> None:
-        self.rules.effects.apply(agent, effect)
+    @staticmethod
+    def _prepare_agent_effect(rule: dict[str, Any], rules: dict[str, Any]) -> AgentMinuteEffect:
+        condition = str(rule.get("condition") or "").strip()
+        configured = rule.get("events") or []
+        events = []
+        for index, item in enumerate(configured if isinstance(configured, list) else []):
+            if not isinstance(item, dict):
+                continue
+            event_type = str(item.get("event_type") or "").strip()
+            predicate = str(item.get("condition") or condition).strip()
+            if event_type and predicate:
+                key = f"{rule.get('id', index)}:{item.get('id', index)}"
+                events.append(MinuteEvent(key, event_type, predicate, str(item.get("edge", "each")).strip().lower(), item))
+        predicates = " ".join(
+            str(item.get("condition") or condition)
+            for item in configured if isinstance(item, dict)
+        ) if isinstance(configured, list) else ""
+        include_location = "location." in predicates or "current_location" in predicates
+        include_resolvers = any(f"context.{name}" in predicates for name in rules.get("context_resolvers", {}) or {})
+        return AgentMinuteEffect(rule.get("id"), rule.get("effect") or {}, condition, events, include_location, include_resolvers)
 
     def _emit_minute_effect_events(
         self,
-        rule: dict[str, Any],
+        rule_id: str | None,
+        configured: list[MinuteEvent],
         agent: dict[str, Any],
         minute: int,
         before_state: dict[str, Any],
         before_needs: dict[str, Any],
         *,
         event_state: dict[str, Any],
-        rules: dict[str, Any],
+        resolver_rules: dict[str, Any] | None,
+        include_location: bool,
         world: dict[str, Any],
         static_context: dict[str, Any],
     ) -> bool:
         """Emit configured threshold or recurring events after a minute effect."""
 
-        configured = rule.get("events", []) or []
-        if not isinstance(configured, list):
-            return False
-        changed_state = False
-        conditions = " ".join(
-            str(item.get("condition") or rule.get("condition") or "")
-            for item in configured
-            if isinstance(item, dict)
-        )
-        location = (
-            entity_for_context(self.store, (agent.get("initial_state") or {}).get("location_id"))
-            if "location." in conditions or "current_location" in conditions
-            else {}
-        )
+        state = agent.get("initial_state") or {}
+        location_id = state.get("location_id")
         context = {
             **static_context,
-            "current_location": location,
-            "location_id": (agent.get("initial_state") or {}).get("location_id"),
+            "current_location": entity_for_context(self.store, location_id) if include_location else {},
+            "location_id": location_id,
         }
-        resolver_names = (rules.get("context_resolvers", {}) or {}).keys()
-        if any(f"context.{name}" in conditions for name in resolver_names):
-            context.update(configured_context_values(rules, agent))
-        for index, item in enumerate(configured):
-            if not isinstance(item, dict):
-                continue
-            event_type = str(item.get("event_type") or "").strip()
-            condition = str(item.get("condition") or rule.get("condition") or "").strip()
-            if not event_type or not condition:
-                continue
-            active = bool(self.rules.conditions.evaluate(condition, agent=agent, target={}, context=context, world=world))
-            state_key = f"{agent.get('id')}:{rule.get('id', index)}:{item.get('id', index)}"
+        if resolver_rules is not None:
+            context.update(configured_context_values(resolver_rules, agent))
+        active_by_condition: dict[str, bool] = {}
+        changed_state = False
+        for event in configured:
+            condition, edge, item = event.condition, event.edge, event.config
+            if condition not in active_by_condition:
+                active_by_condition[condition] = self.rules.conditions.evaluate(
+                    condition, agent=agent, context=context, world=world,
+                )
+            active = active_by_condition[condition]
+            state_key = f"{agent.get('id')}:{event.key}"
             previous = bool(event_state.get(state_key, False))
-            edge = str(item.get("edge", "each")).strip().lower()
             if edge == "enter":
                 emit = active and not previous
             elif edge == "exit":
@@ -475,9 +532,9 @@ class WorldTickService(PlatformService):
                 emit = active
             if emit:
                 changed: dict[str, dict[str, Any]] = {}
-                for key in set(before_state) | set((agent.get("initial_state") or {})):
+                for key in set(before_state) | set(state):
                     before = before_state.get(key)
-                    after = (agent.get("initial_state") or {}).get(key)
+                    after = state.get(key)
                     if before != after:
                         changed[key] = {"before": before, "after": after}
                 for key in set(before_needs) | set(agent.get("needs") or {}):
@@ -486,12 +543,12 @@ class WorldTickService(PlatformService):
                     if before != after:
                         changed[key] = {"before": before, "after": after}
                 payload = dict(item.get("data") or {})
-                payload.update({"rule_id": rule.get("id"), "edge": edge, "changes": changed})
+                payload.update({"rule_id": rule_id, "edge": edge, "changes": changed})
                 if item.get("summary"):
                     payload["summary"] = str(item["summary"])
                 if item.get("trend") is True:
                     payload["trend"] = True
-                self.events.append(event_type, agent["id"], minute, payload)
+                self.events.append(event.event_type, agent["id"], minute, payload)
             if previous != active or state_key not in event_state:
                 event_state[state_key] = active
                 changed_state = True
@@ -520,16 +577,17 @@ class WorldTickService(PlatformService):
             snapshot["world_revision"] = max(0, int(snapshot["world_revision"]) - 1)
             start = int(snapshot["world_minute"])
             minute = start + 1
-            agents = self.store.repositories.entities.list_agents()
             self.story.expire_story_beats(minute)
-            self._recover_incapacitated(minute, agents)
-            self._apply_minute_effects(minute, agents=agents)
-            for agent in agents:
+            agents = self._apply_minute_effects(minute)
+            entities = self.store.repositories.entities
+            for index, agent in enumerate(agents):
                 before = agent.get("initial_state", {}).get("active_bt_instance")
                 if not before:
                     continue
-                self.activity.progress_agent(agent, minute)
-                after = self.store.repositories.entities.get_agent(agent["id"]).get("initial_state", {})
+                active = entities.get_agent(agent["id"])
+                self.activity.progress_agent(active, minute)
+                agents[index] = updated = entities.get_agent(agent["id"])
+                after = updated.get("initial_state", {})
                 result = after.get("last_platform_result") or {}
                 if result.get("status") == "completed" and result.get("behavior_ref"):
                     completed.append(agent["id"])

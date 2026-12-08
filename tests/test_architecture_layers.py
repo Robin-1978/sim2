@@ -116,6 +116,15 @@ def test_platform_has_no_agent_or_application_dependencies():
                                           "sim2.infra.models.adapters", "httpx")), (path, node.lineno)
 
 
+def test_platform_accesses_saved_state_through_storage_operations():
+    for path in (SRC / "platform").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute):
+                assert node.attr != "connection", (path, node.lineno)
+                assert not (node.attr == "connect" and isinstance(node.value, ast.Name)
+                            and node.value.id == "sqlite3"), (path, node.lineno)
+
+
 def test_agent_has_no_simulation_dependencies():
     for path in (SRC / "agents").rglob("*.py"):
         for node, name in _imports(path, include_types=True):

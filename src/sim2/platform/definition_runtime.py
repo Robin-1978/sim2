@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import re
 from dataclasses import dataclass, field
 from math import isfinite
@@ -195,12 +194,9 @@ class DefinitionService(PlatformService, DefinitionValidationMixin):
                     "name": source.get("name"),
                     "reason": f"research focus overlaps {overlap:.0%} with existing source {source.get('name')}: {existing_focus[:180]}",
                 }
-        for row in self.store.connection.execute(
-            "SELECT event_id,data_json FROM event_log WHERE event_type='research.completed' ORDER BY event_id DESC LIMIT 24"
-        ).fetchall():
-            try:
-                payload = json.loads(row["data_json"] or "{}")
-            except (TypeError, ValueError, json.JSONDecodeError):
+        for row in self.store.repositories.events.iter_records(("research.completed",), limit=24, newest_first=True):
+            payload = row["data"]
+            if not isinstance(payload, dict):
                 continue
             fact = str(payload.get("fact") or payload.get("summary") or "")
             if not fact:
@@ -315,13 +311,10 @@ class DefinitionService(PlatformService, DefinitionValidationMixin):
         source = self.targets.canonical_id(relation["from"])
         target = self.targets.canonical_id(relation["to"])
         actors = {actor_id for actor_id, _ in plan.followup_agents}
-        row = self.store.connection.execute(
-            "SELECT data_json FROM relationship WHERE from_id=? AND to_id=? AND relation_type=?",
-            (source, target, relation["type"]),
-        ).fetchone()
-        if row is None:
+        relationship = self.store.repositories.entities.get_relationship(source, target, relation["type"])
+        if relationship is None:
             return {"message": "The registered relationship is no longer present. Review the receipt or wait."}
-        strength = float(json.loads(row["data_json"]).get("relation_strength", 0) or 0)
+        strength = float(relationship.get("relation_strength", 0) or 0)
         definitions = {plan.definition["id"]: plan.definition}
         for _, effect in iter_behavior_effects(plan.followup_definition or {}, definitions):
             if (effect.get("type") or effect.get("op")) != "relationship_delta" or effect.get("relation") != relation["type"]:

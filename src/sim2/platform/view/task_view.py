@@ -23,7 +23,7 @@ class TaskViewMixin:
         source_event_ids: list[int] | None = None, interaction: dict[str, Any] | None = None,
         trade: bool = False,
     ) -> TaskInputs:
-        with self.store.read_transaction():
+        with self._projection():
             evolution = self.store.repositories.metadata.get("evolution", {}) or {}
             _, profile = workflow_profile(evolution, role)
             story_source = profile.get("source_policy") == "eligible_story_event"
@@ -40,8 +40,7 @@ class TaskViewMixin:
                 context = self.build_interaction_view(actor_id, interaction, trade=trade)
             else:
                 planning = (profile.get("planning") or {}).get("scope") == "actor"
-                context = self.build_decision_view(actor_id, role=role, source_event_id=source_event_id,
-                                                   include_diagnostics=planning)
+                context = self._build_decision_view(actor_id, role, source_event_id, planning)
             if source_event_id is not None and source_event_id not in event_ids:
                 event_ids.append(source_event_id)
             policy = profile.get("evidence", {})

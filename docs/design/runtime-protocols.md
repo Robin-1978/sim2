@@ -14,6 +14,11 @@ The transaction reserves the next world revision before writing events, so all
 events in one commit carry the same revision.  Rollback leaves both state and
 revision unchanged.
 
+Agent task inputs and player views read one SQLite snapshot through a dedicated
+read connection. A projection requested inside a write can see that write's
+pending state. The view caches use only committed revisions so a subsequent
+write can safely reuse a rolled-back revision number.
+
 An Agent decision may use a stale world revision because another character's
 unrelated work should not cause a retry.  Its own revision is a strong
 boundary: if location, inventory, status, or another personal projection
@@ -37,6 +42,12 @@ restore advances the world revision even when the clock and the event log
 move backward. Audit exports use the save's instance ID, including for legacy
 events stamped with the world package ID.
 
+Platform owns the transaction and calls typed storage operations. Infra owns
+SQL, backup and integrity checks. Resident state has one persisted owner in
+`agent_state`. Entity lookups combine that state with the entity's identity.
+Minute effects read and write the mutable fields they use. Effects that depend
+on the resident's profile get the full record.
+
 ## Activity lifecycle
 
 One primary activity is represented by one `bt_instance` (`execution_id`).
@@ -51,6 +62,10 @@ BT completed/failed/interrupted → reflection input`.
 
 An active process survives `run(N)` boundaries and resumes after restart from
 these rows; an unfinished process is not silently cancelled.
+
+Activity advances the Behavior Tree. Action effects and information recording
+run within one settlement savepoint under the store. A failed postcondition
+rolls back effect writes, information and follow-up events together.
 
 ## Agent turns and interaction delivery
 

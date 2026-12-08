@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -218,16 +217,9 @@ class StructuralTaskService(PlatformService):
                 (int(row.get("event_id") or 0) for row in source_task.get("source_events") or [] if isinstance(row, dict)),
                 default=0,
             ))
-            rows = self.store.connection.execute(
-                "SELECT data_json FROM event_log WHERE event_type='definition.registered' AND event_id>?",
-                (source_id,),
-            ).fetchall()
             registered_types = set()
-            for row in rows:
-                try:
-                    payload = json.loads(row["data_json"] or "{}")
-                except (TypeError, json.JSONDecodeError):
-                    continue
+            for row in self.store.repositories.events.iter_records(("definition.registered",), after=source_id):
+                payload = row["data"]
                 if isinstance(payload, dict) and isinstance(payload.get("definition_type"), str):
                     registered_types.add(payload["definition_type"].casefold())
             for raw in required.get("definition_types_since_source") or []:

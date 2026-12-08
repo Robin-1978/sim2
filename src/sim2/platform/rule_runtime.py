@@ -11,9 +11,11 @@ from ..world.schema import AttributeSchema
 from .targets import TargetResolver
 
 
-def compile_rules(store: WorldStore, conditions: ConditionEngine) -> RuleCompiler:
-    rules = store.repositories.metadata.get("rules", {}) or {}
-    world_properties = store.repositories.metadata.get("world_properties", {}) or {}
+def compile_rules(
+    store: WorldStore, conditions: ConditionEngine, *, include_catalog: bool = True,
+) -> RuleCompiler:
+    rules = store.repositories.metadata.rules()
+    world_properties = store.repositories.metadata.world_properties()
     aliases = {}
     for key in world_properties:
         aliases[str(key)] = str(key)
@@ -28,8 +30,8 @@ def compile_rules(store: WorldStore, conditions: ConditionEngine) -> RuleCompile
         rules,
         conditions,
         aliases,
-        known_behaviors=list(store.repositories.entities.get_definitions("bt_def")),
-        known_actions=list(store.repositories.entities.get_definitions("action_def")),
+        known_behaviors=store.repositories.entities.get_definitions("bt_def") if include_catalog else None,
+        known_actions=store.repositories.entities.get_definitions("action_def") if include_catalog else None,
         world_keys=set(world_properties.keys()),
     )
 

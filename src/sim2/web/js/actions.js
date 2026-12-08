@@ -1,6 +1,7 @@
 import { $, OPERATOR_KEY, PLAYER_KEY, SKIP_EVENTS, bundleText, describeError, el, nearbyParticipants, parseBundle, personName, setOnline, state, storageGet, storageSet, toast, viewEffects, withPending, worldIsOpen } from "./core.js";
 import { entryCredential } from "./player_claim.js";
-import { newIdempotencyKey, request, write } from "./api.js";
+import { request, write } from "./api.js";
+import { newIdempotencyKey } from "./http.js";
 
 
 export async function loadEntryContext() {

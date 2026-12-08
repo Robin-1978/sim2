@@ -104,7 +104,7 @@ def test_information_observation_does_not_become_recovery_without_explicit_flag(
             },
         }
         with platform.store.transaction():
-            platform._services.activity._record_information_result(
+            platform._services.action_information.record(
                 agent,
                 action,
                 {"object_id": "caravan_ledger"},

@@ -576,5 +576,6 @@ class AgentIntentGateway:
 
     def _propose_story_beat(self, call: IntentCall) -> dict[str, Any]:
         return self.platform.submit_story_beat(
-            call.actor_id, self._proposal(call), source_event_ids=call.source_event_ids
+            call.actor_id, self._proposal(call), source_event_ids=call.source_event_ids,
+            origin_role=call.registered_role, task_type=call.task_type,
         )

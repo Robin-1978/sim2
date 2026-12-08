@@ -427,11 +427,23 @@ def test_world_builder_uses_its_own_provider_configuration(tmp_path, monkeypatch
     assert router.config.role_for("world_builder").max_agent_iterations == 7
 
 
-def test_world_builder_runtime_smoke_rejects_structurally_valid_dead_start():
+def test_world_builder_runtime_smoke_rejects_structurally_valid_dead_start(monkeypatch):
+    from sim2.platform.instances import service, smoke
+
     template = orbital_template()
     template["behavior_trees"][0]["entry_conditions"] = ["actor.state.charge < 0"]
     assert validate_world_template(template)["valid"] is True
+    original_validations = []
+
+    def count_raw_validations(candidate, **kwargs):
+        if candidate is template:
+            original_validations.append(candidate)
+        return validate_world_template(candidate, **kwargs)
+
+    monkeypatch.setattr(service, "validate_world_template", count_raw_validations)
+    monkeypatch.setattr(smoke, "validate_world_template", count_raw_validations)
     errors = smoke_test_world_template(template)
+    assert len(original_validations) == 1
     assert any("no executable initial behavior" in item for item in errors)
     assert any("actor.state.charge < 0" in item for item in errors)
 

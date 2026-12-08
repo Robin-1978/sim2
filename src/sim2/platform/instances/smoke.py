@@ -28,7 +28,7 @@ def smoke_test_world_template(template: dict[str, Any], *, opening_check: dict[s
     try:
         with tempfile.TemporaryDirectory(prefix="sim2-world-smoke-") as directory:
             root = Path(directory)
-            package = write_world_package_from_template(template, root / "package")
+            package = write_world_package_from_template(template, root / "package", validate_template=False)
             db_path = create_instance(package, "smoke", root / "runtime")
             platform = Platform(db_path)
             try:

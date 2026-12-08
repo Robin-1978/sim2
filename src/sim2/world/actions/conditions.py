@@ -159,6 +159,10 @@ class ConditionEngine:
         target = target or {}
         world = world or {}
         context = context or {}
+        if path.startswith("world."):
+            return self._path_value(world, path.removeprefix("world."))
+        if path.startswith("context."):
+            return self._path_value(context, path.removeprefix("context."))
         state = agent.get("initial_state", {})
         if path == "action.none":
             return not state.get("active_action")
@@ -178,7 +182,8 @@ class ConditionEngine:
         if path == "actor.id":
             return agent.get("id")
         if path.startswith("actor.need."):
-            return (agent.get("needs", {}) or {}).get(path.removeprefix("actor.need."), state.get(path.removeprefix("actor.need.")))
+            key = path.removeprefix("actor.need.")
+            return (agent.get("needs") or {}).get(key, state.get(key))
         if path.startswith("actor.urgency."):
             drive_id = path.removeprefix("actor.urgency.")
             return next((drive["urgency"] for drive in self.drives.calculate(agent) if drive["id"] == drive_id), None)
@@ -292,10 +297,6 @@ class ConditionEngine:
             if path == "target.visible":
                 return bool(target.get("visible", context.get("target.visible", False)))
             return self._path_value(target, path.removeprefix("target."))
-        if path.startswith("world."):
-            return self._path_value(world, path.removeprefix("world."))
-        if path.startswith("context."):
-            return self._path_value(context, path.removeprefix("context."))
         if path.startswith("event.recent."):
             event_type = path.removeprefix("event.recent.")
             return event_type in {str(item) for item in (context.get("recent_event_types", []) or [])}

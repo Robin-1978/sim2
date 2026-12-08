@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from .intent_receipts import record_rejected_intent
-from ..world.evolution.agent_roles import workflow_actor_ids
+from ..world.evolution.agent_roles import role_has_workflow, role_tools, workflow_actor_ids
 from ..world.evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 from .service import PlatformService
@@ -101,6 +101,8 @@ class StoryService(PlatformService):
         proposal: dict[str, Any],
         *,
         source_event_ids: list[int] | None = None,
+        origin_role: str | None = None,
+        task_type: str = "",
     ) -> dict[str, Any]:
         """Activate one configured story beat after Platform checks its evidence.
 
@@ -109,8 +111,18 @@ class StoryService(PlatformService):
         """
 
         with self.store.transaction():
+            evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+            identity = str(actor_id)
+            if ((origin_role is not None and origin_role != identity)
+                    or not role_has_workflow(evolution, identity, "narrative")
+                    or "propose_story_beat" not in role_tools(evolution, identity, task_type)):
+                return record_rejected_intent(self.store, str(uuid4()), actor_id, "propose_story_beat", proposal, {
+                    "status": "rejected", "failed_check": "story_authority",
+                    "message": "This narrative role and task are not authorized to propose a story beat.",
+                    "retryable": False,
+                })
             self.expire_story_beats(self.store.repositories.metadata.world_minute())
-            submission = self._open_submission(actor_id, proposal, source_event_ids)
+            submission = self._open_submission(identity, proposal, source_event_ids)
             if source_event_ids and submission.source_event is None:
                 return self._reject(submission, "source_event", "The selected source event does not exist.", True)
             for gate in (
@@ -157,8 +169,7 @@ class StoryService(PlatformService):
         )
         observed_events = {str(item.get("event_type", "")) for item in recent[:80]}
         observed_events.update(story_evidence_event_types(source_event))
-        fact_rows = self.store.connection.execute("SELECT fact_key FROM knowledge_fact").fetchall()
-        observed_facts = {str(row["fact_key"]) for row in fact_rows}
+        observed_facts = self.store.repositories.memory.fact_keys()
         scoped_beats = eligible_story_beats(
             beats,
             state,
@@ -205,7 +216,7 @@ class StoryService(PlatformService):
             entry["completed_minute"] = int(minute)
             state[beat_id] = entry
             self.store.repositories.memory.update_role_memory_status(
-                "story", beat_id=beat_id, status=entry["status"], world_minute=minute,
+                str(entry.get("actor_id") or "story"), beat_id=beat_id, status=entry["status"], world_minute=minute,
             )
             changed = True
         if changed:
@@ -270,7 +281,7 @@ class StoryService(PlatformService):
             entry.update({"status": "blocked", "blocked_minute": int(minute), "blocked_by_behavior": str(behavior_id), "blocked_result": str(result)})
             state[beat_id] = entry
             self.store.repositories.memory.update_role_memory_status(
-                "story",
+                str(entry.get("actor_id") or "story"),
                 beat_id=str(beat_id),
                 status="blocked",
                 world_minute=minute,
@@ -363,7 +374,7 @@ class StoryService(PlatformService):
             entry["completed_by_behavior"] = str(behavior_id)
             state[beat_id] = entry
             self.store.repositories.memory.update_role_memory_status(
-                "story",
+                str(entry.get("actor_id") or "story"),
                 beat_id=str(beat_id),
                 status="completed",
                 world_minute=minute,
@@ -586,7 +597,7 @@ class StoryService(PlatformService):
         resolved_audience: list[str] = []
         for value in raw_audience[:8]:
             canonical = self.targets.canonical_id(value)
-            if canonical and self.store.connection.execute("SELECT 1 FROM agent_state WHERE id=?", (canonical,)).fetchone():
+            if canonical and self.store.repositories.entities.agent_exists(canonical):
                 resolved_audience.append(canonical)
         if raw_audience and not resolved_audience:
             return self._reject(submission, "story_audience", "An emergent beat needs at least one exact visible character audience.", True)

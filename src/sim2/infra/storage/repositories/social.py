@@ -12,6 +12,11 @@ class SocialRepository:
     def __init__(self, store: Any) -> None:
         self.store = store
 
+    def active_institution_ids(self) -> list[str]:
+        return [row[0] for row in self.store.connection.execute(
+            "SELECT institution_id FROM institution_definition WHERE status='active'"
+        )]
+
     def put_dialogue_exchange(self, speaker_id: str, listener_id: str | None, topic: str, world_minute: int, data: dict[str, Any]) -> int:
         cur = self.store.connection.execute(
             "INSERT INTO dialogue_exchange(speaker_id,listener_id,topic,world_minute,data_json) VALUES (?,?,?,?,?)",

@@ -253,22 +253,8 @@ class PerceptionService:
         if low is not None and high is not None and high < low:
             return {"status": "rejected", "failed_check": "history_range", "retryable": True, "message": "until_minute must be greater than or equal to since_minute."}
         max_rows = max(1, min(int(limit), 12))
-        clauses = []
-        params: list[Any] = []
-        if event_filter:
-            clauses.append("event_type=?")
-            params.append(event_filter)
-        if low is not None:
-            clauses.append("world_minute>=?")
-            params.append(low)
-        if high is not None:
-            clauses.append("world_minute<=?")
-            params.append(high)
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        rows = self.store.connection.execute(
-            "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log"
-            + where + " ORDER BY event_id DESC",
-            tuple(params),
+        rows = self.store.repositories.events.iter_records(
+            (event_filter,) if event_filter else (), since=low, through=high, newest_first=True,
         )
         actor_names: dict[str, str] = {}
         for entity_type in ("agent", "location", "object", "faction", "resource", "material"):
@@ -296,10 +282,7 @@ class PerceptionService:
             actor_name = actor_names.get(actor_id, actor_id or "world")
             if actor_key and actor_key not in {"".join(actor_name.casefold().split()), "".join(actor_id.casefold().split())}:
                 continue
-            try:
-                data = json.loads(row["data_json"] or "{}")
-            except (TypeError, ValueError):
-                data = {}
+            data = row["data"] if row["data"] is not None else {}
             if not isinstance(data, dict) or not public_role_source({**data, "event_type": str(row["event_type"])}):
                 continue
             searchable = " ".join([str(row["event_type"]), actor_name, json.dumps(data, ensure_ascii=False)]).casefold()

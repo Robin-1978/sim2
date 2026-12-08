@@ -92,14 +92,13 @@ class EventWakeScheduler:
 
     def _retain_priority_event(self, task_id: str, source: dict, consumer: str, actor: str, group: dict, due: int) -> str:
         """Upgrade pending evidence, or reserve the next slot if the earlier turn already ran."""
-        row = self.store.connection.execute(
-            "SELECT status,data_json FROM evolution_task WHERE task_id=?", (task_id,),
-        ).fetchone()
+        tasks = self.store.repositories.evolution
+        row = tasks.task_record(task_id)
         if row and row["status"] in {"ready", "scheduled"}:
-            data = json.loads(row["data_json"])
+            data = row["data"]
             evidence = [item for item in data.get("source_events", []) if item["event_id"] != source["event_id"]]
             data.update(source_events=[*evidence[-63:], source], source_event_id=source["event_id"])
-            self.store.connection.execute("UPDATE evolution_task SET data_json=? WHERE task_id=?", (json.dumps(data), task_id))
+            tasks.update_task_data(task_id, data)
             return task_id
         task_id = f"{consumer}:event_group:{group['id']}:{actor}:{source['event_id']}"
         self.store.repositories.evolution.put_evolution_task(
@@ -252,21 +251,17 @@ class EventWakeScheduler:
 
         batch_key = int(minute) // batch_minutes
         task_id = f"{consumer}:event_batch{group_scope}:{batch_key}"
-        row = self.store.connection.execute(
-            "SELECT status,data_json FROM evolution_task WHERE task_id=?", (task_id,)
-        ).fetchone()
+        tasks = self.store.repositories.evolution
+        row = tasks.task_record(task_id)
         if row is not None:
             if str(row["status"]) == "completed":
                 return None
-            data = json.loads(row["data_json"] or "{}")
+            data = row["data"]
             sources = list(data.get("source_events") or [])
             if not any(int(item.get("event_id", -1)) == int(event_id) for item in sources if isinstance(item, dict)):
                 sources.append(source)
             data["source_events"] = sources[-64:]
-            self.store.connection.execute(
-                "UPDATE evolution_task SET data_json=? WHERE task_id=?",
-                (json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")), task_id),
-            )
+            tasks.update_task_data(task_id, data)
             return task_id
         self.store.repositories.evolution.put_evolution_task(
             task_id,

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .events import EventService
     from .memory.service import MemoryService
     from .projects import ProjectService
-    from .snapshot_service import SnapshotService
+    from ..infra.storage.snapshots import SnapshotRepository
     from .targets import TargetResolver
     from .view.compiler import AgentViewCompiler
 
@@ -35,7 +35,7 @@ class RuntimeApiService(PlatformService):
     memory: MemoryService
     projects: ProjectService
     rules: RuntimeRules
-    snapshots: SnapshotService
+    snapshots: SnapshotRepository
     targets: TargetResolver
     view: AgentViewCompiler
 
@@ -49,7 +49,7 @@ class RuntimeApiService(PlatformService):
         """Return a read-only liveness check for external process probes."""
 
         with self.store.read_transaction():
-            database = str(self.store.connection.execute("PRAGMA quick_check").fetchone()[0])
+            database = self.store.integrity_status()
             status = self.status()
             return {"status": "ok" if database == "ok" else "degraded", "database": database,
                     "runtime": status["status"], "world_minute": status["world_minute"], "instance_id": status["instance_id"],

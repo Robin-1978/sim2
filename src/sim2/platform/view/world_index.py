@@ -44,9 +44,7 @@ def _entity_label(store: Any, value: Any) -> str:
     raw = str(value or "").strip()
     if not raw:
         return ""
-    row = store.connection.execute(
-        "SELECT name FROM entity WHERE id=? OR name=? LIMIT 1", (raw, raw)
-    ).fetchone()
+    row = store.repositories.entities.exact_entity_label(raw)
     return str(row["name"] or raw) if row else raw
 
 
@@ -91,17 +89,11 @@ def _cell_of_entity(entity_type: str) -> str:
 
 def _entity_items(store: Any) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
-    rows = store.connection.execute(
-        "SELECT id,entity_type,name,data_json FROM entity ORDER BY entity_type,name"
-    ).fetchall()
-    for row in rows:
+    for row in store.repositories.entities.entity_records():
         entity_type = str(row["entity_type"] or "")
         if not entity_type:
             continue
-        try:
-            data = json.loads(row["data_json"] or "{}")
-        except (TypeError, ValueError):
-            data = {}
+        data = row["data"]
         state = data.get("initial_state") if isinstance(data.get("initial_state"), dict) else {}
         location_id = state.get("location_id") or data.get("location_id")
         items.append({
@@ -198,18 +190,10 @@ def _recent_changes(store: Any, limit: int = 4) -> list[dict[str, Any]]:
         "world.change.relationship", "world.change.faction", "institution.created",
         "institution.revised",
     )
-    placeholders = ",".join("?" for _ in event_types)
-    rows = store.connection.execute(
-        f"SELECT event_type,world_minute,data_json FROM event_log WHERE event_type IN ({placeholders}) "
-        "ORDER BY event_id DESC LIMIT ?",
-        (*event_types, max(1, int(limit))),
-    ).fetchall()
+    rows = store.repositories.events.iter_records(event_types, limit=max(1, int(limit)), newest_first=True)
     changes: list[dict[str, Any]] = []
     for row in rows:
-        try:
-            data = json.loads(row["data_json"] or "{}")
-        except (TypeError, ValueError):
-            data = {}
+        data = row["data"] or {}
         label = data.get("name") or data.get("summary") or data.get("definition_id") or data.get("entity_type") or ""
         changes.append({
             "event_type": str(row["event_type"]),

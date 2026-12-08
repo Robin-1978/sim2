@@ -2,13 +2,29 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import closing
 from tempfile import NamedTemporaryFile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ...infra.storage.compaction import compact_save
+from ...infra.storage.repositories.metadata import MetadataRepository
+from ...infra.storage.snapshots import copy_saved_database
+
+
+def saved_snapshots(root: Path) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for path in sorted(root.glob("*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True):
+        if path.is_symlink():
+            continue
+        try:
+            stat = path.stat()
+            metadata = MetadataRepository.read_saved_fields(path, "instance_id", "world_id")
+        except (OSError, ValueError, sqlite3.Error):
+            continue
+        items.append({"snapshot_id": path.stem, "path": str(path), "size": stat.st_size, "modified_at": stat.st_mtime,
+                      "instance_id": str(metadata.get("instance_id") or ""), "world_id": str(metadata.get("world_id") or "")})
+    return items
 
 
 def compact_instance(db_path: Path) -> dict[str, int]:
@@ -65,21 +81,6 @@ class InstanceRegistry:
         )
         temporary.replace(marker)
 
-    def _metadata(self, path: Path) -> dict[str, Any]:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        connection.row_factory = sqlite3.Row
-        try:
-            rows = connection.execute("SELECT key, value FROM instance_meta").fetchall()
-        finally:
-            connection.close()
-        result: dict[str, Any] = {}
-        for row in rows:
-            try:
-                result[str(row["key"])] = json.loads(row["value"])
-            except (TypeError, ValueError, json.JSONDecodeError):
-                result[str(row["key"])] = row["value"]
-        return result
-
     def upgrade_bundled_for_play(self, path: Path) -> dict[str, Any] | None:
         """Upgrade a recognized bundled save before opening it for play."""
 
@@ -87,7 +88,7 @@ class InstanceRegistry:
         from .service import load_yaml, upgrade_instance
 
         path = Path(path).expanduser().resolve()
-        saved = self._metadata(path)
+        saved = MetadataRepository.read_saved_metadata(path)
         source = (saved.get("bootstrap_report") or {}).get("config_dir")
         if not source:
             return None
@@ -106,9 +107,7 @@ class InstanceRegistry:
         with NamedTemporaryFile(prefix="before-package-upgrade-", suffix=".sqlite3", dir=directory, delete=False) as handle:
             snapshot = Path(handle.name)
         try:
-            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as old:
-                with closing(sqlite3.connect(snapshot)) as backup:
-                    old.backup(backup)
+            copy_saved_database(path, snapshot)
         except Exception:
             snapshot.unlink(missing_ok=True)
             raise
@@ -118,7 +117,7 @@ class InstanceRegistry:
     def describe(self, path: Path) -> dict[str, Any]:
         path = Path(path).resolve()
         stat = path.stat()
-        metadata = self._metadata(path)
+        metadata = MetadataRepository.read_saved_metadata(path)
         setting = metadata.get("setting") if isinstance(metadata.get("setting"), dict) else {}
         return {
             "instance_id": str(metadata.get("instance_id") or path.parent.name),

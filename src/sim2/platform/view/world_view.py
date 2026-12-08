@@ -184,12 +184,10 @@ class WorldViewMixin:
         for rule in (self.store.repositories.metadata.get("rules", {}) or {}).get("world_rules", []) or []:
             if isinstance(rule, dict):
                 parts.append("rule:" + str(rule.get("id")))
-        for row in self.store.connection.execute("SELECT from_id,to_id,relation_type FROM relationship").fetchall():
-            parts.append(f"relationship:{row['from_id']}:{row['to_id']}:{row['relation_type']}")
-        for row in self.store.connection.execute(
-            "SELECT institution_id FROM institution_definition WHERE status='active'"
-        ).fetchall():
-            parts.append("institution:" + str(row["institution_id"]))
+        for source, target, relation in self.entities_repo.relationship_keys():
+            parts.append(f"relationship:{source}:{target}:{relation}")
+        for institution_id in self.store.repositories.social.active_institution_ids():
+            parts.append("institution:" + institution_id)
         return sorted(parts)
 
     def _build_world_view(self, actor_id: str, role: str) -> dict[str, Any]:

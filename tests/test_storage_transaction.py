@@ -14,11 +14,10 @@ WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 def test_event_and_evolution_repositories_share_platform_transaction(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "uow-boundary", tmp_path / "runtime"))
     try:
-        assert platform.uow.events.repository is platform.store.repositories.events
-        assert platform.uow.evolution.repository is platform.store.repositories.evolution
-        with platform.uow.transaction() as uow:
-            event_id = uow.events.append("test.committed", "luo_shan", 0, {"value": 1})
-            uow.evolution.put_task(
+        repo = platform.store.repositories
+        with platform.store.transaction():
+            event_id = repo.events.append_event("test.committed", "luo_shan", 0, {"value": 1})
+            repo.evolution.put_evolution_task(
                 "test-task",
                 "story",
                 "story",
@@ -32,9 +31,11 @@ def test_event_and_evolution_repositories_share_platform_transaction(tmp_path: P
         assert platform.store.repositories.evolution.ready_evolution_tasks()[0]["task_id"] == "test-task"
 
         with pytest.raises(RuntimeError):
-            with platform.uow.transaction() as uow:
-                uow.events.append("test.rolled_back", "luo_shan", 0, {})
+            with platform.store.transaction():
+                repo.events.append_event("test.rolled_back", "luo_shan", 0, {})
+                repo.evolution.put_evolution_task("rolled-back-task", "story", "story", "test:event", 0, 0, status="ready")
                 raise RuntimeError("rollback")
+        assert repo.evolution.get_task("rolled-back-task") is None
         assert not any(item["event_type"] == "test.rolled_back" for item in platform.store.repositories.events.recent_events(limit=20))
     finally:
         platform.close()

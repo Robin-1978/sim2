@@ -31,7 +31,6 @@ def _text(value: Any, limit: int) -> str:
 
 
 if TYPE_CHECKING:
-    from ..infra.storage.uow import UnitOfWork
     from .view.compiler import AgentViewCompiler
 
 
@@ -42,7 +41,6 @@ class ProjectService(PlatformService):
         key = workflow_instance(evolution, role)
         return key, workflow_profile(evolution, key)[1], evolution
 
-    uow: UnitOfWork
     view: AgentViewCompiler
 
     def view_for(self, role: str, actor: str) -> dict | None:
@@ -338,7 +336,7 @@ class ProjectService(PlatformService):
                 self._queue(role, profile, "project.review_due", event_id, minute, urgent=True)
 
     def _publish(self, role: str, owner: str, profile: dict, project: dict, minute: int, op: str) -> int:
-        return self.uow.events.append(f"project.{op}", owner or role, minute, {
+        return self.store.repositories.events.append_event(f"project.{op}", owner or role, minute, {
             "status": project["status"], "revision": project["revision"],
             "visibility": "public" if profile.get("public") else "private",
             **({"summary": project["title"], "project_key": project["key"]} if profile.get("public") else {}),

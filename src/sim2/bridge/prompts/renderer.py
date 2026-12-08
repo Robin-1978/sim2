@@ -115,7 +115,6 @@ def render_context_with_metrics(
 
     role = context.get("role", "agent_decision")
     profile = context.get("prompt_profile") or role
-    world_projection = profile in {"planning", "structure", "narrative"}
     if max_chars is None:
         # World reviewers carry catalogs, trends and proposal contracts; the
         # old one-size character budget silently evicted their evidence.

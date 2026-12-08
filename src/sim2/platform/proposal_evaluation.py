@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from ..world.evolution.agent_roles import role_has_workflow
@@ -21,12 +20,8 @@ class WorldProposalEvaluator:
             end = int(proposal["evaluation_due_minute"])
             cursor = int(proposal["result"].get("event_id") or 0)
             window = (created if cursor else created + 1, end, cursor)
-            counts = self.store.connection.execute(
-                """SELECT event_type, COUNT(*) AS total FROM event_log
-                   WHERE world_minute BETWEEN ? AND ? AND event_id>?
-                     AND event_type NOT IN ('world_minute.advanced','evolution.task_due')
-                   GROUP BY event_type ORDER BY event_type""", window,
-            ).fetchall()
+            events = self.store.repositories.events
+            counts = events.proposal_window_event_counts(*window)
             expected = proposal.get("expected", {}).get("state", {}) if isinstance(proposal.get("expected"), dict) else {}
             mode = str(expected.get("mode") or "signal_only")
             matched = False
@@ -45,12 +40,8 @@ class WorldProposalEvaluator:
                 target = self.targets.canonical_id(str(relation.get("to") or relation.get("to_id") or ""))
                 relation_type = str(relation.get("type") or "related")
                 if source and target:
-                    row = self.store.connection.execute(
-                        "SELECT data_json FROM relationship WHERE from_id=? AND to_id=? AND relation_type=?",
-                        (str(source), str(target), relation_type),
-                    ).fetchone()
-                    current_value = json.loads(row["data_json"]) if row else None
-                    matched = row is not None and all(current_value.get(key) == value for key, value in relation.items() if key not in {"from", "from_id", "to", "to_id", "type"})
+                    current_value = self.store.repositories.entities.get_relationship(str(source), str(target), relation_type)
+                    matched = current_value is not None and all(current_value.get(key) == value for key, value in relation.items() if key not in {"from", "from_id", "to", "to_id", "type"})
                 match_reason = "relationship_reached" if matched else "relationship_not_at_expected_value"
             elif mode == "faction_state":
                 faction_id = str(expected.get("faction_id") or "")
@@ -66,21 +57,8 @@ class WorldProposalEvaluator:
                 rule = proposal["result"].get("effect", {}).get("rule_added", {})
                 legacy_name = rule.get("name") or rule.get("label") or expected_rule
                 # A completed execution carries the rules its dispatcher actually matched.
-                row = self.store.connection.execute(
-                    """SELECT done.event_id FROM event_log AS done
-                       WHERE done.event_type='behavior.completed'
-                         AND done.world_minute BETWEEN ? AND ? AND done.event_id>?
-                         AND EXISTS (
-                           SELECT 1 FROM json_each(done.data_json,'$.outcome.rule_followups') AS followup
-                           WHERE followup.type='object' AND (
-                             json_extract(followup.value,'$.rule_id')=? OR
-                             (json_extract(followup.value,'$.rule_id') IS NULL AND json_extract(followup.value,'$.rule')=?))
-                         )
-                       ORDER BY done.event_id LIMIT 1""", (*window, expected_rule, legacy_name),
-                ).fetchone()
-                matched = row is not None
-                if row:
-                    outcome_event_id = row["event_id"]
+                outcome_event_id = events.first_rule_followup(*window, expected_rule, legacy_name)
+                matched = outcome_event_id is not None
                 match_reason = "configured_followup_observed" if matched else "configured_followup_not_observed"
             else:
                 match_reason = "signal_only_no_state_claim"

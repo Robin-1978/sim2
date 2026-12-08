@@ -17,9 +17,8 @@ class WakeService:
     publish wakes here instead of writing evolution tasks directly.
     """
 
-    def __init__(self, uow: Any, resolve_consumer: Callable[[str, str | None], tuple[str, str | None]]):
-        self.uow = uow
-        self.store = uow.store
+    def __init__(self, store: Any, resolve_consumer: Callable[[str, str | None], tuple[str, str | None]]):
+        self.store = store
         self._resolve_consumer = resolve_consumer
         self.scheduler = EventWakeScheduler(self.store)
 
@@ -76,7 +75,7 @@ class WakeService:
             or not policy
         ):
             task_id = f"{role}:event:{int(event_id)}:{resolved_actor}"
-            self.uow.evolution.put_task(
+            self.store.repositories.evolution.put_evolution_task(
                 task_id,
                 role,
                 resolved_actor,
@@ -139,7 +138,7 @@ class WakeService:
         if role is None:
             return None
         task_id = f"{role}:event:{int(event_id)}"
-        self.uow.evolution.put_task(
+        self.store.repositories.evolution.put_evolution_task(
             task_id,
             role,
             role,

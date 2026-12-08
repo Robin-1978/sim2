@@ -52,8 +52,11 @@ class AttributeSchema:
     def clamp(self, name: str, value: Any) -> Any:
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             return value
-        minimum = self.minimum(name)
-        maximum = self.maximum(name)
+        definition = self.by_id.get(str(name), {})
+        minimum = definition.get("min", 0.0)
+        maximum = definition.get("max", 100.0)
+        minimum = float(minimum) if isinstance(minimum, (int, float)) else 0.0
+        maximum = float(maximum) if isinstance(maximum, (int, float)) else 100.0
         return max(minimum, min(maximum, float(value)))
 
     def cost_mode(self, name: str) -> str | None:

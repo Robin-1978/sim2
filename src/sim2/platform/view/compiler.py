@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from ..memory.reflection import recent_reflection_events
@@ -14,7 +16,7 @@ from ...infra.storage.store import WorldStore
 from ..authorization_view import stewardship_targets
 from ...world.drives import DriveCalculator
 from ..navigation import route_minutes
-from ...world.rules import RuleCompiler
+from ..rule_runtime import compile_rules
 from ...world.schema import AttributeSchema
 from ..time import world_time_view
 from ...world.ui_text import resident_action_label
@@ -64,7 +66,7 @@ class AgentViewCompiler(
         self.evolution_repo = store.repositories.evolution
         self.social_repo = store.repositories.social
         self.conditions = ConditionEngine((self.store.repositories.metadata.get("rules", {}) or {}))
-        self.rule_compiler = self._new_rule_compiler()
+        self.rule_compiler = compile_rules(self.store, self.conditions, include_catalog=False)
         self._rule_compiler_revision = int(self.store.repositories.metadata.get("world_revision", 0) or 0)
         self._visible_entity_revision: int | None = None
         self._visible_entity_replacements: list[tuple[str, str]] = []
@@ -83,19 +85,25 @@ class AgentViewCompiler(
                 return {**result, "outcome": receipts[0]["outcome"]}
         return result
 
-    def _new_rule_compiler(self) -> RuleCompiler:
-        rules = self.store.repositories.metadata.get("rules", {}) or {}
-        aliases = {}
-        for key in (self.store.repositories.metadata.get("world_properties", {}) or {}):
-            aliases[str(key)] = str(key)
-            aliases[str(key).replace("_", " ")] = str(key)
-        for entity_type in ("resource", "material", "location", "object", "faction", "agent"):
-            for item in self.entities_repo.entities_of_type(entity_type):
-                identifier, visible = str(item.get("id") or ""), str(item.get("name") or "")
-                if identifier and visible:
-                    aliases[visible] = identifier
-        aliases.update({str(key): str(value) for key, value in (rules.get("condition_aliases", {}) or {}).items()})
-        return RuleCompiler(rules, self.conditions, aliases)
+    @contextmanager
+    def _projection(self) -> Iterator[None]:
+        with self.store.read_snapshot():
+            if self.store.cache_revision() is not None:
+                yield
+                return
+            # Admission previews can include definitions staged in savepoints.
+            # Keep those projections local even when a later write reuses their revision.
+            committed_rules = self.conditions, self.rule_compiler, self._rule_compiler_revision
+            committed_names = self._visible_entity_revision, self._visible_entity_replacements
+            committed_definitions = self._definition_cache
+            self._rule_compiler_revision = self._visible_entity_revision = None
+            self._definition_cache = {}
+            try:
+                yield
+            finally:
+                self.conditions, self.rule_compiler, self._rule_compiler_revision = committed_rules
+                self._visible_entity_revision, self._visible_entity_replacements = committed_names
+                self._definition_cache = committed_definitions
 
     def _definitions(self, table: str) -> list[dict[str, Any]]:
         """Read definitions once per committed world revision and table."""
@@ -257,6 +265,12 @@ class AgentViewCompiler(
         *,
         source_event_id: int | None = None,
         include_diagnostics: bool = False,
+    ) -> dict[str, Any]:
+        with self._projection():
+            return self._build_decision_view(agent_id, role, source_event_id, include_diagnostics)
+
+    def _build_decision_view(
+        self, agent_id: str, role: str, source_event_id: int | None, include_diagnostics: bool,
     ) -> dict[str, Any]:
         rules = self._refresh_rule_compiler()
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
@@ -476,7 +490,7 @@ class AgentViewCompiler(
         revision = int(self.store.repositories.metadata.get("world_revision", 0) or 0)
         if revision != self._rule_compiler_revision:
             self.conditions = ConditionEngine(rules)
-            self.rule_compiler = self._new_rule_compiler()
+            self.rule_compiler = compile_rules(self.store, self.conditions, include_catalog=False)
             self._rule_compiler_revision = revision
         return rules
 

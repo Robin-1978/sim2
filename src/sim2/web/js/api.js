@@ -1,4 +1,5 @@
-import { $, OPERATOR_KEY, setOnline, state } from "./core.js";
+import { OPERATOR_KEY, setOnline, state } from "./core.js";
+import { requestJSON, writeJSON } from "./http.js";
 
 
 
@@ -21,60 +22,15 @@ export async function request(path, options = {}) {
     path = isGet
       ? `${path}${path.includes("?") ? "&" : "?"}_sim2_ts=${Date.now()}`
       : path;
-    let response;
-    try {
-      response = await fetch(path, {
-        ...options,
-        cache: isGet ? "no-store" : options.cache,
-        headers: {
-          "content-type": "application/json",
-          ...(token ? { "x-sim2-session": token } : {}),
-          ...(options.headers || {}),
-        },
-      });
-    } catch (error) {
-      if (!options.signal?.aborted) setOnline(false);
-      throw error;
-    }
-    const type = response.headers.get("content-type") || "";
-    if (!type.includes("application/json")) {
-      setOnline(false);
-      throw new Error(`服务端返回了 ${response.status} ${type || "未知内容"}`);
-    }
-    const value = await response.json();
-    setOnline(response.ok || response.status < 500);
-    if (!response.ok) {
-      const error = new Error(value.message || `请求失败 (${response.status})`);
-      error.status = response.status;
-      error.code = value.failed_check || value.status || null;
-      error.payload = value;
-      throw error;
-    }
-    return value;
-  }
-
-
-export function newIdempotencyKey() {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-    return `web-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e12).toString(36)}`;
-  }
-
-
-export async function write(path, body = {}, key = newIdempotencyKey(), {signal} = {}) {
-    const attempt = () => request(path, {
-      method: "POST",
-      signal,
-      headers: { "Idempotency-Key": key },
-      body: JSON.stringify({ ...body, idempotency_key: key }),
+    return requestJSON(path, { ...options, cache: isGet ? "no-store" : options.cache }, token, {
+      onFetchError: () => { if (!options.signal?.aborted) setOnline(false); },
+      onResponse: (response, value) => setOnline(value !== undefined && (response.ok || response.status < 500)),
     });
-    try {
-      return await attempt();
-    } catch (error) {
-      if (error instanceof TypeError && !signal?.aborted) return await attempt();
-      throw error;
-    }
   }
 
+export function write(path, body, key, options) {
+    return writeJSON(request, path, body, key, options);
+  }
 
 export async function unlockFromOwnerLink() {
     const match = String(location.hash || "").match(/^#owner=([^&]+)/);

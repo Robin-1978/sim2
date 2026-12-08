@@ -89,13 +89,33 @@ class EvolutionRepository:
         return [{"task_id": row["task_id"], "role": row["role"], "actor_id": row["actor_id"], "task_type": row["task_type"], "due_minute": row["due_minute"], "cadence_minutes": row["cadence_minutes"], "status": row["status"], **json.loads(row["data_json"])} for row in rows]
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
+        record = self.task_record(task_id)
+        if record is None:
+            return None
+        return {**record.pop("data"), **record}
+
+    def task_record(self, task_id: str) -> dict[str, Any] | None:
         row = self.store.connection.execute(
             "SELECT role, actor_id, task_type, due_minute, status, data_json FROM evolution_task WHERE task_id=?", (task_id,),
         ).fetchone()
         if row is None:
             return None
-        return {**json.loads(row["data_json"]), "role": row["role"], "actor_id": row["actor_id"],
-                "task_type": row["task_type"], "due_minute": row["due_minute"], "status": row["status"]}
+        record = dict(row)
+        try:
+            data = json.loads(record.pop("data_json") or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        return {**record, "data": data if isinstance(data, dict) else {}}
+
+    def task_status(self, task_id: str) -> str | None:
+        row = self.store.connection.execute("SELECT status FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
+        return row[0] if row else None
+
+    def has_claimed_tasks(self) -> bool:
+        return self.store.connection.execute("SELECT 1 FROM evolution_task WHERE status='claimed' LIMIT 1").fetchone() is not None
+
+    def update_task_data(self, task_id: str, data: dict[str, Any]) -> None:
+        self.store.connection.execute("UPDATE evolution_task SET data_json=? WHERE task_id=?", (json_dumps(data), task_id))
 
     def mark_evolution_task_ready(self, task_id: str) -> None:
         self.store.connection.execute("UPDATE evolution_task SET status='ready' WHERE task_id=? AND status='scheduled'", (task_id,))

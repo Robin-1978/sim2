@@ -38,7 +38,7 @@ class ArtworkRepository:
                    site.name AS place_name, json_extract(site.data_json, '$.description') AS place_description,
                    json_extract(resident.data_json, '$.role') AS resident_role
             FROM event_log AS event
-            JOIN entity AS subject ON subject.id = json_extract(event.data_json, '$.entity_id')
+            JOIN entity_state AS subject ON subject.id = json_extract(event.data_json, '$.entity_id')
             LEFT JOIN agent_state AS resident ON resident.id = subject.id
             JOIN entity AS site ON site.id = CASE WHEN subject.entity_type = 'location' THEN subject.id
                 ELSE json_extract(resident.data_json, '$.initial_state.location_id') END

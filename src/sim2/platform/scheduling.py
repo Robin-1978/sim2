@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -116,8 +115,8 @@ class SchedulingService(PlatformService):
                 "event_types": repo.events.event_type_counts(),
                 "behavior_starts": repo.events.behavior_start_counts(),
                 "locations": len(locations - {None}),
-                "memories": self.store.connection.execute("SELECT COUNT(*) FROM memory_item").fetchone()[0],
-                "relationships": self.store.connection.execute("SELECT COUNT(*) FROM relationship").fetchone()[0],
+                "memories": repo.memory.memory_count(),
+                "relationships": repo.entities.relationship_count(),
                 "agents": len(agents),
                 "depleted_vitals": [actor["id"] for actor in agents
                                     if vital and float((actor.get("initial_state") or {}).get(str(vital), 0) or 0) <= 0],
@@ -244,21 +243,15 @@ class SchedulingService(PlatformService):
             wake_events = {str(value) for value in (policy.get("wake_events") or []) if str(value)}
             if not wake_events:
                 return cursor, set()
-            rows = self.store.connection.execute(
-                "SELECT event_id,event_type,actor_id,data_json FROM event_log WHERE event_id>? ORDER BY event_id LIMIT 2000",
-                (cursor,),
-            ).fetchall()
+            rows = list(repo.events.iter_records(after=cursor, limit=2000))
             if not rows:
                 return cursor, set()
-            known = {str(item["id"]) for item in repo.entities.list_agents()}
+            known = set(repo.entities.agent_ids())
             woken = set()
             for row in rows:
                 if row["event_type"] not in wake_events:
                     continue
-                try:
-                    data = json.loads(row["data_json"] or "{}")
-                except (TypeError, ValueError):
-                    data = {}
+                data = row["data"]
                 if not isinstance(data, dict):
                     data = {}
                 candidates = [row["actor_id"], *(data.get(key) for key in (

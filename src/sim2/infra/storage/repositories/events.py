@@ -39,6 +39,152 @@ class EventsRepository:
     def __init__(self, store: Any) -> None:
         self.store = store
 
+    def iter_records(
+        self, event_types: list[str] | tuple[str, ...] = (), *, after: int | None = None,
+        since: int | None = None, through: int | None = None, limit: int | None = None,
+        newest_first: bool = False,
+    ) -> Iterator[dict[str, Any]]:
+        """Read stored receipts in commit order, keeping payload and indexed fields separate."""
+        clauses = []
+        params: list[Any] = []
+        if event_types:
+            clauses.append(f"event_type IN ({','.join('?' for _ in event_types)})")
+            params.extend(event_types)
+        for clause, value in (("event_id>?", after), ("world_minute>=?", since), ("world_minute<=?", through)):
+            if value is not None:
+                clauses.append(clause)
+                params.append(value)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        order = " DESC" if newest_first else " ASC"
+        bound = " LIMIT ?" if limit is not None else ""
+        if limit is not None:
+            params.append(limit)
+        rows = self.store.connection.execute(
+            "SELECT event_id,event_type,actor_id,world_minute,data_json FROM event_log" + where
+            + " ORDER BY event_id" + order + bound, params,
+        )
+        for row in rows:
+            record = dict(row)
+            try:
+                record["data"] = json.loads(record.pop("data_json") or "{}")
+            except (TypeError, ValueError):
+                record["data"] = None
+            yield record
+
+    def newest_minute(self, event_types: tuple[str, ...]) -> int | None:
+        placeholders = ",".join("?" for _ in event_types)
+        return self.store.connection.execute(
+            f"SELECT MAX(world_minute) FROM event_log WHERE event_type IN ({placeholders})", event_types,
+        ).fetchone()[0]
+
+    def has_event_since(self, event_types: set[str], minute: int, *, event_id: int | None = None,
+                        revision: int | None = None) -> bool:
+        if not event_types:
+            return False
+        if event_id is not None:
+            after = "event_id>?"
+            bounds = (event_id,)
+        elif revision is not None:
+            after = "(world_minute>? OR (world_minute=? AND json_extract(data_json, '$.world_revision')>?))"
+            bounds = (minute, minute, revision)
+        else:
+            after = "world_minute>?"
+            bounds = (minute,)
+        placeholders = ",".join("?" for _ in event_types)
+        return self.store.connection.execute(
+            f"SELECT 1 FROM event_log WHERE {after} AND event_type IN ({placeholders}) LIMIT 1",
+            (*bounds, *sorted(event_types)),
+        ).fetchone() is not None
+
+    def sales_units_since(self, event_type: str, minute: int) -> float | None:
+        return self.store.connection.execute(
+            "SELECT SUM(json_extract(data_json, '$.units')) FROM event_log WHERE event_type=? AND world_minute>?",
+            (event_type, minute),
+        ).fetchone()[0]
+
+    def proposal_window_event_counts(self, start: int, end: int, cursor: int) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.store.connection.execute(
+            """SELECT event_type, COUNT(*) AS total FROM event_log
+               WHERE world_minute BETWEEN ? AND ? AND event_id>?
+                 AND event_type NOT IN ('world_minute.advanced','evolution.task_due')
+               GROUP BY event_type ORDER BY event_type""", (start, end, cursor),
+        )]
+
+    def first_rule_followup(self, start: int, end: int, cursor: int, expected_rule: str, legacy_name: str) -> int | None:
+        row = self.store.connection.execute(
+            """SELECT done.event_id FROM event_log AS done
+               WHERE done.event_type='behavior.completed'
+                 AND done.world_minute BETWEEN ? AND ? AND done.event_id>?
+                 AND EXISTS (
+                   SELECT 1 FROM json_each(done.data_json,'$.outcome.rule_followups') AS followup
+                   WHERE followup.type='object' AND (
+                     json_extract(followup.value,'$.rule_id')=? OR
+                     (json_extract(followup.value,'$.rule_id') IS NULL AND json_extract(followup.value,'$.rule')=?))
+                 )
+               ORDER BY done.event_id LIMIT 1""", (start, end, cursor, expected_rule, legacy_name),
+        ).fetchone()
+        return int(row["event_id"]) if row else None
+
+    def first_generated_behavior_use(self, cursor: int, start: int, expires: int, action_id: str | None) -> int | None:
+        row = self.store.connection.execute(
+            """SELECT used.event_id FROM event_log AS created
+               JOIN event_log AS used ON used.event_type='behavior.completed' AND used.event_id>created.event_id
+                 AND json_extract(used.data_json,'$.behavior_id')=json_extract(created.data_json,'$.definition_id')
+               WHERE created.event_type='definition.registered'
+                 AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
+                 AND json_extract(created.data_json,'$.definition_type')='behavior'
+                 AND (? IS NULL OR EXISTS (
+                   SELECT 1 FROM event_log AS action WHERE action.event_type='action.completed'
+                     AND json_extract(action.data_json,'$.execution_id')=json_extract(used.data_json,'$.execution_id')
+                     AND json_extract(action.data_json,'$.action_id')=?
+                 )) ORDER BY used.event_id LIMIT 1""",
+            (cursor, start, expires, action_id, action_id),
+        ).fetchone()
+        return int(row["event_id"]) if row else None
+
+    def first_generated_location_use(self, cursor: int, start: int, expires: int) -> int | None:
+        row = self.store.connection.execute(
+            """SELECT used.event_id FROM event_log AS created
+               JOIN event_log AS used ON used.event_type='behavior.completed' AND used.event_id>created.event_id
+                 AND json_extract(used.data_json,'$.outcome.delta.location.after')=json_extract(created.data_json,'$.entity_id')
+               WHERE created.event_type='entity.created'
+                 AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
+                 AND json_extract(created.data_json,'$.entity_type')='location' AND used.actor_id IS NOT NULL
+               ORDER BY used.event_id LIMIT 1""",
+            (cursor, start, expires),
+        ).fetchone()
+        return int(row["event_id"]) if row else None
+
+    def first_generated_resource_use(self, cursor: int, start: int, expires: int, resource_types: list[str]) -> int | None:
+        row = self.store.connection.execute(
+            """SELECT completed.event_id FROM event_log AS created
+               JOIN event_log AS changed ON changed.event_type='resource.changed' AND changed.event_id>created.event_id
+                 AND json_extract(changed.data_json,'$.resource_id')=json_extract(created.data_json,'$.entity_id')
+               JOIN event_log AS completed ON completed.event_type='behavior.completed' AND completed.event_id>changed.event_id
+                 AND completed.actor_id=changed.actor_id
+                 AND json_extract(completed.data_json,'$.execution_id')=json_extract(changed.data_json,'$.execution_id')
+               WHERE created.event_type='entity.created'
+                 AND created.event_id>? AND created.world_minute>=? AND completed.world_minute<=?
+                 AND json_extract(created.data_json,'$.entity_type') IN (SELECT value FROM json_each(?))
+                 AND json_extract(changed.data_json,'$.before')<>json_extract(changed.data_json,'$.after')
+               ORDER BY completed.event_id LIMIT 1""",
+            (cursor, start, expires, json.dumps(resource_types)),
+        ).fetchone()
+        return int(row["event_id"]) if row else None
+
+    def first_observed_rule_use(self, cursor: int, start: int, expires: int) -> int | None:
+        row = self.store.connection.execute(
+            """SELECT used.event_id FROM event_log AS created
+               JOIN event_log AS used ON used.event_type='world.proposal.evaluated' AND used.event_id>created.event_id
+                 AND json_extract(used.data_json,'$.proposal_id')=json_extract(created.data_json,'$.proposal_id')
+               WHERE created.event_type='world.change.rule'
+                 AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
+                 AND json_extract(used.data_json,'$.status')='observed'
+               ORDER BY used.event_id LIMIT 1""",
+            (cursor, start, expires),
+        ).fetchone()
+        return int(row["event_id"]) if row else None
+
     def append_event(self, event_type: str, actor_id: str | None, world_minute: int, data: dict[str, Any]) -> int:
         data = dict(data)
         metadata = self.store.repositories.metadata

@@ -35,6 +35,18 @@ class MetadataRepository:
             rows = connection.execute(f"SELECT key, value FROM instance_meta WHERE key IN ({placeholders})", fields)
             return {key: json.loads(value) for key, value in rows}
 
+    @staticmethod
+    def read_saved_metadata(db_path: Path) -> dict[str, Any]:
+        """Read the metadata of a closed save, including legacy text fields."""
+        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+            result = {}
+            for key, value in connection.execute("SELECT key,value FROM instance_meta"):
+                try:
+                    result[key] = json.loads(value)
+                except (TypeError, ValueError):
+                    result[key] = value
+        return result
+
     def config_fields(self, key: Literal["rules", "setting"], *names: str) -> dict[str, Any]:
         """Read selected configuration fields from the current SQLite snapshot."""
         with self.store._write_lock:

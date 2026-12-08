@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Iterator
 
 from ....world.behavior.bindings import expand_behavior_binding
 from ....world.behavior.offers import BehaviorCatalog, bind_offer
@@ -59,15 +59,22 @@ class EntitiesRepository:
         return result
 
     def put_entity(self, entity_id: str, entity_type: str, name: str, data: dict[str, Any]) -> None:
+        if entity_type == "agent" and self.agent_exists(entity_id):
+            self.update_agent(entity_id, {**data, "id": entity_id, "name": name})
+            data = {}
+        self._put_entity_record(entity_id, entity_type, name, data)
+
+    def _put_entity_record(self, entity_id: str, entity_type: str, name: str, data: dict[str, Any]) -> None:
         self.store.connection.execute(
-            "INSERT OR REPLACE INTO entity(id,entity_type,name,data_json) VALUES (?,?,?,?)",
+            "INSERT INTO entity(id,entity_type,name,data_json) VALUES (?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET entity_type=excluded.entity_type,name=excluded.name,data_json=excluded.data_json",
             (entity_id, entity_type, name, json_dumps(data)),
         )
 
     def put_agent(self, agent_id: str, data: dict[str, Any], name: str) -> None:
         data = dict(data)
         data.setdefault("agent_revision", 0)
-        self.put_entity(agent_id, "agent", name, data)
+        self._put_entity_record(agent_id, "agent", name, {})
         self.store.connection.execute(
             "INSERT OR REPLACE INTO agent_state(id,data_json) VALUES (?,?)",
             (agent_id, json_dumps(data)),
@@ -94,6 +101,19 @@ class EntitiesRepository:
             "INSERT OR REPLACE INTO relationship(from_id,to_id,relation_type,data_json) VALUES (?,?,?,?)",
             (from_id, to_id, relation_type, json_dumps(data)),
         )
+
+    def get_relationship(self, source_id: str | None, target_id: str | None, relation: str) -> dict[str, Any] | None:
+        row = self.store.connection.execute(
+            "SELECT data_json FROM relationship WHERE from_id=? AND to_id=? AND relation_type=?",
+            (source_id, target_id, relation),
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def relationship_count(self) -> int:
+        return self.store.connection.execute("SELECT COUNT(*) FROM relationship").fetchone()[0]
+
+    def relationship_keys(self) -> list[tuple[str, str, str]]:
+        return [tuple(row) for row in self.store.connection.execute("SELECT from_id,to_id,relation_type FROM relationship")]
 
     def get_relationships(self, from_id: str, *, limit: int = 8) -> list[dict[str, Any]]:
         rows = self.store.connection.execute(
@@ -144,13 +164,68 @@ class EntitiesRepository:
         rows = self.store.connection.execute("SELECT id,data_json FROM agent_state ORDER BY id").fetchall()
         return [{"id": row["id"], **json.loads(row["data_json"])} for row in rows]
 
+    def agent_exists(self, agent_id: str) -> bool:
+        return self.store.connection.execute("SELECT 1 FROM agent_state WHERE id=?", (agent_id,)).fetchone() is not None
+
+    def agent_ids(self, *, exclude_player: bool = False) -> list[str]:
+        where = " WHERE COALESCE(json_extract(data_json,'$.role'),'') != 'player'" if exclude_player else ""
+        return [row[0] for row in self.store.connection.execute("SELECT id FROM agent_state" + where)]
+
+    def active_behavior_count(self) -> int:
+        return self.store.connection.execute(
+            "SELECT COUNT(*) FROM agent_state WHERE json_extract(data_json,'$.initial_state.status') IN ('executing','paused')"
+        ).fetchone()[0]
+
+    def agents_with_goals(self) -> list[dict[str, Any]]:
+        rows = self.store.connection.execute(
+            "SELECT id,json_extract(data_json,'$.goals') AS goals FROM agent_state "
+            "WHERE json_array_length(data_json,'$.goals') > 0 ORDER BY id",
+        )
+        return [{"id": row["id"], "goals": json.loads(row["goals"])} for row in rows]
+
+    def agent_runtime_states(self) -> list[dict[str, Any]]:
+        rows = self.store.connection.execute(
+            """SELECT id, json_object('agent_revision', json_extract(data_json,'$.agent_revision'),
+                     'initial_state', json_extract(data_json,'$.initial_state'),
+                     'needs', json_extract(data_json,'$.needs'), 'inventory', json_extract(data_json,'$.inventory')) AS runtime
+               FROM agent_state ORDER BY id"""
+        ).fetchall()
+        return [{"id": row["id"], **json.loads(row["runtime"])} for row in rows]
+
     def get_entity(self, entity_id: str) -> dict[str, Any]:
-        row = self.store.connection.execute("SELECT entity_type,name,data_json FROM entity WHERE id=?", (entity_id,)).fetchone()
+        row = self.store.connection.execute("SELECT entity_type,name,data_json FROM entity_state WHERE id=?", (entity_id,)).fetchone()
         if row is None:
             raise KeyError(f"entity not found: {entity_id}")
         data = json.loads(row["data_json"])
         data.update({"id": entity_id, "entity_type": row["entity_type"], "name": row["name"]})
         return data
+
+    def exact_entity_label(self, label: str) -> dict[str, str] | None:
+        row = self.store.connection.execute("SELECT id,name FROM entity WHERE id=? OR name=? LIMIT 1", (label, label)).fetchone()
+        return dict(row) if row else None
+
+    def entity_exists(self, entity_id: str) -> bool:
+        return self.store.connection.execute("SELECT 1 FROM entity WHERE id=?", (entity_id,)).fetchone() is not None
+
+    def named_entities(self, *, exclude: str | None = None, limit: int | None = None) -> list[dict[str, str]]:
+        where = " AND id != ?" if exclude is not None else ""
+        params = [exclude] if exclude is not None else []
+        bound = " ORDER BY name,id LIMIT ?" if limit is not None else ""
+        if limit is not None:
+            params.append(limit)
+        return [dict(row) for row in self.store.connection.execute(
+            "SELECT id,entity_type,name FROM entity WHERE name IS NOT NULL" + where + bound, params,
+        )]
+
+    def entity_records(self) -> Iterator[dict[str, Any]]:
+        rows = self.store.connection.execute("SELECT id,entity_type,name,data_json FROM entity_state ORDER BY entity_type,name")
+        for row in rows:
+            item = dict(row)
+            try:
+                item["data"] = json.loads(item.pop("data_json") or "{}")
+            except (TypeError, ValueError):
+                item["data"] = {}
+            yield item
 
     def entities_at_location(self, location_id: str) -> list[dict[str, Any]]:
         return [
@@ -166,7 +241,7 @@ class EntitiesRepository:
         if not location_id:
             return []
         rows = self.store.connection.execute(
-            "SELECT id,entity_type,name,data_json FROM entity WHERE json_extract(data_json,'$.initial_state.location_id')=?",
+            "SELECT id,entity_type,name,data_json FROM entity_state WHERE json_extract(data_json,'$.initial_state.location_id')=?",
             (location_id,),
         ).fetchall()
         return [
@@ -183,7 +258,7 @@ class EntitiesRepository:
         """
 
         rows = self.store.connection.execute(
-            "SELECT id,entity_type,name,data_json FROM entity ORDER BY id"
+            "SELECT id,entity_type,name,data_json FROM entity_state ORDER BY id"
         ).fetchall()
         result = []
         for row in rows:
@@ -205,7 +280,7 @@ class EntitiesRepository:
 
     def entities_of_type(self, entity_type: str) -> list[dict[str, Any]]:
         rows = self.store.connection.execute(
-            "SELECT id,entity_type,name,data_json FROM entity WHERE entity_type=? ORDER BY id",
+            "SELECT id,entity_type,name,data_json FROM entity_state WHERE entity_type=? ORDER BY id",
             (entity_type,),
         ).fetchall()
         result = []
@@ -268,15 +343,20 @@ class EntitiesRepository:
         data = dict(data)
         data["agent_revision"] = int(data.get("agent_revision", 0) or 0) + 1
         self.store.connection.execute("UPDATE agent_state SET data_json=? WHERE id=?", (json_dumps(data), agent_id))
-        self.store.connection.execute("UPDATE entity SET data_json=? WHERE id=?", (json_dumps(data), agent_id))
 
-    def update_agents_bulk(self, agents: list[dict[str, Any]]) -> None:
+    def update_agent_runtime_bulk(self, agents: list[dict[str, Any]]) -> None:
+        """Persist mutable minute-effect fields without encoding the whole resident again."""
+        if not agents:
+            return
         rows = []
         for agent in agents:
-            item = dict(agent)
-            item["agent_revision"] = int(item.get("agent_revision", 0) or 0) + 1
-            agent["agent_revision"] = item["agent_revision"]
-            rows.append((json_dumps(item), item["id"]))
-        self.store.connection.executemany("UPDATE agent_state SET data_json=? WHERE id=?", rows)
-        self.store.connection.executemany("UPDATE entity SET data_json=? WHERE id=?", rows)
+            revision = int(agent.get("agent_revision", 0) or 0) + 1
+            agent["agent_revision"] = revision
+            runtime = {name: agent.get(name) or {} for name in ("initial_state", "needs", "inventory")}
+            rows.append((json_dumps(runtime), revision, agent["id"]))
+        self.store.connection.executemany(
+            "UPDATE agent_state SET data_json=json_set(data_json, '$.initial_state', json_extract(?1, '$.initial_state'), "
+            "'$.needs', json_extract(?1, '$.needs'), '$.inventory', json_extract(?1, '$.inventory'), "
+            "'$.agent_revision', ?2) WHERE id=?3", rows,
+        )
 

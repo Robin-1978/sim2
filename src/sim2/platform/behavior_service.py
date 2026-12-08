@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from collections import ChainMap
 
 from functools import partial
-import json
 from typing import TYPE_CHECKING, Any
 
 from ..world.actions.capacity import check_action_capacity
@@ -13,7 +12,7 @@ from ..world.behavior.estimator import BehaviorDurationEstimator
 from ..world.behavior.plan import compile_behavior_plan
 from ..world.behavior.offers import bind_offer
 from ..world.behavior.routines import routine_arguments
-from ..world.bindings import context_parameter_name
+from ..world.bindings import bind_node_parameters
 from ..world.lifecycle import clear_active_action
 from ..world.resources import entity_quantity
 from .context import entity_for_context, recent_event_types, calendar_context, configured_context_values, conflict_context
@@ -162,26 +161,6 @@ class BehaviorExecutionService(PlatformService):
                 delta[group] = changes
         return delta
 
-    @staticmethod
-    def _resolve_parameters(parameters: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-        context = dict(state)
-        # Intent parameters are the caller's selected targets and override the
-        # actor's current state when a definition uses context.* references.
-        context.update(state.get("active_parameters") or {})
-        # Derived context is still declarative: the BT names a source, and
-        # Platform obtains its configured location.  The Agent never needs to
-        # invent a second hidden location parameter.
-        def resolve(value: Any) -> Any:
-            if name := context_parameter_name(value):
-                return context.get(name, value)
-            if isinstance(value, dict):
-                return {key: resolve(item) for key, item in value.items()}
-            if isinstance(value, list):
-                return [resolve(item) for item in value]
-            return value
-
-        return {key: resolve(value) for key, value in parameters.items()}
-
     def resolve_activity_parameters(self, parameters: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
         context = dict(state)
         context.update(state.get("active_parameters") or {})
@@ -194,7 +173,7 @@ class BehaviorExecutionService(PlatformService):
             source_state = source.get("initial_state") if isinstance(source.get("initial_state"), dict) else {}
             context.setdefault("source_location_id", source_state.get("location_id") or source.get("location_id"))
 
-        resolved = self._resolve_parameters(parameters, context)
+        resolved = bind_node_parameters(parameters, context)
         # LLM-authored living-world content often names a visible item instead
         # of its machine id.  Canonicalize only when such an entity exists, so
         # ordinary string parameters keep their wording.
@@ -316,8 +295,9 @@ class BehaviorExecutionService(PlatformService):
         minute = int(self.store.repositories.metadata.get("world_minute", 0))
         status = "cancelled" if hard else "paused"
         with self.store.transaction():
-            bt_row = self.store.connection.execute("SELECT behavior_id,data_json FROM bt_instance WHERE execution_id=?", (execution_id,)).fetchone()
-            bt_data = json.loads(bt_row["data_json"]) if bt_row is not None else {}
+            activity = self.store.repositories.activity
+            bt_row = activity.get_behavior_instance(execution_id)
+            bt_data = bt_row["data"] if bt_row else {}
             before = dict(bt_data.get("before") or {})
             if hard:
                 reservations = list(state.get("active_action_reservation") or [])
@@ -333,21 +313,12 @@ class BehaviorExecutionService(PlatformService):
                 "delta": self.execution_delta(before, self.execution_snapshot(agent)) if before else {},
                 "decision": dict(bt_data.get("decision") or {}),
             }
-            action_instance_id = state.get("active_action_instance")
-            if action_instance_id:
-                action_row = self.store.connection.execute("SELECT elapsed_minutes,remaining_minutes FROM action_instance WHERE action_instance_id=?", (action_instance_id,)).fetchone()
-                if action_row is not None:
-                    self.store.repositories.activity.update_action_instance(
-                        action_instance_id,
-                        status="cancelled" if hard else "paused",
-                        elapsed_minutes=action_row["elapsed_minutes"],
-                        remaining_minutes=action_row["remaining_minutes"],
-                        updated_minute=minute,
-                    )
+            action_status = "cancelled" if hard else "paused"
+            if action_instance_id := state.get("active_action_instance"):
+                activity.set_action_status(action_instance_id, action_status, minute)
             for entry in (state.get("active_parallel_actions") or {}).values():
-                action_row = self.store.connection.execute("SELECT elapsed_minutes,remaining_minutes FROM action_instance WHERE action_instance_id=?", (entry.get("action_instance_id"),)).fetchone()
-                if action_row is not None and action_row["remaining_minutes"] > 0:
-                    self.store.repositories.activity.update_action_instance(entry["action_instance_id"], status="cancelled" if hard else "paused", elapsed_minutes=action_row["elapsed_minutes"], remaining_minutes=action_row["remaining_minutes"], updated_minute=minute)
+                if action_instance_id := entry.get("action_instance_id"):
+                    activity.set_action_status(action_instance_id, action_status, minute, unfinished=True)
             state["status"] = "idle" if hard else "paused"
             if hard:
                 state["active_bt_instance"] = None
@@ -387,7 +358,6 @@ class BehaviorExecutionService(PlatformService):
             state["status"] = "executing"
             agent["initial_state"] = state
             self.store.repositories.entities.update_agent(actor_id, agent)
-            self.store.connection.execute("UPDATE action_instance SET status='running' WHERE execution_id=? AND status='paused'", (execution_id,))
-            self.store.connection.execute("UPDATE bt_instance SET status='executing',updated_minute=? WHERE execution_id=?", (minute, execution_id))
+            self.store.repositories.activity.resume_execution(execution_id, minute)
             self.events.append("behavior.resumed", actor_id, minute, {"execution_id": execution_id})
         return {"status": "resumed", "execution_id": execution_id}

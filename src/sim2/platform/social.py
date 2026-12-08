@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import json
 import math
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -158,18 +157,9 @@ class SocialService(PlatformService):
             action_ids = {str(item) for item in (action_ids or [])}
             if not event_types and not behavior_ids and not action_ids:
                 continue
-            if event_types:
-                placeholders = ",".join("?" for _ in event_types)
-                rows = self.store.connection.execute(
-                    f"SELECT event_id,data_json FROM event_log WHERE event_type IN ({placeholders})",
-                    tuple(event_types),
-                ).fetchall()
-            else:
-                rows = self.store.connection.execute("SELECT event_id,data_json FROM event_log").fetchall()
-            for row in rows:
-                try:
-                    payload = json.loads(row["data_json"] or "{}")
-                except (TypeError, json.JSONDecodeError):
+            for row in self.store.repositories.events.iter_records(event_types):
+                payload = row["data"]
+                if not isinstance(payload, dict):
                     continue
                 if behavior_ids and str(payload.get("behavior_id") or "") not in behavior_ids:
                     continue
@@ -217,36 +207,9 @@ class SocialService(PlatformService):
                 "errors": term_errors,
                 "retryable": True,
             })
-        evidence_count = 0
         evidence_sources = [item for item in (proposal.get("evidence_sources") or []) if isinstance(item, dict)]
         minimum_evidence = max(1, int(proposal.get("minimum_evidence", 1) or 1))
-        matched_evidence_ids: set[int] = set()
-        if evidence_sources:
-            for clause in evidence_sources:
-                event_types = [str(item) for item in (clause.get("event_types") or [])]
-                behavior_ids = [str(item) for item in (clause.get("behavior_ids") or [])]
-                if not event_types and not behavior_ids:
-                    continue
-                if event_types:
-                    placeholders = ",".join("?" for _ in event_types)
-                    rows = self.store.connection.execute(
-                        f"SELECT event_id,data_json FROM event_log WHERE event_type IN ({placeholders})",
-                        tuple(event_types),
-                    ).fetchall()
-                else:
-                    # A behavior-only selector is useful for generic evidence
-                    # such as any completed run of one BT.  Do not require an
-                    # event type merely because the first implementation did.
-                    rows = self.store.connection.execute("SELECT event_id,data_json FROM event_log").fetchall()
-                for row in rows:
-                    try:
-                        payload = json.loads(row["data_json"] or "{}")
-                    except (TypeError, json.JSONDecodeError):
-                        continue
-                    if behavior_ids and str(payload.get("behavior_id") or "") not in behavior_ids:
-                        continue
-                    matched_evidence_ids.add(int(row["event_id"]))
-            evidence_count = len(matched_evidence_ids)
+        evidence_count = self.count_verified_evidence(evidence_sources)
         if not evidence_sources or evidence_count < minimum_evidence:
             return record_rejected_intent(self.store, intent_id, actor_id, "propose_institution", proposal, {
                 "status": "rejected",
@@ -348,16 +311,13 @@ class SocialService(PlatformService):
         baseline = int(selected.get("last_revision_event_id", 0) or 0)
         since = int(selected.get("activated_minute") or 0)
         identities = {str(selected.get("name") or "").casefold(), str(selected.get("institution_id") or "").casefold()} - {""}
-        rows = self.store.connection.execute(
-            "SELECT data_json FROM event_log WHERE event_id>? AND world_minute>=? "
-            "AND event_type IN ('institution.allocation_applied','institution.ledger_entry')",
-            (baseline, since),
-        ).fetchall()
+        rows = self.store.repositories.events.iter_records(
+            ("institution.allocation_applied", "institution.ledger_entry"), after=baseline, since=since,
+        )
         count = 0
         for row in rows:
-            try:
-                payload = json.loads(row["data_json"] or "{}")
-            except (TypeError, json.JSONDecodeError):
+            payload = row["data"]
+            if not isinstance(payload, dict):
                 continue
             reference = payload.get("institution")
             label = reference.get("name") if isinstance(reference, dict) else reference

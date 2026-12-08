@@ -11,7 +11,6 @@ from .service import PlatformService
 
 
 if TYPE_CHECKING:
-    from ..infra.storage.uow import UnitOfWork
     from .projects import ProjectService
     from .wake_service import WakeService
 
@@ -20,14 +19,11 @@ if TYPE_CHECKING:
 class EventService(PlatformService):
     """The single runtime owner for committed world-event creation.
 
-    The UnitOfWork still owns the SQLite transaction and the typed repository
-    still performs the insert.  Platform services call this boundary instead
-    of reaching into the repository directly, so event metadata and future
-    publication rules have one place to evolve.
+    The store owns transactions. The event repository inserts the record,
+    and this service attaches evidence and dispatches configured consumers.
     """
 
     projects: ProjectService
-    uow: UnitOfWork
     wakes: WakeService
 
     def behavior_outcome_evidence(self, actor_id: str, execution_id: str) -> tuple[dict | None, list[dict]]:
@@ -67,13 +63,13 @@ class EventService(PlatformService):
             role: profile for role, profile in project_profiles(evolution).items() if event_type in profile["receipts"]
         }
         if not targets and not projects:
-            return self.uow.events.append(event_type, actor_id, minute, data)
+            return self.store.repositories.events.append_event(event_type, actor_id, minute, data)
         with self.store.transaction():
-            event_id = self.uow.events.append(event_type, actor_id, minute, data)
+            event_id = self.store.repositories.events.append_event(event_type, actor_id, minute, data)
             if projects:
                 self.projects.observe(event_type, actor_id, minute, event_id, data, projects)
             for role, task in targets:
-                self.uow.evolution.put_task(
+                self.store.repositories.evolution.put_evolution_task(
                     role_task_id(role, task, event_id), role, role, task, minute, 0, status="ready",
                     data={"source_event_id": event_id, "source_event_type": event_type},
                 )
@@ -90,7 +86,7 @@ class EventService(PlatformService):
         causation_id: str | None = None,
         correlation_id: str | None = None,
     ) -> int:
-        """Append one fact and dispatch its declared wake in the same UoW.
+        """Append one fact and dispatch its declared wake in the same transaction.
 
         ``wake`` is deliberately a small publication vocabulary.  It carries
         no world meaning: ``configured`` uses the world wake policy,

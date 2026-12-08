@@ -131,7 +131,6 @@ def run_probe(
 
     tomas_view = platform.decision_view("tomas")
     mira_view = platform.decision_view("mira")
-    tomas_refs = _behavior_refs(tomas_view)
     contested = tomas_view.get("contested_actions") or []
     detection = str((contested[0] if contested else {}).get("detection") or "")
     preconditions = {

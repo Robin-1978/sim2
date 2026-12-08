@@ -173,7 +173,7 @@ class CharacterViewMixin:
             catalog_entry = capability_defs.get(capability)
             if not catalog_entry or (capability not in owned_capabilities and not bool(catalog_entry.get("acquirable", False))):
                 continue
-            last = self.store.connection.execute("SELECT MAX(world_minute) AS minute FROM capability_progress WHERE agent_id=? AND capability=?", (agent_id, str(capability))).fetchone()["minute"]
+            last = self.activity_repo.last_capability_update(agent_id, capability)
             evidence_events = self.activity_repo.capability_evidence(agent_id, capability, after_minute=int(last) if last is not None else -1)
             completed = len(evidence_events)
             required = int((definition or {}).get("minimum_completed_outcomes", 3) or 3)

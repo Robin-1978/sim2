@@ -894,10 +894,8 @@ class BehaviorNodeNormalizer:
                     normalized_parameters[key] = canonical
                     continue
                 visible_entities = [
-                    str(dict(item).get("name") or dict(item).get("id"))
-                    for item in self.service.store.connection.execute(
-                        "SELECT id,name FROM entity WHERE id != 'player' ORDER BY name,id LIMIT 40"
-                    ).fetchall()
+                    str(item["name"] or item["id"])
+                    for item in self.service.store.repositories.entities.named_entities(exclude="player", limit=40)
                 ]
                 self.errors.append(
                     f"action {resolved} parameter {key} must use an exact visible entity name; "

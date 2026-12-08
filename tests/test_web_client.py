@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -877,22 +879,42 @@ def test_web_full_client_surfaces_new_panels(tmp_path: Path):
 
 
 def test_web_client_keeps_session_header_when_posting_with_idempotency_key():
-    """Idempotent writes must not drop the operator session header.
-
-    ``write()`` passes ``Idempotency-Key`` as per-request headers. Spreading
-    the fetch options after ``headers`` replaced the auth and content-type
-    headers, so every runtime command returned 403 and reopened the unlock
-    dialog even though unlocking had succeeded.
-    """
-
-    web = Path(__file__).parents[1] / "src" / "sim2" / "web"
-    source = (web / "js" / "api.js").read_text(encoding="utf-8")
-    request_body = source.split("export async function request(", 1)[1].split("export async function write", 1)[0]
-    fetch_body = request_body.split("await fetch(path, {", 1)[1].split("});", 1)[0]
-    assert "x-sim2-session" in fetch_body
-    assert fetch_body.index("...options") < fetch_body.index("headers:")
-    admin_source = (web / "js" / "admin_core.js").read_text(encoding="utf-8")
-    assert "rememberOperatorToken(result.session_token)" in admin_source
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required to exercise the shared web transport")
+    scripts = Path(__file__).parents[1] / "src" / "sim2" / "web" / "js"
+    subprocess.run([node, "--input-type=module", "-", str(scripts / "http.js")], input="""
+        import assert from 'node:assert/strict';
+        import { readFileSync } from 'node:fs';
+        const source = readFileSync(process.argv[2]);
+        const { requestJSON, writeJSON } = await import(`data:text/javascript;base64,${source.toString('base64')}`);
+        const calls = [];
+        globalThis.fetch = async (path, options) => {
+          calls.push({ path, ...options });
+          if (calls.length === 1) throw new TypeError('network error');
+          return new Response(JSON.stringify({ status: 'ok' }), { headers: { 'content-type': 'application/json' } });
+        };
+        const request = (path, options) => requestJSON(path, options, 'operator-session');
+        assert.deepEqual(await writeJSON(request, '/api/v1/runtime/step', { minutes: 1 }, 'retry-key'), { status: 'ok' });
+        assert.equal(calls.length, 2);
+        assert.deepEqual(calls[0], calls[1]);
+        assert.equal(calls[1].headers['x-sim2-session'], 'operator-session');
+        assert.equal(calls[1].headers['Idempotency-Key'], 'retry-key');
+        assert.equal(JSON.parse(calls[1].body).idempotency_key, 'retry-key');
+        const controller = new AbortController();
+        let attempts = 0;
+        await assert.rejects(writeJSON(async () => {
+          attempts++;
+          controller.abort();
+          throw new TypeError('aborted');
+        }, '/api/v1/runtime/step', {}, 'abort-key', { signal: controller.signal }));
+        assert.equal(attempts, 1);
+        globalThis.fetch = async () => new Response(JSON.stringify({ failed_check: 'operator_required' }), {
+          status: 403, headers: { 'content-type': 'application/json' },
+        });
+        await assert.rejects(request('/api/v1/runtime/step', {}), error =>
+          error.status === 403 && error.code === 'operator_required' && error.payload.failed_check === error.code);
+    """, text=True, check=True, timeout=10)
 
 
 def test_operator_session_exchange_and_dialog_wiring(tmp_path: Path):

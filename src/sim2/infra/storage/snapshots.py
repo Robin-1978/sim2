@@ -8,36 +8,24 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from ..infra.storage.repositories.metadata import MetadataRepository
-from ..infra.storage.store import WorldStore
+from .store import WorldStore
 
 
-def saved_snapshots(root: Path) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    for path in sorted(root.glob("*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True):
-        if path.is_symlink():
-            continue
-        try:
-            stat = path.stat()
-            metadata = MetadataRepository.read_saved_fields(path, "instance_id", "world_id")
-        except (OSError, ValueError, sqlite3.Error):
-            continue
-        items.append({"snapshot_id": path.stem, "path": str(path), "size": stat.st_size, "modified_at": stat.st_mtime,
-                      "instance_id": str(metadata.get("instance_id") or ""), "world_id": str(metadata.get("world_id") or "")})
-    return items
+def copy_saved_database(source: Path, destination: Path) -> None:
+    """Copy a saved database, including committed records still in the WAL."""
+    with closing(sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)) as source_db:
+        with closing(sqlite3.connect(destination)) as copy:
+            source_db.backup(copy)
 
 
-class SnapshotService:
+class SnapshotRepository:
     """Read-only metrics, audit export and SQLite snapshot operations."""
 
-    def __init__(self, store: Any):
+    def __init__(self, store: WorldStore):
         self.store = store
 
     def metrics(self) -> dict[str, Any]:
-        active = self.store.connection.execute(
-            "SELECT COUNT(*) AS n FROM agent_state "
-            "WHERE json_extract(data_json,'$.initial_state.status') IN ('executing','paused')"
-        ).fetchone()["n"]
+        active = self.store.repositories.entities.active_behavior_count()
         events = self.store.connection.execute("SELECT COUNT(*) AS n FROM event_log").fetchone()["n"]
         intents = self.store.connection.execute("SELECT COUNT(*) AS n FROM intent").fetchone()["n"]
         llm_calls = self.store.connection.execute("SELECT COUNT(*) AS n FROM llm_call").fetchone()["n"]
@@ -107,10 +95,9 @@ class SnapshotService:
         try:
             with TemporaryDirectory(prefix="sim2-restore-") as directory:
                 staged_path = Path(directory) / "world.sqlite3"
-                with closing(sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)) as backup:
-                    with closing(sqlite3.connect(staged_path)) as staged:
-                        backup.backup(staged)
-                        self._validate_snapshot(staged, metadata.instance_id(), metadata.world_id())
+                copy_saved_database(source, staged_path)
+                with closing(sqlite3.connect(staged_path)) as staged:
+                    self._validate_snapshot(staged, metadata.instance_id(), metadata.world_id())
                 with closing(WorldStore(staged_path)) as staged_store:
                     try:
                         staged_store.repositories.events.migrate_interaction_consumption()

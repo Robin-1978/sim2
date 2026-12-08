@@ -404,7 +404,9 @@ def test_choice_only_quality_requires_visible_goal_or_drive_grounding():
 def test_unbound_context_reference_does_not_leak_into_world_text():
     # Parameter preview preserves an unresolved reference so the Action boundary
     # can reject it. A missing value must never be silently replaced with null.
-    assert Platform._resolve_parameters({"topic": "context.topic"}, {}) == {"topic": "context.topic"}
+    from sim2.world.bindings import bind_node_parameters
+
+    assert bind_node_parameters({"topic": "context.topic"}, {}) == {"topic": "context.topic"}
 
 
 def test_prompt_formats_float_state_without_binary_noise():
@@ -749,10 +751,10 @@ def test_research_wakes_story_and_god_only_after_configured_rounds(tmp_path: Pat
     try:
         agent = platform.store.repositories.entities.get_agent("qiao_ning")
         action = next(item for item in platform.store.repositories.entities.get_definitions("action_def") if item["id"] == "research_source")
-        first = platform._services.activity._advance_information_progress(agent, action, {"source_id": "clean_water"}, 100)
+        first = platform._services.action_information._advance_information_progress(agent, action, {"source_id": "clean_water"}, 100)
         assert first["completed"] is False
         assert platform.store.connection.execute("SELECT COUNT(*) AS n FROM evolution_task WHERE task_type LIKE 'event:%'").fetchone()["n"] == 0
-        second = platform._services.activity._advance_information_progress(agent, action, {"source_id": "clean_water"}, 200)
+        second = platform._services.action_information._advance_information_progress(agent, action, {"source_id": "clean_water"}, 200)
         assert second["completed"] is True
         rows = platform.store.connection.execute("SELECT role,task_type FROM evolution_task WHERE task_type='event:research.completed'").fetchall()
         assert {row["role"] for row in rows} == {"story"}

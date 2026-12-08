@@ -11,9 +11,51 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ..infra.storage.store import WorldStore
+from .execution_recipes import execution_recipe
+from .institution_allocation import allocation_preflight
 from .navigation import reachable_locations, resource_is_at_location
 from .time import world_time_view
 
+
+def execution_condition_context(
+    store: WorldStore, canonical_id: Callable[[str], str | None], agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any],
+    target: dict[str, Any] | None, minute: int,
+) -> dict[str, Any]:
+    context = action_condition_context(
+        store, agent, parameters, target, canonical_id=canonical_id,
+        recent_event_types=recent_event_types(store), minute=minute,
+    )
+    context.update(_institution_action_context(store, action, parameters))
+    if (
+        action.get("duration", {}).get("mode") == "recipe_duration"
+        or "recipe_inputs" in (action.get("costs", {}).get("reserve", {}) or {})
+    ):
+        recipe = execution_recipe(store, action, parameters.get("recipe_id")) or {}
+        context["station_tags"] = list(recipe.get("station_tags") or [])
+    return context
+
+def _institution_action_context(store: WorldStore, action: dict[str, Any], parameters: dict[str, Any]) -> dict[str, Any]:
+    """Expose declarative institution capacity to the condition engine."""
+
+    for effect in action.get("effects", []) or []:
+        if not isinstance(effect, dict) or str(effect.get("type") or effect.get("op") or "") != "institution_allocation":
+            continue
+        def resolve(value: Any) -> Any:
+            if isinstance(value, str) and value.startswith("context."):
+                return parameters.get(value.removeprefix("context."), value)
+            return value
+        institution = resolve(effect.get("institution"))
+        pool_entity = resolve(effect.get("pool_entity"))
+        subjects = resolve(effect.get("subjects"))
+        if isinstance(subjects, str):
+            subjects = [subjects]
+        check = allocation_preflight(store, institution, pool_entity, subjects if isinstance(subjects, list) else None)
+        return {
+            "institution.allocation_possible": bool(check.get("possible")),
+            "institution.allocation_available": check.get("available", 0.0),
+            "institution.allocation_required": check.get("required", 0.0),
+        }
+    return {}
 
 def calendar_context(store: Any, minute: int | None = None) -> dict[str, Any]:
     clock = world_time_view(store, minute)

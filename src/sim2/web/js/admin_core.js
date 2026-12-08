@@ -62,12 +62,6 @@ export const make = (tag, className, text) => {
   };
 
 
-export function newIdempotencyKey() {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-    return `web-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e12).toString(36)}`;
-  }
-
-
 export async function withPending(button, fn) {
     if (!button) return fn();
     const wasDisabled = button.disabled;

@@ -1,59 +1,30 @@
-import { $, adminUpdates, clearOperatorSession, newIdempotencyKey, openOperatorDialog, setConnection, state } from "./admin_core.js";
+import { $, adminUpdates, clearOperatorSession, openOperatorDialog, setConnection, state } from "./admin_core.js";
+import { requestJSON, writeJSON } from "./http.js";
 
 
 export async function request(path, options = {}) {
     const usedOperatorToken = Boolean(state.operatorToken);
     const sessionToken = state.operatorToken || state.playerToken || state.observerToken || state.sessionToken;
     const method = String(options.method || "GET").toUpperCase();
-    let response;
-    try {
-      response = await fetch(path, {
-        ...options,
-        // Spread options first: per-call headers (Idempotency-Key) must extend,
-        // never replace, the session and content-type headers.
-        headers: { "content-type": "application/json", ...(sessionToken ? { "x-sim2-session": sessionToken } : {}), ...(options.headers || {}) },
-      });
-    } catch (error) {
-      if (typeof console !== "undefined" && console.error) console.error(`[sim2] ${method} ${path} 网络错误`, error);
-      throw error;
-    }
-    const type = response.headers.get("content-type") || "";
-    if (!type.includes("application/json")) {
-      throw new Error(`服务端返回了 ${response.status} ${type || "未知内容"}`);
-    }
-    const value = await response.json();
-    if (!response.ok) {
-      if (typeof console !== "undefined" && console.error) {
-        console.error(`[sim2] ${method} ${path} -> ${response.status} ${value.message || ""}`, {
-          failed_check: value.failed_check || value.status || null,
+    return requestJSON(path, options, sessionToken, {
+      onFetchError: (error) => console.error(`[sim2] ${method} ${path} 网络错误`, error),
+      onResponse: (response, value) => {
+        if (value === undefined || response.ok) return;
+        console.error(`[sim2] ${method} ${path} -> ${response.status} ${value?.message || ""}`, {
+          failed_check: value?.failed_check || value?.status || null,
           session: sessionToken ? "present" : "missing",
         });
-      }
-      const error = new Error(value.message || `请求失败 (${response.status})`);
-      error.status = response.status;
-      error.code = value.failed_check || value.status || null;
-      if (usedOperatorToken && response.status === 403 && path !== "/api/v1/session") {
-        clearOperatorSession();
-        openOperatorDialog(true);
-      }
-      throw error;
-    }
-    return value;
+        if (usedOperatorToken && response.status === 403 && path !== "/api/v1/session") {
+          clearOperatorSession();
+          openOperatorDialog(true);
+        }
+      },
+    });
   }
 
-
-export async function write(path, body = {}) {
-    // POST with an idempotency key; retries once on network failure with the same key.
-    const key = newIdempotencyKey();
-    const attempt = () => request(path, { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ ...body, idempotency_key: key }) });
-    try {
-      return await attempt();
-    } catch (error) {
-      if (error instanceof TypeError) return await attempt();
-      throw error;
-    }
+export function write(path, body) {
+    return writeJSON(request, path, body);
   }
-
 
 export function mergeTimelineEvents(events) {
     let advanced = false;

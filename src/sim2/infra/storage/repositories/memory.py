@@ -16,6 +16,40 @@ class MemoryRepository:
     def __init__(self, store: Any) -> None:
         self.store = store
 
+    def memory_count(self, agent_id: str | None = None, *, active_only: bool = False) -> int:
+        clauses = []
+        params = []
+        if agent_id is not None:
+            clauses.append("agent_id=?")
+            params.append(agent_id)
+        if active_only:
+            clauses.append("COALESCE(json_extract(data_json,'$.archived'),0)=0")
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        return self.store.connection.execute("SELECT COUNT(*) FROM memory_item" + where, params).fetchone()[0]
+
+    def has_experience(self, agent_id: str, summary: str) -> bool:
+        return self.store.connection.execute(
+            "SELECT 1 FROM memory_item WHERE agent_id=? AND memory_type='experience' "
+            "AND json_extract(data_json,'$.summary')=? LIMIT 1", (agent_id, summary),
+        ).fetchone() is not None
+
+    def fact_keys(self) -> set[str]:
+        return {str(row[0]) for row in self.store.connection.execute("SELECT fact_key FROM knowledge_fact")}
+
+    def recent_fact_records(self, limit: int | None = None) -> list[dict[str, Any]]:
+        bound = " LIMIT ?" if limit is not None else ""
+        params = (limit,) if limit is not None else ()
+        result = []
+        for row in self.store.connection.execute(
+            "SELECT agent_id,fact_key,data_json FROM knowledge_fact ORDER BY id DESC" + bound, params,
+        ):
+            try:
+                data = json.loads(row["data_json"] or "{}")
+            except (TypeError, ValueError):
+                data = None
+            result.append({"agent_id": row["agent_id"], "fact_key": row["fact_key"], "data": data})
+        return result
+
     def update_role_memory_status(
         self,
         role: str,
@@ -47,7 +81,8 @@ class MemoryRepository:
                 data = json.loads(row["data_json"] or "{}")
             except (TypeError, ValueError):
                 continue
-            if not isinstance(data, dict) or str(data.get("beat_id") or "") != beat_id:
+            if (not isinstance(data, dict) or str(data.get("beat_id") or "") != beat_id
+                    or data.get("status", "active") != "active"):
                 continue
             data["status"] = status
             data["closed_minute"] = int(world_minute)
@@ -279,7 +314,7 @@ class MemoryRepository:
         registering another BT.
         """
 
-        rows = self.store.connection.execute("SELECT id,entity_type,name,data_json FROM entity ORDER BY id").fetchall()
+        rows = self.store.connection.execute("SELECT id,entity_type,name,data_json FROM entity_state ORDER BY id").fetchall()
         result: list[dict[str, Any]] = []
         for row in rows:
             try:

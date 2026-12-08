@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections import Counter
 from typing import Any, TYPE_CHECKING
 
@@ -135,13 +134,9 @@ class ResourceAvailability:
                 if hold["scope"] == "agent":
                     totals[hold["key"]] += hold["amount"]
         if include_pending:
-            rows = self.store.connection.execute(
-                """SELECT data_json FROM action_instance WHERE status IN ('running','paused')
-                   AND json_extract(data_json,'$.parameters.recipe_id') IS NOT NULL"""
-            )
-            for row in rows:
-                data = json.loads(row[0])
-                definition = self.store.repositories.activity.action_execution_definition(data)
+            activity = self.store.repositories.activity
+            for data in activity.pending_recipe_actions():
+                definition = activity.action_execution_definition(data)
                 pending = execution_recipe(self.store, definition, data["parameters"]["recipe_id"])
                 for output in (pending or {}).get("outputs") or []:
                     totals[output["item"]] += output["quantity"]

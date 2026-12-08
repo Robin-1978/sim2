@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from ..platform.snapshot_service import saved_snapshots
+from ..platform.instances.registry import saved_snapshots
 
 from .authoring import AuthoringService
 from .catalog import bundled_world_catalog, catalog_artwork, merge_catalog

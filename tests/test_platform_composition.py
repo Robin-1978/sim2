@@ -82,7 +82,7 @@ def test_services_expose_only_declared_dependencies(tmp_path: Path) -> None:
     try:
         events = platform._services.events
         assert events.store is platform.store
-        assert {item.name for item in fields(events)} == {"store", "uow", "projects", "wakes"}
+        assert {item.name for item in fields(events)} == {"store", "projects", "wakes"}
         owners = {id(getattr(platform._services, item.name)): item.name for item in fields(platform._services)}
         graph = {}
         for owner in fields(platform._services):

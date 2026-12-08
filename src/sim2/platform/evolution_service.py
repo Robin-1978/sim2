@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable
 from copy import deepcopy
@@ -38,7 +37,6 @@ class EvolutionTurn:
 
 
 if TYPE_CHECKING:
-    from ..infra.storage.uow import UnitOfWork
     from .events import EventService
     from .memory.service import MemoryService
     from .rule_runtime import RuleConsumers, RuntimeRules
@@ -57,7 +55,6 @@ class EvolutionService(PlatformService):
     rules: RuntimeRules
     scheduling: SchedulingService
     social: SocialService
-    uow: UnitOfWork
     wakes: WakeService
 
     def __post_init__(self) -> None:
@@ -145,6 +142,7 @@ class EvolutionService(PlatformService):
         states = dict(self.store.repositories.metadata.get("evolution_trigger_state", {}) or {})
         world = world_trigger_context(self.store)
         residents = None
+        residents_with_goals = None
         for trigger in triggers:
             trigger_id = str(trigger.get("id", ""))
             expression = str(trigger.get("when", ""))
@@ -154,17 +152,25 @@ class EvolutionService(PlatformService):
                 paths = set(reference_paths(parse_expression(expression)))
             except ExpressionSyntaxError:
                 continue
-            if any(path.startswith(("actor.", "agent.")) for path in paths):
-                if residents is None:
-                    residents = self.store.repositories.entities.list_agents()
-                goal_scoped = any(path.startswith(("actor.goal.", "agent.goal.")) for path in paths)
+            actor_paths = {path for path in paths if path.startswith(("actor.", "agent."))}
+            if actor_paths:
+                goal_paths = {path for path in actor_paths if path.startswith(("actor.goal.", "agent.goal."))}
+                # Indexed paths can resolve fields that are absent from the static references.
+                if goal_paths == actor_paths and "[" not in expression:
+                    if residents_with_goals is None:
+                        residents_with_goals = self.store.repositories.entities.agents_with_goals()
+                    population = residents_with_goals
+                else:
+                    if residents is None:
+                        residents = self.store.repositories.entities.list_agents()
+                    population = residents
                 previous = states.get(trigger_id)
                 previous = set(previous) if isinstance(previous, list) else set()
                 active = set()
-                for resident in residents:
+                for resident in population:
                     goals = (
                         [item for item in (resident.get("goals") or []) if isinstance(item, dict) and item.get("id")]
-                        if goal_scoped else [None]
+                        if goal_paths else [None]
                     )
                     for goal in goals:
                         actor_id = str(resident["id"])
@@ -208,17 +214,17 @@ class EvolutionService(PlatformService):
                     task_type = str(target)
                 else:
                     continue
-            self.uow.evolution.put_task(
+            self.store.repositories.evolution.put_evolution_task(
                 f"trigger:{trigger_id}:{event_id}:{index}", role, resolved_actor, task_type, minute, 0,
                 data={"trigger_id": trigger_id, "source_event_id": event_id, "source_event_type": event_type},
             )
 
     def emit_due_evolution_tasks(self, minute: int) -> None:
         config = self.store.repositories.metadata.get("evolution", {}) or {}
-        for task in self.uow.evolution.due_tasks(minute):
+        for task in self.store.repositories.evolution.due_evolution_tasks(minute):
             if not role_enabled(config, task["role"]):
                 continue
-            self.uow.evolution.mark_ready(task["task_id"])
+            self.store.repositories.evolution.mark_evolution_task_ready(task["task_id"])
             self.events.append(
                 "evolution.task_due",
                 task.get("actor_id"),
@@ -231,7 +237,7 @@ class EvolutionService(PlatformService):
 
         with self.store.read_transaction():
             config = self.store.repositories.metadata.get("evolution", {}) or {}
-            return [task for task in self.uow.evolution.ready_tasks() if role_enabled(config, task["role"])
+            return [task for task in self.store.repositories.evolution.ready_evolution_tasks() if role_enabled(config, task["role"])
                     and (before_tick is None or bool(role_dispatch(config, task["role"]).get("before_tick")) == before_tick)]
 
     def ready_evolution_task_ids(self, *, before_tick: bool | None = None) -> list[str]:
@@ -268,7 +274,7 @@ class EvolutionService(PlatformService):
             with self.store.transaction():
                 current = repo.evolution.get_task(task_id)
                 if current == task:
-                    self.uow.evolution.complete(task_id, repo.metadata.world_minute())
+                    self.store.repositories.evolution.complete_evolution_task(task_id, repo.metadata.world_minute())
             return None
         if deferred:
             return None
@@ -332,7 +338,7 @@ class EvolutionService(PlatformService):
                 with self.store.transaction():
                     metadata = self.store.repositories.metadata
                     minute = int(metadata.get("world_minute", 0))
-                    row = self.store.connection.execute("SELECT role FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
+                    row = self.store.repositories.evolution.get_task(task_id)
                     config = metadata.get("evolution", {}) or {}
                     if not row or not role_enabled(config, row["role"]):
                         return None
@@ -344,7 +350,7 @@ class EvolutionService(PlatformService):
                         used = int(usage.get("count", 0)) if usage.get("day") == day else 0
                         if used >= cap:
                             return None
-                    claimed = self.uow.evolution.claim(task_id, minute)
+                    claimed = self.store.repositories.evolution.claim_evolution_task(task_id, minute)
                     if claimed and cap:
                         metadata.set("resident_model_usage", {"day": day, "count": used + 1})
                     if claimed:
@@ -362,13 +368,12 @@ class EvolutionService(PlatformService):
         with self._claim_lock:
             if self._owned_claims:
                 return []
-            pending = self.store.connection.execute("SELECT 1 FROM evolution_task WHERE status='claimed' LIMIT 1").fetchone()
-            if not pending or not self._take_instance_lock():
+            if not self.store.repositories.evolution.has_claimed_tasks() or not self._take_instance_lock():
                 return []
             try:
                 with self.store.transaction():
                     minute = int(self.store.repositories.metadata.get("world_minute", 0))
-                    task_ids = self.uow.evolution.recover_claimed(minute)
+                    task_ids = self.store.repositories.evolution.recover_claimed_evolution_tasks(minute)
                     if task_ids:
                         self.events.append(
                             "evolution.tasks_recovered", None, minute, {"task_ids": task_ids},
@@ -472,11 +477,11 @@ class EvolutionService(PlatformService):
             return submit()
 
     def _may_finish_claim(self, task_id: str, claim_token: str | None) -> bool:
-        row = self.store.connection.execute("SELECT status FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
+        status = self.store.repositories.evolution.task_status(task_id)
         if claim_token is not None:
-            return bool(row and row["status"] == "claimed"
+            return bool(status == "claimed"
                         and self._owned_claims.get(task_id, {}).get("claim_token") == claim_token)
-        return row is not None and (row["status"] != "claimed" or task_id in self._owned_claims)
+        return status is not None and (status != "claimed" or task_id in self._owned_claims)
 
     def _release_claim(self, task_id: str, claim_token: str | None) -> None:
         if claim_token is None or self._owned_claims.get(task_id, {}).get("claim_token") == claim_token:
@@ -488,7 +493,7 @@ class EvolutionService(PlatformService):
             try:
                 with self.store.transaction():
                     if self._may_finish_claim(task_id, claim_token):
-                        self.uow.evolution.complete(task_id, self.store.repositories.metadata.world_minute())
+                        self.store.repositories.evolution.complete_evolution_task(task_id, self.store.repositories.metadata.world_minute())
             finally:
                 self._release_claim(task_id, claim_token)
 
@@ -512,31 +517,17 @@ class EvolutionService(PlatformService):
         # rejections pass a future retry minute and retain their backoff.
         scheduled_minute = max(minute, int(retry_minute))
         with self.store.transaction():
-            row = self.store.connection.execute(
-                "SELECT role,actor_id,task_type,data_json FROM evolution_task WHERE task_id=?", (task_id,)
-            ).fetchone()
-            data: dict[str, Any] = {}
-            task_meta: dict[str, Any] = {}
-            if row is not None:
-                task_meta = {
-                    "role": str(row["role"] or ""),
-                    "actor_id": row["actor_id"],
-                    "task_type": str(row["task_type"] or ""),
-                }
-                try:
-                    parsed = json.loads(row["data_json"] or "{}")
-                    if isinstance(parsed, dict):
-                        data = parsed
-                except (TypeError, ValueError, json.JSONDecodeError):
-                    data = {}
+            row = self.store.repositories.evolution.task_record(task_id)
+            data = row["data"] if row else {}
+            task_meta = {key: row[key] for key in ("role", "actor_id", "task_type")} if row else {}
             data["retry_count"] = int(data.get("retry_count", 0) or 0) + 1
             data["last_retry_reason"] = str(reason)
-            self.uow.evolution.reschedule(task_id, scheduled_minute, data)
+            self.store.repositories.evolution.reschedule_evolution_task(task_id, scheduled_minute, data)
             if scheduled_minute == minute:
                 # ``step()`` normally promotes due tasks to ready. A provider
                 # retry intentionally does not step, so promote this one now
                 # and let the resumed runner claim it before time advances.
-                self.uow.evolution.mark_ready(task_id)
+                self.store.repositories.evolution.mark_evolution_task_ready(task_id)
             self.events.append(
                 "evolution.task_retry",
                 None,

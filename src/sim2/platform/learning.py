@@ -74,11 +74,7 @@ class LearningService(PlatformService):
                 self.store.repositories.evolution.create_intent(intent_id, actor_id, "record_experience", data, world_minute)
                 self.store.repositories.evolution.finish_intent(intent_id, "rejected", result)
                 return result
-            duplicate = self.store.connection.execute(
-                "SELECT 1 FROM memory_item WHERE agent_id=? AND memory_type='experience' AND json_extract(data_json,'$.summary')=? LIMIT 1",
-                (actor_id, summary.strip()),
-            ).fetchone()
-            if duplicate is not None:
+            if self.store.repositories.memory.has_experience(actor_id, summary.strip()):
                 result = {"status": "rejected", "message": "This experience is already retained; return wait or submit a genuinely new lesson.", "failed_check": "duplicate_experience", "retryable": True}
                 self.store.repositories.evolution.create_intent(intent_id, actor_id, "record_experience", data, world_minute)
                 self.store.repositories.evolution.finish_intent(intent_id, "rejected", result)
@@ -166,7 +162,7 @@ class LearningService(PlatformService):
             return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability updates require an individual Agent.", "failed_check": "actor", "retryable": False})
         if capability not in (agent.get("capabilities") or {}) and not bool(definitions[capability].get("acquirable", False)):
             return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "The character has no configured path to this capability.", "failed_check": "capability_ownership", "retryable": False})
-        last = self.store.connection.execute("SELECT MAX(world_minute) AS minute FROM capability_progress WHERE agent_id=? AND capability=?", (actor_id, capability)).fetchone()["minute"]
+        last = self.store.repositories.activity.last_capability_update(actor_id, capability)
         start = int(last) if last is not None else -1
         evidence_events = self.store.repositories.activity.capability_evidence(actor_id, capability, after_minute=start)
         completed = len(evidence_events)
@@ -273,13 +269,10 @@ class LearningService(PlatformService):
             "source_behavior_id": str(source_event.get("behavior_id") or ""),
             "delta": contribution,
         })
-        duplicate = self.store.connection.execute(
-            "SELECT 1 FROM event_log WHERE event_type IN ('civilization.progressed','civilization.milestone') "
-            "AND json_extract(data_json,'$.progress_key')=? "
-            "AND json_extract(data_json,'$.source_event_id')=? LIMIT 1",
-            (progress_key, data["source_event_id"]),
-        ).fetchone()
-        if duplicate is not None:
+        if self.store.repositories.events.recent_events_by_types(
+            ("civilization.progressed", "civilization.milestone"), limit=1,
+            payload_fields={"progress_key": progress_key, "source_event_id": data["source_event_id"]},
+        ):
             return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "This source event has already contributed to that progress category.", "failed_check": "duplicate_progress_evidence", "retryable": False})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         world_id = str(self.store.repositories.metadata.get("world_id", "world"))

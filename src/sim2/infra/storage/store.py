@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS agent_state (
   id TEXT PRIMARY KEY REFERENCES entity(id),
   data_json TEXT NOT NULL
 );
+CREATE VIEW IF NOT EXISTS entity_state AS
+  SELECT entity.id, entity.entity_type, entity.name, COALESCE(agent_state.data_json, entity.data_json) AS data_json
+  FROM entity LEFT JOIN agent_state ON agent_state.id=entity.id AND entity.entity_type='agent';
 CREATE TABLE IF NOT EXISTS action_def (
   id TEXT PRIMARY KEY,
   data_json TEXT NOT NULL
@@ -393,8 +396,10 @@ class WorldStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         # The control adapter may dispatch read requests on worker threads;
         # Platform still serializes writes through ``transaction``.
-        self.connection = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._writer = sqlite3.connect(self.db_path, check_same_thread=False)
         self._write_lock = threading.RLock()
+        self._read_context = threading.local()
+        self._reader: sqlite3.Connection | None = None
         self._after_commit: list[Callable[[], None]] = []
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
@@ -459,9 +464,18 @@ class WorldStore:
             projects=ProjectRepository(self),
         )
 
+    @property
+    def connection(self) -> sqlite3.Connection:
+        return getattr(self._read_context, "connection", self._writer)
+
+    def integrity_status(self) -> str:
+        return str(self.connection.execute("PRAGMA quick_check").fetchone()[0])
+
     @contextmanager
     def transaction(self, *, savepoint: bool = False) -> Iterator[sqlite3.Connection]:
         with self._write_lock:
+            if self.connection is not self._writer:
+                raise RuntimeError("Cannot start a write inside a read snapshot")
             # Keep one revision for one logical commit.  A nested caller is
             # already inside the same commit and must not advance the world a
             # second time.  The revision is reserved before any event is
@@ -509,9 +523,36 @@ class WorldStore:
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Publish an in-memory change only once its database transaction commits."""
 
-        if not self.connection.in_transaction:
+        if self.connection is not self._writer or not self._writer.in_transaction:
             raise RuntimeError("after_commit requires an open world transaction")
         self._after_commit.append(callback)
+
+    def cache_revision(self) -> int | None:
+        """Return a revision safe to cache, or None while previewing a write."""
+
+        with self._write_lock:
+            if self.connection is self._writer and self._writer.in_transaction:
+                return None
+            return self.repositories.metadata.world_revision()
+
+    @contextmanager
+    def read_snapshot(self) -> Iterator[None]:
+        """Read one SQLite snapshot, including when another store writes in WAL mode."""
+
+        with self._write_lock:
+            if self.connection.in_transaction:
+                yield
+                return
+            if self._reader is None:
+                self._reader = sqlite3.connect(f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True, check_same_thread=False)
+                self._reader.row_factory = sqlite3.Row
+            self._reader.execute("BEGIN")
+            self._read_context.connection = self._reader
+            try:
+                yield
+            finally:
+                del self._read_context.connection
+                self._reader.rollback()
 
     @contextmanager
     def read_transaction(self) -> Iterator[sqlite3.Connection]:
@@ -529,9 +570,12 @@ class WorldStore:
 
     def close(self) -> None:
         self.wait_for_checkpoint()
-        if not self.connection.in_transaction:
-            self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        self.connection.close()
+        with self._write_lock:
+            if self._reader is not None:
+                self._reader.close()
+            if not self._writer.in_transaction:
+                self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._writer.close()
 
     def wait_for_checkpoint(self) -> None:
         """Join the optional maintenance checkpoint before backup or replace."""

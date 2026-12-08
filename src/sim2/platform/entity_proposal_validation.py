@@ -294,9 +294,7 @@ class EntityProposalValidationMixin:
             if len(proposed_name) > 120 or "\n" in proposed_name or "\r" in proposed_name or "<" in proposed_name or ">" in proposed_name:
                 errors.append("name must be a short visible label without markup or embedded parameter text")
             name_key = "".join(proposed_name.casefold().split())
-            duplicate = self.store.connection.execute(
-                "SELECT id,entity_type,name FROM entity WHERE name IS NOT NULL"
-            ).fetchall()
+            duplicate = self.store.repositories.entities.named_entities()
             existing = next(
                 (row for row in duplicate if "".join(str(row["name"]).casefold().split()) == name_key),
                 None,

@@ -8,7 +8,6 @@ so adding another archive cannot masquerade as world growth.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from ..infra.storage.store import WorldStore
@@ -31,16 +30,8 @@ def _canonical_id(store: Any, value: Any) -> str:
     raw = str(value or "").strip()
     if not raw:
         return ""
-    row = store.connection.execute(
-        "SELECT id FROM entity WHERE id=? OR name=? LIMIT 1", (raw, raw)
-    ).fetchone()
+    row = store.repositories.entities.exact_entity_label(raw)
     return str(row["id"]) if row else raw
-
-
-def _count(store: Any, sql: str) -> int:
-    row = store.connection.execute(sql).fetchone()
-    return int(row["count"] if row else 0)
-
 
 def growth_count(store: Any, cell: str, *, behavior_action: str | None = None, ledger: dict[str, Any] | None = None) -> int:
     """Count a plan's configured unit, or the default structural cell unit."""
@@ -68,65 +59,18 @@ def growth_outcome_event(store: Any, plan: dict[str, Any]) -> int | None:
     spec = plan.get("evidence", "social_activity" if cell == "social" else None)
     if spec:
         return match_growth_evidence(store, plan, spec).outcome
+    events = store.repositories.events
     if cell == "verb":
-        action_id = plan.get("behavior_action")
-        row = store.connection.execute(
-            """SELECT used.event_id FROM event_log AS created
-               JOIN event_log AS used ON used.event_type='behavior.completed' AND used.event_id>created.event_id
-                 AND json_extract(used.data_json,'$.behavior_id')=json_extract(created.data_json,'$.definition_id')
-               WHERE created.event_type='definition.registered'
-                 AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
-                 AND json_extract(created.data_json,'$.definition_type')='behavior'
-                 AND (? IS NULL OR EXISTS (
-                   SELECT 1 FROM event_log AS action WHERE action.event_type='action.completed'
-                     AND json_extract(action.data_json,'$.execution_id')=json_extract(used.data_json,'$.execution_id')
-                     AND json_extract(action.data_json,'$.action_id')=?
-                 )) ORDER BY used.event_id LIMIT 1""",
-            (cursor, start, expires, action_id, action_id),
-        ).fetchone()
-    elif cell == "place":
-        row = store.connection.execute(
-            """SELECT used.event_id FROM event_log AS created
-               JOIN event_log AS used ON used.event_type='behavior.completed' AND used.event_id>created.event_id
-                 AND json_extract(used.data_json,'$.outcome.delta.location.after')=json_extract(created.data_json,'$.entity_id')
-               WHERE created.event_type='entity.created'
-                 AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
-                 AND json_extract(created.data_json,'$.entity_type')='location' AND used.actor_id IS NOT NULL
-               ORDER BY used.event_id LIMIT 1""",
-            (cursor, start, expires),
-        ).fetchone()
-    elif cell == "resource":
-        rules = store.repositories.metadata.get("rules", {}) or {}
+        return events.first_generated_behavior_use(cursor, start, expires, plan.get("behavior_action"))
+    if cell == "place":
+        return events.first_generated_location_use(cursor, start, expires)
+    if cell == "resource":
+        rules = store.repositories.metadata.rules()
         resource_types = rules.get("resource_entity_types", ["resource", "material"]) or []
-        row = store.connection.execute(
-            """SELECT completed.event_id FROM event_log AS created
-               JOIN event_log AS changed ON changed.event_type='resource.changed' AND changed.event_id>created.event_id
-                 AND json_extract(changed.data_json,'$.resource_id')=json_extract(created.data_json,'$.entity_id')
-               JOIN event_log AS completed ON completed.event_type='behavior.completed' AND completed.event_id>changed.event_id
-                 AND completed.actor_id=changed.actor_id
-                 AND json_extract(completed.data_json,'$.execution_id')=json_extract(changed.data_json,'$.execution_id')
-               WHERE created.event_type='entity.created'
-                 AND created.event_id>? AND created.world_minute>=? AND completed.world_minute<=?
-                 AND json_extract(created.data_json,'$.entity_type') IN (SELECT value FROM json_each(?))
-                 AND json_extract(changed.data_json,'$.before')<>json_extract(changed.data_json,'$.after')
-               ORDER BY completed.event_id LIMIT 1""",
-            (cursor, start, expires, json.dumps(resource_types)),
-        ).fetchone()
-    elif cell == "rule":
-        row = store.connection.execute(
-            """SELECT used.event_id FROM event_log AS created
-               JOIN event_log AS used ON used.event_type='world.proposal.evaluated' AND used.event_id>created.event_id
-                 AND json_extract(used.data_json,'$.proposal_id')=json_extract(created.data_json,'$.proposal_id')
-               WHERE created.event_type='world.change.rule'
-                 AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
-                 AND json_extract(used.data_json,'$.status')='observed'
-               ORDER BY used.event_id LIMIT 1""",
-            (cursor, start, expires),
-        ).fetchone()
-    else:
-        return None
-    return int(row["event_id"]) if row else None
-
+        return events.first_generated_resource_use(cursor, start, expires, resource_types)
+    if cell == "rule":
+        return events.first_observed_rule_use(cursor, start, expires)
+    return None
 
 def build_growth_ledger(store: Any) -> dict[str, Any]:
     """Return the current structural surface plus dead or empty content."""
@@ -176,13 +120,8 @@ def build_growth_ledger(store: Any) -> dict[str, Any]:
 
     dynamic_location_ids: set[str] = set()
     dynamic_resource_ids: set[str] = set()
-    for row in store.connection.execute(
-        "SELECT data_json FROM event_log WHERE event_type='entity.created' ORDER BY event_id"
-    ).fetchall():
-        try:
-            payload = json.loads(row["data_json"] or "{}")
-        except (TypeError, ValueError):
-            payload = {}
+    for row in store.repositories.events.iter_records(("entity.created",)):
+        payload = row["data"] or {}
         entity_id = str(payload.get("entity_id") or "")
         entity_type = str(payload.get("entity_type") or "")
         if not entity_id:
@@ -209,15 +148,15 @@ def build_growth_ledger(store: Any) -> dict[str, Any]:
     cells = {
         "place": {"count": len(locations)},
         "verb": {"count": len(verb_families)},
-        "social": {"count": len(factions) + _count(store, "SELECT COUNT(*) AS count FROM relationship") + _count(store, "SELECT COUNT(*) AS count FROM institution_definition WHERE status='active'")},
+        "social": {"count": len(factions) + entities.relationship_count() + len(store.repositories.social.active_institution_ids())},
         "rule": {"count": len(world_rules)},
         "resource": {"count": len(resources)},
     }
     empty_cells = [name for name, cell in cells.items() if int(cell.get("count", 0) or 0) <= 0]
-    last = store.connection.execute(
-        "SELECT MAX(world_minute) AS minute FROM event_log WHERE event_type IN "
-        "('definition.registered','entity.created','world.change.rule','world.change.faction','world.change.relationship','institution.created','institution.revised')"
-    ).fetchone()
+    last = store.repositories.events.newest_minute((
+        "definition.registered", "entity.created", "world.change.rule", "world.change.faction",
+        "world.change.relationship", "institution.created", "institution.revised",
+    ))
     evolution = metadata.get("evolution", {}) or {}
     evolution = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
     stagnation = evolution.get("stagnation") if isinstance(evolution, dict) else {}
@@ -227,6 +166,6 @@ def build_growth_ledger(store: Any) -> dict[str, Any]:
         "dead_content": dead,
         "verb_families": verb_families,
         "behavior_trees": len(behaviors),
-        "last_structural_change": int(last["minute"]) if last and last["minute"] is not None else None,
+        "last_structural_change": last,
         "growth_mode": str((stagnation or {}).get("growth") or "option"),
     }

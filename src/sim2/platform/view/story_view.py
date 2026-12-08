@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from ...world.visibility import visible_evidence
 
@@ -77,8 +76,7 @@ class StoryViewMixin:
         if source_event_id and source_event:
             audience_events = [source_event, *(row for row in recent_events if row["event_id"] != source_event_id)]
         audience_candidates = self._story_audience_candidates(audience_events)
-        fact_rows = self.store.connection.execute(
-            "SELECT fact_key,data_json FROM knowledge_fact ORDER BY id DESC").fetchall()
+        fact_rows = self.store.repositories.memory.recent_fact_records()
         observed_events = {str(item.get("event_type", "")) for item in recent_events}
         observed_facts = {str(row["fact_key"]) for row in fact_rows}
         choices = self._story_beat_choices(story_root, story_state, source_event, observed_events, observed_facts, minute)
@@ -226,11 +224,9 @@ class StoryViewMixin:
             "object.recovered": {"recovery"},
             "entity.installed": {"deployment"},
         }.get(str(source_event.get("event_type") or ""), set())
-        fact_rows = self.store.connection.execute("SELECT agent_id,fact_key,data_json FROM knowledge_fact ORDER BY id DESC LIMIT 64").fetchall()
-        for row in fact_rows:
-            try:
-                fact_data = json.loads(row["data_json"] or "{}")
-            except (TypeError, json.JSONDecodeError):
+        for row in self.store.repositories.memory.recent_fact_records(limit=64):
+            fact_data = row["data"]
+            if not isinstance(fact_data, dict):
                 continue
             fact_source_type = str(fact_data.get("source_type") or "")
             if expected_source_types and fact_source_type not in expected_source_types:
@@ -287,10 +283,7 @@ class StoryViewMixin:
         seen_fact_keys: set[str] = set()
         seen_fact_text: set[str] = set()
         for row in fact_rows:
-            try:
-                data = json.loads(row["data_json"])
-            except (TypeError, json.JSONDecodeError):
-                data = {}
+            data = row["data"] if isinstance(row["data"], dict) else {}
             fact = data.get("fact") or data.get("summary")
             text = str(self._humanize_fact(str(fact or str(row["fact_key"]).replace(":", " — ").replace("_", " ")))).strip()
             fact_key = str(row["fact_key"] or "").strip()

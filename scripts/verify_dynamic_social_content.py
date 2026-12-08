@@ -493,7 +493,7 @@ def run_probe(platform: Platform, router: LLMRouter, provider: str, model: str |
             request_id = str(requested.get("request_id") or "")
             approved = _submit(platform, steward_id, approve_behavior, f"probe-{run_index}-legal-approve", {"request_id": request_id}) if request_id else {}
             delegation_id = str(approved.get("delegation_id") or "")
-            withdrawn = _submit(platform, actor_id, withdraw_behavior, f"probe-{run_index}-legal-withdraw", withdraw_parameters)
+            _submit(platform, actor_id, withdraw_behavior, f"probe-{run_index}-legal-withdraw", withdraw_parameters)
             for _ in range(8):
                 if _events(platform, "resource.withdrawal.completed"):
                     break

@@ -27,6 +27,11 @@ from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
+if __package__:
+    from .growth_probe_helpers import behavior_choice, call_names, resources
+else:
+    from growth_probe_helpers import behavior_choice, call_names, resources
+
 PROBE_SCRIPT = Path(__file__).with_name("audit_dynamic_evolution_loop.py")
 
 
@@ -114,30 +119,6 @@ def _template() -> dict[str, Any]:
     return template
 
 
-def _call_names(turn: Any) -> list[str]:
-    names = []
-    for item in (turn.response or {}).get("tool_calls") or []:
-        function = item.get("function") if isinstance(item, dict) else {}
-        if isinstance(function, dict):
-            names.append(str(function.get("name")))
-    return names
-
-
-def _behavior_choice(turn: Any) -> str:
-    for item in (turn.response or {}).get("tool_calls") or []:
-        function = item.get("function") if isinstance(item, dict) else {}
-        if not isinstance(function, dict) or function.get("name") != "request_behavior":
-            continue
-        args = function.get("arguments") or {}
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except json.JSONDecodeError:
-                args = {}
-        return str((args or {}).get("choice") or "")
-    return ""
-
-
 def _run_ready(platform: Platform, role: str, provider: Any, *, actor: str = "god", iterations: int = 10):
     tasks = [item for item in platform.ready_evolution_tasks() if item.get("role") == role]
     if not tasks:
@@ -152,24 +133,6 @@ def _run_ready(platform: Platform, role: str, provider: Any, *, actor: str = "go
     if turn.result.get("status") in {"accepted", "wait"}:
         platform.complete_evolution_task(str(task["task_id"]))
     return turn
-
-
-def _locations(platform: Platform) -> list[dict[str, Any]]:
-    return [
-        dict(row)
-        for row in platform.store.connection.execute("SELECT id,name,data_json FROM entity WHERE entity_type='location'").fetchall()
-    ]
-
-
-def _resources(platform: Platform) -> list[dict[str, Any]]:
-    rows = []
-    for row in platform.store.connection.execute("SELECT id,name,data_json FROM entity WHERE entity_type IN ('resource','material')").fetchall():
-        try:
-            state = json.loads(row["data_json"] or "{}")
-        except json.JSONDecodeError:
-            state = {}
-        rows.append({"id": row["id"], "name": row["name"], "state": state, "initial_state": state.get("initial_state", {})})
-    return rows
 
 
 def main() -> int:
@@ -196,7 +159,7 @@ def main() -> int:
     platform = Platform(db)
     cycles: list[dict[str, Any]] = []
     try:
-        before_locations = {item["id"] for item in _locations(platform)}
+        before_locations = {item["id"] for item in platform.store.repositories.entities.entities_of_type("location")}
         for cycle in range(1, max(1, args.cycles) + 1):
             minute = int(platform.store.repositories.metadata.get("world_minute", 0) or 0)
             with platform.store.transaction():
@@ -208,9 +171,9 @@ def main() -> int:
                     wake="configured",
                 )
             place_turn = _run_ready(platform, "god", providers["god"])
-            new_locations = [item for item in _locations(platform) if item["id"] not in before_locations]
+            new_locations = [item for item in platform.store.repositories.entities.entities_of_type("location") if item["id"] not in before_locations]
             if not new_locations:
-                cycles.append({"cycle": cycle, "status": "no_place", "calls": _call_names(place_turn) if place_turn else []})
+                cycles.append({"cycle": cycle, "status": "no_place", "calls": call_names(place_turn) if place_turn else []})
                 break
             location = new_locations[-1]
             before_locations.add(location["id"])
@@ -226,14 +189,14 @@ def main() -> int:
                 )
             resource_turn = _run_ready(platform, "god", providers["god"])
             candidates = [
-                item for item in _resources(platform)
-                if str(item["initial_state"].get("location_id") or "") == str(location["id"])
+                item for item in resources(platform)
+                if str((item.get("initial_state") or {}).get("location_id") or "") == str(location["id"])
             ]
             if not candidates:
-                cycles.append({"cycle": cycle, "location": location["name"], "status": "no_resource", "calls": _call_names(resource_turn) if resource_turn else []})
+                cycles.append({"cycle": cycle, "location": location["name"], "status": "no_resource", "calls": call_names(resource_turn) if resource_turn else []})
                 break
             resource = candidates[-1]
-            before_quantity = float(resource["initial_state"].get("quantity", 0) or 0)
+            before_quantity = float((resource.get("initial_state") or {}).get("quantity", 0) or 0)
 
             minute = int(platform.store.repositories.metadata.get("world_minute", 0) or 0)
             with platform.store.transaction():
@@ -264,7 +227,7 @@ def main() -> int:
                 )
                 if turn.result.get("status") in {"accepted", "wait"}:
                     platform.complete_evolution_task(str(task["task_id"]))
-                choices.append(_behavior_choice(turn))
+                choices.append(behavior_choice(turn))
                 if turn.result.get("status") == "accepted":
                     for _ in range(int(turn.result.get("remaining_minutes", 1) or 1) + 5):
                         platform.step()
@@ -286,9 +249,9 @@ def main() -> int:
                     "verb": verb_turn.result.get("status") if verb_turn else None,
                 },
                 "god_calls": {
-                    "place": _call_names(place_turn) if place_turn else [],
-                    "resource": _call_names(resource_turn) if resource_turn else [],
-                    "verb": _call_names(verb_turn) if verb_turn else [],
+                    "place": call_names(place_turn) if place_turn else [],
+                    "resource": call_names(resource_turn) if resource_turn else [],
+                    "verb": call_names(verb_turn) if verb_turn else [],
                 },
                 "behaviors": behaviors,
                 "npc_choices": choices,

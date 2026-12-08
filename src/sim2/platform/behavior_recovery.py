@@ -35,21 +35,10 @@ def failure_block_recovered(store: Any, block: dict[str, Any] | None) -> bool:
     failed_at = int(timestamp) if timestamp is not None else -1
     if failed_at < 0:
         return True
-    events = failure_recovery_events(store)
-    if not events:
-        return False
-    placeholders = ",".join("?" for _ in events)
-    if (event_id := block.get("failed_event_id")) is not None:
-        after = "event_id>?"
-        bounds = (int(event_id),)
-    elif (revision := block.get("failed_world_revision")) is not None:
-        after = "(world_minute>? OR (world_minute=? AND json_extract(data_json, '$.world_revision')>?))"
-        bounds = (failed_at, failed_at, int(revision))
-    else:
-        after = "world_minute>?"
-        bounds = (failed_at,)
-    row = store.connection.execute(
-        f"SELECT 1 FROM event_log WHERE {after} AND event_type IN ({placeholders}) LIMIT 1",
-        (*bounds, *sorted(events)),
-    ).fetchone()
-    return row is not None
+    event_id = block.get("failed_event_id")
+    revision = block.get("failed_world_revision")
+    return store.repositories.events.has_event_since(
+        failure_recovery_events(store), failed_at,
+        event_id=int(event_id) if event_id is not None else None,
+        revision=int(revision) if event_id is None and revision is not None else None,
+    )

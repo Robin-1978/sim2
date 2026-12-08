@@ -839,8 +839,11 @@ class PlayerViewService:
     def view(self, player_id: str) -> dict[str, Any]:
         """Cache authorized projections only within their committed world revision."""
 
-        with self.store.read_transaction():
-            key = (str(player_id), self.store.repositories.metadata.world_revision())
+        with self.store.read_snapshot():
+            revision = self.store.cache_revision()
+            if revision is None:
+                return _build_player_view(self, player_id)
+            key = (str(player_id), revision)
             if key in self._cache:
                 return deepcopy(self._cache[key])
             view = _build_player_view(self, player_id)
@@ -853,7 +856,7 @@ class PlayerViewService:
     def world_info(self) -> dict[str, Any]:
         """Return the presentation facts a game client needs before entry."""
 
-        with self.store.read_transaction():
+        with self.store.read_snapshot():
             metadata = self.store.repositories.metadata
             setting = metadata.get("setting", {}) or {}
             rules = metadata.get("rules", {}) or {}
@@ -910,7 +913,7 @@ class PlayerViewService:
     def entry(self) -> dict[str, Any]:
         """Return generic player creation choices from the loaded world pack."""
 
-        with self.store.read_transaction():
+        with self.store.read_snapshot():
             try:
                 player = parse_player_template(self.store.repositories.metadata.get("player_template", {}))
             except PlayerTemplateError as exc:

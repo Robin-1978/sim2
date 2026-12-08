@@ -2842,7 +2842,7 @@ def test_target_effects_update_target_health_not_actor(tmp_path: Path):
         platform.store.connection.commit()
         attack = next(item for item in platform.store.repositories.entities.get_definitions("action_def") if item["id"] == "attack")
         with platform.store.transaction():
-            platform._services.activity._apply_success_effects(attacker, attack, {"weapon_id": "spear"}, 0, target={"id": "lu_xingzhou", "defense": 4})
+            platform._services.action_effects.apply(attacker, attack, {"weapon_id": "spear"}, 0, target={"id": "lu_xingzhou", "defense": 4})
         assert platform.store.repositories.entities.get_agent("he_yan")["initial_state"]["health"] == 100
         assert platform.store.repositories.entities.get_agent("lu_xingzhou")["initial_state"]["health"] == 63
         relationship = next(item for item in platform.store.repositories.entities.list_relationships() if item["from"] == "he_yan" and item["to"] == "lu_xingzhou" and item["type"] == "hostility")
@@ -2860,7 +2860,7 @@ def test_public_event_and_world_property_effects_commit_through_platform(tmp_pat
             {"type": "world_property_delta", "property": "north_gate_threat_level", "delta": 0.1},
         ]}
         with platform.store.transaction():
-            platform._services.activity._apply_success_effects(platform.store.repositories.entities.get_agent("he_yan"), action, {}, 0)
+            platform._services.action_effects.apply(platform.store.repositories.entities.get_agent("he_yan"), action, {}, 0)
         assert platform.store.repositories.metadata.get("world_properties")["north_gate_threat_level"] == 0.32
         assert any(item["event_type"] == "signal.raised" for item in platform.store.repositories.events.recent_events(limit=10))
     finally:

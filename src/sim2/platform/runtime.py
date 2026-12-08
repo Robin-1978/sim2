@@ -13,15 +13,13 @@ from .proposal_evaluation import WorldProposalEvaluator
 from .memory.service import MemoryService
 from .perception.service import PerceptionService
 from ..infra.storage.store import WorldStore
-from ..infra.storage.uow import UnitOfWork
 from ..world.schema import AttributeSchema
-from .behavior_service import BehaviorExecutionService
 from .model_quota import model_request, model_request_available, model_requests_remaining
 from .manual_waits import ManualWaitHistory
 from .rule_runtime import RuleConsumers, RuntimeRules
 from .services import build_platform_services
 from ..world.rules import RuleCompiler
-from .snapshot_service import SnapshotService
+from ..infra.storage.snapshots import SnapshotRepository
 from .wake_service import WakeService
 from .view.observer import ObserverViewService
 from .view.player.projection import PlayerViewService
@@ -47,7 +45,6 @@ class Platform:
                for role in roles.values()):
             self.store.close()
             raise ValueError("This instance predates explicit Agent tool grants. Create a new instance from its current world package.")
-        self.uow = UnitOfWork(self.store)
         self.view = AgentViewCompiler(self.store)
         self.perception = PerceptionService(self.store)
         self.memory = MemoryService(self.store)
@@ -55,8 +52,8 @@ class Platform:
         self.resources = ResourceLedger(self.store)
         self._rules = RuntimeRules.load(self.store, self.targets)
         consumers = RuleConsumers(self.store, self.targets)
-        self.wakes = WakeService(self.uow, consumers.resolve_evolution_consumer)
-        self.snapshots = SnapshotService(self.store)
+        self.wakes = WakeService(self.store, consumers.resolve_evolution_consumer)
+        self.snapshots = SnapshotRepository(self.store)
         self.proposal_evaluator = WorldProposalEvaluator(self.store, self.targets)
         self._services = build_platform_services(
             self.store,
@@ -67,7 +64,6 @@ class Platform:
             rules=self._rules,
             snapshots=self.snapshots,
             targets=self.targets,
-            uow=self.uow,
             view=self.view,
             wakes=self.wakes,
         )
@@ -197,12 +193,6 @@ class Platform:
             if not self.player_state(str(player_id))["active"]:
                 break
         return result
-
-    @staticmethod
-    def _resolve_parameters(parameters: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-        """Resolve declarative ``context.*`` values without requiring a Platform instance."""
-
-        return BehaviorExecutionService._resolve_parameters(parameters, state)
 
     def close(self) -> None:
         self._services.evolution.close()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+from functools import lru_cache
 from typing import Any
 
 from ..behavior_snapshots import (
@@ -16,6 +17,11 @@ from ..behavior_snapshots import (
 from ..store import json_dumps
 from ....world.action_variants import bind_action_kind
 from ....world.execution_recipes import recipe_snapshots
+
+
+@lru_cache(maxsize=32)
+def _read_execution(serialized: str) -> dict[str, Any]:
+    return json.loads(serialized)
 
 
 class ActivityRepository:
@@ -83,6 +89,20 @@ class ActivityRepository:
 
     def execution_plan(self, data: dict[str, Any]) -> dict[str, Any]:
         return resolve_execution_plan(self.store.connection, data)
+
+    def get_behavior_instance(self, execution_id: str) -> dict[str, Any] | None:
+        row = self.store.connection.execute(
+            "SELECT data_json,current_node FROM bt_instance WHERE execution_id=?", (execution_id,),
+        ).fetchone()
+        return {"data": dict(_read_execution(row["data_json"])), "current_node": row["current_node"]} if row else None
+
+    def resume_execution(self, execution_id: str, minute: int) -> None:
+        self.store.connection.execute(
+            "UPDATE action_instance SET status='running' WHERE execution_id=? AND status='paused'", (execution_id,),
+        )
+        self.store.connection.execute(
+            "UPDATE bt_instance SET status='executing',updated_minute=? WHERE execution_id=?", (minute, execution_id),
+        )
 
     def finish_bt_instance(
         self, execution_id: str, *, status: str, current_node: int, updated_minute: int,
@@ -153,6 +173,19 @@ class ActivityRepository:
     def action_execution_definition(self, data: dict[str, Any]) -> dict[str, Any]:
         return resolve_action_definition(self.store.connection, data)
 
+    def pending_recipe_actions(self) -> list[dict[str, Any]]:
+        return [json.loads(row[0]) for row in self.store.connection.execute(
+            """SELECT data_json FROM action_instance WHERE status IN ('running','paused')
+               AND json_extract(data_json,'$.parameters.recipe_id') IS NOT NULL"""
+        )]
+
+    def set_action_status(self, action_id: str, status: str, minute: int, *, unfinished: bool = False) -> None:
+        remaining = " AND remaining_minutes>0" if unfinished else ""
+        self.store.connection.execute(
+            "UPDATE action_instance SET status=?,updated_minute=? WHERE action_instance_id=?" + remaining,
+            (status, minute, action_id),
+        )
+
     def update_action_instance(
         self, action_instance_id: str, *, status: str, elapsed_minutes: int, remaining_minutes: int,
         updated_minute: int,
@@ -216,6 +249,11 @@ class ActivityRepository:
             (agent_id, capability, float(delta), source, int(world_minute), json_dumps(data or {})),
         )
         return int(cur.lastrowid)
+
+    def last_capability_update(self, agent_id: str, capability: str) -> int | None:
+        return self.store.connection.execute(
+            "SELECT MAX(world_minute) FROM capability_progress WHERE agent_id=? AND capability=?", (agent_id, capability),
+        ).fetchone()[0]
 
     def list_capability_progress(self, agent_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
         rows = self.store.connection.execute(

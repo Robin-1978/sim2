@@ -44,9 +44,6 @@ class ActionAvailabilityMixin:
 
         return {key: resolve(value) for key, value in parameters.items()}
 
-    def _action_available(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], location: dict[str, Any], duration_minutes: int | None = None) -> bool:
-        return self._action_unavailable_reason(agent, action, parameters, location, duration_minutes) is None
-
     def _action_unavailable_reason(
         self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any],
         location: dict[str, Any], duration_minutes: int | None = None, *,

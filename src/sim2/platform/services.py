@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..infra.storage.store import WorldStore
-from ..infra.storage.uow import UnitOfWork
 from .api_service import RuntimeApiService
 from .authorization import AuthorizationService
 from .behavior_intent import BehaviorIntentService
@@ -20,12 +19,14 @@ from .residents import ResidentService
 from .resources import ResourceLedger
 from .rule_runtime import RuleConsumers, RuntimeRules
 from .scheduling import SchedulingService
-from .snapshot_service import SnapshotService
+from ..infra.storage.snapshots import SnapshotRepository
 from .structural_tasks import StructuralTaskService
 from .targets import TargetResolver
 from .view.compiler import AgentViewCompiler
 from .wake_service import WakeService
 from .world_tick_service import WorldTickService
+from .action_effects import ActionEffects
+from .action_information import ActionInformation
 from .activity import ActivityService
 from .definition_runtime import DefinitionService
 from .director.planning import DirectorService
@@ -41,6 +42,8 @@ from .world_changes import WorldChangesService
 class PlatformServices:
     """Named runtime operations owned by the Platform composition root."""
 
+    action_effects: ActionEffects
+    action_information: ActionInformation
     activity: ActivityService
     api: RuntimeApiService
     authorization: AuthorizationService
@@ -74,18 +77,17 @@ def build_platform_services(
     proposal_evaluator: WorldProposalEvaluator,
     resources: ResourceLedger,
     rules: RuntimeRules,
-    snapshots: SnapshotService,
+    snapshots: SnapshotRepository,
     targets: TargetResolver,
-    uow: UnitOfWork,
     view: AgentViewCompiler,
     wakes: WakeService,
 ) -> PlatformServices:
     """Wire each service with the collaborators it calls."""
 
-    projects = ProjectService(store, uow=uow, view=view)
+    projects = ProjectService(store, view=view)
     model_audit = ModelAuditService(store)
     scheduling = SchedulingService(store, targets=targets)
-    events = EventService(store, projects=projects, uow=uow, wakes=wakes)
+    events = EventService(store, projects=projects, wakes=wakes)
     contested = ContestedService(store, events=events, resources=resources, rules=rules, targets=targets)
     execution = BehaviorExecutionService(store, events=events, resources=resources, rules=rules, targets=targets)
     configured_roles = ConfiguredRoleService(store, events=events)
@@ -122,12 +124,17 @@ def build_platform_services(
         rules=rules,
         scheduling=scheduling,
         social=social,
-        uow=uow,
         wakes=wakes,
     )
+    action_effects = ActionEffects(
+        store, contested=contested, events=events, resources=resources,
+        rules=rules, social=social, targets=targets, world_changes=world_changes,
+    )
+    action_information = ActionInformation(store, events=events, social=social)
     activity = ActivityService(
         store,
-        contested=contested,
+        action_effects=action_effects,
+        action_information=action_information,
         events=events,
         execution=execution,
         projects=projects,
@@ -136,7 +143,6 @@ def build_platform_services(
         social=social,
         story=story,
         targets=targets,
-        world_changes=world_changes,
     )
     intent = BehaviorIntentService(
         store,
@@ -165,6 +171,8 @@ def build_platform_services(
     )
     residents = ResidentService(store, intent=intent, scheduling=scheduling, view=view)
     return PlatformServices(
+        action_effects=action_effects,
+        action_information=action_information,
         activity=activity,
         api=api,
         authorization=authorization,

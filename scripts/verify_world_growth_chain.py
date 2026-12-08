@@ -28,6 +28,11 @@ from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
 
+if __package__:
+    from .growth_probe_helpers import behavior_choice, call_names, resources
+else:
+    from growth_probe_helpers import behavior_choice, call_names, resources
+
 PROBE_SCRIPT = Path(__file__).with_name("audit_dynamic_evolution_loop.py")
 
 
@@ -134,48 +139,6 @@ def _template() -> dict[str, Any]:
     return template
 
 
-def _call_names(turn: Any) -> list[str]:
-    names = []
-    for item in (turn.response or {}).get("tool_calls") or []:
-        function = item.get("function") if isinstance(item, dict) else {}
-        if isinstance(function, dict):
-            names.append(str(function.get("name")))
-    return names
-
-
-def _behavior_choice(turn: Any) -> str:
-    for item in (turn.response or {}).get("tool_calls") or []:
-        function = item.get("function") if isinstance(item, dict) else {}
-        if not isinstance(function, dict) or function.get("name") != "request_behavior":
-            continue
-        args = function.get("arguments") or {}
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except json.JSONDecodeError:
-                args = {}
-        return str((args or {}).get("choice") or "")
-    return ""
-
-
-def _locations(platform: Platform) -> list[dict[str, Any]]:
-    return [
-        dict(row)
-        for row in platform.store.connection.execute("SELECT id,name,data_json FROM entity WHERE entity_type='location'").fetchall()
-    ]
-
-
-def _resources(platform: Platform) -> list[dict[str, Any]]:
-    rows = []
-    for row in platform.store.connection.execute("SELECT id,name,data_json FROM entity WHERE entity_type IN ('resource','material')").fetchall():
-        try:
-            data = json.loads(row["data_json"] or "{}")
-        except json.JSONDecodeError:
-            data = {}
-        rows.append({"id": row["id"], "name": row["name"], "state": data.get("initial_state", {}), "routes": data.get("routes")})
-    return rows
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", default="remote")
@@ -196,7 +159,7 @@ def main() -> int:
     platform = Platform(db)
     rows: list[dict[str, Any]] = []
     try:
-        before_locations = {item["id"] for item in _locations(platform)}
+        before_locations = {item["id"] for item in platform.store.repositories.entities.entities_of_type("location")}
         for cycle in range(1, max(1, args.cycles) + 1):
             # Let the derived stagnation signal ask for a new place.
             for _ in range(240):
@@ -226,17 +189,17 @@ def main() -> int:
                     "task": task["task_type"],
                     "status": turn.result.get("status"),
                     "check": turn.result.get("failed_check"),
-                    "calls": _call_names(turn),
+                    "calls": call_names(turn),
                 })
-            new_locations = [item for item in _locations(platform) if item["id"] not in before_locations]
+            new_locations = [item for item in platform.store.repositories.entities.entities_of_type("location") if item["id"] not in before_locations]
             if not new_locations:
                 rows.append({"cycle": cycle, "status": "no_place", "god": god_turns})
                 break
             location = new_locations[-1]
             before_locations.add(location["id"])
             resource_candidates = [
-                item for item in _resources(platform)
-                if str(item["state"].get("location_id") or "") == str(location["id"])
+                item for item in resources(platform)
+                if str((item.get("initial_state") or {}).get("location_id") or "") == str(location["id"])
             ]
             choices: list[str] = []
             outcomes: list[str] = []
@@ -245,7 +208,7 @@ def main() -> int:
             if resource_candidates:
                 resource = resource_candidates[-1]
                 resource_name = resource["name"]
-                before_quantity = float(resource["state"].get("quantity", 0) or 0)
+                before_quantity = float((resource.get("initial_state") or {}).get("quantity", 0) or 0)
             for _ in range(4):
                 decisions = [item for item in platform.ready_evolution_tasks() if item.get("role") == "agent_decision"]
                 if not decisions:
@@ -258,7 +221,7 @@ def main() -> int:
                 )
                 if turn.result.get("status") in {"accepted", "wait"}:
                     platform.complete_evolution_task(str(task["task_id"]))
-                choices.append(_behavior_choice(turn))
+                choices.append(behavior_choice(turn))
                 if turn.result.get("status") == "accepted":
                     for _ in range(int(turn.result.get("remaining_minutes", 1) or 1) + 6):
                         platform.step()

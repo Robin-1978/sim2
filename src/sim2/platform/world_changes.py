@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import json
 from math import isfinite
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -244,12 +243,9 @@ class WorldChangesService(PlatformService, WorldChangeValidationMixin):
         relation_type = str(relation.pop("type", "related"))
         if not source or not target:
             raise _ChangeRejected({"status": "rejected", "message": "relationship from and to are required.", "failed_check": "relationship", "retryable": True})
-        existing = self.store.connection.execute(
-            "SELECT data_json FROM relationship WHERE from_id=? AND to_id=? AND relation_type=?",
-            (source, target, relation_type),
-        ).fetchone()
+        existing = self.store.repositories.entities.get_relationship(source, target, relation_type)
         submission.relationship_created = existing is None
-        current = json.loads(existing["data_json"]) if existing else {}
+        current = existing or {}
         if "delta" in relation:
             delta = relation.pop("delta")
             before = current.get("relation_strength", current.get("strength", current.get("value", 0)))

@@ -24,11 +24,10 @@ class TargetResolver:
         text = str(value or "").strip()
         if not text:
             return None
-        try:
-            return str(self.store.repositories.entities.get_entity(text)["id"])
-        except KeyError:
-            pass
-        rows = self.store.connection.execute("SELECT id,name FROM entity WHERE name IS NOT NULL").fetchall()
+        entities = self.store.repositories.entities
+        if entities.entity_exists(text):
+            return text
+        rows = entities.named_entities()
         matches = [str(row["id"]) for row in rows if self._key(row["name"]) == self._key(text)]
         return matches[0] if len(matches) == 1 else None
 

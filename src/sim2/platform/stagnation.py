@@ -140,14 +140,12 @@ class StagnationService(PlatformService):
         progressed = False
         if mode == "option":
             progress_types = list(config.get("progress_event_types") or DEFAULT_PROGRESS_EVENTS)
-            placeholders = ",".join("?" for _ in progress_types)
-            progress_rows = self.store.connection.execute(
-                f"SELECT event_id FROM event_log WHERE event_id>? AND event_type IN ({placeholders}) ORDER BY event_id",
-                (progress_cursor, *progress_types),
-            ).fetchall()
-            progressed = bool(progress_rows)
-            if progress_rows:
-                progress_cursor = int(progress_rows[-1]["event_id"])
+            latest = next(self.store.repositories.events.iter_records(
+                progress_types, after=progress_cursor, limit=1, newest_first=True,
+            ), None)
+            if latest:
+                progressed = True
+                progress_cursor = int(latest["event_id"])
         frontier = {str(key): set(value) for key, value in (state.get(frontier_key) or {}).items()}
         bt_defs = self.store.repositories.entities.behavior_catalog()
         snapshots = {str(agent["id"]): self.view.option_snapshot(str(agent["id"]), bt_defs=bt_defs) for agent in cohort}

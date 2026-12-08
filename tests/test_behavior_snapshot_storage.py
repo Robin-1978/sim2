@@ -9,7 +9,7 @@ import pytest
 from sim2.infra.storage.behavior_snapshots import ACTION_DEFINITION_REFERENCE, PLAN_REFERENCE
 from sim2.infra.storage.compaction import compact_save
 from sim2.infra.storage.store import WorldStore
-from sim2.platform.snapshot_service import SnapshotService
+from sim2.infra.storage.snapshots import SnapshotRepository
 
 
 PLAN = {
@@ -134,7 +134,7 @@ def test_restoring_a_legacy_snapshot_keeps_shared_plans_available_for_new_runs(t
         with store.transaction():
             store.repositories.metadata.set("instance_id", "village")
             store.repositories.metadata.set("world_id", "starter_village")
-        SnapshotService(store).restore(source)
+        SnapshotRepository(store).restore(source)
         assert store.repositories.metadata.world_minute() == 24
         assert [item["event_id"] for item in store.repositories.events.pending_interactions()] == [pending]
         activity = store.repositories.activity
