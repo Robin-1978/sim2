@@ -22,7 +22,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.quality import evaluate_turn
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.quality import evaluate_turn
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.platform.runtime import Platform
@@ -376,7 +377,7 @@ def main() -> int:
             raise SystemExit(f"target minute {target_minute} must be greater than current minute {start_minute}")
         reports = []
         while int(platform.status()["world_minute"]) < target_minute:
-            segment = platform.run(
+            segment = run_simulation(platform,
                 target_minute - int(platform.status()["world_minute"]),
                 provider_name=args.provider,
                 provider_model=args.model,

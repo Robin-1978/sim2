@@ -6,9 +6,10 @@ from threading import Barrier
 
 import pytest
 
-from agent_role_fixtures import AgendaChoice
+from agent_role_fixtures import DirectorChoice
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.world.intents.models import BehaviorIntent
@@ -67,7 +68,7 @@ def chapter(summary, **fields):
 def test_director_replacement_dispatches_even_with_old_ready_task(open_world):
     platform = open_world()
     configure(platform, director={"cadence": 1, "window": 1, "targets": ["place"]})
-    platform.run(2, providers={"director": AgendaChoice("place")})
+    run_simulation(platform, 2, providers={"director": DirectorChoice("place")})
     plan = platform.store.repositories.metadata.get("season_plan")
     tasks = platform.ready_evolution_tasks()
     structural = [task for task in tasks if task["task_type"] == "god_structural"]
@@ -80,7 +81,7 @@ def test_director_replacement_dispatches_even_with_old_ready_task(open_world):
 def test_active_plan_recovers_missing_buildout_task(open_world):
     platform = open_world()
     configure(platform, director={"cadence": 1, "window": 10, "targets": ["place"]})
-    platform.run(1, providers={"director": AgendaChoice("place")})
+    run_simulation(platform, 1, providers={"director": DirectorChoice("place")})
     original = platform.store.repositories.metadata.get("season_plan")
     with platform.store.transaction():
         platform.store.connection.execute("DELETE FROM evolution_task WHERE task_type='god_structural'")
@@ -97,7 +98,7 @@ def test_triggered_god_keeps_contract_and_remains_pending_after_wait(open_world)
         triggers=[{"id": "build_dock", "when": "true", "invoke": ["god_structural"]}],
     )
     turns = []
-    platform.run(1, providers={"god": Wait()}, turn_observer=lambda turn, actor: turns.append(turn))
+    run_simulation(platform, 1, providers={"god": Wait()}, turn_observer=lambda turn, actor: turns.append(turn))
     (turn,) = turns
     assert turn.task_type == "god_structural"
     assert turn.result["task_status"] == "incomplete"
@@ -128,7 +129,7 @@ def test_independent_structural_tasks_use_distinct_checkpoints(open_world):
             platform.store.repositories.evolution.put_evolution_task(
                 f"separate:{number}", "god", "god", "god_structural", number, 0,
             )
-        platform.run(1, providers={"god": god})
+        run_simulation(platform, 1, providers={"god": god})
     assert god.calls == 2
     assert [row["status"] for row in task_rows(platform, "god_structural")] == ["completed", "completed"]
     for number in (1, 2):
@@ -192,7 +193,7 @@ def test_accepted_chapter_wakes_god_with_activation_evidence(open_world):
     assert task["source_event_id"] == result["event_id"]
     private_marker = "A chapter detail reserved for the named reader."
     emit(platform, "inspection.recorded", visibility="private", summary=private_marker)
-    turn = AgentEngine(platform, Wait()).run(role="god", actor_id="god", source_event_id=result["event_id"])
+    turn = AgentBridge(platform, Wait()).run(role="god", actor_id="god", source_event_id=result["event_id"])
     assert private_marker not in turn.prompt_history[0]
     assert text not in str(turn.initial_context["triggering_evidence"][0]["summary"])
     assert turn.initial_context["triggering_evidence"][0]["event_type"] == "story.beat.activated"
@@ -224,7 +225,7 @@ def test_world_trigger_dispatches_the_named_task_to_its_configured_role(open_wor
             {"id": "district_survey", "when": "true", "invoke": ["district_builder/inspect_capacity"]},
         ]}))
     turns = []
-    platform.run(1, providers={"district_builder": Wait()}, turn_observer=lambda turn, _: turns.append(turn))
+    run_simulation(platform, 1, providers={"district_builder": Wait()}, turn_observer=lambda turn, _: turns.append(turn))
     turn, = turns
     assert turn.task_type == "inspect_capacity" and turn.result["status"] == "wait"
     assert "Wait until surveyors publish results." in turn.prompt_history[0]
@@ -287,8 +288,8 @@ def test_event_wait_also_defers_the_next_idle_decision(open_world):
     emit(platform, "review.requested", publish=True)
     turns = []
     observe = lambda turn, actor: turns.append(turn.task_type) if actor == "luo_shan" else None
-    platform.run(1, providers={"agent_decision": Wait()}, turn_observer=observe)
-    platform.run(1, providers={"agent_decision": Wait()}, turn_observer=observe)
+    run_simulation(platform, 1, providers={"agent_decision": Wait()}, turn_observer=observe)
+    run_simulation(platform, 1, providers={"agent_decision": Wait()}, turn_observer=observe)
     assert turns == ["event:review.requested"]
 
 
@@ -311,7 +312,7 @@ def test_director_finds_distinct_gap_evidence_behind_repeated_events(open_world)
                     "reason": "The first receipt and repeated east stall receipt show separate operators.",
                     "player_choice": "Pool deliveries or continue separate collection."}
 
-    platform.run(1, providers={"director": Director()})
+    run_simulation(platform, 1, providers={"director": Director()})
     assert platform.store.repositories.metadata.get("season_plan")["mainline"]["source_event_id"] == first
 
 
@@ -342,7 +343,7 @@ def test_story_commits_the_fallback_evidence_seen_by_the_model(open_world):
             emit(platform, "exploration.completed", summary="A different site was inspected.")
             return {"intent_type": "propose_story_beat", **chapter(text)}
 
-    turn = AgentEngine(platform, Story(), max_iterations=1).run(role="story", actor_id="story")
+    turn = AgentBridge(platform, Story(), max_iterations=1).run(role="story", actor_id="story")
     assert turn.result["status"] == "accepted", turn.result
     (event,) = platform.store.repositories.events.events_by_ids([turn.result["event_id"]])
     assert event["source_event_id"] == source

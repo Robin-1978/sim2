@@ -99,9 +99,9 @@ function guideMargin(entry) {
 export function productionEstimate(quote) {
     const unit = quote.unit || "";
     const details = el("details", "guide-terms");
-    details.append(el("summary", "", `出炉 ${quote.units} 份 · 每份 ${quote.unit_price} ${unit} · 材料估值 ${quote.material_cost} ${unit}`));
+    details.append(el("summary", "", `材料估值 ${quote.material_cost} ${unit} · 满售毛利 ${quote.gross_profit} ${unit}（${quote.gross_margin_pct}%）`));
     const estimate = el("div", "production-estimate");
-    estimate.append(el("p", "", `全部售出回款 ${quote.revenue} ${unit} · 满售毛利 ${quote.gross_profit} ${unit}（${quote.gross_margin_pct}%）`), details);
+    estimate.append(el("p", "", `每份 ${quote.unit_price} ${unit}，${quote.units} 份全部售出共 ${quote.revenue} ${unit}。`), details);
     for (const row of quote.materials) {
       details.append(el("p", "", `${row.label}用 ${row.used} 份，按 ${row.pack} 份 ${row.pack_price} ${unit}估值，计入 ${row.allocated_cost} ${unit}。`));
     }
@@ -316,7 +316,10 @@ function renderPursuitSwitch(view, opportunity) {
       }
       const browse = el("button", "pursuit-option pursuit-browse", "打开地图，自己逛逛");
       browse.type = "button";
-      browse.onclick = () => openMap();
+      browse.onclick = () => {
+        openPursuitPicker();
+        openMap();
+      };
       root.append(browse);
       return;
     }

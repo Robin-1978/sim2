@@ -5,12 +5,13 @@ from pathlib import Path
 
 import pytest
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
-from sim2.agents.prompts.renderer import render_context
+from sim2.bridge.prompts.renderer import render_context
 from worlds import world_path
 
 
@@ -83,7 +84,7 @@ def test_first_freight_changes_the_next_project_and_workers_keep_delivering(
         assert sum(task["role"] == "story" for task in queued) == 1
 
     with closing(ControlService(db)) as reloaded:
-        report = reloaded.platform.run(70, providers={})
+        report = run_simulation(reloaded.platform, 70, providers={})
         assert report.stop_reason is None
         store = reloaded.platform.store
         assert store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == 0
@@ -120,7 +121,7 @@ def test_dispatcher_can_redirect_the_workers_when_water_is_low(tmp_path: Path) -
         choose(service, "travel", location_id="high_gate")
         choose(service, "handover_dispatch")
         platform = service.platform
-        platform.run(27, providers={})
+        run_simulation(platform, 27, providers={})
         before = service.player_view("hero")["world_properties"]
         assert before["completed_deliveries"] == 3 and before["low_water"] == 2
         order_minute = platform.store.repositories.metadata.get("world_minute")
@@ -134,7 +135,7 @@ def test_dispatcher_can_redirect_the_workers_when_water_is_low(tmp_path: Path) -
             intent_id="gate-emergency-water",
         ))
         assert result["status"] == "accepted", result
-        platform.run(30, providers={})
+        run_simulation(platform, 30, providers={})
         after = service.player_view("hero")["world_properties"]
         assert after["dispatch_priority"] == 1
         water = platform.store.repositories.events.recent_events_by_types(["gate.water_delivered"], limit=3)

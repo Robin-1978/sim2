@@ -7,10 +7,10 @@ from ..world.actions.conditions import ConditionEngine
 from ..world.actions.effects import EffectPipeline
 from .resources import ResourceLedger
 from ..world.actions.targets import TargetResolver
-from ..agents.context.compiler import AgentViewCompiler
+from .view.compiler import AgentViewCompiler
 from .proposal_evaluation import WorldProposalEvaluator
-from ..agents.memory.service import MemoryService
-from ..agents.perception.service import PerceptionService
+from .memory.service import MemoryService
+from .perception.service import PerceptionService
 from ..infra.storage.store import WorldStore
 from ..infra.storage.uow import UnitOfWork
 from ..world.schema import AttributeSchema
@@ -78,7 +78,6 @@ class Platform:
 
         # Bind the public operations to their service owners and keep their signatures.
         api = self._services["api"]
-        self.run = api.run
         self.status = api.status
         self.health = api.health
         self.pause = api.pause
@@ -111,8 +110,8 @@ class Platform:
         self.recover_claimed_evolution_tasks = evolution.recover_claimed_evolution_tasks
         self.complete_evolution_task = evolution.complete_evolution_task
         self.retry_evolution_task = evolution.retry_evolution_task
-        self.review_direction = self._services["agenda"].review_direction
-        self.plan_structure = self._services["agenda"].tick
+        self.review_direction = self._services["director"].review_direction
+        self.plan_structure = self._services["director"].tick
         learning = self._services["learning"]
         self.submit_experience = learning.submit_experience
         self.submit_capability_update = learning.submit_capability_update

@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from ..bridge.simulation.runner import run_simulation
 from ..world.behavior.controllers import controller_mode
 from ..world.intents.models import BehaviorIntent
 from ..platform.runtime import Platform
@@ -1246,7 +1247,7 @@ class ControlService:
     def decide(self, agent_id: str, role: str = "agent_decision", provider: Any | None = None) -> dict[str, Any]:
         """Run one Agent turn for any CLI `decide` equivalent."""
 
-        from ..agents.engine import AgentEngine
+        from ..bridge.agent import AgentBridge
         from ..infra.models.gateway import LLMRouter
 
         actor = str(agent_id or "").strip()
@@ -1258,7 +1259,7 @@ class ControlService:
         except Exception as exc:
             return {"status": "rejected", "message": str(exc), "failed_check": "provider"}
         try:
-            turn = AgentEngine(self.platform, active).run(role=chosen, actor_id=actor)
+            turn = AgentBridge(self.platform, active).run(role=chosen, actor_id=actor)
         except (KeyError, ValueError) as exc:
             return {"status": "rejected", "message": str(exc), "failed_check": "agent_id"}
         return {"response": turn.response, "result": turn.result, "iterations": turn.iterations}
@@ -1278,7 +1279,8 @@ class ControlService:
         if total < 1:
             return {"status": "rejected", "message": "minutes must be at least 1", "failed_check": "minutes"}
         try:
-            report = self.platform.run(
+            report = run_simulation(
+                self.platform,
                 total,
                 providers=providers,
                 provider_name=provider_name,

@@ -9,13 +9,13 @@ from urllib.request import Request, urlopen
 from agent_role_fixtures import role_tools
 from sim2.world.intents.models import BehaviorIntent
 
-from sim2.agents.engine import AgentEngine
-from sim2.agents.tools import AgentToolExecutor
-from sim2.agents.tools import tool_schemas
-from sim2.agents.quality import evaluate_turn
-from sim2.agents.context.validator import validate_agent_view
-from sim2.agents.context.action_text import predicate_text
-from sim2.agents.context.compiler import AgentViewCompiler
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.tool_executor import AgentToolExecutor
+from sim2.platform.view.tool_registry import tool_schemas
+from sim2.bridge.quality import evaluate_turn
+from sim2.platform.view.validator import validate_agent_view
+from sim2.platform.view.action_text import predicate_text
+from sim2.platform.view.compiler import AgentViewCompiler
 from sim2.world.actions.conditions import ConditionEngine
 from sim2.world.actions.effects import EffectPipeline
 from sim2.world.behavior.recovery import failure_block_recovered
@@ -25,12 +25,12 @@ from sim2.api.http import ControlHTTPServer
 from sim2.api.text import TextWorldSession
 from sim2.platform.instances.service import create_instance, validate_config
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.prompts.renderer import render_context
+from sim2.bridge.simulation.runner import SimulationRunner, run_simulation
 from sim2.infra.models.config import ProviderConfig
 from sim2.infra.models.gateway import OpenAICompatibleProvider
 from sim2.infra.models.adapters import ModelProtocolError
-from sim2.agents.memory.similarity import ExperienceSimilarity
+from sim2.platform.memory.similarity import ExperienceSimilarity
 from sim2.world.navigation import reachable_locations
 from sim2.world.context import configured_context_values
 
@@ -214,7 +214,7 @@ def test_bootstrap_and_agent_intent(tmp_path: Path):
         }
     )
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert turn.result["behavior_ref"] == "behavior:explore_greywood"
         assert turn.iterations == 1
@@ -240,7 +240,7 @@ def test_agent_selects_human_readable_choice_and_prompt_hides_behavior_ref(tmp_p
         }
     )
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert turn.result["behavior_ref"] == "behavior:explore_greywood"
         prompt = provider.calls[0][1]
@@ -346,7 +346,7 @@ def test_decision_alias_wait_ends_without_repeated_model_calls(tmp_path: Path):
     platform = Platform(create_instance(config, "wait-alias-world", tmp_path / "runtime"))
     provider = FakeProvider({"intent": "wait", "reason": "No suitable behavior is available now."})
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "wait"
         assert turn.iterations == 1
         assert len(provider.calls) == 1
@@ -359,7 +359,7 @@ def test_react_session_reports_budget_exhaustion_explicitly(tmp_path: Path):
     platform = Platform(create_instance(config, "budget-world", tmp_path / "runtime"))
     provider = SequenceProvider([{"intent_type": "not_allowed"}, {"intent_type": "still_not_allowed"}])
     try:
-        turn = AgentEngine(platform, provider, max_iterations=2).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider, max_iterations=2).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "rejected"
         assert turn.result["failed_check"] == "budget_exhausted"
     finally:
@@ -550,7 +550,7 @@ def test_event_driven_world_review_uses_submission_tools_only(tmp_path: Path):
                 "security.marks_classified", "he_yan", 4,
                 {"summary": "The configured investigation classified the marks."},
             )
-        event_turn = AgentEngine(platform, event_provider).run(
+        event_turn = AgentBridge(platform, event_provider).run(
             role="god",
             actor_id="god",
             task_type="event_group:public_incident",
@@ -564,7 +564,7 @@ def test_event_driven_world_review_uses_submission_tools_only(tmp_path: Path):
         assert not event_tool_names & {"observe_nearby", "inspect_entity", "listen", "read_public_record", "query_known_fact", "recall_memory", "preview_behavior"}
         assert {item["name"] for item in event_turn.initial_context["tools"]} == event_tool_names
 
-        scheduled_turn = AgentEngine(platform, scheduled_provider).run(
+        scheduled_turn = AgentBridge(platform, scheduled_provider).run(
             role="god", actor_id="god", task_type="god_local_review",
         )
         assert scheduled_turn.result["status"] == "wait"
@@ -1037,7 +1037,7 @@ def test_platform_run_owns_autonomous_scheduler(tmp_path: Path):
     platform = Platform(db_path)
     provider = FakeProvider({"intent_type": "wait", "reason": "No urgent work."})
     try:
-        report = platform.run(
+        report = run_simulation(platform,
             1,
             providers={"agent_decision": provider, "agent_reflection": provider, "god": provider},
         )
@@ -1605,7 +1605,7 @@ def test_agent_view_contract_and_native_react_messages(tmp_path: Path):
     try:
         view = platform.decision_view("lu_xingzhou")
         assert validate_agent_view(view, role="agent_decision") == []
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert len(provider.messages) == 2
         assert any(message.get("role") == "assistant" and message.get("tool_calls") for message in provider.messages[1])
@@ -1629,7 +1629,7 @@ def test_native_multiple_tool_calls_receive_one_result_each(tmp_path: Path):
         {"behavior_ref": "behavior:explore_greywood", "reason": "The exploration goal requires this behavior.", "confidence": 0.8},
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         second = provider.messages[1]
         tool_messages = [message for message in second if message.get("role") == "tool"]
@@ -1648,7 +1648,7 @@ def test_native_batch_stops_after_one_accepted_intent(tmp_path: Path):
         ]}
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert platform.store.connection.execute("SELECT COUNT(*) AS n FROM bt_instance WHERE actor_id='lu_xingzhou'").fetchone()["n"] == 1
     finally:
@@ -1662,7 +1662,7 @@ def test_decision_quality_checks_grounding_against_drive_and_goal(tmp_path: Path
     provider = SequenceProvider([{"behavior_ref": "behavior:explore_greywood", "reason": "Exploration capability and the map goal support this behavior.", "confidence": 0.9}])
     try:
         view = platform.decision_view("lu_xingzhou")
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         quality = evaluate_turn(turn, view)
         assert quality["passed"] is True
         assert quality["grade"] == "comparative_grounded_choice"
@@ -1685,7 +1685,7 @@ def test_react_session_reads_tool_result_before_selecting_behavior(tmp_path: Pat
         },
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert turn.iterations == 2
         assert "<interaction_history>" in provider.calls[1]["context"]
@@ -1705,7 +1705,7 @@ def test_metrics_report_prompt_prefix_reuse_and_provider_cache_evidence(tmp_path
         {"behavior_ref": "behavior:explore_greywood", "reason": "The goal requires exploration.", "confidence": 0.8},
     ])
     try:
-        assert AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou").result["status"] == "accepted"
+        assert AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou").result["status"] == "accepted"
         cache = platform.metrics()["llm_cache"]
         assert cache["calls"] == 2
         assert cache["static_prefix_reuse_rate"] == 0.5
@@ -1725,7 +1725,7 @@ def test_react_session_retries_after_platform_rejection(tmp_path: Path):
         {"behavior_ref": "behavior:explore_greywood", "reason": "Use an offered behavior."},
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert turn.iterations == 2
         assert "not available" in provider.calls[1]["context"].lower()
@@ -1747,7 +1747,7 @@ def test_reflection_intent_is_committed_by_platform(tmp_path: Path):
         }
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
+        turn = AgentBridge(platform, provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
         assert turn.result["status"] == "accepted"
         memories = platform.store.repositories.memory.list_memories("lu_xingzhou")
         assert memories[0]["summary"].startswith("The first observation")
@@ -1767,7 +1767,7 @@ def test_reflection_cannot_record_an_experience_without_evidence(tmp_path: Path)
         assert platform.submit_behavior(BehaviorIntent(
             "lu_xingzhou", "behavior:explore_greywood", {}, {}, "Begin the survey.", 0.9, "reflection-evidence-active"
         ))["status"] == "accepted"
-        turn = AgentEngine(platform, provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
+        turn = AgentBridge(platform, provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
         assert turn.result["status"] == "wait"
         assert len(platform.store.repositories.memory.list_memories("lu_xingzhou")) == 0
         assert turn.transcript[0]["step"] == "guard"
@@ -1784,7 +1784,7 @@ def test_reflection_summary_alias_is_committed_once(tmp_path: Path):
         assert accepted["status"] == "accepted"
         step_n(platform, accepted["remaining_minutes"])
         provider = FakeProvider({"summary": "Rest restored energy while satiety continued to decline."})
-        turn = AgentEngine(platform, provider).run(role="agent_reflection", actor_id="lin_bo", task_type="daily_reflection")
+        turn = AgentBridge(platform, provider).run(role="agent_reflection", actor_id="lin_bo", task_type="daily_reflection")
         assert turn.result["status"] == "accepted"
         assert turn.iterations == 1
         assert platform.store.repositories.memory.list_memories("lin_bo", limit=1)[0]["type"] == "experience"
@@ -1800,7 +1800,7 @@ def test_reflection_reason_only_response_becomes_wait(tmp_path: Path):
         accepted = platform.submit_behavior(BehaviorIntent("lin_bo", "behavior:rest_and_recover", {}, {}, "Recover readiness.", 0.8, "reflection-reason-outcome"))
         assert accepted["status"] == "accepted"
         step_n(platform, accepted["remaining_minutes"])
-        turn = AgentEngine(platform, provider).run(role="agent_reflection", actor_id="lin_bo", task_type="daily_reflection")
+        turn = AgentBridge(platform, provider).run(role="agent_reflection", actor_id="lin_bo", task_type="daily_reflection")
         assert turn.result["status"] == "wait"
         assert turn.iterations == 1
     finally:
@@ -1813,7 +1813,7 @@ def test_reflection_can_update_goal_through_platform(tmp_path: Path):
     platform = Platform(db_path)
     provider = SequenceProvider([{"intent_type": "update_goal", "statement": "Confirm the safest route before the next fog cycle.", "priority": 0.9}])
     try:
-        turn = AgentEngine(platform, provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="goal_review")
+        turn = AgentBridge(platform, provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="goal_review")
         assert turn.result["status"] == "accepted"
         assert platform.store.repositories.entities.get_agent("lu_xingzhou")["ultimate_goal"].startswith("Confirm the safest route")
     finally:
@@ -2322,7 +2322,7 @@ def test_god_reacts_to_progress_domain_rejection_and_waits(tmp_path: Path):
             }]},
         ])
 
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="god",
             actor_id="god",
             task_type="event:pact.stability.improved",
@@ -2359,8 +2359,8 @@ def test_decision_session_does_not_call_llm_while_behavior_is_active(tmp_path: P
     first = SequenceProvider([{"behavior_ref": "behavior:explore_greywood"}])
     second = SequenceProvider([{"behavior_ref": "behavior:patrol_route"}])
     try:
-        accepted = AgentEngine(platform, first).run(role="agent_decision", actor_id="lu_xingzhou")
-        skipped = AgentEngine(platform, second).run(role="agent_decision", actor_id="lu_xingzhou")
+        accepted = AgentBridge(platform, first).run(role="agent_decision", actor_id="lu_xingzhou")
+        skipped = AgentBridge(platform, second).run(role="agent_decision", actor_id="lu_xingzhou")
         assert accepted.result["status"] == "accepted"
         assert skipped.result["status"] == "skipped"
         assert skipped.iterations == 0
@@ -2551,7 +2551,7 @@ def test_instant_agent_session_does_not_interrupt_active_behavior(tmp_path: Path
                 "remaining_minutes": 10,
             })
             platform.store.repositories.entities.update_agent("yu_ge", actor)
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="agent_decision", actor_id="yu_ge", task_type="instant:dialogue.completed",
             interaction={"from": "费兰", "topic": "ledger", "message": "I found no verified ledger yet."},
         )
@@ -2570,7 +2570,7 @@ def test_instant_reason_only_response_is_normalized_to_wait(tmp_path: Path):
     platform = Platform(create_instance(config, "instant-reason-world", tmp_path / "runtime"))
     provider = SequenceProvider([{"reason": "The incoming message repeats known information."}])
     try:
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="agent_decision", actor_id="yu_ge", task_type="instant:dialogue.completed",
             interaction={"from": "费兰", "topic": "ledger", "message": "No new verified ledger information."},
         )
@@ -3819,7 +3819,7 @@ def test_god_proposal_creates_entity_only_through_platform(tmp_path: Path):
         {"tool_call": {"name": "propose_entity", "arguments": {"entity_type": "resource_node", "name": "New Spring", "location": "river_bank", "description": "A newly revealed water source."}}}
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="god", actor_id="god")
+        turn = AgentBridge(platform, provider).run(role="god", actor_id="god")
         assert turn.result["status"] == "accepted"
         entity = platform.store.repositories.entities.get_entity(turn.result["entity_id"])
         assert entity["entity_type"] == "resource_node"
@@ -3938,7 +3938,7 @@ def test_god_reacts_after_event_effect_rejection(tmp_path: Path):
     ])
     try:
         view = platform.decision_view("god", role="god")
-        turn = AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="quality")
+        turn = AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="quality")
         quality = evaluate_turn(turn, view)
         assert turn.result["status"] == "accepted"
         assert len(provider.calls) == 2
@@ -3955,7 +3955,7 @@ def test_god_wait_is_a_valid_quality_outcome_when_no_proposal_is_supported(tmp_p
     provider = SequenceProvider([{"intent": "wait", "reason": "No evidence-backed world change is needed."}])
     try:
         view = platform.decision_view("god", role="god")
-        turn = AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="quality")
+        turn = AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="quality")
         quality = evaluate_turn(turn, view)
         assert turn.result["status"] == "wait"
         assert quality["passed"] is True
@@ -3973,7 +3973,7 @@ def test_god_trigger_rejects_narrative_only_change_before_platform_commit(tmp_pa
         {"tool_call": {"name": "propose_world_change", "arguments": {"change_type": "rule", "summary": "Record the food crisis response rule.", "rule": {"id": "food_crisis_response", "condition": "food crisis is reported", "effect": "use the configured ration behavior"}, "expected_effects": ["The crisis response rule is recorded."]}}},
     ])
     try:
-        turn = AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="trigger:food_crisis")
+        turn = AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="trigger:food_crisis")
         assert turn.result["status"] == "accepted"
         assert len(provider.calls) == 2
         assert not platform.store.connection.execute("SELECT 1 FROM event_log WHERE event_type='world.change.event'").fetchone()
@@ -4268,6 +4268,8 @@ def test_dialogue_trade_negotiation_and_observer_text_view(tmp_path: Path):
         assert platform.store.repositories.entities.get_agent("fei_lan")["inventory"]["letter_bundle"] == 1
         observer = platform.observer_view(event_limit=20)
         assert any(event["event_type"] == "trade.completed" for event in observer["recent_events"])
+        completed_event = next(event for event in observer["recent_events"] if event["event_type"] == "trade.completed")
+        assert "recipient_id" not in completed_event and "offerer_id" not in completed_event
         assert observer["private_data"] == "excluded"
         session = TextWorldSession(platform, observer=True)
         world_text = session.execute("world")
@@ -4476,15 +4478,15 @@ def test_starter_village_end_to_end_scenario(tmp_path: Path):
     try:
         assert platform.enter_player("player_courier", "courier")["status"] == "accepted"
         decision_provider = SequenceProvider([{"behavior_ref": "behavior:explore_greywood", "reason": "Map the unknown area.", "confidence": 0.9}])
-        decision = AgentEngine(platform, decision_provider).run(role="agent_decision", actor_id="lu_xingzhou")
+        decision = AgentBridge(platform, decision_provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert decision.result["status"] == "accepted"
         step_n(platform, 305)
         assert any(item["fact_key"] == "explored:greywood_edge" for item in platform.store.repositories.memory.list_knowledge_facts("lu_xingzhou"))
         reflection_provider = SequenceProvider([{"intent_type": "record_experience", "event_ref": "exploration.completed", "summary": "The survey revealed a route boundary.", "confidence": 0.9}])
-        reflection = AgentEngine(platform, reflection_provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
+        reflection = AgentBridge(platform, reflection_provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
         assert reflection.result["status"] == "accepted"
         god_provider = SequenceProvider([{"tool_call": {"name": "propose_entity", "arguments": {"entity_type": "landmark", "name": "Survey Marker", "location": "greywood_edge"}}}])
-        god = AgentEngine(platform, god_provider).run(role="god", actor_id="god")
+        god = AgentBridge(platform, god_provider).run(role="god", actor_id="god")
         assert god.result["status"] == "accepted"
         assert platform.metrics()["events"] > 0
     finally:
@@ -4794,7 +4796,8 @@ def test_town_bootstrap_creates_reflection_and_god_review_tasks(tmp_path: Path):
         tasks = {item["task_id"]: item for item in platform.store.repositories.evolution.due_evolution_tasks(10**9)}
         scheduled = [item for item in platform.store.connection.execute("SELECT task_id, role, task_type, cadence_minutes FROM evolution_task").fetchall()]
         by_id = {row["task_id"]: dict(row) for row in scheduled}
-        assert by_id["god_local"]["role"] == "god"
+        assert by_id["cadence:god:god_local"]["role"] == "god"
+        assert by_id["cadence:god:god_local"]["task_type"] == "god_local"
         assert by_id["reflection:mei_lan"]["role"] == "agent_reflection"
     finally:
         platform.close()

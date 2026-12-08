@@ -8,55 +8,7 @@ from .evolution.project import PROJECT_TOOL
 
 ROLE_HISTORY_TOOL = "read_role_history"
 ROLE_RESULT_TOOL = "submit_role_result"
-AGENDA_SUBMIT_TOOL = "submit_review"
-AGENDA_HISTORY_TOOL = "review_history"
 PLAN_SUBMIT_TOOL = "submit_growth_plan"
-AGENDA_TOOLS = frozenset({AGENDA_HISTORY_TOOL, AGENDA_SUBMIT_TOOL, PLAN_SUBMIT_TOOL})
-
-HISTORY_TOOL = {"type": "function", "function": {
-    "name": "review_history", "description": "Read up to six public receipts involving a displayed subject.",
-    "parameters": {"type": "object", "properties": {
-        "subject": {"type": "string"}, "event_type": {"type": "string"},
-    }, "required": ["subject", "event_type"], "additionalProperties": False},
-}}
-RECEIPT_FIELDS = {
-    "event": {"type": "string"},
-    "match": {"type": "object", "additionalProperties": {"type": ["string", "number"]}},
-    "count": {"type": "integer", "minimum": 1, "maximum": 12},
-}
-SUBMIT_TOOL = {"type": "function", "function": {
-    "name": "submit_review", "description": "Submit changes to the agenda or give a reason to wait.",
-    "parameters": {"type": "object", "properties": {
-        "wait": {"type": "string"},
-        "changes": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {
-            "op": {"enum": ["open", "revise", "close", "merge", "resolve", "dismiss_receipt"]},
-            "id": {"type": "string"}, "version": {"type": "integer"}, "into": {"type": "string"},
-            "parent_id": {"type": "string"},
-            "question": {"type": "string", "minLength": 1, "maxLength": 220},
-            "reason": {"type": "string", "minLength": 1, "maxLength": 360},
-            "topic_key": {"type": "string"}, "scope_id": {"type": "string"},
-            "priority": {"type": "integer", "minimum": 1, "maximum": 3},
-            "recheck": {"type": "boolean"},
-            "evidence_ids": {"type": "array", "items": {"type": "integer"}},
-            "receipt_ids": {"type": "array", "items": {"type": "integer"}},
-            "candidate_id": {"type": "string"},
-            "outcome_kind": {"enum": ["payment", "execution", "other"]},
-            "coverage": {"enum": ["complete", "partial", "unrelated"]},
-            "subjects": {"type": "array", "items": {"type": "string"}},
-            "obstacle": {"type": "string", "maxLength": 320}, "observe": {"type": "array", "maxItems": 3, "items": {
-                "type": "object", "properties": {
-                    "label": {"type": "string", "minLength": 1, "maxLength": 120}, **RECEIPT_FIELDS,
-                    "phase": {"enum": ["progress", "result"]}, "required": {"type": "boolean"},
-                    "then": {"type": "array", "maxItems": 4, "items": {
-                        "type": "object", "properties": RECEIPT_FIELDS,
-                        "required": ["event", "match"], "additionalProperties": False,
-                    }},
-                }, "required": ["label", "event", "match"], "additionalProperties": False,
-            }},
-        }, "required": ["op", "reason"], "additionalProperties": False}},
-    }, "additionalProperties": False},
-}}
-
 
 TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
     PROJECT_TOOL: {
@@ -87,22 +39,6 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                     },
                 }},
             },
-        },
-    },
-    AGENDA_HISTORY_TOOL: {
-        "kind": "read",
-        "purpose": HISTORY_TOOL["function"]["description"],
-        "parameters": HISTORY_TOOL["function"]["parameters"],
-    },
-    AGENDA_SUBMIT_TOOL: {
-        "kind": "intent",
-        "purpose": SUBMIT_TOOL["function"]["description"],
-        "parameters": {
-            **SUBMIT_TOOL["function"]["parameters"],
-            "oneOf": [
-                {"required": ["wait"], "not": {"required": ["changes"]}},
-                {"required": ["changes"], "not": {"required": ["wait"]}},
-            ],
         },
     },
     PLAN_SUBMIT_TOOL: {
@@ -613,15 +549,6 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
             "type": "object",
             "properties": {
                 "reason": {"type": "string", "maxLength": 240},
-                "assessment": {
-                    "type": "object", "required": ["state"], "additionalProperties": False,
-                    "properties": {
-                        "state": {"enum": ["existing_path", "blocked", "already_done"]},
-                        "actor_id": {"type": "string"}, "behavior_id": {"type": "string"},
-                        "receipt_id": {"type": "integer"}, "wake_observation": {"type": "integer", "minimum": 0},
-                        "condition": {"type": "string", "maxLength": 240},
-                    },
-                },
             },
             "required": [],
             "additionalProperties": False,

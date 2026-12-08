@@ -6,12 +6,12 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.agent import AgentBridge
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.gateway import LLMRouter
-from sim2.agents.prompts.renderer import render_context_with_metrics
+from sim2.bridge.prompts.renderer import render_context_with_metrics
 from sim2.world.agent_policies import task_text
 from worlds import world_path
 
@@ -39,7 +39,7 @@ def trial(root: Path, provider: str) -> dict[str, dict]:
             raise ValueError("behavior timeout")
 
         def ask(role: str, actor: str, task: str, event: int) -> dict:
-            engine = AgentEngine(platform, router.new_provider_for_name(provider, role=role))
+            engine = AgentBridge(platform, router.new_provider_for_name(provider, role=role))
             result = engine.run(role=role, actor_id=actor, task_type=task, source_event_id=event).result
             require(result.get("status") == "accepted", f"{role}: {result.get('failed_check') or result.get('status')}")
             return result
@@ -50,37 +50,29 @@ def trial(root: Path, provider: str) -> dict[str, dict]:
         finish("hero")
         funding, = repo.events.recent_events_by_types(["town.thermal_trial_funded"])
         with platform.store.transaction():
-            repo.metadata.set("world_minute", 480)
+            repo.metadata.set("world_minute", 1440)
         director = router.new_provider_for_name(provider, role="director")
-        review = run_agenda_turn(platform, director, 480)
-        issues = repo.metadata.get("director_agenda", {}).get("issues", {})
-        watched = [issue_id for issue_id in (review or {}).get("agenda_opened", [])
-                   if any(watch.get("event") == "town.thermal_knowledge"
-                          for watch in issues.get(issue_id, {}).get("observations", []))]
-        require(watched, "director did not open an issue watching the funded trial")
+        review = run_director_turn(platform, director, 1440)
+        require((review or {}).get("status") == "active", "director did not create a growth plan")
+        require((review.get("mainline") or {}).get("gap_id") == "thermal_trial",
+                "director did not ground the plan in the funded trial")
         decision = ask("agent_decision", master, "event:town.thermal_trial_funded", funding["event_id"])
         require(decision.get("behavior_ref") == "behavior:run_thermal_trial", "resident decision")
         finish(master)
         outcome, = repo.events.recent_events_by_types(["town.thermal_knowledge"])
         event = outcome["event_id"]
-        review_minute = max(540, repo.metadata.world_minute())
-        resolved = False
-        for minute in range(review_minute, review_minute + 180, 60):
-            with platform.store.transaction():
-                repo.metadata.set("world_minute", minute)
-            platform.plan_structure(minute)
-            run_agenda_turn(platform, director, minute)
-            issues = repo.metadata.get("director_agenda", {}).get("issues", {})
-            resolved = any(issues[key]["status"] == "resolved" and event in issues[key].get("receipt_ids", []) for key in watched)
-            if resolved:
-                break
-        require(resolved, "director did not resolve the issue from the trial receipt within three reviews")
+        with platform.store.transaction():
+            repo.metadata.set("world_minute", 2880)
+        completed = platform.plan_structure(2880)
+        completed = repo.metadata.get("last_completed_season_plan", {}) if completed is None else completed
+        require(completed.get("status") == "completed" and completed.get("outcome_event_id") == event,
+                "director did not settle the plan from the trial receipt")
         reflection = ask("agent_reflection", master, "daily_reflection", event)
         require(reflection.get("memory_id"), "resident memory")
         memories = repo.events.recent_events_by_types(["memory.experience_recorded"], actor_id=master)
         require(any(item.get("memory_id") == reflection["memory_id"] for item in memories), "persisted memory")
         previous_calls = platform.store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0]
-        repeated = AgentEngine(platform, router.new_provider_for_name(provider, role="agent_reflection")).run(
+        repeated = AgentBridge(platform, router.new_provider_for_name(provider, role="agent_reflection")).run(
             role="agent_reflection", actor_id=master, task_type="daily_reflection", source_event_id=event,
         )
         require(repeated.result.get("status") == "wait" and not repeated.iterations, "repeated reflection")

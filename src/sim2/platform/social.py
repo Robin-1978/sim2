@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from ..world.actions.institutions import describe_institution_terms, entity_quantity
 from ..world.behavior.controllers import controller_mode
+from ..world.evolution.agent_roles import role_has_workflow
 from ..world.lifecycle import is_inactive
 from .resident_conversations import conversation_line
 
@@ -147,7 +148,8 @@ class SocialRuntimeMixin:
         """
 
         intent_id = str(uuid4())
-        if str(actor_id) != "god":
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        if not role_has_workflow(evolution, str(actor_id), "structure"):
             return self._context.services["intent"].reject_intent(
                 intent_id,
                 actor_id,
@@ -155,7 +157,7 @@ class SocialRuntimeMixin:
                 proposal,
                 {
                     "status": "rejected",
-                    "message": "Only God may create a world institution. Submit the observed problem or let the configured evolution trigger wake God.",
+                    "message": "This role cannot create a world institution. Grant the world-buildout capability or let a configured event wake an authorized role.",
                     "failed_check": "institution_authority",
                     "retryable": False,
                 },
@@ -234,12 +236,16 @@ class SocialRuntimeMixin:
         with self.store.transaction():
             self.store.repositories.social.put_institution(institution_id, "proposed", data, minute)
             event_id = self._context.services["events"].publish("institution.proposed", actor_id, minute, {"institution": {"name": name, "purpose": purpose, "scope": data["scope"]}, "status": "proposed"}, wake="configured")
-            if actor_id == "god":
-                self.store.repositories.memory.remember_role("god", "institution_decision", {
+            if role_has_workflow(
+                self.store.repositories.metadata.get("evolution", {}) or {},
+                actor_id,
+                "structure",
+            ):
+                self.store.repositories.memory.remember_role(actor_id, "institution_decision", {
                     "summary": f"Proposed institution {name}: {purpose}.",
                     "institution": name,
                     "status": "proposed",
-                }, memory_key=f"god:institution-proposed:{institution_id}", source_event_id=event_id)
+                }, memory_key=f"{actor_id}:institution-proposed:{institution_id}", source_event_id=event_id)
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "propose_institution", {**data, "institution_name": name}, minute)
             result = {"status": "accepted", "intent_id": intent_id, "event_id": event_id, "institution": {"name": name, "status": "proposed"}}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
@@ -249,7 +255,8 @@ class SocialRuntimeMixin:
         """Activate one pending institution after a world-level decision."""
 
         intent_id = str(uuid4())
-        if str(actor_id) != "god":
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        if not role_has_workflow(evolution, str(actor_id), "structure"):
             return self._context.services["intent"].reject_intent(
                 intent_id,
                 actor_id,
@@ -257,7 +264,7 @@ class SocialRuntimeMixin:
                 {"institution": institution, "reason": reason},
                 {
                     "status": "rejected",
-                    "message": "Only God may activate a world institution.",
+                    "message": "This role cannot activate a world institution.",
                     "failed_check": "institution_authority",
                     "retryable": False,
                 },
@@ -272,13 +279,17 @@ class SocialRuntimeMixin:
             institution_data = {key: value for key, value in selected.items() if key not in {"institution_id", "status", "created_minute", "activated_minute"}}
             self.store.repositories.social.put_institution(str(selected["institution_id"]), "active", institution_data, int(selected.get("created_minute", minute)), minute)
             event_id = self._context.services["events"].publish("institution.activated", actor_id, minute, {"institution": {"name": selected.get("name"), "purpose": selected.get("purpose")}, "reason": reason, "status": "active"}, wake="configured")
-            if actor_id == "god":
-                self.store.repositories.memory.remember_role("god", "institution_decision", {
+            if role_has_workflow(
+                self.store.repositories.metadata.get("evolution", {}) or {},
+                actor_id,
+                "structure",
+            ):
+                self.store.repositories.memory.remember_role(actor_id, "institution_decision", {
                     "summary": f"Activated institution {selected.get('name')}: {selected.get('purpose') or ''}.",
                     "institution": selected.get("name"),
                     "status": "active",
                     "reason": reason,
-                }, memory_key=f"god:institution-activated:{selected.get('institution_id')}", source_event_id=event_id)
+                }, memory_key=f"{actor_id}:institution-activated:{selected.get('institution_id')}", source_event_id=event_id)
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "activate_institution", {"institution": choice, "reason": reason}, minute)
             result = {"status": "accepted", "intent_id": intent_id, "event_id": event_id, "institution": {"name": selected.get("name"), "status": "active"}}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
@@ -334,10 +345,11 @@ class SocialRuntimeMixin:
         intent_id = str(uuid4())
         choice = str(institution or "").strip()
         data = {"institution": choice, "policy": policy, "ledger": ledger, "reason": reason}
-        if str(actor_id) != "god":
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        if not role_has_workflow(evolution, str(actor_id), "structure"):
             return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
-                "message": "Only God may revise a world institution.",
+                "message": "This role cannot revise a world institution.",
                 "failed_check": "institution_authority",
                 "retryable": False,
             })
@@ -438,12 +450,12 @@ class SocialRuntimeMixin:
                 int(selected.get("created_minute", minute)), int(selected["activated_minute"]) if selected.get("activated_minute") is not None else minute,
             )
             self._context.services["events"].wake(event_id, "institution.revised", actor_id, minute, wake="configured")
-            self.store.repositories.memory.remember_role("god", "institution_decision", {
+            self.store.repositories.memory.remember_role(actor_id, "institution_decision", {
                 "summary": f"Revised institution {selected.get('name')}: {reason_text}",
                 "institution": selected.get("name"),
                 "status": "active",
                 "reason": reason_text,
-            }, memory_key=f"god:institution-revised:{selected.get('institution_id')}:{revision}", source_event_id=event_id)
+            }, memory_key=f"{actor_id}:institution-revised:{selected.get('institution_id')}:{revision}", source_event_id=event_id)
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "revise_institution", data, minute)
             result = {
                 "status": "accepted",
@@ -706,8 +718,6 @@ class SocialRuntimeMixin:
         topic = str(topic).strip()
         message = str(message).strip()
         if not speaker or not listener or not topic or not message or speaker == listener:
-            if (not speaker and raw_speaker.casefold() == "god") or (not listener and raw_listener.casefold() == "god"):
-                return {"status": "rejected", "message": "god is not a dialogue participant; use inject_event for world events.", "failed_check": "participant", "retryable": False}
             if not speaker or not listener:
                 missing = raw_speaker if not speaker else raw_listener
                 return {"status": "rejected", "message": f"Dialogue participant does not exist: {missing}.", "failed_check": "participant", "retryable": False, "missing": missing, "allowed_values": self._agent_id_hint()}

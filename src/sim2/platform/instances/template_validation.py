@@ -306,7 +306,7 @@ class _TemplateChecks:
             self.errors.append("agent_prompt.protocol must map roles to instructions")
             return
         for role in protocols:
-            if role not in PROTOCOLS:
+            if configured and role not in PROTOCOLS and role not in roles:
                 self.errors.append(f"unknown agent_prompt.protocol role: {role}")
                 continue
             try:
@@ -1466,7 +1466,7 @@ class _TemplateChecks:
         if budget is None:
             return
         limits = budget.get("limits") if isinstance(budget, dict) else None
-        allowed = {"resident", "story", "director", "god", "interaction"}
+        allowed = {"resident", "planning", "structure", "narrative", "interaction"}
         if (not isinstance(limits, dict) or not limits or set(limits) - allowed
                 or any(type(count) is not int or count < 0 for count in limits.values())):
             self.errors.append("rules.model_request_budget.limits must map supported roles to non-negative integers")

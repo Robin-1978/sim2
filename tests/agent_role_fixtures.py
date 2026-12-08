@@ -22,7 +22,7 @@ def agent_roles(*names: str) -> dict:
     return {name: deepcopy(declared[name]) for name in names}
 
 
-class AgendaChoice:
+class DirectorChoice:
     """Explicit model decision for tests that exercise subsequent transactions."""
 
     def __init__(self, target: str):

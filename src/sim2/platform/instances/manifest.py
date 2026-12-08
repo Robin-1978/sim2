@@ -27,6 +27,12 @@ def yaml_sources(manifest: dict[str, Any] | None, root: Path | None = None) -> l
     if not isinstance(manifest, dict):
         return []
     values = _paths(manifest.get("sources"))
+    if not manifest.get("sources"):
+        values = [
+            name
+            for name in _paths(manifest.get("files"))
+            if Path(name).suffix in {".yaml", ".yml"}
+        ]
     return _unique(name for entry in values for name in expand_source(entry, root))
 
 

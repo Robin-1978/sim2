@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -58,7 +58,7 @@ def main() -> int:
             story_provider = router.new_provider_for_name(args.provider, role="story")
 
             trigger = next(item for item in platform.ready_evolution_tasks() if str(item["task_id"]).startswith("trigger:cistern_review_threshold"))
-            god_proposal = AgentEngine(platform, god_provider).run(
+            god_proposal = AgentBridge(platform, god_provider).run(
                 role="god", actor_id="god", task_type=(
                     f"trigger:{trigger['trigger_id']}"
                     if trigger.get("trigger_id")
@@ -74,7 +74,7 @@ def main() -> int:
                 if item.get("role") == "god"
                 and item.get("task_type") in {"event:institution.proposed", "event_group:institution_proposal_review"}
             )
-            god_activation = AgentEngine(platform, god_provider).run(
+            god_activation = AgentBridge(platform, god_provider).run(
                 role="god", actor_id="god", task_type=proposed["task_type"], source_events=proposed.get("source_events") or [],
             )
             if god_activation.result.get("status") != "accepted":
@@ -82,7 +82,7 @@ def main() -> int:
             platform.complete_evolution_task(proposed["task_id"])
 
             activated = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event:institution.activated")
-            story = AgentEngine(platform, story_provider).run(
+            story = AgentBridge(platform, story_provider).run(
                 role="story", actor_id="story", task_type=activated["task_type"], source_events=activated.get("source_events") or [],
             )
             if story.result.get("status") != "accepted":
@@ -100,7 +100,7 @@ def main() -> int:
                     {"behavior_id": "inspect_cistern", "result": "record_inspected"},
                 )
             ledger_review = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event_group:institution_ledger_review")
-            god_behavior = AgentEngine(platform, god_provider).run(
+            god_behavior = AgentBridge(platform, god_provider).run(
                 role="god", actor_id="god", task_type=ledger_review["task_type"], source_events=ledger_review.get("source_events") or [],
             )
             if god_behavior.result.get("status") != "accepted":

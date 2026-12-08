@@ -25,8 +25,9 @@ from uuid import uuid4
 
 import yaml
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine, AgentTurn
+from sim2.bridge.director import run_director_turn
+from sim2.agents.session import AgentTurn
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance_from_template
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -139,11 +140,11 @@ def _probe_template(*, fallback: bool = True, director: bool = False) -> dict[st
         },
         "evolution": {
             "agent_roles": {
-                "agent_decision": {"workflow": "resident_turn", "objective": "Use nearby evidence to keep the relay operating.", **_relay_tool_grants("agent_decision")},
-                "agent_reflection": {"workflow": "resident_review", "objective": "Learn from completed relay work.", **_relay_tool_grants("agent_reflection")},
-                "director": {"workflow": "world_agenda", "objective": "Prioritize observed obstacles to operating the relay.", **_relay_tool_grants("director")},
-                "god": {"workflow": "world_buildout", "evidence": {"chapter_notices": True, "relationship_receipts": True, "trigger_limit": 8}, "objective": "Supply usable relay capabilities justified by verified evidence.", **_relay_tool_grants("god")},
-                "story": {"workflow": "world_chronicle", "evidence": {"chapter_notices": True}, "objective": "Connect verified relay outcomes into a continuing story.", **_relay_tool_grants("story")},
+                "agent_decision": {"profile": "decision", "objective": "Use nearby evidence to keep the relay operating.", **_relay_tool_grants("agent_decision")},
+                "agent_reflection": {"profile": "reflection", "objective": "Learn from completed relay work.", **_relay_tool_grants("agent_reflection")},
+                "director": {"profile": "planning", "objective": "Prioritize observed obstacles to operating the relay.", **_relay_tool_grants("director")},
+                "god": {"profile": "structure", "evidence": {"chapter_notices": True, "relationship_receipts": True, "trigger_limit": 8}, "objective": "Supply usable relay capabilities justified by verified evidence.", **_relay_tool_grants("god")},
+                "story": {"profile": "narrative", "evidence": {"chapter_notices": True}, "objective": "Connect verified relay outcomes into a continuing story.", **_relay_tool_grants("story")},
             },
             "wakes": [
                 {"id": "research_synthesis", "on": ["research.progressed", "research.completed"], "for": "god", "count": SYNTHESIS_COUNT, "every": 1, "external": True, "tools": ["propose_entity", "propose_definition", "wait"], "purpose": "Two verified research work outcomes justify one new unanswered relay question or a concrete structure that lets the next study happen.", "result": "Create at most one genuinely new source or executable continuation when the accumulated evidence leaves a distinct unanswered question. If every current source is exhausted, derive a distinct causal dimension such as effect, risk, intervention, provenance, or application from the verified result and use a new novelty key; do not wait merely because the words overlap, and do not rename the same question. Otherwise wait." + OUTCOME_NOTE},
@@ -252,14 +253,14 @@ def _can_continue(platform: Platform, npc: dict[str, Any], *, fallback: bool) ->
 
 
 def _run_task(platform: Platform, provider: Any, task: dict[str, Any]) -> AgentTurn:
-    turn = AgentEngine(platform, provider).run(role=str(task["role"]), actor_id=str(task.get("actor_id") or task["role"]), task_type=str(task["task_type"]), source_event_id=task.get("source_event_id"), source_events=task.get("source_events") or [])
+    turn = AgentBridge(platform, provider).run(role=str(task["role"]), actor_id=str(task.get("actor_id") or task["role"]), task_type=str(task["task_type"]), source_event_id=task.get("source_event_id"), source_events=task.get("source_events") or [])
     if turn.result.get("status") in {"accepted", "wait"}:
         platform.complete_evolution_task(str(task["task_id"]))
     return turn
 
 
 def _complete_behavior(platform: Platform, behavior_id: str, provider: Any, rounds: list[dict[str, Any]]) -> dict[str, Any]:
-    decision = AgentEngine(platform, provider).run(role="agent_decision", actor_id="mira", task_type="agent_plan_selection")
+    decision = AgentBridge(platform, provider).run(role="agent_decision", actor_id="mira", task_type="agent_plan_selection")
     if decision.result.get("status") != "accepted":
         return {
             "decision": _summary(decision),
@@ -370,10 +371,10 @@ def main() -> int:
             )
         director_plan: dict[str, Any] | None = None
         if args.director_llm:
-            director_plan = run_agenda_turn(platform, providers["director"], 5)
+            director_plan = run_director_turn(platform, providers["director"], 5)
             if director_plan is None:
                 with platform.store.transaction():
-                    director_plan = platform._services["agenda"].tick(5)
+                    director_plan = platform._services["director"].tick(5)
             print(json.dumps({"director_plan": director_plan}, ensure_ascii=False, default=str), flush=True)
         rows: list[dict[str, Any]] = []
         turn_failures: list[str] = []

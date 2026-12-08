@@ -31,6 +31,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 from sim2.platform.stagnation import DEFAULT_PROGRESS_EVENTS
@@ -132,7 +133,7 @@ def run_week(config: Path, declines: float, minutes: int) -> dict[str, Any]:
             agent = entities.list_agents()[0]
             location = entities.get_entity(str(agent["initial_state"]["location_id"]))["name"]
             provider = ScriptedAgents(declines, str(agent["name"]), str(location))
-            report = platform.run(minutes, providers={role: provider for role in ("agent_decision", "agent_reflection", "god", "story")})
+            report = run_simulation(platform, minutes, providers={role: provider for role in ("agent_decision", "agent_reflection", "god", "story")})
             root = platform.store.repositories.metadata.get("evolution", {}) or {}
             stagnation = (root.get("evolution", root) or {}).get("stagnation") or {}
             progress_types = list(stagnation.get("progress_event_types") or DEFAULT_PROGRESS_EVENTS)

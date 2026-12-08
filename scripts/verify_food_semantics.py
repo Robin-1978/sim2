@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.agents.session import AgentTurn
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
@@ -104,7 +104,7 @@ def main() -> int:
         try:
             _prepare(platform, ration=ration, shellfish=shellfish, fresh_water=fresh_water)
             first_view = platform.decision_view("mara")
-            first = AgentEngine(platform, provider).run(
+            first = AgentBridge(platform, provider).run(
                 role="agent_decision", actor_id="mara", task_type="agent_plan_selection"
             )
             turn_records = [_turn_record(first, first_view)]
@@ -118,7 +118,7 @@ def main() -> int:
                 followups = 2 if scenario == "forage_then_eat" else (1 if scenario == "prepare_then_eat" else 0)
                 for _ in range(followups):
                     next_view = platform.decision_view("mara")
-                    next_turn = AgentEngine(platform, provider).run(
+                    next_turn = AgentBridge(platform, provider).run(
                         role="agent_decision", actor_id="mara", task_type="agent_plan_selection"
                     )
                     if next_turn.result.get("status") == "accepted":

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance_from_template
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -134,7 +135,7 @@ def main() -> int:
             for _ in range(60):
                 if any(item.get("task_type") == "god_structural" for item in platform.ready_evolution_tasks()):
                     break
-                platform.run(1, providers={"director": director})
+                run_simulation(platform, 1, providers={"director": director})
             plan = platform.store.repositories.metadata.get("season_plan", {}) or {}
             tasks = [item for item in platform.ready_evolution_tasks() if item.get("task_type") == "god_structural"]
             before_ledger = build_growth_ledger(platform.store)
@@ -143,7 +144,7 @@ def main() -> int:
             god_turn = None
             if tasks:
                 task = tasks[-1]
-                god_turn = AgentEngine(platform, god, max_iterations=10).run(
+                god_turn = AgentBridge(platform, god, max_iterations=10).run(
                     role="god",
                     actor_id="god",
                     task_type=str(task["task_type"]),
@@ -155,7 +156,7 @@ def main() -> int:
             after = int((after_ledger.get("cells", {}).get(target, {}) or {}).get("count", 0))
             story_status = []
             for task in [item for item in platform.ready_evolution_tasks() if item.get("role") == "story"][:2]:
-                turn = AgentEngine(platform, story).run(
+                turn = AgentBridge(platform, story).run(
                     role="story",
                     actor_id="story",
                     task_type=str(task["task_type"]),
@@ -184,7 +185,7 @@ def main() -> int:
                 break
             # Advance to the next Director cadence and let it complete the plan.
             for _ in range(12):
-                platform.run(1, providers={"director": director})
+                run_simulation(platform, 1, providers={"director": director})
 
         passed = bool(rows) and all(
             row.get("god_status") == "accepted"

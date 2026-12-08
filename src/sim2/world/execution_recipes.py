@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .bindings import context_parameter_name
+
 
 def recipe_snapshots(
     store: Any, steps: list[dict[str, Any]], bindings: dict[str, Any],
@@ -19,8 +21,8 @@ def recipe_snapshots(
             or (action.get("duration") or {}).get("mode") == "recipe_duration"
         ):
             recipe_id = parameters.get("recipe_id")
-            if isinstance(recipe_id, str) and recipe_id.startswith("context."):
-                recipe_id = bindings.get(recipe_id.removeprefix("context."))
+            if name := context_parameter_name(recipe_id):
+                recipe_id = bindings.get(name)
             if not isinstance(recipe_id, str) or not recipe_id:
                 # A deferred binding can still select any currently defined recipe.
                 return {row["id"]: row for row in store.repositories.entities.get_definitions("recipe_def")}

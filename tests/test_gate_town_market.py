@@ -585,7 +585,7 @@ def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
 
 def test_bay_broker_works_the_paid_cloth_order_from_her_schedule(town):
     from scripts.audit_gate_town import audit_period
-    from sim2.platform.simulation.runner import SimulationRunner
+    from sim2.bridge.simulation.runner import SimulationRunner
 
     store = town.platform.store
     with store.transaction():

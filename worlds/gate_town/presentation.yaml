@@ -2552,7 +2552,7 @@ setting:
     - town.tenant_rested
     - town.apprenticed
     - town.resident_promoted
-    - town.agenda_opened
+    - town.civic_assembly_opened
     - town.community_aid
     - town.season_closed
     city_watch:
@@ -2658,7 +2658,7 @@ setting:
         town.apprenticed: 旧站新学徒完成训练
         town.resident_promoted: 一位居民取得管事资格
         town.charter_endorsed: 居民联署拨款
-        town.agenda_opened: 广场议事开始
+        town.civic_assembly_opened: 广场议事开始
         town.community_aid: 有一份饭进了公仓
         town.season_closed: 一季结账
     spotlights:
@@ -2670,7 +2670,7 @@ setting:
         deadline_clock_minute: 1020
         blocker: 昼柜在傍晚前接客，两份夜床用料另有预留。
       town_assembly: {}
-      town_agenda: {}
+      town_civic_assembly: {}
       farm_follow:
         locations:
         - river_kitchen

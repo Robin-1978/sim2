@@ -115,7 +115,7 @@ def test_world_listing_skips_validation_and_the_live_instance_lock(tmp_path, mon
     package = tmp_path / "draft"
     package.mkdir()
     (package / "manifest.yaml").write_text(
-        "world_id: incomplete\nname: Incomplete\nconfig_version: draft-1\nfiles: [missing.yaml]\n",
+        "format_version: 2\nworld_id: incomplete\nname: Incomplete\nconfig_version: draft-1\nsources: [missing.yaml]\n",
         encoding="utf-8",
     )
 

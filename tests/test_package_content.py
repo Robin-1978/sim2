@@ -69,7 +69,10 @@ def test_layout_adds_a_slot_and_round_trips_through_flat_package(tmp_path):
 
 
 def test_intent_fragment_drives_both_offer_and_action_terms(tmp_path):
-    (tmp_path / "manifest.yaml").write_text("files: [intents.yaml, workshop.yaml]\n")
+    (tmp_path / "manifest.yaml").write_text(
+        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "sources: [actions.yaml, intents.yaml, workshop.yaml]\n"
+    )
     (tmp_path / "actions.yaml").write_text("actions: [{id: craft}]\nvariant_includes: [{intent_terms: intents.yaml}]\n")
     (tmp_path / "intents.yaml").write_text("includes: [workshop.yaml]\n")
     workshop = tmp_path / "workshop.yaml"
@@ -105,22 +108,29 @@ tables:
     ({"accidental": []}, None, "accidental"),
 ])
 def test_invalid_source_returns_a_validation_report(tmp_path, sources, fragment, error):
-    manifest = {"config_version": "1", "files": ["rules.yaml"]}
+    manifest = {
+        "format_version": 2,
+        "world_id": "test",
+        "config_version": "1",
+        "sources": ["rules.yaml"],
+    }
     rules = {"needs": {}}
     if "actions" in sources:
         (tmp_path / "actions.yaml").write_text(yaml.safe_dump({"includes": sources["actions"]}))
+        manifest["sources"].append("actions.yaml")
     elif "rules" in sources:
         rules["includes"] = sources["rules"]
     elif "placements" in sources:
         rules["placements"] = sources["placements"]
     elif "resources" in sources:
         (tmp_path / "locations.yaml").write_text(yaml.safe_dump({"includes": sources["resources"]}))
+        manifest["sources"].append("locations.yaml")
     else:
         manifest["content"] = sources
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(rules))
     if fragment is not None:
         (tmp_path / "fragment.yaml").write_text(yaml.safe_dump(fragment))
-        manifest["files"].append("fragment.yaml")
+        manifest["sources"].append("fragment.yaml")
     (tmp_path / "manifest.yaml").write_text(yaml.safe_dump(manifest))
     report = describe_config(tmp_path)
     assert not report["valid"]
@@ -150,7 +160,10 @@ def test_item_kind_rejects_invalid_duration(minutes):
 
 
 def test_family_row_binds_both_the_action_and_its_travel_option(tmp_path):
-    (tmp_path / "manifest.yaml").write_text("files: [shelves.yaml]\n")
+    (tmp_path / "manifest.yaml").write_text(
+        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "sources: [actions.yaml, behavior_trees.yaml, shelves.yaml]\n"
+    )
     (tmp_path / "actions.yaml").write_text(
         "variant_includes: [{family: shelves.yaml}]\nactions: [{id: take_sample}]\n"
     )
@@ -192,7 +205,10 @@ behavior_bindings:
     ({"quantity": 1}, {"reserve": {"rock": 1, "${key}": 2}}, "duplicate field"),
 ])
 def test_invalid_family_reports_source_and_row(tmp_path, row, terms, error):
-    (tmp_path / "manifest.yaml").write_text("files: [samples.yaml]\n")
+    (tmp_path / "manifest.yaml").write_text(
+        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "sources: [actions.yaml, samples.yaml]\n"
+    )
     (tmp_path / "actions.yaml").write_text(
         "variant_includes: [{family: samples.yaml}]\nactions: [{id: take_sample}]\n"
     )
@@ -249,6 +265,10 @@ def test_duplicated_yaml_keys_reject_the_package_with_source_lines(tmp_path):
 
 
 def test_resource_row_derives_the_initial_world_quantity_and_caps(tmp_path):
+    (tmp_path / "manifest.yaml").write_text(
+        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "sources: [locations.yaml, rules.yaml, world_state.yaml]\n"
+    )
     (tmp_path / "locations.yaml").write_text("""
 resources:
 - id: stock
@@ -269,6 +289,10 @@ resources:
 
 
 def test_compact_behavior_derives_departure_conditions_from_its_action(tmp_path):
+    (tmp_path / "manifest.yaml").write_text(
+        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "sources: [behavior_trees.yaml]\n"
+    )
     path = tmp_path / "behavior_trees.yaml"
     path.write_text("""
 behavior_defaults: {version: 1, cooldown_minutes: 0, copy_label: [summary]}
@@ -435,7 +459,7 @@ def test_retail_products_carry_llm_decision_semantics():
 
 
 def test_executable_behavior_lines_render_projection_fields():
-    from sim2.agents.prompts.sections_character import executable_behavior_lines
+    from sim2.bridge.prompts.sections_character import executable_behavior_lines
 
     lines = executable_behavior_lines({
         "executable_behaviors": [{
@@ -941,7 +965,7 @@ def test_freight_checkout_projects_in_transit_stock_and_acceptance_limit(tmp_pat
 
 
 def test_duplicate_behavior_labels_are_unique_across_authority_statuses(tmp_path):
-    from sim2.agents.tool_executor import AgentToolExecutor
+    from sim2.bridge.tool_executor import AgentToolExecutor
 
     package = copytree(world_path("social_authority_probe"), tmp_path / "same-label")
     behaviors = package / "behavior_trees.yaml"
@@ -967,7 +991,7 @@ def test_duplicate_behavior_labels_are_unique_across_authority_statuses(tmp_path
 
 
 def test_god_can_preview_a_world_behavior_without_a_resident(tmp_path):
-    from sim2.agents.tool_executor import AgentToolExecutor
+    from sim2.bridge.tool_executor import AgentToolExecutor
 
     db = create_instance(world_path("starter_village"), "world-preview", tmp_path)
     with closing(ControlService(db)) as service:

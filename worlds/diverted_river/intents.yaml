@@ -109,6 +109,27 @@ offers:
   purpose: 用阮川的运脚资金周转一趟陆运。
   success_results: [柳岸收货后将二十八币付进运脚账户。]
   failure_results: [无法交割的粮仍随阮川保管。]
+- id: runner_relief_cycle
+  label: 阮川走堤回粮埠，再送一批四袋谷
+  summary: 从当前岸出发，经现有最快路线回稻埠买 4 袋粮，再到柳岸验收。约 44 分钟，完成一轮后留在柳岸。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  estimated_minutes: 44
+  goals: [trade, transport, recovery]
+  entry_conditions:
+  - world.runner_cash >= 16
+  - world.east_grain >= 4
+  - world.west_shop_cash >= 28
+  args:
+    steps:
+    - {action: travel_to, params: {location_id: east_farm}}
+    - {action: buy_goods, params: {kind: runner_freight}}
+    - {action: travel_to, params: {location_id: west_market}}
+    - {action: sell_goods, params: {kind: runner_freight}}
+  purpose: 用固定运脚账户反复补粮，让无模型居民也能维持下一轮交付。
+  success_results: [稻埠少四袋粮，柳岸多四袋粮，运脚账户按本单结款。]
+  failure_results: [停在首个无法结算的步骤，剩余粮食仍由阮川保管。]
 tables:
 - extends: local_intents
   rows:
@@ -662,20 +683,21 @@ tables:
         - actor.state.location_id == 'east_warehouse'
         - world.warehouse_holder == actor.id
         - world.warehouse_a_stock >= 10
-        - world.west_shop_cash >= 70
-        - world.grower_cash >= 10
-        reserve: {warehouse_a_stock: 10, west_shop_cash: 70, grower_cash: 10}
+        - world.west_shop_cash >= 60
+        reserve: {warehouse_a_stock: 10, west_shop_cash: 60}
         effects:
-        - {type: resource_transfer, resource_id: grower_cash, source_resource: west_shop_cash, quantity: 70}
+        - {type: resource_transfer, resource_id: grower_cash, source_resource: west_shop_cash, quantity: 60}
+        - {type: world_resource_delta, resource_id: grower_cash, delta: -40}
+        - {type: world_resource_delta, resource_id: warehouse_a_escrow, delta: 30}
         - {type: world_resource_delta, resource_id: warehouse_a_stock, delta: -10}
-        - {type: inventory_add, item: coin, quantity: reserved.grower_cash}
-        - {type: public_event, event: river.warehouse.dispatched, summary: 岑禾的整批仓货交给了下游，下一批托款已回到仓位账。, data: {contract_id: W1, owner_id: cen_he, units: 10, sale: 70, commission: 10}}
+        - {type: inventory_add, item: coin, quantity: 10}
+        - {type: public_event, event: river.warehouse.dispatched, summary: 岑禾的整批仓货按六十币交给下游，下一批托款已回到仓位账。, data: {contract_id: W1, owner_id: cen_he, units: 10, sale: 60, commission: 10}}
         result: dispatch_grower
         description: 送交岑禾的整批仓货 · 收 10 币佣金
       details:
-        summary: 下游整批买走岑禾的货，岑禾再托管下一批并付仓方佣金。
+        summary: 下游整批买走岑禾的货，岑禾从本批回款中预托下一批并付仓方佣金。
         purpose: 让晾仓在首批入仓之后还能继续周转。
-        success_results: [仓位腾空，托款回位，十币佣金到账。]
+        success_results: [仓位腾空，下一批托款回位，十币佣金到账。]
         failure_results: [货、下游款或佣金不足时不交割。]
     dispatch_rope:
       label: 送交叶杏的整批仓货 · 收 10 币佣金
@@ -686,18 +708,98 @@ tables:
         - actor.state.location_id == 'east_warehouse'
         - world.warehouse_holder == actor.id
         - world.warehouse_b_stock >= 10
-        - world.west_shop_cash >= 70
-        - world.ropeworks_cash >= 10
-        reserve: {warehouse_b_stock: 10, west_shop_cash: 70, ropeworks_cash: 10}
+        - world.west_shop_cash >= 60
+        reserve: {warehouse_b_stock: 10, west_shop_cash: 60}
         effects:
-        - {type: resource_transfer, resource_id: ropeworks_cash, source_resource: west_shop_cash, quantity: 70}
+        - {type: resource_transfer, resource_id: ropeworks_cash, source_resource: west_shop_cash, quantity: 60}
+        - {type: world_resource_delta, resource_id: ropeworks_cash, delta: -40}
+        - {type: world_resource_delta, resource_id: warehouse_b_escrow, delta: 30}
         - {type: world_resource_delta, resource_id: warehouse_b_stock, delta: -10}
-        - {type: inventory_add, item: coin, quantity: reserved.ropeworks_cash}
-        - {type: public_event, event: river.warehouse.dispatched, summary: 叶杏的整批仓货交给了下游，下一批托款已回到仓位账。, data: {contract_id: W2, owner_id: ye_xing, units: 10, sale: 70, commission: 10}}
+        - {type: inventory_add, item: coin, quantity: 10}
+        - {type: public_event, event: river.warehouse.dispatched, summary: 叶杏的整批仓货按六十币交给下游，下一批托款已回到仓位账。, data: {contract_id: W2, owner_id: ye_xing, units: 10, sale: 60, commission: 10}}
         result: dispatch_rope
         description: 送交叶杏的整批仓货 · 收 10 币佣金
       details:
-        summary: 下游整批买走叶杏的绳材，叶杏再托管下一批并付仓方佣金。
+        summary: 下游整批买走叶杏的绳材，叶杏从本批回款中预托下一批并付仓方佣金。
         purpose: 让第二个货位也能重复周转。
-        success_results: [仓位腾空，托款回位，十币佣金到账。]
+        success_results: [仓位腾空，下一批托款回位，十币佣金到账。]
         failure_results: [货、下游款或佣金不足时不交割。]
+- parameters:
+    offer: id
+    actor: id
+    action: id
+    destination: id
+    owner_name: string
+    material: id
+    lot: id
+    warehouse_stock: id
+    account: id
+    units: positive_integer
+    wage: positive_integer
+    minutes: positive_integer
+    event: string
+    contract: id
+  defaults: {action: craft_goods, destination: east_warehouse}
+  rows:
+    warehouse_restock_grower:
+      offer: warehouse_restock_grower
+      actor: cen_he
+      owner_name: 岑禾
+      material: east_grain
+      lot: grower_goods
+      warehouse_stock: warehouse_a_stock
+      account: grower_cash
+      units: 10
+      wage: 6
+      minutes: 10
+      event: river.warehouse.restocked
+      contract: W1
+    warehouse_restock_rope:
+      offer: warehouse_restock_rope
+      actor: ye_xing
+      owner_name: 叶杏
+      material: rope_stock
+      lot: ropeworks_goods
+      warehouse_stock: warehouse_b_stock
+      account: ropeworks_cash
+      units: 10
+      wage: 4
+      minutes: 12
+      event: river.warehouse.restocked
+      contract: W2
+  offers:
+  - id: ${offer}
+    label: 重备${owner_name}的 ${units} 件仓货 · 工钱 ${wage} 币
+    summary: 先走到东岸晾仓，再用货主自有材料重备一批整货，并结清本批短工钱。
+    bt: common.go_and_act
+    version: 1
+    cooldown_minutes: 0
+    goals: [craft, trade, recovery]
+    inherit_action_conditions: true
+    args:
+      destination: '${destination}'
+      operation: {action: '${action}', params: {kind: '${offer}'}}
+    settlement:
+      port: operation
+      terms:
+        description: 重备${owner_name}的 ${units} 件仓货
+        result: ${offer}
+        minutes: ${minutes}
+        requires:
+        - actor.id == '${actor}'
+        - actor.state.location_id == '${destination}'
+        - world.${warehouse_stock} == 0
+        - world.${lot} == 0
+        - world.${material} >= ${units}
+        - world.${account} >= ${wage}
+        reserve:
+          '${material}': '${units}'
+          '${account}': '${wage}'
+        effects:
+        - {type: resource_transfer, resource_id: '${lot}', source_resource: '${material}', quantity: '${units}'}
+        - {type: resource_transfer, resource_id: household_cash, source_resource: '${account}', quantity: '${wage}'}
+        - {type: public_event, event: '${event}', summary: '${owner_name}把下一批 ${units} 件货备到晾仓，货权仍归本人。', data: {contract_id: '${contract}', owner_id: '${actor}', units: '${units}', lot_id: '${lot}', location_id: '${destination}', wage: '${wage}'}}
+        success_condition: actor.alive
+    purpose: 上一批已经出仓后，由货主用来源清楚的原料重备整批，等待仓位再次验收。
+    success_results: [整批货进入货主待入库位，工钱回到住户账户。]
+    failure_results: [仓位未清、材料或工钱不足时不会重备。]

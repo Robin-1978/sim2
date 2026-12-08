@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent_role_fixtures import AgendaChoice
+from agent_role_fixtures import DirectorChoice
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.structural_contract import StructuralContract
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
@@ -393,8 +395,8 @@ def test_da_04_violation_sanction_and_forgiveness_on_generated_content(platform:
 
 def test_da_05_director_demand_and_completion(platform: Platform) -> None:
     tick_to(platform, 5)
-    provider = AgendaChoice("resource")
-    plan = run_agenda_turn(platform, provider, 5)
+    provider = DirectorChoice("resource")
+    plan = run_director_turn(platform, provider, 5)
     assert plan["status"] == "active"
     assert plan["target_cell"] == "resource"
     assert plan["baseline"] == 0
@@ -414,7 +416,7 @@ def test_da_05_director_demand_and_completion(platform: Platform) -> None:
     minute = platform.store.repositories.metadata.world_minute()
     next_review = minute + 5 - minute % 5
     tick_to(platform, next_review)
-    next_plan = run_agenda_turn(platform, provider, next_review)
+    next_plan = run_director_turn(platform, provider, next_review)
     assert next_plan["baseline"] == 1
     assert next_plan["plan_id"] != completed["plan_id"]
 
@@ -429,7 +431,7 @@ def test_contract_gate_accepts_the_generic_capability_pack(platform: Platform) -
     assert required.get("generic_parameters") == ["resource_id"]
     _set_required_content(platform, required)
     provider = _SequenceProvider([{"intent_type": "wait", "reason": "The generic pack is complete."}])
-    turn = AgentEngine(platform, provider, max_iterations=2).run(
+    turn = AgentBridge(platform, provider, max_iterations=2).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -850,7 +852,7 @@ def test_god_structural_accepts_multiple_proposals_in_one_turn(platform: Platfor
         },
         {"intent_type": "wait", "reason": "Both structural proposals are submitted."},
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -910,7 +912,7 @@ def test_structural_contract_stops_at_max_proposals(platform: Platform) -> None:
         },
         {"intent_type": "wait", "reason": "Nothing else is required."},
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -947,7 +949,7 @@ def test_growth_cell_contract_requires_the_target_cell_to_increase(platform: Pla
             "description": "A faction that increases the social cell.",
         },
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -965,7 +967,7 @@ def test_structural_tool_budget_ends_the_session_without_spinning(platform: Plat
     _set_required_content(platform, {})
     _set_contract(platform, max_proposals=3)
     provider = _ToolSequenceProvider(["Budget Faction 1", "Budget Faction 2", "Budget Faction 3"])
-    turn = AgentEngine(platform, provider, max_iterations=8, max_tool_calls=1).run(
+    turn = AgentBridge(platform, provider, max_iterations=8, max_tool_calls=1).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -1004,7 +1006,7 @@ def test_god_structural_wait_is_rejected_when_required_content_is_missing(platfo
         },
         {"intent_type": "wait", "reason": "The required place now exists."},
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -1013,6 +1015,26 @@ def test_god_structural_wait_is_rejected_when_required_content_is_missing(platfo
     locations = [item for item in platform.store.repositories.entities.entities_of_type("location") if item.get("name") == "Required Test Place"]
     assert locations
     assert provider.calls == 2
+
+
+def test_structural_content_requires_a_definition_after_its_source_receipt(platform: Platform) -> None:
+    """A pre-existing Action cannot satisfy a contract that asks the session to create one."""
+
+    repo = platform.store.repositories
+    source = repo.events.append_event("river.claim.resolved", "god", 1, {"resource_id": "grain"})
+    task_id = "definition-after-source"
+    repo.evolution.put_evolution_task(
+        task_id, "god", "god", "god_structural", 1, 0, status="ready",
+        data={"source_event_id": source},
+    )
+    contract = StructuralContract(platform)
+    session = SimpleNamespace(evolution_task_id=task_id, context={"evolution_trigger": {}})
+    required = {"definition_types_since_source": ["action"]}
+    assert contract._required_content_missing(session, required) == ["definition since source: action"]
+
+    result = platform.submit_definition_proposal("god", copy.deepcopy(FILL))
+    assert result["status"] == "accepted", result
+    assert contract._required_content_missing(session, required) == []
 
 
 def test_structural_progress_finishes_when_the_required_pack_is_complete(platform: Platform) -> None:
@@ -1035,7 +1057,7 @@ def test_structural_progress_finishes_when_the_required_pack_is_complete(platfor
             "state": {"routes": ["relay_station"], "route_distances": {"relay_station": 1}},
         },
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -1075,7 +1097,7 @@ def test_structural_stages_advance_automatically(platform: Platform) -> None:
             "state": {"routes": ["relay_station"], "route_distances": {"relay_station": 1}},
         },
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -1144,7 +1166,7 @@ def test_structural_progress_resumes_at_the_persisted_stage(platform: Platform) 
             "state": {"routes": ["relay_station"], "route_distances": {"relay_station": 1}},
         },
     ])
-    turn = AgentEngine(platform, provider, max_iterations=5).run(
+    turn = AgentBridge(platform, provider, max_iterations=5).run(
         role="god",
         actor_id="god",
         task_type="god_structural",
@@ -1199,11 +1221,11 @@ def test_structural_iteration_limit_leaves_pending_contract_and_resumes(platform
         for name in places
     ]
     provider = _ProgressAwareProvider(proposals)
-    first = AgentEngine(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
+    first = AgentBridge(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
     assert first.result["status"] == "rejected"
     assert first.result["task_status"] == "incomplete"
     assert first.result["accepted_proposals"] == 1
-    second = AgentEngine(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
+    second = AgentBridge(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
     assert second.result["task_status"] == "completed"
     assert "Structural stage 2/2" in provider.prompts[1]
     names = {entity["name"] for entity in platform.store.repositories.entities.entities_of_type("location")}
@@ -1211,7 +1233,7 @@ def test_structural_iteration_limit_leaves_pending_contract_and_resumes(platform
 
 
 def test_scheduler_closes_staged_contract_only_after_final_checkpoint(platform: Platform) -> None:
-    from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+    from sim2.bridge.simulation.runner import SimulationReport, SimulationRunner
 
     places = ["Scheduled First Place", "Scheduled Second Place"]
     _set_contract(platform, max_tool_calls=1)
@@ -1267,13 +1289,13 @@ def test_staged_contract_checks_top_level_content_on_checkpoint_and_resume(platf
                 "description": "A required place.", "state": {"routes": ["relay_station"]}}
 
     response = {"intent_type": "wait", "reason": "No work remains."} if stage_already_satisfied else propose(stage_place)
-    first = AgentEngine(platform, _ProgressAwareProvider([response]), max_iterations=1).run(
+    first = AgentBridge(platform, _ProgressAwareProvider([response]), max_iterations=1).run(
         role="god", actor_id="god", task_type="god_structural",
     )
     assert first.result["task_status"] == "incomplete"
     assert metadata.get("structural_progress")[key]["status"] == "in_progress"
     provider = _ProgressAwareProvider([propose(final_place)])
-    second = AgentEngine(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
+    second = AgentBridge(platform, provider, max_iterations=1).run(role="god", actor_id="god", task_type="god_structural")
     assert final_place in provider.prompts[0]
     assert second.result["task_status"] == "completed"
     assert metadata.get("structural_progress")[key]["status"] == "completed"
@@ -1290,7 +1312,7 @@ def test_native_structural_batch_does_not_finish_an_open_contract(platform: Plat
         for index, name in enumerate(names)
     ]
     provider = _ProgressAwareProvider([{"tool_calls": calls[:2]}, {"tool_calls": calls[2:]}])
-    turn = AgentEngine(platform, provider, max_iterations=2).run(role="god", actor_id="god", task_type="god_structural")
+    turn = AgentBridge(platform, provider, max_iterations=2).run(role="god", actor_id="god", task_type="god_structural")
     assert turn.result["task_status"] == "completed"
     assert provider.calls == 2
     assert set(names) <= {row["name"] for row in platform.store.repositories.entities.entities_of_type("faction")}

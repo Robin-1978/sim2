@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from sim2.agents.engine import AgentEngine, role_policy
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.agent import AgentBridge, role_policy
 from sim2.platform.instances.service import (
     create_instance,
     create_instance_from_template,
@@ -16,7 +17,7 @@ from sim2.platform.instances.service import (
     write_world_package_from_template,
 )
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
+from sim2.bridge.prompts.renderer import render_context
 from sim2.world_builder import WorldBuilderService
 from sim2.world_builder.service import smoke_test_world_template
 
@@ -136,7 +137,7 @@ def orbital_template() -> dict:
             "memory_quality": {"semantic_similarity": {"enabled": False}},
         },
         "evolution": {"agent_roles": {
-            "agent_decision": {"workflow": "resident_turn", "objective": "Keep the orbital laboratory stable.", "tools": ["request_behavior", "wait"]},
+            "agent_decision": {"profile": "decision", "objective": "Keep the orbital laboratory stable.", "tools": ["request_behavior", "wait"]},
         }},
         "story": {},
         "player_template": {},
@@ -168,7 +169,7 @@ def test_completely_different_world_builds_and_runs_without_platform_changes(tmp
         assert "Choose one exact visible behavior" in orbital_prompt
         assert "Platform reserves costs and applies all state changes" in orbital_prompt
         assert role_policy(platform, "agent_decision").startswith("You are the decision phase")
-        prompt_turn = AgentEngine(platform, OneChoiceProvider()).run(role="agent_decision", actor_id="unit_seven")
+        prompt_turn = AgentBridge(platform, OneChoiceProvider()).run(role="agent_decision", actor_id="unit_seven")
         assert prompt_turn.result["status"] == "accepted"
         for _ in range(prompt_turn.result["remaining_minutes"]):
             platform.step()
@@ -199,7 +200,7 @@ def test_behavior_preview_applies_attribute_effects_before_the_next_action(tmp_p
         assert "Stabilize Reactor" in [entry["choice"] for entry in view["executable_behaviors"]]
         assert platform.store.repositories.entities.get_agent(actor["id"])["initial_state"]["charge"] == 40
         assert platform.store.repositories.metadata.world_properties()["capacitor_routed"] is False
-        turn = AgentEngine(platform, OneChoiceProvider()).run(role="agent_decision", actor_id=actor["id"])
+        turn = AgentBridge(platform, OneChoiceProvider()).run(role="agent_decision", actor_id=actor["id"])
         assert turn.result["status"] == "accepted", turn.result
         for _ in range(turn.result["remaining_minutes"]):
             platform.step()
@@ -225,7 +226,7 @@ def test_residents_can_run_different_configured_instances_of_the_same_workflow(t
     watch.update(id="unit_eight", name="Unit Eight", agent_roles={"resident_turn": "reserve_watch"})
     template["agents"].append(watch)
     template["evolution"]["agent_roles"]["reserve_watch"] = {
-        "workflow": "resident_turn", "objective": "Monitor the reserve and conserve charge.", "tools": ["wait"],
+        "profile": "decision", "objective": "Monitor the reserve and conserve charge.", "tools": ["wait"],
     }
     template["prompts"] = {"agent": {"agent_prompt": {"objectives": {"tasks": {
         "reserve_watch": {"agent_plan_selection": {"objective": "Keep the backup reserve available.",
@@ -235,7 +236,7 @@ def test_residents_can_run_different_configured_instances_of_the_same_workflow(t
     watch_provider = Provider({"intent_type": "wait", "reason": "Hold reserve."})
     db = create_instance_from_template(template, "multiple-worker-roles", tmp_path)
     with closing(Platform(db)) as platform:
-        report = platform.run(1, providers={"agent_decision": repair_provider, "reserve_watch": watch_provider})
+        report = run_simulation(platform, 1, providers={"agent_decision": repair_provider, "reserve_watch": watch_provider})
         assert report.decisions == 2
         assert "Keep the orbital laboratory stable." in repair_provider.prompts[0]
         assert "Monitor the reserve and conserve charge." in watch_provider.prompts[0]
@@ -259,7 +260,7 @@ def test_world_pack_objective_changes_task_prompt_without_changing_permissions(t
     package = write_world_package_from_template(template, tmp_path / "orbital-package")
     platform = Platform(create_instance(package, "orbital-instance", tmp_path / "runtime"))
     try:
-        turn = AgentEngine(platform, OneChoiceProvider()).run(role="agent_decision", actor_id="unit_seven", task_type="agent_plan_selection")
+        turn = AgentBridge(platform, OneChoiceProvider()).run(role="agent_decision", actor_id="unit_seven", task_type="agent_plan_selection")
         assert turn.result["status"] == "accepted"
         assert all(text in turn.prompt_history[0] for text in objective.values())
         assert turn.initial_context["task_objective"]["objective"] == objective["objective"]
@@ -370,7 +371,7 @@ def test_event_wake_groups_accept_a_behavior_outcome_without_a_local_wake(tmp_pa
         {"event_type": "reactor_stabilized", "summary": "The reactor stabilized."},
     ]
     template["evolution"] = {
-        "agent_roles": {"story": {"workflow": "world_chronicle", "objective": "Record verified reactor changes.", "tools": ["propose_story_beat", "wait"]}},
+        "agent_roles": {"story": {"profile": "narrative", "objective": "Record verified reactor changes.", "tools": ["propose_story_beat", "wait"]}},
         "wakes": [
             {"id": "reactor_story", "on": "reactor_stabilized", "for": "story"},
         ],

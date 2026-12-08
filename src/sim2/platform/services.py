@@ -5,7 +5,7 @@ from typing import Any
 from .activity import ActivityRuntimeMixin
 from .definition_runtime import DefinitionRuntimeMixin
 from .definition_validation import DefinitionValidationMixin
-from .agenda.planning import AgendaPlanningMixin
+from .director.planning import DirectorPlanningMixin
 from .entity_proposal_validation import EntityProposalValidationMixin
 from .entity_proposals import EntityProposalRuntimeMixin
 from .learning import LearningRuntimeMixin
@@ -159,7 +159,7 @@ class StagnationService(PlatformService, StagnationRuntimeMixin):
     """Configured liveness and stagnation signal service."""
 
 
-class AgendaService(PlatformService, AgendaPlanningMixin):
+class DirectorService(PlatformService, DirectorPlanningMixin):
     """Plan structural work and review its observed outcomes."""
 
 
@@ -206,7 +206,7 @@ def build_platform_services(context: PlatformContext) -> dict[str, PlatformServi
         "learning": LearningService(context),
         "social": SocialService(context),
         "stagnation": StagnationService(context),
-        "agenda": AgendaService(context),
+        "director": DirectorService(context),
         "story": StoryService(context),
         "world_changes": WorldChangesService(context),
     }

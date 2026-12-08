@@ -222,7 +222,7 @@ resources:
     min: 0
     max: 24
 - id: wood
-  name: 工坊原木
+  name: 河滩漂木
   type: resource
   initial: 4
   project: true

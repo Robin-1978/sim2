@@ -11,7 +11,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
@@ -56,7 +56,7 @@ def main() -> int:
             assert proposal["status"] == "accepted"
             assert platform.activate_institution("god", "Test Public Ledger", "Three verified reviews.")["status"] == "accepted"
             activation_task = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event:institution.activated")
-            activation_story = AgentEngine(platform, SequenceProvider([tool("propose_story_beat", {
+            activation_story = AgentBridge(platform, SequenceProvider([tool("propose_story_beat", {
                 "beat": "公开配给议事", "audience": ["梅岚"],
                 "summary": "制度激活后，梅岚需要组织首次公开配给议事。",
                 "fact": "Test Public Ledger 已经激活。",
@@ -76,7 +76,7 @@ def main() -> int:
                     platform._record_active_institution_entries(event_id, "cistern.reviewed", "mei_lan", minute, {"behavior_id": "inspect_cistern", "result": "record_inspected"})
                 review = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event_group:institution_ledger_review")
                 label = ("首期", "二期", "三期", "四期", "五期", "六期", "七期", "八期", "九期", "十期")[cycle]
-                god = AgentEngine(platform, SequenceProvider([tool("propose_definition", {
+                god = AgentBridge(platform, SequenceProvider([tool("propose_definition", {
                     "definition_type": "behavior", "name": f"Settle Public Ledger {cycle}",
                     "definition": {
                         "summary": "Settle one active institution allocation from the verified ledger.",
@@ -90,7 +90,7 @@ def main() -> int:
                 assert god.result["status"] == "accepted"
                 platform.complete_evolution_task(review["task_id"])
                 definition_task = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event:definition.registered")
-                god_review = AgentEngine(platform, SequenceProvider([tool("wait", {"reason": "The new settlement behavior is registered and ready for execution."})]), max_iterations=1).run(role="god", actor_id="god", task_type=definition_task["task_type"], source_events=definition_task.get("source_events") or [])
+                god_review = AgentBridge(platform, SequenceProvider([tool("wait", {"reason": "The new settlement behavior is registered and ready for execution."})]), max_iterations=1).run(role="god", actor_id="god", task_type=definition_task["task_type"], source_events=definition_task.get("source_events") or [])
                 assert god_review.result["status"] == "wait"
                 platform.complete_evolution_task(definition_task["task_id"])
                 behavior = next(item for item in entities.get_definitions("bt_def") if item.get("agent_label") == f"Settle Public Ledger {cycle}")
@@ -100,7 +100,7 @@ def main() -> int:
                 step_n(platform, int(started["remaining_minutes"]))
                 after = entities.get_entity("cistern_water")["initial_state"]["quantity"]
                 story_task = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event:institution.allocation_completed")
-                story = AgentEngine(platform, SequenceProvider([tool("propose_story_beat", {
+                story = AgentBridge(platform, SequenceProvider([tool("propose_story_beat", {
                     "beat": f"结算进展{label}", "audience": ["梅岚"],
                     "summary": f"账本{label}结算已经完成，下一期需要继续依据新记录复核公共分配。",
                     "fact": f"Test Public Ledger {label}结算已完成。",

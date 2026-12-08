@@ -17,7 +17,7 @@ import yaml
 from sim2.platform.instances.service import create_instance, validate_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner
 from sim2.world.lifecycle import RecoveryRule, is_inactive, recovery_rule, validate_incapacitation_rule
 
 WORLDS = Path(__file__).parents[1] / "worlds"

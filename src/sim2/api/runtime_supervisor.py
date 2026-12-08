@@ -9,8 +9,8 @@ from uuid import uuid4
 from ..world.evolution.agent_roles import runtime_provider_roles, workflow_key
 from ..infra.models.config import LLMConfig
 from ..infra.models.gateway import LLMRouter
-from ..infra.models.request_budget import model_request_usage
-from ..platform.simulation.runner import SimulationRunner
+from ..platform.model_quota import model_request_usage
+from ..bridge.simulation.runner import SimulationRunner
 from .service import ControlService
 
 

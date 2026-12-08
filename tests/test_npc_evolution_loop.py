@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
@@ -97,7 +97,7 @@ def test_npc_story_god_loop_returns_to_npc_for_ten_rounds(tmp_path: Path):
             view = platform.decision_view("mei_lan")
             assert view["active_story_beats"], f"story missing before round {round_no}"
             assert any(item["choice"] == "Review Public Cistern" for item in view["executable_behaviors"])
-            npc = AgentEngine(platform, SequenceProvider([_call(
+            npc = AgentBridge(platform, SequenceProvider([_call(
                 "request_behavior",
                 choice="Review Public Cistern",
                 reason="The active story asks for a cistern review, and this behavior is currently executable.",
@@ -118,7 +118,7 @@ def test_npc_story_god_loop_returns_to_npc_for_ten_rounds(tmp_path: Path):
             )
             assert story_task, f"NPC result did not wake Story in round {round_no}"
             story_summary = f"Public review {label} creates the next grounded water decision."
-            story = AgentEngine(platform, SequenceProvider([_call(
+            story = AgentBridge(platform, SequenceProvider([_call(
                 "propose_story_beat",
                 beat=f"Public water review {label}",
                 audience=["梅岚"],
@@ -143,7 +143,7 @@ def test_npc_story_god_loop_returns_to_npc_for_ten_rounds(tmp_path: Path):
                 )
                 assert god_task, "three NPC outcomes did not wake God"
                 god_created = f"Deep Cistern Review {round_no}"
-                god = AgentEngine(platform, SequenceProvider([_call(
+                god = AgentBridge(platform, SequenceProvider([_call(
                     "propose_definition",
                     definition_type="behavior",
                     name=god_created,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from agent_role_fixtures import role_tools
-from sim2.agents.context.tool_registry import tool_schemas
+from sim2.platform.view.tool_registry import tool_schemas
 from sim2.world.definition_compiler import DEFINITION_TYPES, compile_definition_shape
 from sim2.world.definition_schema import propose_definition_schema
 

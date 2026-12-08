@@ -15,6 +15,7 @@ from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
@@ -111,7 +112,7 @@ def run_save(root: Path, name: str, minutes: int, checkpoint: int, resume: bool)
                 if not result["player_trial_on_copy"]["completed"]:
                     result["flags"].append("no_verified_playable_generated_choice")
                 return result
-            report = platform.run(min(checkpoint, minutes - start), providers=providers)
+            report = run_simulation(platform, min(checkpoint, minutes - start), providers=providers)
             end = int(meta.get("world_minute", 0))
             print(f"{name} {start} → {end}", flush=True)
             if report.stop_reason or end <= start:

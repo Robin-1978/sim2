@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..world.evolution.agent_roles import role_has_workflow
+
 
 
 class WorldProposalEvaluator:
@@ -98,12 +100,14 @@ class WorldProposalEvaluator:
             result = {"status": status, "proposal_id": proposal["proposal_id"], "expected": proposal.get("expected", {}), "observed": observed}
             self.store.repositories.evolution.update_world_proposal(proposal["proposal_id"], status, observed, result, int(minute))
             event_id = self.store.repositories.events.append_event("world.proposal.evaluated", proposal.get("actor_id"), int(minute), result)
-            if str(proposal.get("actor_id") or "") == "god":
-                self.store.repositories.memory.remember_role("god", "proposal_review", {
+            actor_id = str(proposal.get("actor_id") or "")
+            evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+            if role_has_workflow(evolution, actor_id, "structure"):
+                self.store.repositories.memory.remember_role(actor_id, "proposal_review", {
                     "summary": f"Proposal {proposal['proposal_id']} evaluated as {status}: {match_reason}.",
                     "proposal_id": proposal["proposal_id"],
                     "proposal_status": status,
                     "match_reason": match_reason,
                     "observed": observed,
                     "status": "confirmed",
-                }, memory_key=f"god:proposal-evaluation:{proposal['proposal_id']}:{status}", source_event_id=event_id)
+                }, memory_key=f"{actor_id}:proposal-evaluation:{proposal['proposal_id']}:{status}", source_event_id=event_id)

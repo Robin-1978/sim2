@@ -73,58 +73,6 @@ class RuntimeApiService(PlatformService):
                 return actor_workflow(evolution, actor, "resident_turn"), canonical
         return value, actor_id
 
-    def run(
-        self,
-        minutes: int,
-        *,
-        providers: dict[str, Any] | None = None,
-        provider_name: str | None = None,
-        provider_model: str | None = None,
-        provider_max_completion_tokens: int | None = None,
-        wait_cooldown_minutes: int = 30,
-        llm_error_cooldown_minutes: int = 60,
-        turn_observer: Callable[[Any, str], None] | None = None,
-    ) -> Any:
-        """Run the autonomous world loop owned by Platform.
-
-        ``step`` remains the single-tick manual/test primitive. Normal CLI,
-        service, and daemon callers use this method so scheduling, Agent
-        wakeups, interactions, and evolution stay inside the runtime.
-        """
-
-        from ..infra.models.gateway import LLMRouter
-        from .simulation.runner import SimulationRunner
-        from ..world.evolution.agent_roles import runtime_provider_roles
-
-        if providers is None:
-            roles = runtime_provider_roles(self.store.repositories.metadata.get("evolution", {}) or {})
-            if not roles:
-                providers = {}
-        if providers is None:
-            router = LLMRouter.from_default_config()
-            if provider_name:
-                providers = {
-                    role: router.new_provider_for_name(
-                        provider_name,
-                        provider_model,
-                        max_completion_tokens=provider_max_completion_tokens,
-                        role=role,
-                    )
-                    for role in roles
-                }
-            else:
-                providers = {role: router.provider_for_role(role) for role in roles}
-        return SimulationRunner(
-            # ``run`` is exposed through the Platform facade but is owned by
-            # this service.  The runner needs the facade so it can resolve
-            # all public operations, not the service instance itself.
-            self._context.host,
-            providers,
-            wait_cooldown_minutes=wait_cooldown_minutes,
-            llm_error_cooldown_minutes=llm_error_cooldown_minutes,
-            turn_observer=turn_observer,
-        ).run(minutes)
-
     def status(self) -> dict[str, Any]:
         return {
             "status": self.store.repositories.metadata.get("runtime_status", "running"),
@@ -476,7 +424,7 @@ class RuntimeApiService(PlatformService):
                 "remaining_minutes": state.get("remaining_minutes", 0),
             })
         public_events = []
-        for event in self.store.repositories.events.recent_events(limit=max(1, min(int(event_limit), 100)), public_only=True):
+        for event in self.store.repositories.events.recent_observer_events(limit=event_limit):
             public = {key: event.get(key) for key in ("event_id", "event_type", "actor_id", "world_minute")}
             for key in ("summary", "behavior_id", "action_id", "result", "change_type", "effect", "activation"):
                 if event.get(key) is not None:

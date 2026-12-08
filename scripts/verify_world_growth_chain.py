@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance_from_template
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -214,7 +214,7 @@ def main() -> int:
                 if str(task["task_id"]) in seen:
                     break
                 seen.add(str(task["task_id"]))
-                turn = AgentEngine(platform, providers["god"], max_iterations=10).run(
+                turn = AgentBridge(platform, providers["god"], max_iterations=10).run(
                     role="god",
                     actor_id="god",
                     task_type=str(task["task_type"]),
@@ -251,7 +251,7 @@ def main() -> int:
                 if not decisions:
                     break
                 task = decisions[-1]
-                turn = AgentEngine(platform, providers["agent_decision"], max_iterations=6).run(
+                turn = AgentBridge(platform, providers["agent_decision"], max_iterations=6).run(
                     role="agent_decision",
                     actor_id=str(task.get("actor_id") or "mira"),
                     task_type=str(task["task_type"]),

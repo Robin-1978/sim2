@@ -1,4 +1,4 @@
-"""Agenda choices are produced by the configured model during ordinary simulation."""
+"""Director choices are produced by the configured model during ordinary simulation."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from sim2.agents.agenda import run_agenda_turn
+from sim2.bridge.director import run_director_turn
 from sim2.platform.instances.service import create_instance
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.sections_god import _season_plan_lines
-from sim2.agents.prompts.sections_story import story_lines
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.prompts.sections_structure import _season_plan_lines
+from sim2.bridge.prompts.sections_narrative import narrative_lines
+from sim2.bridge.simulation.runner import SimulationRunner
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 
@@ -75,7 +75,7 @@ def test_director_wakes_story_only_from_a_grounded_mainline(
                 assert "East dock opened" in context and "player_choice" in context
                 return {"target_cell": "place", "reason": "Give the dock a purpose", **mainline}
 
-        plan = run_agenda_turn(platform, Provider(), 1)
+        plan = run_director_turn(platform, Provider(), 1)
         if recorded_choice is None:
             assert "mainline" not in plan
             assert not store.repositories.events.recent_events_by_types(["director.plan.started"])
@@ -86,7 +86,7 @@ def test_director_wakes_story_only_from_a_grounded_mainline(
         assert any(task["task_type"] == "event_group:director_story" for task in platform.ready_evolution_tasks())
         (event,) = store.repositories.events.recent_events_by_types(["director.plan.started"])
         assert event["source_event_id"] == fact_id
-        for prompt in (story_lines({"season_plan": plan}), _season_plan_lines({"season_plan": plan})):
+        for prompt in (narrative_lines({"season_plan": plan}), _season_plan_lines({"season_plan": plan})):
             assert any(mainline["player_choice"] in line for line in prompt)
     finally:
         platform.close()
@@ -123,17 +123,17 @@ def test_stage_event_replaces_an_active_plan_before_the_director_cadence(tmp_pat
                              "context_events": ["voyage.opened"], "replan_on": ["voyage.opened"]},
             }))
             store.repositories.metadata.set("world_minute", 30)
-        first = run_agenda_turn(platform, _Director("place"), 30)
+        first = run_director_turn(platform, _Director("place"), 30)
         with store.transaction():
             store.repositories.metadata.set("world_minute", 31)
             event = store.repositories.events.append_event("voyage.opened", None, 31, {"summary": "A new passage opened"})
         provider = _Director("rule")
-        new_plan = run_agenda_turn(platform, provider, 31)
+        new_plan = run_director_turn(platform, provider, 31)
         assert new_plan["created_minute"] == 31 and new_plan["event_cursor"] >= event
         old_plan = store.repositories.metadata.get("season_plan_history")[first["plan_id"]]
         assert old_plan["closure_reason"] == "world stage changed" and old_plan["replan_event_id"] == event
         assert "A new passage opened" in provider.contexts[0]
-        assert run_agenda_turn(platform, provider, 32) is None
+        assert run_director_turn(platform, provider, 32) is None
         assert provider.calls == 1
     finally:
         platform.close()
@@ -152,6 +152,51 @@ def test_runner_records_the_director_call_for_audit(tmp_path: Path) -> None:
         payload = json.loads(rows[0]["response_json"])
         assert payload["target_cell"] == "rule"
         assert payload["reason"] == "The model chose this cell."
+    finally:
+        platform.close()
+
+
+def test_configured_planner_keeps_its_identity_from_provider_to_receipt(tmp_path: Path) -> None:
+    platform = _platform(tmp_path, "configured-planner")
+    try:
+        repo = platform.store.repositories
+        roles = repo.metadata.get("evolution")["agent_roles"]
+        roles["harbor_planner"] = {
+            **roles["director"], "objective": "Prioritize the harbor.", "max_context_chars": 5000,
+        }
+        evolution = normalize_evolution_config({
+            "agent_roles": roles,
+            "director": {"role": "harbor_planner", "cadence": 1, "targets": ["place"],
+                         "context_events": ["port.opened"], "narrative_direction": True},
+        })
+        with platform.store.transaction():
+            repo.metadata.set("evolution", evolution)
+            source = repo.events.append_event("port.opened", None, 0, {"summary": "East dock opened"})
+
+        class Provider:
+            def complete_json(self, *, role, system, context):
+                assert role == "harbor_planner"
+                assert "Prioritize the harbor." in context
+                assert "East dock opened" in context
+                return {"target_cell": "place", "reason": "Use the new dock.",
+                        "source_event_id": source, "objective": "Use the dock",
+                        "player_choice": "Unload now or hold the berth"}
+
+        turns = []
+        report = SimulationRunner(
+            platform, {"harbor_planner": Provider(), "director": _Director(error=True)},
+            turn_observer=lambda turn, actor: turns.append((turn, actor)),
+        ).run(2)
+        assert report.director_plans == 1 and report.director_errors == 0
+        plan = repo.metadata.get("season_plan")
+        assert plan["role"] == "harbor_planner"
+        receipt, = repo.events.recent_events_by_types(["director.plan.started"])
+        assert receipt["actor_id"] == plan["role"]
+        (turn, actor), = turns
+        assert actor == plan["role"]
+        assert turn.context_metrics[0]["max_chars"] == 5000
+        row = platform.store.connection.execute("SELECT actor_id,role FROM llm_call").fetchone()
+        assert tuple(row) == (plan["role"], plan["role"])
     finally:
         platform.close()
 
@@ -205,7 +250,7 @@ def test_budget_exhausted_structural_retry_fits_the_plan_window(tmp_path: Path) 
         platform.close()
 
 
-def test_world_advances_without_fabricating_an_agenda_when_the_provider_is_absent(tmp_path: Path) -> None:
+def test_world_advances_without_fabricating_a_plan_when_the_provider_is_absent(tmp_path: Path) -> None:
     platform = _platform(tmp_path, "auto-director-off")
     try:
         report = SimulationRunner(platform, {}).run(2)
@@ -346,7 +391,7 @@ def test_director_reads_configured_history_from_its_own_save(tmp_path):
                 for i in range(12):
                     events.append_event("noise", None, 0, {"summary": f"irrelevant-{i}"})
             provider = _Director()
-            run_agenda_turn(platform, provider, 1)
+            run_director_turn(platform, provider, 1)
             prompt = provider.contexts[0]
             assert name in prompt and "captain" in prompt and "port.opened" in prompt
             residents = json.JSONDecoder().raw_decode(prompt.split(" Resident perspectives: ", 1)[1])[0]
@@ -363,7 +408,7 @@ def test_director_reads_configured_history_from_its_own_save(tmp_path):
             path = tmp_path / "runtime" / "instances" / name / "world.sqlite3"
             platform.close()
             platform = Platform(path)
-            run_agenda_turn(platform, provider, 2)
+            run_director_turn(platform, provider, 2)
             assert "registered content has no verified use" in provider.contexts[-1]
             assert "expired" in provider.contexts[-1]
         finally:
@@ -385,7 +430,7 @@ def test_growth_review_enqueues_the_authored_completion_task(tmp_path):
                 }},
             }))
             metadata.set("world_minute", 1)
-        plan = run_agenda_turn(platform, _Director("place"), 1)
+        plan = run_director_turn(platform, _Director("place"), 1)
         assert plan["status"] == "active"
         task, = [row for row in platform.ready_evolution_tasks() if row.get("season_plan")]
         assert task["task_type"] == "build_the_next_site"

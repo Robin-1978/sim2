@@ -19,7 +19,7 @@ import pytest
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance
-from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+from sim2.bridge.simulation.runner import SimulationReport, SimulationRunner
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
 ROLES = ("agent_decision", "agent_reflection", "god", "story")

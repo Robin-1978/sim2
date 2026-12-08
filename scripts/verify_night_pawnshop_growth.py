@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine, AgentTurn
+from sim2.bridge.director import run_director_turn
+from sim2.agents.session import AgentTurn
+from sim2.bridge.agent import AgentBridge
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
@@ -97,7 +98,7 @@ def main() -> int:
                     wake["count"] = 1
             platform.store.repositories.metadata.set("evolution", evolution)
 
-        plan = run_agenda_turn(platform, director, 1)
+        plan = run_director_turn(platform, director, 1)
         result["plan"] = plan
         tasks = [item for item in platform.ready_evolution_tasks() if item.get("task_type") == "god_structural"]
         if not tasks:
@@ -106,7 +107,7 @@ def main() -> int:
             return 2
         task = tasks[-1]
         before = _dynamic_state(platform)
-        god_turn = AgentEngine(platform, god, max_iterations=24, max_tool_calls=30).run(
+        god_turn = AgentBridge(platform, god, max_iterations=24, max_tool_calls=30).run(
             role="god",
             actor_id="god",
             task_type=str(task["task_type"]),
@@ -131,7 +132,7 @@ def main() -> int:
 
         story_turns = []
         for story_task in [item for item in platform.ready_evolution_tasks() if item.get("role") == "story"][:2]:
-            turn = AgentEngine(platform, story).run(
+            turn = AgentBridge(platform, story).run(
                 role="story",
                 actor_id="story",
                 task_type=str(story_task["task_type"]),
@@ -217,7 +218,7 @@ def main() -> int:
                             },
                         }
                 for story_task in [item for item in platform.ready_evolution_tasks() if item.get("role") == "story"][:1]:
-                    turn = AgentEngine(platform, story).run(
+                    turn = AgentBridge(platform, story).run(
                         role="story",
                         actor_id="story",
                         task_type=str(story_task["task_type"]),

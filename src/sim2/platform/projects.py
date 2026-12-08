@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..agents.context.action_text import choice_key
+from .view.action_text import choice_key
 from ..world.behavior.controllers import controller_mode
 from ..world.evolution.agent_roles import project_profiles, role_tools, workflow_instance, workflow_profile
 from ..world.evolution.observation import matches_receipt_window, observable_scalar, receipt_matches

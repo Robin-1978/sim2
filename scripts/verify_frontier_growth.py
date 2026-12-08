@@ -12,6 +12,7 @@ import json
 from contextlib import closing
 from pathlib import Path
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance_from_template
 from sim2.infra.models.config import LLMConfig
@@ -176,7 +177,7 @@ def main() -> int:
         platform = service.platform
         store = platform.store
         for offset in range(0, args.minutes, 10):
-            platform.run(min(10, args.minutes - offset), providers=providers)
+            run_simulation(platform, min(10, args.minutes - offset), providers=providers)
             result = proof(store)
             if result["places"] and route.get("status") != "accepted":
                 route = select_route(service, result["places"][0]["entity_id"])

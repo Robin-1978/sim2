@@ -8,12 +8,18 @@ world_state:
     warehouse_stage: 0
     bridge_open: 0
     grain_delivered: 0
+    last_delivery_units: 0
+    last_delivery_paid: 0
     warehouse_received: 0
     retail_units: 0
     missed_sales: 0
     unfunded_sales: 0
     boat_serviced: 0
     public_relief_batches: 0
+    market_confidence: 0.6
+    supply_claim_open: 0
+    supply_claim_resolved: 0
+    supply_claim_remaining: 0
     grain_price: 9
     window_20_closed: 0
     window_24_closed: 0

@@ -10,6 +10,7 @@ import tempfile
 
 import yaml
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
@@ -50,7 +51,7 @@ def main() -> int:
             source = world.inject_event("freight.delivered", {"quantity": 5, "promised": 7})["event_id"]
             world.complete_evolution_task(f"role:route_clerk:review_delivery:{older}")
             turns = []
-            report = world.run(1, provider_name=args.provider, turn_observer=lambda turn, _: turns.append(turn))
+            report = run_simulation(world, 1, provider_name=args.provider, turn_observer=lambda turn, _: turns.append(turn))
             receipt = world.store.repositories.events.recent_events_by_types(["role.result.route_clerk.review_delivery"], limit=1)
             cache = world.store.repositories.llm.llm_cache_metrics()
             result = {

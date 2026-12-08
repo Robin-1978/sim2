@@ -80,17 +80,16 @@ flowchart LR
 | 配置与初始化 | `src/sim2/bootstrap` | 读取配置包、校验引用、创建新的 SQLite 实例并导入初始数据 |
 | Platform 运行时 | `src/sim2/platform` | 推进时钟和 模拟分钟、调度边界、执行事务、协调所有模块 |
 | 世界领域 | `src/sim2/world` | 实体、属性、地点、势力、关系、社会规则和世界约束 |
-| 感知与信息 | `src/sim2/perception` | 从世界只读投影生成带权限和视角的观察、查询和信息渠道结果 |
-| 元动作 | `src/sim2/actions` | 声明和执行长时 Action，维护进度、资源锁、完成和失败结果 |
-| 行为树 | `src/sim2/behavior` | BT Schema、版本注册、候选过滤、实例推进和条件结果 |
-| 意图网关 | `src/sim2/intents` | 接收 `IntentEnvelope`、权限校验、幂等、ReAct 错误反馈和提交状态 |
-| Agent 运行时 | `src/sim2/agents` | 个体 Agent 的决策/反思阶段与 God Agent 的上下文和任务调度 |
-| 记忆与社会认知 | `src/sim2/memory` | 记忆、信念、关系证据、摘要、遗忘和 FTS5 检索 |
-| LLM 网关 | `src/sim2/llm` | 模型适配、提示词编译、结构化输出、预算、超时和调用审计 |
-| SQLite 持久化 | `src/sim2/persistence` | 连接、事务、Repository、事件日志、投影、快照和备份 |
+| 感知与信息 | `src/sim2/platform/view`、`platform/perception` | 人物可见事实、候选行为和按权限查询 |
+| Action 与行为树 | `src/sim2/world/actions`、`world/behavior`、`platform` | 定义与绑定、候选过滤、进度、条件、资源锁和结算 |
+| 通用 Agent | `src/sim2/agents` | 独立的 ReAct 回合、函数调用、JSON 校验与请求预算 |
+| Bridge | `src/sim2/bridge` | 角色上下文、工具到意图的映射、模型审计和模拟调度 |
+| 记忆与社会认知 | `src/sim2/platform/memory` | 人物记忆检索、个人回执和复盘证据 |
+| LLM 网关 | `src/sim2/infra/models` | Provider 适配、请求估算、协议转换和重试 |
+| SQLite 持久化 | `src/sim2/infra/storage` | 连接、事务、Repository、事件日志、投影、快照和备份 |
 | 控制接口 | `src/sim2/api` | 导入、启动、暂停、单步推进、查询、注入事件和导出 |
 
-依赖方向固定为 `api → platform → world/perception/behavior/actions/intents → persistence`。`agents` 通过 `perception`、`memory` 和 `llm` 生成意图，不能直接依赖 `persistence`；`world`、`perception`、`actions` 和 `behavior` 不依赖 Web 框架或具体 LLM。所有副作用必须经过 Platform 和 Intent Gateway，观测、审计和 trace 由横向基础设施注入。
+Bridge 同时调用 Agent 和 Platform。Agent 使用模型传输入口与传入的工具接口。Platform 加载 World 和 DSL 声明，验证意图并结算世界状态。API 可以调用 Platform 的时钟和意图，也可以通过 Bridge 启动带模型的完整模拟。
 
 ### 模块详细设计
 

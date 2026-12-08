@@ -1,6 +1,4 @@
 story:
-  source_context:
-    director.issue.resolved: {receipts_only: true}
   emergent_source_event_types:
   - town.fair_sale
   - town.supper_served
@@ -144,7 +142,7 @@ story:
 evolution:
   agent_roles:
     agent_decision:
-      workflow: resident_turn
+      profile: decision
       tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, recall_memory, query_behavior_catalog, preview_behavior, send_message, create_trade_offer, accept_trade_offer, counter_trade_offer, reject_trade_offer, request_behavior, manage_project, wait]
       planning:
         scope: actor
@@ -156,15 +154,15 @@ evolution:
       objective: Choose one action that advances this character's needs, commitments,
         or goals.
     agent_reflection:
-      workflow: resident_review
+      profile: reflection
       tools: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, update_goal, propose_behavior, wait]
       task_tools:
         daily_reflection: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, wait]
       objective: Learn one change to this character's future decisions from their own
         settled outcome.
     director:
-      workflow: world_agenda
-      tools: [review_history, submit_review, submit_growth_plan, manage_project]
+      profile: planning
+      tools: [submit_growth_plan, manage_project]
       planning:
         scope: world
         public: true
@@ -178,14 +176,12 @@ evolution:
           town.market_supply_used: [location_id, actor_id]
       task_tools:
         director_plan: [submit_growth_plan]
-        director_agenda: [review_history, submit_review]
       task_runtime:
         director_plan: {max_iterations: 2, max_read_tool_calls: 0}
-        director_agenda: {max_iterations: 2, max_tool_calls: 3, max_read_tool_calls: 1, max_context_chars: 36000}
       objective: Advance the world's development by choosing an evidence-backed bottleneck
         for people to address.
     god:
-      workflow: world_buildout
+      profile: structure
       evidence: {chapter_notices: true, relationship_receipts: true, trigger_limit: 8}
       dispatch: {max_per_pass: 1, max_pending: 1}
       allow_multiple_submissions: true
@@ -195,10 +191,9 @@ evolution:
         review_task: review_buildout_projects
         review_delay: 60
         max_minutes: 2880
-        wake_on: [director.issue.opened]
+        wake_on: [director.plan.started]
         receipts:
-          director.issue.opened: [agenda_id, location_id, question]
-          director.issue.resolved: [agenda_id, location_id]
+          director.plan.started: [plan_id, source_event_id, target_cell]
           behavior.completed: [behavior_id, actor_id]
       task_runtime:
         god_structural: {completion: structural, default_iterations: 20}
@@ -207,7 +202,7 @@ evolution:
       objective: Supply the smallest usable world capability needed by the active plan
         or verified obstacle.
     story:
-      workflow: world_chronicle
+      profile: narrative
       evidence: {chapter_notices: true}
       dispatch: {before_tick: true}
       allow_multiple_submissions: true
@@ -219,11 +214,10 @@ evolution:
         review_task: review_story_projects
         review_delay: 60
         max_minutes: 2880
-        wake_on: [director.issue.opened]
+        wake_on: [director.plan.completed]
         receipts:
-          director.issue.opened: [agenda_id, question, location_id]
-          director.issue.progress: [agenda_id, location_id]
-          director.issue.resolved: [agenda_id, location_id]
+          director.plan.completed: [plan_id, outcome_event_id, target_cell]
+          behavior.completed: [behavior_id, actor_id]
       world_read_tools: [query_history, query_knowledge_gaps]
       objective: Connect a verified change to the ongoing story and give the audience
         a meaningful next choice.
@@ -234,12 +228,7 @@ evolution:
     max_characters: 8
     growth: structural
   director:
-    autonomous_agenda: true
-    agenda_followups:
-      intervention: {role: god, task: agenda_god}
-      chronicle: {role: story, task: agenda_story}
-    agenda_max_active: 8
-    cadence: 8h
+    cadence: 1d
     window: 2d
     targets:
     - place
@@ -461,34 +450,6 @@ evolution:
     - wild_herbs
   limits: {manual_without_model: true, manual_provider_opt_in: true, continue_during_cooldown: true}
   contracts:
-    agenda_god:
-      projection: agenda_obstacle
-      tools: [query_world_index, query_history, inspect_definition, propose_definition, propose_entity, propose_world_change, wait]
-      require_resident_assignee: true
-      max_read_tool_calls: 2
-      max_proposals: 1
-      purpose: Remove the specific obstacle in the verified issue or identify an executable existing path.
-      result: >-
-        Check existing work, places, access, material and actual funding.
-        Use wait with assessment. An existing_path names actor_id and an executable behavior_id.
-        A blocked assessment names the missing condition and optionally the zero-based wake_observation.
-        An already_done assessment cites the exact pending result receipt_id.
-        A known definition alone is insufficient. Propose one executable change for a real gap.
-        A location needs a traversable connection and a real use.
-        For paid work bind an existing funded Action to the assignee's behavior.
-    agenda_story:
-      purpose: Turn a verified agenda result into a useful next scene or close its chapter.
-      result: Use only the sourced issue and its verified receipts.
-      event_overrides:
-        director.issue.resolved:
-          tools: [propose_story_beat]
-          max_read_tool_calls: 0
-          max_iterations: 2
-          system_policy: >-
-            Write the final chapter for one confirmed world issue. Submit propose_story_beat with a new title
-            in beat and one or two sentences in summary. The recorded outcome itself completes the chapter.
-            Use the language of the receipts. Describe only the place and what the supplied receipts verify.
-            Omit the optional audience, fact, goal hint and unlock choices.
     god_structural:
       tools:
       - query_history
@@ -691,7 +652,7 @@ cast_errands:
             summary: 公仓余粮至多十六份，荀莲同意用一百二十分补口粮。
             type: public_event
           interrupt_if: (actor.incapacitated or world.charter_stage != 1) or (not (world.public_food <= 16))
-          failure_result: agenda_closed
+          failure_result: civic_assembly_closed
       endorse_housing:
         label: 冯禾为夜班床位联署
         cast: housing_signatory
@@ -714,7 +675,7 @@ cast_errands:
             summary: 能分的长租床不足两张，冯禾同意用一百六十分添床。
             type: public_event
           interrupt_if: (actor.incapacitated or world.charter_stage != 1) or (not (world.migration_beds < 2))
-          failure_result: agenda_closed
+          failure_result: civic_assembly_closed
       endorse_trade:
         label: "{actor.name}为货门联署"
         cast: trade_signatory
@@ -737,4 +698,4 @@ cast_errands:
             summary: 货门仍需维护或已有货单，白砾同意拨一百分给维修。
             type: public_event
           interrupt_if: (actor.incapacitated or world.charter_stage != 1) or (not (world.gate_status < 2 or world.first_freight == 1))
-          failure_result: agenda_closed
+          failure_result: civic_assembly_closed

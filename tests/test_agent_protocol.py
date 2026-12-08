@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from sim2.agents.intent_normalization import normalize_provider_intent
+from sim2.bridge.intent_normalization import normalize_provider_intent
 from sim2.infra.models.protocol import ProviderProtocol, readable_model_response
-from sim2.agents.intent_gateway import _message_sentences
+from sim2.bridge.intent_gateway import _message_sentences
 
 
 class Provider:
@@ -65,7 +65,7 @@ def test_native_intent_batch_preserves_provider_order() -> None:
     from pathlib import Path
     import tempfile
 
-    from sim2.agents.engine import AgentEngine
+    from sim2.bridge.agent import AgentBridge
     from sim2.platform.instances.service import create_instance
     from sim2.platform.runtime import Platform
 
@@ -90,7 +90,7 @@ def test_native_intent_batch_preserves_provider_order() -> None:
             ],
         })
         try:
-            turn = AgentEngine(platform, provider, max_iterations=1).run(
+            turn = AgentBridge(platform, provider, max_iterations=1).run(
                 role="story", actor_id="story", task_type="integration_verification", source_event_id=research_event
             )
             assert turn.result["status"] == "accepted"
@@ -109,7 +109,7 @@ def test_fresh_context_replaces_the_first_user_snapshot_without_touching_tool_ta
         {"role": "assistant", "content": '{"tool":"wait"}'},
         {"role": "user", "content": "tool result"},
     ]
-    updated = AgentEngine._messages_for_prompt(messages, "<world_state>fresh</world_state>")
+    updated = AgentEngine.messages_for_prompt(messages, "<world_state>fresh</world_state>")
 
     assert updated[1]["content"] == "<world_state>fresh</world_state>"
     assert updated[3]["content"] == "tool result"
@@ -118,7 +118,7 @@ def test_fresh_context_replaces_the_first_user_snapshot_without_touching_tool_ta
 
 def test_explicit_wait_status_respects_role_and_task_tool_permissions(tmp_path):
     from contextlib import closing
-    from sim2.agents.intent_gateway import AgentIntentGateway
+    from sim2.bridge.intent_gateway import AgentIntentGateway
     from sim2.platform.instances.service import create_instance
     from sim2.platform.runtime import Platform
     from worlds import world_path

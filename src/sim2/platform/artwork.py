@@ -10,7 +10,7 @@ from uuid import uuid4
 import httpx
 
 from .instances.artwork import artwork_digest, validate_webp
-from ..world.evolution.agent_roles import role_enabled
+from ..world.evolution.agent_roles import workflow_role
 from ..infra.models.gateway import LLMProvider
 from ..infra.models.image_backend import ImageBackend
 from ..infra.storage.store import WorldStore
@@ -32,7 +32,7 @@ class ArtworkWorker:
     def process_next(self) -> str:
         artwork = self.store.repositories.artwork
         metadata = self.store.repositories.metadata
-        if not role_enabled(metadata.get("evolution", {}) or {}, "story"):
+        if workflow_role(metadata.get("evolution", {}) or {}, "narrative") is None:
             return "idle"
         now = time.time()
         entity_types = tuple(_ENTITY_TYPES[kind] for kind in self.images.config.sizes)

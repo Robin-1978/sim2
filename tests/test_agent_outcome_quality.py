@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from scripts.verify_agent_outcomes import DEFENSE, RELIEF, WORLDS, run_case
-from sim2.agents.engine import AgentEngine
-from sim2.agents.outcome_quality import evaluate_behavior_outcome
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.outcome_quality import evaluate_behavior_outcome
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
@@ -34,7 +34,7 @@ def test_acceptance_and_unrelated_completion_cannot_pass_the_outcome_eval(tmp_pa
         with platform.store.transaction():
             platform.store.repositories.metadata.set("world_minute", 719)
         platform.step()
-        turn = AgentEngine(platform, ChoiceProvider(DEFENSE)).run(role="agent_decision", actor_id="alan")
+        turn = AgentBridge(platform, ChoiceProvider(DEFENSE)).run(role="agent_decision", actor_id="alan")
         assert turn.result["status"] == "accepted", turn.result
         events = platform.store.repositories.events
         with platform.store.transaction():
@@ -82,7 +82,7 @@ def test_normal_npc_turn_sees_deadline_claimants_and_cost_of_delay(tmp_path, wor
         with platform.store.transaction():
             metadata.set("world_minute", 719)
         platform.step()
-        turn = AgentEngine(platform, CaptureProvider()).run(role="agent_decision", actor_id=owner)
+        turn = AgentBridge(platform, CaptureProvider()).run(role="agent_decision", actor_id=owner)
         assert turn.result["status"] == "wait", turn.result
         assert not platform.decision_view(other)["decision_briefs"]
         platform.step()

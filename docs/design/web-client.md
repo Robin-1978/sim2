@@ -48,7 +48,7 @@ Browser
 
 `setting.ui.street_scene.places.<地点 ID>.worksite` 声明一个现场操作区。`title` 是画面上的入口名称，`art_point` 是可选的横纵百分比坐标。`metrics` 用 `label`、`property` 或 `item` 及可选单位描述要展示的数值。`actions` 用 `ref` 引用现有行为 ID，按需声明 `label` 与 `repeat_label`。可执行状态和失败条件来自玩家视图，库存与结果来自已经结算的行动。世界可使用同一组件表现药埂、生产工位和各种设施的操作面板。
 
-经营现场读取 `holdings.plots[].scene_counter` 的经营阶段、价格、动作和文字，成交来自同一产业的 `desk.ledger`。`closed_when` 由服务端按世界及时间条件求值，`labels` 可覆盖营业、停业与回访提示。角色页可通过 `character_progress` 设置名下产业和熟人记录的标题。手记与地图连接真实的公开证据和可见地点，议题只有在实际结算条件满足后才显示结果。
+经营现场读取 `holdings.plots[].scene_counter` 的经营阶段、价格、动作和文字，成交来自同一产业的 `desk.ledger`。`closed_when` 由服务端按世界及时间条件求值，`labels` 可覆盖营业、停业与回访提示。角色页可通过 `character_progress` 设置名下产业和熟人记录的标题。手记与地图连接真实的公开证据和可见地点，世界走向与 Story 章节只有在实际回执条件满足后才显示结果。
 
 ### 布局
 

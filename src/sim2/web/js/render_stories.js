@@ -4,25 +4,11 @@ import { switchTab } from "./render_panels.js";
 import { placeButton, toggleStoryTracking, tracksStory } from "./place_news.js";
 
 
-const godAssessments = {
-    existing_path: "找到已有做法",
-    blocked: "等待条件满足",
-    already_done: "已找到结果回执",
-    unclassified: "核查仍待确认",
-    intervened: "已补充世界内容",
-};
-
-
-function godAssessment(issue) {
-    return godAssessments[issue?.god_assessment] || (issue?.god_status === "wait" ? "等待后续证据" : "");
-}
-
-
 export function openStory(id) {
     showGameScreen("journal");
     switchTab("feed");
     renderStories(id);
-    const story = [...$("journal-story-list").children].find(node => node.dataset.agenda === id);
+    const story = [...$("journal-story-list").children].find(node => node.dataset.direction === id);
     const destination = story?.querySelector("summary") || $("journal-stories-title");
     destination.scrollIntoView({block: "nearest"});
     destination.focus({preventScroll: true});
@@ -34,30 +20,27 @@ export function renderCityDirections(watch) {
     const directions = watch.directions?.length ? watch.directions : [watch.direction].filter(Boolean);
     panel.classList.toggle("hidden", !directions.length);
     panel.replaceChildren();
-    for (const issue of directions.slice(0, 3)) {
-        const article = el("article", "city-agenda");
+    for (const direction of directions.slice(0, 3)) {
+        const article = el("article", "city-direction-card");
         article.append(
-            el("small", "hint", ["Director", issue.stage].filter(Boolean).join(" · ")),
-            el("h3", "", issue.objective),
+            el("small", "hint", ["Director", direction.stage].filter(Boolean).join(" · ")),
+            el("h3", "", direction.objective),
         );
-        if (issue.choice || issue.evidence || issue.origin) {
-            article.append(el("p", "", issue.evidence || issue.choice || issue.origin));
+        if (direction.choice || direction.evidence || direction.origin) {
+            article.append(el("p", "", direction.evidence || direction.choice || direction.origin));
         }
-        const assessment = godAssessment(issue);
-        if (assessment) article.append(el("p", "hint", `God · ${assessment}`));
-        if (issue.place_id) article.append(placeButton(issue.place_id, `在地图上找${issue.place}`));
-        if (issue.id) {
-            const published = watch.agenda_chapters?.some(chapter => chapter.agenda_id === issue.id
-                && !chapter.event_type?.startsWith("director."));
-            const story = el("button", "text-button", published ? "去纪事看这条故事" : "查看议题进展");
+        if (direction.place_id) article.append(placeButton(direction.place_id, `在地图上找${direction.place}`));
+        if (direction.id) {
+            const published = watch.story_chapters?.some(chapter => chapter.direction_id === direction.id);
+            const story = el("button", "text-button", published ? "去纪事看这条演化" : "查看世界演化");
             story.type = "button";
-            story.onclick = () => openStory(issue.id);
+            story.onclick = () => openStory(direction.id);
             article.append(story);
         }
         panel.append(article);
     }
     if (directions.length > 3) {
-        const more = el("button", "text-button", `查看全部 ${directions.length} 条议题`);
+        const more = el("button", "text-button", `查看全部 ${directions.length} 条世界走向`);
         more.type = "button";
         more.onclick = () => openStory();
         panel.append(more);
@@ -68,12 +51,12 @@ export function renderCityDirections(watch) {
 export function renderStories(focus) {
     const watch = state.view?.city_watch || {};
     const list = $("journal-story-list");
-    const expanded = new Set([...list.children].filter(node => node.open).map(node => node.dataset.agenda));
-    const threads = new Map((watch.directions || []).map(issue => [issue.id, {issue, chapters: []}]));
-    for (const chapter of watch.agenda_chapters || []) {
-        if (!chapter.agenda_id) continue;
-        if (!threads.has(chapter.agenda_id)) threads.set(chapter.agenda_id, {chapters: []});
-        threads.get(chapter.agenda_id).chapters.push(chapter);
+    const expanded = new Set([...list.children].filter(node => node.open).map(node => node.dataset.direction));
+    const threads = new Map((watch.directions || []).map(direction => [direction.id, {direction, chapters: []}]));
+    for (const chapter of watch.story_chapters || []) {
+        const id = chapter.direction_id || `story:${chapter.event_id}`;
+        if (!threads.has(id)) threads.set(id, {direction: null, chapters: []});
+        threads.get(id).chapters.push(chapter);
     }
     list.replaceChildren();
     for (const project of state.view?.public_projects || []) {
@@ -84,16 +67,16 @@ export function renderStories(focus) {
         if (project.next_step?.label) article.append(el("p", "hint", `待核实 · ${project.next_step.label}`));
         list.append(article);
     }
-    for (const [id, {issue, chapters}] of threads) {
-        const title = issue?.objective || chapters[0]?.question || chapters[0]?.title;
+    for (const [id, {direction, chapters}] of threads) {
+        const title = direction?.objective || chapters[0]?.title;
         if (!title) continue;
         const details = el("details", "story-thread");
         details.open = id === focus || expanded.has(id);
-        details.dataset.agenda = id;
+        details.dataset.direction = id;
         const summary = el("summary", "", title);
-        if (issue?.stage) summary.append(el("small", "hint", issue.stage));
+        if (direction?.stage) summary.append(el("small", "hint", direction.stage));
         details.append(summary);
-        if (issue?.place_id) {
+        if (direction?.place_id) {
             const controls = el("div", "story-controls");
             const tracked = tracksStory(id);
             const track = el("button", "text-button", tracked ? "取消追踪" : "追踪这条线索");
@@ -101,24 +84,22 @@ export function renderStories(focus) {
             track.dataset.trackStory = id;
             track.setAttribute("aria-pressed", String(tracked));
             track.onclick = () => toggleStoryTracking(id);
-            controls.append(placeButton(issue.place_id, `在地图上找${issue.place}`), track);
+            controls.append(placeButton(direction.place_id, `在地图上找${direction.place}`), track);
             details.append(controls);
         }
-        if (issue?.origin) details.append(el("p", "", issue.origin));
-        const assessment = godAssessment(issue);
-        if (assessment) details.append(el("p", "hint", `God · ${assessment}`));
-        if (issue?.pending?.length) details.append(el("p", "hint", `待观察 · ${issue.pending.join("、")}`));
-        if (!chapters.length) details.append(el("p", "hint", "正在观察，尚无已发布章节。"));
+        if (direction?.choice) details.append(el("p", "", direction.choice));
+        if (direction?.origin) details.append(el("p", "", direction.origin));
+        if (!chapters.length) details.append(el("p", "hint", "等待 Story 将世界回执转化为新章节。"));
+        const linkedEvidence = new Set(direction?.linked_evidence_ids || []);
         const godReceipts = (watch.role_receipts || []).filter(row => row.role === "god"
-            && (row.agenda_id === id || row.id === issue?.god_event_id))
+            && (linkedEvidence.has(row.source_id) || row.evidence_ids?.some(receipt => linkedEvidence.has(receipt))))
             .map(row => ({...row, event_id: row.id, world_minute: row.minute}));
         for (const chapter of [...chapters, ...godReceipts].sort((a, b) => a.event_id - b.event_id)) {
-            const director = chapter.event_type?.startsWith("director.");
-            const source = chapter.role === "god" ? "God" : director ? "Director" : "Story";
+            const source = chapter.role === "god" ? "God" : "Story";
             const article = el("article", "story-chapter");
             article.append(
                 el("small", "hint", `${source} · ${formatMinute(chapter.world_minute)}`),
-                el("h3", "", director ? (chapter.event_type === "director.issue.resolved" ? "结果已核实" : "观察有新进展") : chapter.title),
+                el("h3", "", chapter.title),
                 el("p", "", chapter.summary),
             );
             if (chapter.evidence?.length) {
@@ -134,7 +115,7 @@ export function renderStories(focus) {
             }
             details.append(article);
         }
-        if (issue?.evidence) details.append(el("p", "hint", issue.evidence));
+        if (direction?.evidence) details.append(el("p", "hint", direction.evidence));
         list.append(details);
     }
     $("journal-stories").classList.toggle("hidden", !list.childElementCount);

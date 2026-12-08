@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..agents.context.configured_role import compile_role_evidence
+from .view.configured_role import compile_role_evidence
 from ..world.evolution.agent_roles import result_event_type, role_task, role_task_id
 from .services import PlatformService
 

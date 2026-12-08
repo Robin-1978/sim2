@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.agent import AgentBridge
 from sim2.api.service import ControlService
 from sim2.world.intents.models import BehaviorIntent
-from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town, use_legacy_director
+from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town
 from test_gate_town_development import MASTER, do
 
 PUMP = "pump_sutao"
@@ -60,7 +60,6 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
         stage_inn_actor(town, PLAYER, "north_shed")
         assert town.player_act({"player_id": PLAYER, "behavior_ref": "behavior:fund_cart_repair"})["status"] == "rejected"
     elif path == "cart":
-        use_legacy_director(town)
         stage_inn_actor(town, PLAYER, "north_shed")
         do(town, "fund_cart_repair")
         funded, = town.player_view(PLAYER)["encounters"]
@@ -81,7 +80,7 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
                         "reason": "先等回执证明修车完成，再看苏陶能否验水。",
                         "player_choice": "没学过也能独立验水"}
 
-        plan = run_agenda_turn(town.platform, Director(), 480)
+        plan = run_director_turn(town.platform, Director(), 480)
         assert plan["status"] == "active"
         assert plan["mainline"]["source_event_id"] == deferred["event_id"]
         assert "留在旧站" in plan["mainline"]["player_choice"]
@@ -167,7 +166,7 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
                     return {"intent_type": "create_trade_offer", "recipient": "旅人",
                             "give": {"water": 1}, "want": {"coin": 5 if has_support else 10}}
 
-            turn = AgentEngine(platform, RememberingTrader(), max_iterations=3).run(role="agent_decision", actor_id=PUMP)
+            turn = AgentBridge(platform, RememberingTrader(), max_iterations=3).run(role="agent_decision", actor_id=PUMP)
             assert turn.result["status"] == "accepted", turn.result
             offer, = repo.social.list_trade_offers(PUMP)
             assert offer["want"] == {"coin": 5 if path == "endorse" else 10}
@@ -212,50 +211,44 @@ def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):
 
 
 def test_encounter_connects_only_roles_with_bound_public_evidence(town):
-    from sim2.platform.agenda.review import AgendaReview
-    from sim2.platform.simulation.runner import SimulationRunner
-    from test_director_agenda import Director, proposal
-
     begin_lesson(town)
     booked, = events(town, "town.pump_lesson_booked")
     platform = town.platform
     repo = platform.store.repositories
     clock(town, 60)
     with platform.store.transaction():
-        unrelated = repo.events.append_event("town.thermal_knowledge", "workshop_master", 60, {
+        repo.events.append_event("town.thermal_knowledge", "workshop_master", 60, {
             "location_id": "old_workshop", "summary": "新桶的试烧记录",
         })
         repo.events.append_event("town.pump_batch_cleared", PUMP, 60, {
             "target_id": PUMP, "location_id": "water_court", "summary": "内部试读", "audience": [PUMP],
         })
-    result = run_agenda_turn(platform, Director([
-        proposal(booked["event_id"], "苏陶会等到唐真示范吗？", "old_workshop", "town.pump_demonstrated",
-                 obstacle="核查旧站是否缺一块公开的候工地点。"),
-        proposal(unrelated, "试烧会进入下一轮吗？", "old_workshop", "town.thermal_knowledge"),
-    ]), 60)
-    assert result and result["status"] == "response", result
-    issue_id, other_id = result["agenda_opened"]
-    agenda = AgendaReview(platform)
-
-    class God:
-        def complete_json(self, *, system, context):
-            return {"tool": "propose_entity", "entity_type": "location", "name": "旧站候工檐",
-                    "description": "供等待工台的人歇脚的小檐。", "state": {"routes": ["old_workshop"], "public": True}}
-
-    report = SimulationRunner(platform, {"god": God()}).run(1, require_running=False)
-    assert report.god_sessions == 1
-    issue = agenda.state()["issues"][issue_id]
-    assert issue.get("god_result", {}).get("event_id")
-    chapter = platform.submit_story_beat("story", {"beat": "旧站仍在等工台", "summary": "苏陶托了学费，等唐真示范。"},
-                                        source_event_ids=[issue["event_id"]])
-    assert chapter["status"] == "accepted", chapter
+        plan = {
+            "plan_id": "plan:60:place", "target_cell": "place", "baseline": 0,
+            "created_minute": 60, "expires_minute": 1500, "status": "active",
+            "reason": "旧站缺少公开候工地点。", "event_cursor": booked["event_id"],
+            "mainline": {
+                "source_event_id": booked["event_id"], "gap_id": "pump_cart_priority",
+                "objective": "苏陶会等到唐真示范吗？", "player_choice": "留在旧站等待，或先去办自己的事",
+            },
+        }
+        repo.metadata.set("season_plan", plan)
+        repo.metadata.set("season_plan_history", {plan["plan_id"]: plan})
+        god_event = repo.events.append_event("entity.created", "god", 60, {
+            "entity_id": "old_station_waiting_eave", "entity_type": "location",
+            "location_id": "old_workshop", "source_event_id": booked["event_id"],
+            "summary": "旧站候工檐", "routes": ["old_workshop"], "public": True,
+        })
+        story_event = repo.events.append_event("story.beat.activated", "story", 60, {
+            "beat_id": "emergent:old-station-wait", "direction_id": plan["plan_id"],
+            "source_event_id": booked["event_id"], "title": "旧站仍在等工台",
+            "summary": "苏陶托了学费，等唐真示范。", "audience": [], "visibility": "public",
+        })
 
     encounter, = town.player_view(PLAYER)["encounters"]
     assert not encounter["finished"]
-    assert [row["id"] for row in encounter["directions"]] == [issue_id]
-    assert other_id not in {row.get("agenda_id") for row in encounter["changes"]}
-    changes = {row["role"]: row for row in encounter["changes"]}
-    assert changes["god"]["id"] == issue["god_result"]["event_id"]
-    assert changes["god"]["place"] == "旧站候工檐"
-    assert changes["story"]["id"] == chapter["event_id"]
+    assert [row["id"] for row in encounter["directions"]] == [plan["plan_id"]]
+    assert {row["role"]: row["id"] for row in encounter["changes"]} == {
+        "god": god_event, "story": story_event,
+    }
     assert [row["id"] for row in encounter["history"]] == [booked["event_id"]]

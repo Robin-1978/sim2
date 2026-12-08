@@ -353,7 +353,7 @@ progression:
     - charter_commons
     - charter_trade
     - charter_housing
-  - id: town_agenda
+  - id: town_civic_assembly
     label: 找相关的人开一场议事
     summary: 收入、库存和路权都在变化。到广场把眼下有依据的事公开。
     priority: 0.86

@@ -10,8 +10,8 @@ import httpx
 import pytest
 
 from scripts import audit_gate_town
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.tool_executor import AgentToolExecutor
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.tool_executor import AgentToolExecutor
 from sim2.api.catalog import bundled_world_catalog
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
@@ -21,10 +21,10 @@ from sim2.platform.instances.service import create_instance, validate_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.infra.models.config import ProviderConfig
 from sim2.infra.models.gateway import OpenAICompatibleProvider
-from sim2.infra.models.request_budget import ModelRequestBudgetExhausted, model_request, model_request_available
+from sim2.platform.model_quota import ModelRequestBudgetExhausted, model_request, model_request_available
 from sim2.platform.resident_conversations import authored_reply
-from sim2.agents.prompts.renderer import render_context_with_metrics
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.prompts.renderer import render_context_with_metrics
+from sim2.bridge.simulation.runner import SimulationRunner, run_simulation
 from sim2.world.market import market_quote
 from sim2.world.navigation import route_minutes
 from worlds import world_path
@@ -39,6 +39,13 @@ def town(tmp_path: Path):
     database = create_instance(WORLD, "town-test", tmp_path)
     with closing(ControlService(database)) as service:
         assert service.enter_player(PLAYER, "entrepreneur", "旅人")["status"] == "accepted"
+        # Planning tests use short clock intervals. Keep production at day-level
+        # while exercising the same Director cadence path in a test-sized window.
+        with service.platform.store.transaction():
+            repositories = service.platform.store.repositories
+            evolution = repositories.metadata.get("evolution")
+            evolution["director"]["cadence_minutes"] = 60
+            repositories.metadata.set("evolution", evolution)
         yield service
 
 
@@ -57,14 +64,6 @@ def cash_total(service: ControlService) -> float:
             if world_cash or wallet_cash:
                 total += row["amount"]
     return total
-
-
-def use_legacy_director(service: ControlService) -> None:
-    store = service.platform.store
-    with store.transaction():
-        evolution = store.repositories.metadata.get("evolution")
-        evolution.get("evolution", evolution)["director"]["autonomous_agenda"] = False
-        store.repositories.metadata.set("evolution", evolution)
 
 
 def start(service: ControlService, behavior: str, actor: str = PLAYER, *, parameters: dict | None = None) -> dict:
@@ -219,7 +218,7 @@ def test_xunlian_finishes_a_real_small_order_without_player_intervention(town):
         view = finish(town)
     assert view["world_properties"]["holding_farm_cash"] == 235
     assert not view["holding_reports"]["farm"]["milestones"][1]["done"]
-    report = town.platform.run(150, providers={})
+    report = run_simulation(town.platform, 150, providers={})
     assert report.end_minute - report.start_minute == 150
     after = town.player_view(PLAYER)
     assert after["inventory"]["coin"] == 465
@@ -545,26 +544,26 @@ def test_daily_model_quota_tracks_uncapped_residents_and_limits_other_roles(town
         return httpx.Response(503, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx, "post", unavailable)
-    with pytest.raises(ModelRequestBudgetExhausted), model_request(store, "god", "god_structural"):
+    with pytest.raises(ModelRequestBudgetExhausted), model_request(store, "structure", "god_structural"):
         provider.complete_json(system="test", context="test")
     assert len(requests) == 3
-    assert not model_request_available(store, "god", "god_structural")
+    assert not model_request_available(store, "structure", "god_structural")
     for _ in range(15):
         with model_request(store, "agent_reflection", "daily_reflection"):
             pass
     assert model_request_available(store, "agent_decision", "agent_plan_selection")
     assert model_request_available(store, "agent_decision", "instant:player_dialogue.completed")
     for _ in range(6):
-        with model_request(store, "story", "event:town.shortage"):
+        with model_request(store, "narrative", "event:town.shortage"):
             pass
-    assert not model_request_available(store, "story", "event:town.shortage")
+    assert not model_request_available(store, "narrative", "event:town.shortage")
     assert store.repositories.metadata.get("model_request_usage")["counts"] == {
-        "god": 3, "resident": 15, "story": 4, "emergency": 2,
+        "structure": 3, "resident": 15, "narrative": 4, "emergency": 2,
     }
     with store.transaction():
         store.repositories.metadata.set("world_minute", 1440)
-    assert model_request_available(store, "god", "god_structural")
-    assert model_request_available(store, "story", "event:town.shortage")
+    assert model_request_available(store, "structure", "god_structural")
+    assert model_request_available(store, "narrative", "event:town.shortage")
 
 
 def test_gate_town_model_residents_wait_for_provider_and_choose_with_llm(town):
@@ -572,7 +571,7 @@ def test_gate_town_model_residents_wait_for_provider_and_choose_with_llm(town):
     actors = {"town_steward", "innkeeper", "workshop_master", "freight_broker"}
     events = platform.store.repositories.events
     stage_inn_actor(town, PLAYER, "water_court")
-    platform.run(1, providers={})
+    run_simulation(platform, 1, providers={})
     started = events.recent_events_by_types(["behavior.started"], limit=100)
     assert started and actors.isdisjoint(row["actor_id"] for row in started)
     steward = next(row for row in town.player_view(PLAYER)["nearby_participants"] if row["id"] == "town_steward")
@@ -591,13 +590,13 @@ def test_gate_town_model_residents_wait_for_provider_and_choose_with_llm(town):
         rules = store.repositories.metadata.rules()
         rules["model_request_budget"]["limits"]["resident"] = 0
         store.repositories.metadata.set("rules", rules)
-    platform.run(1, providers={"agent_decision": provider})
+    run_simulation(platform, 1, providers={"agent_decision": provider})
     assert provider.calls == 0
     assert not events.recent_events_by_types(["behavior.started"], actor_id="town_steward")
     with store.transaction():
         rules["model_request_budget"]["limits"].pop("resident")
         store.repositories.metadata.set("rules", rules)
-    platform.run(1, providers={"agent_decision": provider})
+    run_simulation(platform, 1, providers={"agent_decision": provider})
     receipt, = events.recent_events_by_types(["behavior.started"], actor_id="town_steward", limit=1)
     assert receipt["behavior_id"] == "filter_water"
     assert receipt["decision"]["source"] == "llm"
@@ -781,7 +780,7 @@ def test_inn_clears_only_when_both_customers_actually_arrive(town: ControlServic
     store = town.platform.store
     with store.transaction():
         store.repositories.metadata.set("world_minute", 640)
-    assert town.platform.run(70, providers={}).end_minute == 710
+    assert run_simulation(town.platform, 70, providers={}).end_minute == 710
     view = town.player_view(PLAYER)
     assert view["world_properties"]["guest_deposits"] == 2
     assert view["world_properties"]["holding_inn_cash"] == 190
@@ -816,7 +815,7 @@ def test_day_counter_pays_for_a_real_bench_before_night(town: ControlService) ->
     opened = inn_choice(town, "inn_operate", "open_day")
     assert opened["inventory"]["coin"] == 410
     assert opened["world_properties"]["inn_day_water"] == 1
-    town.platform.run(55, providers={})
+    run_simulation(town.platform, 55, providers={})
     settled = town.player_view(PLAYER)
     props = settled["world_properties"]
     receipt, = town.platform.store.repositories.events.recent_events_by_types(["town.inn_day_service"])
@@ -1562,7 +1561,7 @@ def test_bound_resident_can_finish_an_assigned_new_behavior(town):
     })
     assert assignment["status"] == "accepted", assignment
     farmer = "farmer_heting"
-    platform.run(1, providers={})
+    run_simulation(platform, 1, providers={})
     agent = platform.store.repositories.entities.get_agent(farmer)
     assert agent["initial_state"]["active_behavior_id"] == "new_grain_shift"
     finish(town, farmer)
@@ -1835,7 +1834,6 @@ def test_named_store_layout_changes_its_actual_production(town, goods, stage, ma
 
 
 def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_place(town):
-    use_legacy_director(town)
     platform = town.platform
     store = platform.store
     events = store.repositories.events
@@ -1866,7 +1864,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
             }
 
     provider = Director()
-    assert run_agenda_turn(platform, provider, 480) is None
+    assert run_director_turn(platform, provider, 480) is None
     assert provider.calls == 0
     for key in ("start_food", "call_meeting", "charter_commons"):
         if key == "charter_commons":
@@ -1875,7 +1873,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
         finish(town)
     with store.transaction():
         metadata.set("world_minute", 480)
-    plan = run_agenda_turn(platform, provider, 480)
+    plan = run_director_turn(platform, provider, 480)
     assert plan["mainline"]["gap_id"] == "public_commitment"
     displayed = town.player_view(PLAYER)["city_watch"]["direction"]
     assert displayed["stage"] == "镇上的新议题"
@@ -1925,7 +1923,7 @@ def test_director_uses_live_commitment_and_waits_for_two_residents_to_use_a_new_
     assert assignment["status"] == "accepted", assignment
     start(town, "use_early_shift_shelter", buyer)
     finish(town, buyer)
-    next_plan = run_agenda_turn(platform, provider, 960)
+    next_plan = run_director_turn(platform, provider, 960)
     assert provider.calls == 2
     assert next_plan["mainline"]["gap_id"] == "adopted_place"
     assert next_plan["plan_id"] != plan["plan_id"]
@@ -1994,7 +1992,7 @@ def test_waystation_construction_has_to_be_funded(town):
         def complete_json(self, **_):
             return {"intent_type": "select_behavior", "behavior_ref": "behavior:rest_at_public_shelter"}
 
-    platform.run(55, providers={"agent_decision": ShelterDecision()})
+    run_simulation(platform, 55, providers={"agent_decision": ShelterDecision()})
     visits = store.repositories.events.recent_events_by_types(["town.waystation_used"], location_id=place)
     assert set(nearby) <= {row["actor_id"] for row in visits}
 

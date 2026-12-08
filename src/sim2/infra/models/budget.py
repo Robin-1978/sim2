@@ -40,3 +40,7 @@ def request_metrics(
 
 class ContextBudgetExceeded(ValueError):
     """A request would exceed the configured context window before transport."""
+
+
+class RequestBudgetExceeded(RuntimeError):
+    """The caller has exhausted its model request quota."""

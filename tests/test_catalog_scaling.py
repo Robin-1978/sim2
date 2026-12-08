@@ -12,12 +12,12 @@ from pathlib import Path
 
 from agent_role_fixtures import agent_roles
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.tool_executor import AgentToolExecutor
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.tool_executor import AgentToolExecutor
 from sim2.platform.instances.service import create_instance
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
+from sim2.bridge.prompts.renderer import render_context
 from sim2.world.growth import build_growth_ledger
 from sim2.world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
@@ -274,7 +274,7 @@ def test_director_saturation_stops_new_plans(tmp_path: Path) -> None:
                     "max_cell_units": place_count,
                 },
             }))
-        plan = run_agenda_turn(platform, Review(), 1)
+        plan = run_director_turn(platform, Review(), 1)
         assert plan is None
         saturated = platform.store.repositories.metadata.get("season_plan")
         assert saturated["status"] == "saturated"
@@ -290,7 +290,7 @@ def test_director_saturation_stops_new_plans(tmp_path: Path) -> None:
                     "max_cell_units": place_count + 1,
                 },
             }))
-        plan = run_agenda_turn(platform, Review(), 2)
+        plan = run_director_turn(platform, Review(), 2)
         assert plan and plan["status"] == "active"
         assert plan["target_cell"] == "place"
     finally:

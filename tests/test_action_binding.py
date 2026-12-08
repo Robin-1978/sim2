@@ -70,6 +70,43 @@ def test_malformed_action_parameter_shape_is_rejected_without_runtime_error(tmp_
         platform.close()
 
 
+def test_schema_error_takes_priority_over_structural_audience_contract(tmp_path: Path) -> None:
+    platform = Platform(create_instance(WORLD, "schema-before-contract", tmp_path / "runtime"))
+    try:
+        result = platform.submit_definition_proposal(
+            "god",
+            {
+                "definition_type": "action",
+                "name": "Malformed Contract Action",
+                "definition": {
+                    "parameters": ["item_id"],
+                    "duration": {"minutes": 1},
+                    "effects": [{"type": "public_event"}],
+                    "success": {"result": "completed"},
+                    "failure": {"result": "failed"},
+                },
+                "followup_behavior": {
+                    "name": "Malformed Contract Behavior",
+                    "assign_to": ["梅岚"],
+                    "definition": {
+                        "nodes": [{"type": "action", "action_id": "Malformed Contract Action"}],
+                        "success_results": ["completed"],
+                        "failure_results": ["failed"],
+                    },
+                },
+            },
+            contract={
+                "required_definition_type": "action",
+                "assign_to": ["梅岚"],
+                "required_content": {"definition_types_since_source": ["action"]},
+            },
+        )
+        assert result["failed_check"] == "definition_schema", result
+        assert any("parameters" in error for error in result["errors"])
+    finally:
+        platform.close()
+
+
 def test_unobservable_dynamic_action_is_rejected(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "action-needs-observable-result", tmp_path / "runtime"))
     try:
@@ -227,6 +264,146 @@ def test_behavior_outcome_event_requires_a_real_event_type(tmp_path: Path) -> No
         )
         assert result["status"] == "rejected", result
         assert any("outcome_events[0]" in error for error in result["errors"])
+    finally:
+        platform.close()
+
+
+def test_public_event_nested_context_args_resolve_from_behavior_parameters(tmp_path: Path) -> None:
+    platform = Platform(create_instance(WORLD, "public-event-context-args", tmp_path / "runtime"))
+    try:
+        result = platform.submit_definition_proposal(
+            "god",
+            {
+                "definition_type": "action",
+                "name": "Publish Delivery Receipt",
+                "definition": {
+                    "parameters": {"note": "string"},
+                    "duration": {"minutes": 1},
+                    "effects": [{
+                        "type": "public_event",
+                        "event": "delivery.receipt_posted",
+                        "data": {
+                            "actor": "context.actor",
+                            "actor_id": "context.actor.id",
+                            "actor_name": "context.actor.name",
+                            "carrier": "actor.name",
+                            "note": "context.args.note",
+                            "evidence": {"route_note": "context.args.note"},
+                        },
+                    }],
+                    "success": {"condition": "actor.alive", "result": "receipt posted"},
+                    "failure": {"result": "receipt failed"},
+                },
+                "followup_behavior": {
+                    "name": "Publish Delivery Receipt Behavior",
+                    "assign_to": ["梅岚"],
+                    "definition": {
+                        "agent_parameters": {
+                            "receipt_note": {"type": "string", "required": True},
+                        },
+                        "nodes": [{
+                            "type": "action",
+                            "action_id": "Publish Delivery Receipt",
+                            "parameters": {"note": "context.args.receipt_note"},
+                        }],
+                        "success_results": ["receipt posted"],
+                        "failure_results": ["receipt failed"],
+                    },
+                },
+            },
+        )
+        assert result["status"] == "accepted", result
+        behavior_id = next(
+            item["id"]
+            for item in platform.store.repositories.entities.get_definitions("bt_def")
+            if item.get("agent_label") == "Publish Delivery Receipt Behavior"
+        )
+        started = platform.submit_behavior(BehaviorIntent(
+            "mei_lan",
+            f"behavior:{behavior_id}",
+            {},
+            {"receipt_note": "四袋谷按运脚钱结算"},
+            "Post the completed delivery receipt.",
+            0.9,
+            "public-event-context-args-1",
+        ))
+        assert started["status"] == "accepted", started
+        for _ in range(int(started.get("remaining_minutes", 1)) + 4):
+            platform.step()
+        event = next(
+            item
+            for item in platform.store.repositories.events.recent_events(limit=10)
+            if item["event_type"] == "delivery.receipt_posted"
+        )
+        assert event["actor"] == "mei_lan"
+        assert event["actor_id"] == "mei_lan"
+        assert event["actor_name"] == "梅岚"
+        assert event["carrier"] == "梅岚"
+        assert event["note"] == "四袋谷按运脚钱结算"
+        assert event["evidence"] == {"route_note": "四袋谷按运脚钱结算"}
+        assert event["parameters"]["note"] == "四袋谷按运脚钱结算"
+    finally:
+        platform.close()
+
+
+def test_public_event_unresolved_context_argument_fails_without_publishing(tmp_path: Path) -> None:
+    platform = Platform(create_instance(WORLD, "public-event-context-missing", tmp_path / "runtime"))
+    try:
+        result = platform.submit_definition_proposal(
+            "god",
+            {
+                "definition_type": "action",
+                "name": "Publish Incomplete Receipt",
+                "definition": {
+                    "parameters": {"note": {"type": "string", "required": False}},
+                    "duration": {"minutes": 1},
+                    "effects": [{
+                        "type": "public_event",
+                        "event": "delivery.incomplete_receipt_posted",
+                        "data": {"note": "context.args.note"},
+                    }],
+                    "success": {"condition": "actor.alive", "result": "receipt posted"},
+                    "failure": {"result": "receipt failed"},
+                },
+                "followup_behavior": {
+                    "name": "Publish Incomplete Receipt Behavior",
+                    "assign_to": ["梅岚"],
+                    "definition": {
+                        "agent_parameters": {
+                            "note": {"type": "string", "required": False},
+                        },
+                        "nodes": [{
+                            "type": "action",
+                            "action_id": "Publish Incomplete Receipt",
+                            "parameters": {"note": "context.args.note"},
+                        }],
+                        "success_results": ["receipt posted"],
+                        "failure_results": ["receipt failed"],
+                    },
+                },
+            },
+        )
+        assert result["status"] == "accepted", result
+        behavior_id = next(
+            item["id"]
+            for item in platform.store.repositories.entities.get_definitions("bt_def")
+            if item.get("agent_label") == "Publish Incomplete Receipt Behavior"
+        )
+        started = platform.submit_behavior(BehaviorIntent(
+            "mei_lan",
+            f"behavior:{behavior_id}",
+            {},
+            {},
+            "Attempt an incomplete public receipt.",
+            0.9,
+            "public-event-context-missing-1",
+        ))
+        assert started["status"] == "accepted", started
+        for _ in range(int(started.get("remaining_minutes", 1)) + 4):
+            platform.step()
+        events = platform.store.repositories.events.recent_events(limit=20)
+        assert not any(item["event_type"] == "delivery.incomplete_receipt_posted" for item in events)
+        assert platform.store.repositories.entities.get_agent("mei_lan")["initial_state"]["last_platform_result"]["status"] == "failed"
     finally:
         platform.close()
 

@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.infra.models.config import LLMConfig
@@ -177,7 +177,7 @@ def _run_turn(
     max_tool_calls: int = 4,
     max_read_tool_calls: int = 1,
 ) -> Any:
-    return AgentEngine(
+    return AgentBridge(
         platform,
         router.new_provider_for_name(provider, model=model, role="god"),
         max_iterations=max_iterations,

@@ -11,6 +11,7 @@ from ..world.behavior.estimator import BehaviorDurationEstimator
 from ..world.behavior.plan import compile_behavior_plan
 from ..world.behavior.offers import bind_offer
 from ..world.behavior.routines import routine_arguments
+from ..world.bindings import context_parameter_name
 from ..world.context import calendar_context, configured_context_values, conflict_context
 from ..world.navigation import movement_speed, reachable_locations, route_minutes
 from ..world.execution_recipes import execution_recipe
@@ -164,8 +165,8 @@ class BehaviorExecutionService(PlatformService):
         # Platform obtains its configured location.  The Agent never needs to
         # invent a second hidden location parameter.
         def resolve(value: Any) -> Any:
-            if isinstance(value, str) and value.startswith("context."):
-                return context.get(value.removeprefix("context."))
+            if name := context_parameter_name(value):
+                return context.get(name, value)
             if isinstance(value, dict):
                 return {key: resolve(item) for key, item in value.items()}
             if isinstance(value, list):

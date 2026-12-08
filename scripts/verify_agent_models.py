@@ -16,8 +16,8 @@ from typing import Any
 
 import httpx
 
-from sim2.agents.engine import AgentEngine
-from sim2.agents.quality import evaluate_turn
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.quality import evaluate_turn
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter, OpenAICompatibleProvider
@@ -37,7 +37,7 @@ def discover_local_model(base_url: str) -> str | None:
 
 
 def run_session(platform: Platform, provider: OpenAICompatibleProvider, role: str, actor_id: str) -> dict[str, Any]:
-    engine = AgentEngine(platform, provider)
+    engine = AgentBridge(platform, provider)
     view = platform.decision_view(actor_id, role=role)
     turn = engine.run(role=role, actor_id=actor_id, task_type="integration_verification")
     quality = evaluate_turn(turn, view)

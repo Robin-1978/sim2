@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from sim2.agents.session import ReactSession
-from sim2.agents.tool_guards import read_signature, screen_tool_call
+from sim2.bridge.session import ReactSession
+from sim2.bridge.tool_guards import read_signature, screen_tool_call
 
 
 def make_session(**overrides: Any) -> ReactSession:

@@ -14,8 +14,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from sim2.agents.engine import AgentEngine
-from sim2.agents.quality import evaluate_turn
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.quality import evaluate_turn
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.infra.models.config import LLMConfig
@@ -38,7 +38,7 @@ def main() -> int:
                 args.provider, model=args.model, role="agent_decision"
             )
             decision_view = platform.decision_view("liang_he", role="agent_decision")
-            decision = AgentEngine(platform, decision_provider).run(role="agent_decision", actor_id="liang_he", task_type="core_decision")
+            decision = AgentBridge(platform, decision_provider).run(role="agent_decision", actor_id="liang_he", task_type="core_decision")
             decision_quality = evaluate_turn(decision, decision_view)
 
             recovery = platform.submit_behavior(BehaviorIntent("lin_bo", "behavior:rest_and_recover", {}, {}, "Recover before duty.", 0.8, "core-outcome"))
@@ -58,7 +58,7 @@ def main() -> int:
             reflection_provider = router.new_provider_for_name(
                 args.provider, model=args.model, role="agent_reflection"
             )
-            reflection = AgentEngine(platform, reflection_provider).run(role="agent_reflection", actor_id="lin_bo", task_type="core_reflection")
+            reflection = AgentBridge(platform, reflection_provider).run(role="agent_reflection", actor_id="lin_bo", task_type="core_reflection")
             reflection_quality = evaluate_turn(reflection, reflection_view)
             memory_count = len(platform.store.repositories.memory.list_memories("lin_bo", limit=20))
 
@@ -66,7 +66,7 @@ def main() -> int:
             next_decision_provider = router.new_provider_for_name(
                 args.provider, model=args.model, role="agent_decision"
             )
-            next_decision = AgentEngine(platform, next_decision_provider).run(role="agent_decision", actor_id="lin_bo", task_type="core_next_decision")
+            next_decision = AgentBridge(platform, next_decision_provider).run(role="agent_decision", actor_id="lin_bo", task_type="core_next_decision")
             next_quality = evaluate_turn(next_decision, next_view)
 
             platform.submit_world_change("operator", {"change_type": "world_property", "summary": "Lower fog after a clear reading.", "property": "fog_level", "value": 0.2})
@@ -74,7 +74,7 @@ def main() -> int:
             god_provider = router.new_provider_for_name(
                 args.provider, model=args.model, role="god"
             )
-            god = AgentEngine(platform, god_provider).run(role="god", actor_id="god", task_type="core_god")
+            god = AgentBridge(platform, god_provider).run(role="god", actor_id="god", task_type="core_god")
             god_quality = evaluate_turn(god, god_view)
 
             # Resolve the configured semantic backend even when Reflection

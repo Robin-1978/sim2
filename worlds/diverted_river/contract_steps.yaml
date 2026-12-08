@@ -57,7 +57,6 @@ warehouse_intake:
       - world.${holder} == actor.id
       - world.${stage_property} >= ${ready_stage}
       - world.${escrow} >= ${fee}
-      - world.${closed} == 0
       reserve: {'${escrow}': '${fee}', '${lot}': '${units}'}
       effects:
       - {type: resource_transfer, resource_id: '${storage}', quantity: '${units}', source_resource: '${lot}'}
@@ -66,7 +65,7 @@ warehouse_intake:
       - {type: world_property_delta, property: '${throughput}', delta: '${units}'}
       - {type: public_event, event: river.warehouse.received, summary: '${owner_name}的货已独立入仓，货权仍归${owner_name}。', data: {contract_id: '${contract}',
           revision: 1, owner_id: '${buyer}', slot_id: '${slot}', delivered: '${units}', promised: '${units}', paid: '${fee}', location_id: '${site}'}}
-      success_condition: actor.alive and world.${closed} == 0
+      success_condition: actor.alive
   offers:
   - id: ${offer}
     label: 验收${owner_name}的 ${units} 件货 · 收 ${fee} 币
@@ -159,6 +158,8 @@ land_shipments:
       - {when: account_paid, emit: {type: resource_transfer, resource_id: '${wallet}', quantity: '${payment}', source_resource: '${payer}'}}
       - {when: player_paid, emit: {type: inventory_add, item: coin, quantity: 'reserved.${payer}'}}
       - {type: world_property_delta, property: grain_delivered, delta: '${units}'}
+      - {type: world_property_set, property: last_delivery_units, value: '${units}'}
+      - {type: world_property_set, property: last_delivery_paid, value: '${payment}'}
       - {type: public_event, event: river.delivery.settled, summary: '${summary}', data: {contract_id: '${contract}', revision: 1,
           delivered: '${units}', promised: '${units}', paid: '${payment}', location_id: '${destination}', route_id: land}}
   offers:

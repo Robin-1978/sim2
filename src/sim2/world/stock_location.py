@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .bindings import context_parameter_name
+
 
 def stock_location_error(
     action: dict[str, Any], parameters: dict[str, Any], actor_location: str,
@@ -15,8 +17,8 @@ def stock_location_error(
         if kind not in {"resource_transfer", "resource_withdrawal", "resource_take"}:
             continue
         reference = effect.get("resource_id") or effect.get("resource")
-        if isinstance(reference, str) and reference.startswith("context."):
-            reference = parameters.get(reference.removeprefix("context."))
+        if name := context_parameter_name(reference):
+            reference = parameters.get(name)
         if not reference:
             continue
         resource_id = str(targets.canonical_id(str(reference)) or reference)

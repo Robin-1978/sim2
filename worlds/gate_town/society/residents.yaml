@@ -1029,14 +1029,14 @@ residents_policy:
     - town.supply_review
     - town.credit_opened
     - town.commission_signed
-    - town.agenda_opened
+    - town.civic_assembly_opened
     - town.charter_signed
     - town.delegation
     - town.shortage
     - town.construction
     - town.resident_promoted
   model_request_budget:
-    limits: {story: 4, director: 3, god: 3, interaction: 8}
+    limits: {narrative: 4, planning: 3, structure: 3, interaction: 8}
     emergency: 2
     emergency_tasks:
     - event:town.shortage

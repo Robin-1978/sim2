@@ -13,6 +13,7 @@ from ..world.actions.effects import PROPERTY_EFFECTS, held_amounts, property_eff
 from ..world.actions.institutions import allocation_preflight
 from ..world.actions.pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
 from ..world.behavior.controllers import controller_mode
+from ..world.bindings import context_parameter_name
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from ..world.context import action_condition_context, calendar_context, configured_context_values, conflict_context
 from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
@@ -801,13 +802,28 @@ class ActivityRuntimeMixin:
         event_type = str(effect["event"])
         reserved_quantities = held_amounts(reservations)
 
-        def _resolve_public_value(value: Any) -> Any:
+        def _resolve_public_value(value: Any, seen: set[str] | None = None) -> Any:
+            seen = set(seen or ())
             if value == "actor.id":
                 return agent["id"]
+            if value == "actor.name":
+                return agent.get("name") or agent["id"]
+            if value == "context.actor":
+                return agent["id"]
+            if value == "context.actor.id":
+                return agent["id"]
+            if value == "context.actor.name":
+                return agent.get("name") or agent["id"]
             if value == "actor.state.location_id":
                 return agent["initial_state"].get("location_id")
-            if isinstance(value, str) and value.startswith("context."):
-                return parameters.get(value.removeprefix("context."), value)
+            if name := context_parameter_name(value):
+                if name in seen:
+                    errors.append(f"event data contains a cyclic context binding at {value}")
+                    return None
+                if name not in parameters:
+                    errors.append(f"event data could not resolve {value}")
+                    return None
+                return _resolve_public_value(parameters[name], seen | {name})
             if isinstance(value, str) and value.startswith("world."):
                 return self.store.repositories.metadata.world_properties().get(value.removeprefix("world."))
             if isinstance(value, str) and value.startswith("reserved."):
@@ -816,15 +832,15 @@ class ActivityRuntimeMixin:
                     errors.append(f"event data requires a held amount for {value}")
                 return reserved_quantities.get(key)
             if isinstance(value, dict):
-                return {key: _resolve_public_value(item) for key, item in value.items()}
+                return {key: _resolve_public_value(item, seen) for key, item in value.items()}
             if isinstance(value, list):
-                return [_resolve_public_value(item) for item in value]
+                return [_resolve_public_value(item, seen) for item in value]
             return value
 
         payload = {
             **_resolve_public_value(dict(effect.get("data") or {}) if isinstance(effect.get("data"), dict) else {}),
             "action_id": action.get("id"),
-            "parameters": parameters,
+            "parameters": _resolve_public_value(dict(parameters)),
         }
         state = agent.get("initial_state") or {}
         if "paid" not in payload and (retail := self._retail_receipt(action, action.get("effects") or [], reservations)):
@@ -1827,17 +1843,6 @@ class ActivityRuntimeMixin:
             if str(beat_id).startswith("emergent:") and followups is None:
                 continue
             if followups and not any(behavior_matches(behavior_id, item) for item in followups):
-                continue
-            if entry.get("agenda_id"):
-                if behavior_event_id not in entry.get("audience_receipts", []):
-                    entry = dict(entry)
-                    entry["audience_receipts"] = [*entry.get("audience_receipts", [])[-15:], behavior_event_id]
-                    state[beat_id] = entry
-                    changed = True
-                    self._context.services["events"].publish("story.beat.responded", actor_id, minute, {
-                        "beat_id": beat_id, "agenda_id": entry["agenda_id"], "behavior_event_id": behavior_event_id,
-                        "audience": audience,
-                    })
                 continue
             entry = dict(entry)
             entry["status"] = "completed"

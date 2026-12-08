@@ -10,7 +10,7 @@ from sim2.api.text import TextWorldSession
 from sim2.world.behavior.offers import BehaviorCatalog
 from sim2.platform.instances.offers import compile_offers
 from sim2.platform.instances.service import create_instance
-from sim2.agents.prompts.sections_character import executable_behavior_lines
+from sim2.bridge.prompts.sections_character import executable_behavior_lines
 from worlds import world_path
 
 
@@ -91,7 +91,7 @@ def test_compact_choices_keep_needs_and_delivery_in_a_large_catalog():
 
 
 def test_god_creation_registers_playable_intents_and_rolls_back_invalid_interactions(tmp_path):
-    from sim2.agents.tool_executor import AgentToolExecutor
+    from sim2.bridge.tool_executor import AgentToolExecutor
     from sim2.world.index import inspect_definition
 
     database = create_instance(world_path("gate_town"), "evolving", tmp_path)

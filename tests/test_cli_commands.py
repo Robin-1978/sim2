@@ -94,7 +94,7 @@ def env(monkeypatch):
 
     class FakeEngine:
         def __init__(self, platform, provider):
-            log.append(("AgentEngine", type(platform).__name__, provider))
+            log.append(("AgentBridge", type(platform).__name__, provider))
 
         def run(self, *, role, actor_id):
             log.append(("engine.run", role, actor_id))
@@ -169,9 +169,15 @@ def env(monkeypatch):
         log.append(("reply_handler", type(platform).__name__, player_id, provider_name))
         return "handler"
 
+    def run_simulation(platform, *args, **kwargs):
+        log.append(("run_simulation", type(platform).__name__, args, kwargs))
+        result = env.platform_results.get("run")
+        return result(*args, **kwargs) if callable(result) else result
+
+    monkeypatch.setattr(cli, "run_simulation", run_simulation)
     monkeypatch.setattr(cli, "Platform", FakePlatform)
     monkeypatch.setattr(cli, "LLMRouter", FakeRouter)
-    monkeypatch.setattr(cli, "AgentEngine", FakeEngine)
+    monkeypatch.setattr(cli, "AgentBridge", FakeEngine)
     monkeypatch.setattr(cli, "TextWorldSession", FakeSession)
     monkeypatch.setattr(cli, "ControlHTTPServer", FakeServer)
     monkeypatch.setattr(cli, "InstanceRegistry", FakeRegistry)
@@ -510,7 +516,7 @@ def test_decide_runs_one_turn_of_the_default_role(env, monkeypatch, capsys):
         ("Platform", Path("/db")),
         ("from_default_config",),
         ("provider_for_role", "agent_decision"),
-        ("AgentEngine", "FakePlatform", "provider:agent_decision"),
+        ("AgentBridge", "FakePlatform", "provider:agent_decision"),
         ("engine.run", "agent_decision", "a1"),
         ("platform.close",),
     ]
@@ -628,7 +634,7 @@ def test_simulate_runs_the_loop_and_prints_report_and_metrics(env, monkeypatch, 
     result = run_cli(monkeypatch, capsys, "simulate", "--db", "/db", "--minutes", "5")
     assert env.log == [
         ("Platform", Path("/db")),
-        ("platform.run", (5,), {"provider_name": None, "wait_cooldown_minutes": 30, "llm_error_cooldown_minutes": 60}),
+        ("run_simulation", "FakePlatform", (5,), {"provider_name": None, "wait_cooldown_minutes": 30, "llm_error_cooldown_minutes": 60}),
         ("platform.metrics", (), {}),
         ("platform.close",),
     ]
@@ -641,7 +647,7 @@ def test_simulate_passes_the_cooldowns_and_provider_on(env, monkeypatch, capsys)
         monkeypatch, capsys, "simulate", "--db", "/db", "--minutes", "9", "--wait-cooldown", "7",
         "--llm-error-cooldown", "11", "--provider", "remote",
     )
-    assert ("platform.run", (9,), {"provider_name": "remote", "wait_cooldown_minutes": 7, "llm_error_cooldown_minutes": 11}) in env.log
+    assert ("run_simulation", "FakePlatform", (9,), {"provider_name": "remote", "wait_cooldown_minutes": 7, "llm_error_cooldown_minutes": 11}) in env.log
 
 
 def test_simulate_closes_the_platform_when_the_run_fails(env, monkeypatch, capsys):
@@ -870,7 +876,7 @@ def test_sync_player_template_reports_a_missing_template_file(env, monkeypatch, 
     assert env.log == [("Platform", Path("/db")), ("platform.close",)]
 
 
-def test_world_plan_routes_both_package_paths(monkeypatch, capsys):
+def test_planning_routes_both_package_paths(monkeypatch, capsys):
     monkeypatch.setattr(cli, "compile_plan", lambda before, after: {
         "status": "unchanged", "paths": [str(before), str(after)]
     })

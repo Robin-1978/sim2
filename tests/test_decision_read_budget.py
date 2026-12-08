@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
@@ -40,7 +40,7 @@ def test_decision_can_read_several_distinct_facts_then_must_choose(tmp_path: Pat
     try:
         choice = platform.view.build_decision_view("luo_shan", role="agent_decision")["executable_behaviors"][0]["choice"]
         provider = ReadThenChooseProvider(choice)
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="agent_decision",
             actor_id="luo_shan",
             task_type="agent_plan_selection",
@@ -63,7 +63,7 @@ def test_reason_only_no_behavior_response_closes_as_wait(tmp_path: Path) -> None
     world = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
     platform = Platform(create_instance(world, "reason-only-wait", tmp_path / "runtime"))
     try:
-        engine = AgentEngine(platform, ReasonOnlyWaitProvider())
+        engine = AgentBridge(platform, ReasonOnlyWaitProvider())
         result = engine.intent_gateway.submit(
             "agent_decision",
             "luo_shan",
@@ -98,7 +98,7 @@ def test_god_read_budget_hides_read_tools_before_the_final_intent(tmp_path: Path
     platform = Platform(create_instance(world, "god-read-budget", tmp_path / "runtime"))
     try:
         provider = GodReadProvider()
-        AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
+        AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
         assert len(provider.calls) == 2
         first_tools = {item["function"]["name"] for item in provider.calls[0]["tools"]}
         second_tools = {item["function"]["name"] for item in provider.calls[1]["tools"]}
@@ -122,7 +122,7 @@ def test_planning_wait_is_a_terminal_intent_even_with_available_work(tmp_path: P
         response = {"choice": " Wait ", "reason": "等商队回来。"}
         provider = ReadThenChooseProvider("")
         provider.responses = [response]
-        engine = AgentEngine(platform, provider)
+        engine = AgentBridge(platform, provider)
         turn = engine.run(role=role, actor_id=actor, task_type=task)
         assert turn.iterations == len(provider.calls) == 1
         assert turn.result == {"status": "wait", "reason": response["reason"]}
@@ -158,7 +158,7 @@ def test_final_read_preserves_preceding_behavior_rejection(tmp_path: Path) -> No
             {"choice": "unknown", "reason": "查一下。"},
             {"tool_call": {"name": "observe_nearby", "arguments": {"question": "What is visible?"}}},
         ]
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="agent_decision", actor_id="luo_shan", task_type="agent_plan_selection",
         )
         assert turn.result["failed_check"] == "budget_exhausted"

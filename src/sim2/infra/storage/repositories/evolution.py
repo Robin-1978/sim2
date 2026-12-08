@@ -103,13 +103,6 @@ class EvolutionRepository:
             "UPDATE evolution_task SET status='cancelled' WHERE task_id=? AND status IN ('scheduled','ready')", (task_id,),
         )
 
-    def cancel_agenda_tasks(self, agenda_id: str, phase: str) -> None:
-        self.store.connection.execute(
-            """UPDATE evolution_task SET status='cancelled'
-               WHERE json_extract(data_json,'$.agenda_phase')=? AND status IN ('scheduled','ready')
-               AND json_extract(data_json,'$.agenda_id')=?""", (phase, agenda_id),
-        )
-
     def claim_evolution_task(self, task_id: str, world_minute: int) -> dict[str, Any] | None:
         row = self.store.connection.execute("SELECT task_id,role,actor_id,task_type,due_minute,cadence_minutes,status,data_json FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
         if row is None or row["status"] not in {"scheduled", "ready"} or row["due_minute"] > world_minute:

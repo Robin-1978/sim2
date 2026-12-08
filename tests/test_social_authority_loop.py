@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from sim2.agents.tool_executor import AgentToolExecutor
+from sim2.bridge.tool_executor import AgentToolExecutor
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform

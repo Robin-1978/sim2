@@ -2,6 +2,7 @@
 templates:
 - {id: common.act, from: common}
 - {id: common.action_sequence, from: common}
+- {id: common.go_and_act, from: common}
 behavior_bindings:
 - id: travel
   agent_label: 步行前往

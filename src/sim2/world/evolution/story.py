@@ -72,13 +72,15 @@ _DEFAULT_SOURCE_TYPES = {
 }
 
 
-def select_story_source(events: list[dict[str, Any]], story: dict[str, Any]) -> dict[str, Any] | None:
+def select_story_source(
+    events: list[dict[str, Any]], story: dict[str, Any], *, ignored_actor_ids: frozenset[str] = frozenset(),
+) -> dict[str, Any] | None:
     types = _DEFAULT_SOURCE_TYPES | {str(item) for item in (story.get("emergent_source_event_types") or [])}
     for event in events:
-        if event.get("story_source") or (event.get("event_type") in types and event.get("actor_id") not in {"story", "god"}):
+        if event.get("story_source") or (event.get("event_type") in types and event.get("actor_id") not in ignored_actor_ids):
             return event
     return next((event for event in events
-                 if event.get("event_type") == "behavior.completed" and event.get("actor_id") not in {"story", "god"}), None)
+                 if event.get("event_type") == "behavior.completed" and event.get("actor_id") not in ignored_actor_ids), None)
 
 
 def story_beat_status(beat: dict[str, Any], entry: dict[str, Any], minute: int) -> str:

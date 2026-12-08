@@ -2,6 +2,7 @@ from contextlib import closing
 
 import pytest
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.api.service import ControlService
 from sim2.platform.behavior_intent import BehaviorIntent
 from sim2.platform.instances.service import create_instance
@@ -33,6 +34,23 @@ def cash_in_world(service):
     return total
 
 
+def test_city_watch_labels_receipts_with_configured_service_roles(river):
+    repo = river.platform.store.repositories
+    with river.platform.store.transaction():
+        structural = repo.events.append_event(
+            "entity.created", "river_buildout", 1, {"name": "北岸水闸", "visibility": "public"},
+        )
+        narrative = repo.events.append_event(
+            "story.beat.activated", "river_chronicle", 2,
+            {"title": "水闸重新开闸", "audience": ["hero"], "visibility": "public"},
+        )
+
+    receipts = river.player_view("hero")["city_watch"]["role_receipts"]
+    labels = {receipt["id"]: receipt["role"] for receipt in receipts}
+    assert labels[structural] == "river_buildout"
+    assert labels[narrative] == "river_chronicle"
+
+
 def submit(service, behavior, *, parameters=None):
     return service.player_act({
         "player_id": "hero",
@@ -54,6 +72,26 @@ def perform(service, behavior, *, parameters=None):
             return minute, actor
         service.platform.step()
     pytest.fail(f"{behavior} did not finish")
+
+
+def perform_as(service, actor_id, behavior, *, parameters=None):
+    intent = BehaviorIntent.from_json({
+        "behavior_ref": f"behavior:{behavior}",
+        "actor_id": actor_id,
+        "parameters": parameters or {},
+    })
+    result = service.platform.submit_behavior(intent)
+    assert result["status"] == "accepted", result
+    agents = service.platform.store.repositories.entities
+    for minute in range(120):
+        assert cash_in_world(service) == 950
+        actor = agents.get_agent(actor_id)
+        state = actor["initial_state"]
+        if not state.get("active_behavior_id") and not state.get("active_bt_instance"):
+            assert state["last_platform_result"]["status"] == "completed", state
+            return minute, actor
+        service.platform.step()
+    pytest.fail(f"{behavior} did not finish for {actor_id}")
 
 
 @pytest.mark.parametrize(
@@ -286,13 +324,19 @@ def test_warehouse_goods_can_be_dispatched_downstream(river):
 
 def test_three_player_absent_days_keep_the_ledger_and_market_alive(river):
     repo = river.platform.store.repositories
-    for _ in range(360):
-        river.platform.step()
-        assert cash_in_world(river) == 950
+    report = run_simulation(river.platform, 360, providers={})
     world = repo.metadata.world_properties()
+    assert report.stop_reason is None
+    assert repo.events.recent_events_by_types(["river.delivery.settled"])
+    assert repo.events.recent_events_by_types(["river.grain.harvested"])
+    assert any(repo.events.recent_events_by_types([event]) for event in (
+        "river.boards.cut", "river.rope.twisted", "river.retail.settled", "river.market.wages",
+    ))
+    assert river.platform.store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == 0
     assert world["grain_price"] in (8, 9, 10)
     assert world["retail_units"] > 0
     assert repo.events.recent_events_by_types(["market.quote_changed"])
+    assert cash_in_world(river) == 950
 
 
 def test_runner_and_player_bind_the_same_freight_actions_to_different_accounts(river):
@@ -306,5 +350,140 @@ def test_runner_and_player_bind_the_same_freight_actions_to_different_accounts(r
     world = repo.metadata.world_properties()
     receipt, = repo.events.recent_events_by_types(["river.delivery.settled"])
     assert (receipt["actor_id"], receipt["delivered"], receipt["paid"]) == ("ruan_chuan", 4, 28)
+    assert (world["last_delivery_units"], world["last_delivery_paid"]) == (4, 28)
     assert world["runner_cash"] == 40
     assert repo.entities.get_agent("ruan_chuan").get("inventory", {}).get("coin", 0) == 0
+
+
+def test_river_factions_and_commercial_relationships_are_loaded(river):
+    repo = river.platform.store.repositories
+    factions = {item["id"]: item for item in repo.entities.entities_of_type("faction")}
+    assert factions["river_haulers"]["name"] == "河运同业"
+    assert factions["river_market"]["name"] == "粮市联营"
+    relationships = repo.entities.list_relationships()
+    assert any(
+        item["from"] == "lin_xi" and item["to"] == "ruan_chuan"
+        and item["type"] == "route_rival" and item["relation_strength"] < 0
+        for item in relationships
+    )
+    assert any(
+        item["from"] == "cen_he" and item["to"] == "song_hui"
+        and item["type"] == "supplier" and item["relation_strength"] > 0
+        for item in relationships
+    )
+
+
+def test_supply_claim_wakes_both_couriers_and_resolves_with_a_delivery(river):
+    repo = river.platform.store.repositories
+    run_simulation(river.platform, 90, providers={})
+    assert repo.metadata.world_properties()["supply_claim_open"] == 1
+    opened, = repo.events.recent_events_by_types(["river.supply.claim_opened"])
+    assert (opened["world_minute"], opened["deadline_minutes"], opened["units"]) == (90, 60, 4)
+    assert opened["claimants"] == opened["audience"] == ["lin_xi", "ruan_chuan"]
+    for actor_id in opened["audience"]:
+        brief, = river.platform.decision_view(actor_id)["decision_briefs"]
+        assert brief["event_id"] == opened["event_id"]
+        assert brief["claimants"] == ["林汐", "阮川"]
+        assert brief["remaining_minutes"] == 60
+    run_simulation(river.platform, 36, providers={})
+    world = repo.metadata.world_properties()
+    delivery, = repo.events.recent_events_by_types(["river.delivery.settled"], since_minute=90)
+    resolved, = repo.events.recent_events_by_types(["river.supply.claim_resolved"])
+    assert delivery["actor_id"] == "ruan_chuan"
+    assert delivery["world_minute"] < resolved["world_minute"]
+    assert (world["supply_claim_open"], world["supply_claim_resolved"]) == (0, 1)
+    assert world["market_confidence"] == pytest.approx(0.7)
+
+
+def test_supply_claims_repeat_and_reserve_growth_capacity(river):
+    repo = river.platform.store.repositories
+    config = repo.metadata.get("evolution")["director"]
+    assert config["cadence_minutes"] == 1440
+    assert config["window_minutes"] == 1440
+    assert config["role"] == "river_director"
+    assert set(config) <= {
+        "role", "cadence_minutes", "window_minutes", "targets", "max_cell_units", "saturation",
+        "kickoff", "context_properties", "context_relations", "context_residents",
+        "context_events", "evidence", "gaps", "followups", "replan_on", "behavior_action",
+        "growth_task", "narrative_direction",
+    }
+    assert set(repo.metadata.get("evolution")["contracts"]) == {"god_structural"}
+    groups = repo.metadata.get("evolution")["event_wake_policy"]["consumers"]["river_buildout"]["event_groups"]
+    assert any(
+        item.get("task_type") == "god_structural"
+        and item.get("minimum_events") == 2
+        and not item.get("distinct_by")
+        and "river.supply.claim_resolved" in item.get("event_types", [])
+        for item in groups
+    )
+    structural_contract = repo.metadata.get("evolution")["contracts"]["god_structural"]
+    assert structural_contract["max_tool_calls"] == 16
+    assert "public_event" in structural_contract["result"]
+    assert "不得使用 resource_transfer" in structural_contract["result"]
+
+    run_simulation(river.platform, 210, providers={})
+    opened = repo.events.recent_events_by_types(["river.supply.claim_opened"], oldest_first=True)
+    resolved = repo.events.recent_events_by_types(["river.supply.claim_resolved"], oldest_first=True)
+    assert [row["world_minute"] for row in opened[:2]] == [90, 180]
+    assert len(resolved) >= 2
+    assert opened[1]["event_id"] > resolved[0]["event_id"]
+    structural = [
+        task for task in repo.evolution.ready_evolution_tasks()
+        if task["role"] == "river_buildout" and task["task_type"] == "god_structural"
+    ]
+    assert structural, repo.evolution.ready_evolution_tasks()
+    assert max(row["event_id"] for row in structural[0]["source_events"]) == resolved[1]["event_id"]
+    assert cash_in_world(river) == 950
+
+
+def test_warehouse_customer_batches_regenerate_and_dispatch_twice(river):
+    repo = river.platform.store.repositories
+    perform(river, "travel", parameters={"location_id": "east_warehouse"})
+    for behavior in (
+        "warehouse_lease", "warehouse_boards", "warehouse_prepare",
+        "warehouse_receive_a", "warehouse_receive_b", "dispatch_grower", "dispatch_rope",
+    ):
+        perform(river, behavior)
+    first_dispatch_cash = repo.entities.get_agent("hero")["inventory"]["coin"]
+    assert (first_dispatch_cash, cash_in_world(river)) == (156, 950)
+
+    perform_as(river, "cen_he", "warehouse_restock_grower")
+    for _ in range(3):
+        perform_as(river, "ye_xing", "twist_rope")
+    perform_as(river, "ye_xing", "warehouse_restock_rope")
+    assert (repo.metadata.world_properties()["grower_goods"],
+            repo.metadata.world_properties()["ropeworks_goods"]) == (10, 10)
+
+    perform(river, "warehouse_receive_a")
+    perform(river, "dispatch_grower")
+    run_simulation(river.platform, 30, providers={})
+    perform(river, "warehouse_receive_b")
+    perform(river, "dispatch_rope")
+
+    world = repo.metadata.world_properties()
+    assert repo.entities.get_agent("hero")["inventory"]["coin"] == 236
+    # The waiting period lets Cen He independently stage the following batch.
+    assert world["ropeworks_goods"] == 0
+    assert world["grower_goods"] in (0, 10)
+    assert (world["warehouse_a_stock"], world["warehouse_b_stock"]) == (0, 0)
+    assert (world["warehouse_a_escrow"], world["warehouse_b_escrow"]) == (30, 30)
+    assert len(repo.events.recent_events_by_types(["river.warehouse.restocked"])) >= 2
+    assert len(repo.events.recent_events_by_types(["river.warehouse.dispatched"])) == 4
+    assert cash_in_world(river) == 950
+
+
+def test_runner_relief_cycle_repeats_from_west_market_with_its_own_account(river):
+    repo = river.platform.store.repositories
+    ruan = repo.entities.get_agent("ruan_chuan")
+    assert {"runner_freight", "runner_relief_cycle"} <= set(ruan["initial_bt_ids"])
+    assert {"runner_load", "runner_deliver"}.isdisjoint(ruan["initial_bt_ids"])
+    perform_as(river, "ruan_chuan", "runner_freight")
+    assert repo.entities.get_agent("ruan_chuan")["initial_state"]["location_id"] == "west_market"
+    perform_as(river, "ruan_chuan", "runner_relief_cycle")
+    deliveries = repo.events.recent_events_by_types(["river.delivery.settled"], oldest_first=True)
+    assert [(row["actor_id"], row["delivered"]) for row in deliveries] == [
+        ("ruan_chuan", 4), ("ruan_chuan", 4),
+    ]
+    assert repo.entities.get_agent("ruan_chuan")["initial_state"]["location_id"] == "west_market"
+    assert repo.metadata.world_properties()["runner_cash"] == 52
+    assert cash_in_world(river) == 950

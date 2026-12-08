@@ -112,6 +112,12 @@ class WorldChangeValidationMixin:
         current_properties = self.store.repositories.metadata.get("world_properties", {}) or {}
         submission.proposal = proposal = {**proposal, "property": self._canonical_world_property(str(proposal["property"]), current_properties)}
         operator = submission.actor_id == "operator" and submission.origin_role is None
+        currency = (self.store.repositories.metadata.get("rules", {}) or {}).get("currency", {}) or {}
+        if str(proposal["property"]) in (currency.get("accounts") or []):
+            # The account-specific settlement gate below runs after the generic
+            # permission gate. Let it own this error so callers learn that the
+            # proposal needs a funded action instead of a broader permission.
+            return None
         if not operator and not self._agent_property_change_allowed(str(proposal["property"])):
             return self._reject(
                 submission,

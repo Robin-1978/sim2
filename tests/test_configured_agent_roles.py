@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
@@ -113,7 +114,7 @@ def test_event_wakes_new_roles_and_chains_through_platform(platform):
             return submit("escalate", events[0]["event_id"])
 
     turns = []
-    report = platform.run(3, providers={"freight_auditor": auditor, "route_clerk": Clerk()},
+    report = run_simulation(platform, 3, providers={"freight_auditor": auditor, "route_clerk": Clerk()},
                           turn_observer=lambda turn, _: turns.append(turn))
     assert report.configured_sessions == {"freight_auditor": 1, "route_clerk": 1}
     assert report.reflections == 0 and report.rejected_turns == 0
@@ -138,7 +139,7 @@ def test_missing_input_ends_without_model_and_bad_output_is_rejected(platform):
         submit("shortage", source),
     ])
     turns = []
-    platform.run(1, providers={"freight_auditor": provider}, turn_observer=lambda turn, _: turns.append(turn))
+    run_simulation(platform, 1, providers={"freight_auditor": provider}, turn_observer=lambda turn, _: turns.append(turn))
     missing, completed = turns
     assert missing.iterations == 0 and missing.result["failed_check"] == "role_input"
     assert platform.store.repositories.evolution.get_task(f"role:freight_auditor:review_delivery:{invalid}")["status"] == "completed"
@@ -155,13 +156,13 @@ def test_budget_and_duplicate_result_never_submit_twice(platform):
     task_id = f"role:freight_auditor:review_delivery:{source}"
     platform.claim_evolution_task(task_id)
     provider = Json([submit("shortage", source)])
-    engine = AgentEngine(platform, provider)
+    engine = AgentBridge(platform, provider)
     engine._context_limits = lambda role: (200, None)
     args = {"role": "freight_auditor", "actor_id": "freight_auditor", "task_type": "review_delivery",
             "source_event_id": source, "evolution_task_id": task_id}
     blocked = engine.run(**args)
     assert blocked.result["failed_check"] == "context_budget" and not provider.prompts
-    first = AgentEngine(platform, provider).run(**args)
+    first = AgentBridge(platform, provider).run(**args)
     replay = platform.submit_configured_role("freight_auditor", "review_delivery", task_id, source, "shortage", {})
     assert first.result == replay
     assert len(platform.store.repositories.events.recent_events_by_types(["role.result.freight_auditor.review_delivery"])) == 1
@@ -189,14 +190,14 @@ def test_retired_role_map_is_rejected_in_authoring_and_saved_instances(platform)
         Platform(platform.store.db_path)
 
 
-def test_workflow_can_be_renamed_and_uses_the_configured_objective(platform):
+def test_configured_role_keeps_its_id_and_uses_the_configured_objective(platform):
     from sim2.world.evolution.agent_roles import bind_workflow_providers, runtime_provider_roles
 
     metadata = platform.store.repositories.metadata
     config = normalize_evolution_config({
         "agent_roles": {
-            "town_residents": {"workflow": "resident_turn", "objective": "Protect the town water reserve.", "tools": ["wait"]},
-            "water_review": {"workflow": "resident_review", "objective": "Check the causes of recent water use.", "tools": ["wait"]},
+            "town_residents": {"profile": "decision", "objective": "Protect the town water reserve.", "tools": ["wait"]},
+            "water_review": {"profile": "reflection", "objective": "Check the causes of recent water use.", "tools": ["wait"]},
         },
     })
     with platform.store.transaction():
@@ -204,10 +205,10 @@ def test_workflow_can_be_renamed_and_uses_the_configured_objective(platform):
     assert runtime_provider_roles(config) == ("town_residents", "water_review")
     provider = Json([{"intent_type": "wait", "reason": "Review supplies."}])
     assert bind_workflow_providers(config, {"agent_decision": object(), "town_residents": provider}) == {
-        "agent_decision": provider,
+        "town_residents": provider,
     }
     assert bind_workflow_providers(config, {"agent_decision": provider}) == {}
-    turn = AgentEngine(platform, provider).run(role="town_residents", actor_id="mei_lan")
+    turn = AgentBridge(platform, provider).run(role="town_residents", actor_id="mei_lan")
     assert turn.result["status"] == "wait"
     assert '"name": "town_residents"' in provider.prompts[0]
     assert "Protect the town water reserve." in provider.prompts[0]
@@ -224,7 +225,7 @@ def test_world_with_no_roles_stays_offline(platform, monkeypatch):
         platform.store.repositories.metadata.set("evolution", config)
     assert runtime_provider_roles(config) == ()
     monkeypatch.setattr(LLMRouter, "from_default_config", lambda: pytest.fail("no router required"))
-    report = platform.run(2)
+    report = run_simulation(platform, 2)
     assert report.end_minute - report.start_minute == 2
     assert not report.configured_sessions and report.decisions == 0
 
@@ -247,7 +248,7 @@ def test_changed_world_evidence_invalidates_even_an_unchanged_choice(platform):
             return submit("shortage", source)
 
     turns = []
-    platform.run(1, providers={"freight_auditor": ConcurrentChange()}, turn_observer=lambda turn, _: turns.append(turn))
+    run_simulation(platform, 1, providers={"freight_auditor": ConcurrentChange()}, turn_observer=lambda turn, _: turns.append(turn))
     assert turns[0].iterations == 1 and turns[0].result["failed_check"] == "stale_role_evidence"
     assert not platform.store.repositories.events.recent_events_by_types(["role.result.freight_auditor.review_delivery"])
 
@@ -255,10 +256,10 @@ def test_changed_world_evidence_invalidates_even_an_unchanged_choice(platform):
 
 @pytest.mark.parametrize("explicit", [True, False])
 def test_world_change_grant_cannot_bypass_property_settlement(platform, explicit):
-    from sim2.agents.intent_gateway import AgentIntentGateway
+    from sim2.bridge.intent_gateway import AgentIntentGateway
 
     metadata = platform.store.repositories.metadata
-    declaration = {"workflow": "resident_turn", "objective": "Propose evidence-backed improvements.",
+    declaration = {"profile": "decision", "objective": "Propose evidence-backed improvements.",
                    "tools": ["propose_world_change"]}
     with platform.store.transaction():
         metadata.set("evolution", normalize_evolution_config({"agent_roles": {"quartermaster": declaration}}))
@@ -274,10 +275,10 @@ def test_world_change_grant_cannot_bypass_property_settlement(platform, explicit
 
 
 def test_role_can_grant_world_queries_and_narrow_them_per_task(platform):
-    from sim2.agents.tool_executor import AgentToolExecutor
+    from sim2.bridge.tool_executor import AgentToolExecutor
 
     metadata = platform.store.repositories.metadata
-    declaration = {"workflow": "resident_turn", "objective": "Verify recorded supplies.",
+    declaration = {"profile": "decision", "objective": "Verify recorded supplies.",
                    "tools": ["wait", "query_history", "query_world_index"],
                    "task_tools": {"local_review": ["wait"]}}
     with platform.store.transaction():
@@ -299,7 +300,7 @@ def test_role_can_grant_world_queries_and_narrow_them_per_task(platform):
     narrowed = AgentToolExecutor(platform, role=role, actor_id="mei_lan", task_type="local_review")
     assert narrowed.execute("query_history")["status"] == "rejected"
     model = Json([{"intent_type": "wait", "reason": "No movement is needed."}])
-    turn = AgentEngine(platform, model).run(role=role, actor_id="mei_lan", task_type="local_review")
+    turn = AgentBridge(platform, model).run(role=role, actor_id="mei_lan", task_type="local_review")
     assert [item["name"] for item in turn.initial_context["tools"]] == ["wait"]
 
     with platform.store.transaction():
@@ -311,7 +312,7 @@ def test_role_can_grant_world_queries_and_narrow_them_per_task(platform):
         declaration["task_tools"]["local_review"] = []
         metadata.set("evolution", normalize_evolution_config({"agent_roles": {role: declaration}}))
     silent_model = Json([])
-    turn = AgentEngine(platform, silent_model).run(role=role, actor_id="mei_lan", task_type="local_review")
+    turn = AgentBridge(platform, silent_model).run(role=role, actor_id="mei_lan", task_type="local_review")
     assert turn.result == {"status": "skipped", "reason": "no_granted_tools"}
     assert not silent_model.prompts
 
@@ -321,7 +322,7 @@ def test_role_can_grant_world_queries_and_narrow_them_per_task(platform):
 def test_workflow_rejects_implicit_or_invalid_grants(fields):
     with pytest.raises(ValueError, match="tools"):
         normalize_evolution_config({"agent_roles": {"observer": {
-            "workflow": "resident_turn", "objective": "Observe actual events.", **fields,
+            "profile": "decision", "objective": "Observe actual events.", **fields,
         }}})
 
 
@@ -334,7 +335,7 @@ def test_event_role_can_run_before_tick_with_the_same_submission_path(platform):
     minute = metadata.world_minute()
     source = platform.inject_event("freight.delivered", {"delivered": 8, "promised": 10})["event_id"]
     turns = []
-    platform.run(1, providers={"freight_auditor": Json([submit("shortage", source)])},
+    run_simulation(platform, 1, providers={"freight_auditor": Json([submit("shortage", source)])},
                  turn_observer=lambda turn, _: turns.append(turn))
     result, = platform.store.repositories.events.events_by_ids([turns[0].result["event_id"]])
     assert result["world_minute"] == minute
@@ -342,9 +343,9 @@ def test_event_role_can_run_before_tick_with_the_same_submission_path(platform):
 
 
 def test_implicit_proposal_uses_granted_operation_instead_of_workflow(platform):
-    from sim2.agents.intent_gateway import AgentIntentGateway
+    from sim2.bridge.intent_gateway import AgentIntentGateway
 
-    roles = {"surveyor": {"workflow": "world_buildout", "objective": "Review observed conditions.",
+    roles = {"surveyor": {"profile": "structure", "objective": "Review observed conditions.",
                           "tools": ["propose_world_change", "record_experience", "propose_story_beat"]}}
     with platform.store.transaction():
         platform.store.repositories.metadata.set("evolution", normalize_evolution_config({"agent_roles": roles}))
@@ -354,3 +355,41 @@ def test_implicit_proposal_uses_granted_operation_instead_of_workflow(platform):
     result = gateway.submit("surveyor", "surveyor", {"change_type": "world_property", "summary": "Change the reserve."},
                             allowed_tools=["wait"])
     assert result["status"] == "rejected"
+
+
+def test_world_builder_permissions_follow_the_configured_role(platform):
+    metadata = platform.store.repositories.metadata
+    declaration = {
+        "profile": "structure",
+        "objective": "Register an evidence-backed world capability.",
+        "tools": ["propose_definition", "wait"],
+    }
+    with platform.store.transaction():
+        metadata.set("evolution", normalize_evolution_config({"agent_roles": {"surveyor": declaration}}))
+
+    result = platform.submit_definition_proposal(
+        "surveyor",
+        {
+            "definition_type": "action",
+            "name": "Post Survey Receipt",
+            "definition": {
+                "duration": {"minutes": 1},
+                "effects": [{"type": "public_event", "event": "survey.receipt_posted", "data": {"summary": "survey complete"}}],
+                "success": {"condition": "actor.alive", "result": "receipt posted"},
+                "failure": {"condition": "actor.incapacitated", "result": "receipt failed"},
+            },
+            "followup_behavior": {
+                "name": "Post Survey Receipt Behavior",
+                "assign_to": ["梅岚"],
+                "definition": {
+                    "nodes": [{"type": "action", "action_id": "Post Survey Receipt"}],
+                    "success_results": ["receipt posted"],
+                    "failure_results": ["receipt failed"],
+                },
+            },
+        },
+    )
+
+    assert result["status"] == "accepted", result
+    memories = platform.store.repositories.memory.list_memories("surveyor")
+    assert any(item.get("source_event_id") == result["event_id"] for item in memories)

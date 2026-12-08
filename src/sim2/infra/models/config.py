@@ -7,9 +7,10 @@ and are never persisted here.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from .budget import DEFAULT_CONTEXT_WINDOW_TOKENS
 
@@ -150,3 +151,13 @@ class LLMConfig:
 
     def provider_for(self, role: str) -> ProviderConfig:
         return self.providers[self.provider_name_for(role)]
+
+    def missing_api_key_envs(self, roles: Iterable[str]) -> dict[str, str]:
+        """Return missing credential variables for the providers used by roles."""
+
+        missing: dict[str, str] = {}
+        for role in roles:
+            provider = self.provider_for(str(role))
+            if provider.api_key_env and not os.environ.get(provider.api_key_env):
+                missing[str(role)] = provider.api_key_env
+        return missing

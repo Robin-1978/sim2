@@ -559,7 +559,7 @@ class WorldTickService(PlatformService):
             self.proposal_evaluator.evaluate_due(minute)
             self._context.services["evolution"].emit_evolution_triggers(minute)
             self._context.services["stagnation"].emit_stagnation_signal(minute, agents=agents)
-            self._context.services["agenda"].tick(minute)
+            self._context.services["director"].tick(minute)
             self._context.services["projects"].expire(minute)
             self._context.services["evolution"].emit_due_evolution_tasks(minute)
         return {

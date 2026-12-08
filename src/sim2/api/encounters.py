@@ -51,22 +51,22 @@ def player_encounters(platform: Any, specs: dict, player: dict, clock: dict, wor
         if current is None:
             continue
 
-        directions = [issue for issue in watch.get("directions", [])
-                      if evidence.intersection(issue.get("linked_evidence_ids", []))]
-        agendas = {issue["id"] for issue in directions}
-        interventions = {issue["god_event_id"] for issue in directions if issue.get("god_event_id")}
-        chapters = [chapter for chapter in watch.get("agenda_chapters", [])
+        directions = [direction for direction in watch.get("directions", [])
+                      if evidence.intersection(direction.get("linked_evidence_ids", []))]
+        direction_ids = {direction["id"] for direction in directions}
+        chapters = [chapter for chapter in watch.get("story_chapters", [])
                     if chapter["event_type"].startswith("story.")
-                    and (chapter["agenda_id"] in agendas or any(item["id"] in evidence for item in chapter["evidence"]))]
+                    and (chapter.get("direction_id") in direction_ids
+                         or any(item["id"] in evidence for item in chapter["evidence"]))]
         related = [
             item for item in watch.get("role_receipts", [])
-            if item["id"] in interventions or item.get("agenda_id") in agendas or item.get("source_id") in evidence
+            if item.get("source_id") in evidence
             or evidence.intersection(item["evidence_ids"])
         ]
         chapter_ids = {chapter["event_id"] for chapter in chapters}
         related = [item for item in related if item["id"] not in chapter_ids]
         related.extend({"id": chapter["event_id"], "role": "story", "title": chapter["title"],
-                        "summary": chapter["summary"], "agenda_id": chapter["agenda_id"]}
+                        "summary": chapter["summary"], "direction_id": chapter.get("direction_id")}
                        for chapter in chapters)
         related.sort(key=lambda item: item["id"], reverse=True)
         deadline = current.get("deadline")
@@ -83,9 +83,9 @@ def player_encounters(platform: Any, specs: dict, player: dict, clock: dict, wor
             "finished": bool(current.get("finished")),
             "history": [{**item, "place": places[item["place_id"]]["name"]}
                         for item in sorted(history.values(), key=lambda item: item["id"])],
-            "directions": [{field: issue[field] for field in
-                            ("id", "objective", "status", "stage", "god_status", "god_assessment")}
-                           for issue in directions[:2]],
+            "directions": [{field: direction[field] for field in
+                            ("id", "objective", "status", "stage", "choice") if field in direction}
+                           for direction in directions[:2]],
             "changes": [{**item, "place": places.get(item.get("place_id"), {}).get("name", "")}
                         for item in related[:6]],
         })

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from sim2.agents.session import model_tool_result
+from sim2.bridge.session import model_tool_result
 from sim2.api.service import ControlService, build_player_view
 from sim2.platform.instances.service import (
     create_instance_from_template,

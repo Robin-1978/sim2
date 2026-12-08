@@ -19,6 +19,7 @@ PUBLIC_EVENT = " AND ".join((
     UNRESTRICTED_AUDIENCE, PUBLIC_PAYLOAD,
     *(f"event_type NOT GLOB '{prefix}*'" for prefix in PRIVATE_EVENT_PREFIXES),
 ))
+OBSERVER_EVENT_TYPES = ("trade.completed",)
 
 
 
@@ -66,6 +67,31 @@ class EventsRepository:
         ).fetchall()
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
 
+    def recent_observer_events(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Return public events plus completed trades for redacted observer telemetry.
+
+        Completed trades carry participant ids for actor-facing evidence, so the
+        generic public-event filter treats their payload as private. Observer
+        telemetry needs the event itself while the API removes those fields
+        before returning it to a client.
+        """
+
+        bounded_limit = max(1, min(int(limit), 100))
+        events = self.recent_events(limit=bounded_limit, public_only=True)
+        trades = self.recent_events_by_types(OBSERVER_EVENT_TYPES, limit=bounded_limit)
+        events.extend(
+            event
+            for event in trades
+            if event.get("visibility") in (None, "public")
+            and event.get("audience") in (None, [])
+            and not event.get("private")
+        )
+        return sorted(
+            {int(event["event_id"]): event for event in events}.values(),
+            key=lambda event: int(event["event_id"]),
+            reverse=True,
+        )[:bounded_limit]
+
     def audible_events(
         self, agent_id: str, location: str, types: tuple[str, ...], prefixes: tuple[str, ...], limit: int,
     ) -> list[dict[str, Any]]:
@@ -105,7 +131,7 @@ class EventsRepository:
             f"WHERE actor_id IN ({','.join('?' for _ in actors)}) "
             f"AND event_type IN ({','.join('?' for _ in event_types)}) "
             f"AND ((({UNRESTRICTED_AUDIENCE} OR (event_type='story.beat.activated' "
-            "AND json_extract(data_json,'$.agenda_id') IS NOT NULL AND json_extract(data_json,'$.public_summary')!='')) "
+            "AND json_extract(data_json,'$.public_summary')!='')) "
             "AND COALESCE(json_extract(data_json,'$.visibility'),'public')='public') "
             "OR EXISTS (SELECT 1 FROM json_each(data_json,'$.audience') WHERE value=?)) "
             "ORDER BY event_id DESC LIMIT 3", (*actors, *event_types, player_id),
@@ -467,11 +493,11 @@ class EventsRepository:
             return None
         return {**json.loads(row["data_json"]), "event_id": row["event_id"], "world_minute": row["world_minute"]}
 
-    def player_agenda_chapters(self, player_id: str, *, limit: int = 36) -> list[dict[str, Any]]:
-        """Return recent chapters and only the evidence links visible to this player."""
+    def player_story_chapters(self, player_id: str, *, limit: int = 36) -> list[dict[str, Any]]:
+        """Return recent story chapters visible to this player."""
         rows = self.store.connection.execute(
             """SELECT event_id,world_minute,data_json FROM event_log
-               WHERE event_type='story.beat.activated' AND json_extract(data_json,'$.agenda_id') IS NOT NULL
+               WHERE event_type='story.beat.activated'
                AND ((COALESCE(json_extract(data_json,'$.visibility'),'public')='public'
                      AND (COALESCE(json_array_length(data_json,'$.audience'),0)=0
                           OR json_extract(data_json,'$.public_summary')!=''))

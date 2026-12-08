@@ -623,7 +623,7 @@ def test_one_decision_reuses_its_public_event_history_then_reads_new_events(tmp_
 
 
 def test_route_previews_share_each_origin_and_observe_a_new_closure(tmp_path, monkeypatch):
-    from sim2.agents.context import behavior_view
+    from sim2.platform.view import behavior_view
     from sim2.world import context
 
     with closing(Platform(create_instance(WORLD, "view-routes", tmp_path))) as platform:

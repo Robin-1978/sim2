@@ -1,21 +1,24 @@
 from pathlib import Path
 import json
 
-from sim2.agents.engine import AgentEngine, AgentTurn
-from sim2.agents.quality import _experience_matches_outcome, evaluate_turn
-from sim2.agents.tools import AgentToolExecutor, parse_tool_call, tool_schemas
+from sim2.agents.session import AgentTurn
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.quality import _experience_matches_outcome, evaluate_turn
+from sim2.bridge.tool_executor import AgentToolExecutor
+from sim2.infra.models.tool_protocol import parse_tool_call
+from sim2.platform.view.tool_registry import tool_schemas
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
-from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+from sim2.bridge.prompts.renderer import render_context
+from sim2.bridge.simulation.runner import SimulationReport, SimulationRunner
 from sim2.world.intents.models import BehaviorIntent
 from sim2.world.actions.capacity import check_action_capacity
 from sim2.world.actions.conditions import ConditionEngine
 from sim2.world.actions.effects import EffectPipeline
 from sim2.infra.models.adapters import BeamAdapter, IcemanAdapter, LongCatAdapter, resolve_adapter
 from sim2.infra.models.gateway import _json_from_text
-from sim2.agents.session import model_tool_result
-from sim2.agents.intent_normalization import normalize_provider_intent
+from sim2.bridge.session import model_tool_result
+from sim2.bridge.intent_normalization import normalize_provider_intent
 
 
 class WaitProvider:
@@ -54,8 +57,8 @@ class ReplyChainProvider:
 def test_agent_sessions_reuse_platform_view_and_embedding_cache(tmp_path: Path):
     platform = Platform(create_instance(_config(), "shared-view-cache", tmp_path / "runtime"))
     try:
-        first = AgentEngine(platform, WaitProvider())
-        second = AgentEngine(platform, WaitProvider())
+        first = AgentBridge(platform, WaitProvider())
+        second = AgentBridge(platform, WaitProvider())
         assert first.view is platform.view
         assert second.view is platform.view
         assert first.view.memory is second.view.memory
@@ -259,7 +262,7 @@ def test_grouped_world_evidence_is_rendered_in_god_prompt(tmp_path: Path):
     try:
         first = platform.inject_event("research.completed", {"summary": "First verified sample."})["event_id"]
         second = platform.inject_event("research.completed", {"summary": "Second verified sample."})["event_id"]
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="god",
             actor_id="god",
             task_type="event_group:research_synthesis",
@@ -300,7 +303,9 @@ def test_dynamic_signal_cannot_wake_its_proposer_role(tmp_path: Path):
 
 def test_native_tool_arguments_are_readable_in_audit_copy():
     raw = {"tool_calls": [{"id": "provider-call", "function": {"name": "send_message", "arguments": '{"recipient":"余歌"}'}}]}
-    readable = AgentEngine._readable_model_response(raw)
+    from sim2.infra.models.protocol import readable_model_response
+
+    readable = readable_model_response(raw)
     assert readable["tool_calls"][0]["function"]["arguments"] == {"recipient": "余歌"}
     assert isinstance(raw["tool_calls"][0]["function"]["arguments"], str)
 
@@ -309,7 +314,7 @@ def test_instant_message_prompt_states_transaction_boundary(tmp_path: Path):
     platform = Platform(create_instance(_config(), "message-boundary", tmp_path / "runtime"))
     try:
         context = platform.decision_view("yu_ge")
-        AgentEngine._compact_interaction_context(context, "instant:dialogue.completed")
+        AgentBridge._compact_interaction_context(context, "instant:dialogue.completed")
         prompt = render_context(context, "Reply to the incoming message.")
         assert "send_message records testimony only" in prompt
         assert "cannot transfer items or currency" in prompt
@@ -348,7 +353,9 @@ def test_react_message_compaction_keeps_native_tool_groups_intact():
         })
         messages.append({"role": "tool", "tool_call_id": f"call-{turn}-a", "content": "{}"})
         messages.append({"role": "tool", "tool_call_id": f"call-{turn}-b", "content": "{}"})
-    compacted = AgentEngine._trim_conversation_messages(messages, max_tail=6)
+    from sim2.infra.models.tool_protocol import trim_conversation_messages
+
+    compacted = trim_conversation_messages(messages, max_tail=6)
     assert compacted[:2] == messages[:2]
     assert compacted[2]["role"] == "assistant"
     declared = set()
@@ -381,6 +388,7 @@ def test_choice_only_quality_requires_visible_goal_or_drive_grounding():
         response={"tool_calls": [{"function": {"name": "request_behavior", "arguments": {"choice": "Do the thing"}}}]},
         result={"status": "accepted", "behavior_ref": "behavior:thing"},
         iterations=1,
+        initial_context={"prompt_profile": "agent_decision"},
         transcript=[{"step": "tool", "name": "request_behavior", "arguments": {"choice": "Do the thing"}, "result": {"status": "accepted"}}],
     )
     quality = evaluate_turn(turn, {
@@ -393,7 +401,9 @@ def test_choice_only_quality_requires_visible_goal_or_drive_grounding():
 
 
 def test_unbound_context_reference_does_not_leak_into_world_text():
-    assert Platform._resolve_parameters({"topic": "context.topic"}, {}) == {"topic": None}
+    # Parameter preview preserves an unresolved reference so the Action boundary
+    # can reject it. A missing value must never be silently replaced with null.
+    assert Platform._resolve_parameters({"topic": "context.topic"}, {}) == {"topic": "context.topic"}
 
 
 def test_prompt_formats_float_state_without_binary_noise():
@@ -644,7 +654,7 @@ def test_food_choices_follow_necessary_preconditions_not_a_satiety_gate(tmp_path
 def test_god_cannot_acknowledge_an_already_recorded_event_as_new_world_change(tmp_path: Path):
     platform = Platform(create_instance(_config(), "god-event-guard", tmp_path / "runtime"))
     try:
-        engine = AgentEngine(platform, WaitProvider())
+        engine = AgentBridge(platform, WaitProvider())
         result = engine.intent_gateway.submit(
             "god",
             "god",
@@ -694,7 +704,7 @@ def test_starter_decision_tool_policy_omits_redundant_behavior_preview(tmp_path:
 def test_decision_wait_alias_is_a_valid_terminal_intent(tmp_path: Path):
     platform = Platform(create_instance(_config(), "decision-wait-alias", tmp_path / "runtime"))
     try:
-        engine = AgentEngine(platform, WaitProvider())
+        engine = AgentBridge(platform, WaitProvider())
         result = engine.intent_gateway.submit(
             "god", "god", {"decision": "wait", "reason": "No new typed change is supported."},
             context={}, task_type="event:security.marks_classified",
@@ -873,7 +883,7 @@ def test_instant_dialogue_view_is_compact_and_explicit(tmp_path: Path):
     platform = Platform(create_instance(_config(), "compact-dialogue", tmp_path / "runtime"))
     provider = WaitProvider()
     try:
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="agent_decision",
             actor_id="yu_ge",
             task_type="instant:dialogue.completed",

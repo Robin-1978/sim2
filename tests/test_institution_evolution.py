@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 from agent_role_fixtures import role_tools
-from sim2.agents.engine import AgentEngine
-from sim2.agents.tools import tool_schemas
+from sim2.bridge.agent import AgentBridge
+from sim2.platform.view.tool_registry import tool_schemas
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
@@ -340,7 +340,7 @@ def test_story_npc_evidence_and_god_institution_chain_uses_llm_tools(tmp_path: P
                 "reason": "The validated cistern review needs a public continuation.",
             }},
         }])
-        story_turn = AgentEngine(platform, story_provider, max_iterations=1).run(
+        story_turn = AgentBridge(platform, story_provider, max_iterations=1).run(
             role="story", actor_id="story", task_type="event:cistern.reviewed", source_event_id=source_event_id,
         )
         assert story_turn.result["status"] == "accepted"
@@ -354,7 +354,7 @@ def test_story_npc_evidence_and_god_institution_chain_uses_llm_tools(tmp_path: P
         npc_view = platform.decision_view("mei_lan")
         assert npc_view["active_story_beats"]
         assert "公共配给" in str(npc_view["active_story_beats"])
-        npc_turn = AgentEngine(platform, npc_provider, max_iterations=1).run(
+        npc_turn = AgentBridge(platform, npc_provider, max_iterations=1).run(
             role="agent_decision", actor_id="mei_lan", task_type="agent_plan_selection",
         )
         assert npc_turn.result["status"] == "accepted"
@@ -389,7 +389,7 @@ def test_story_npc_evidence_and_god_institution_chain_uses_llm_tools(tmp_path: P
                 "reason": "The threshold is backed by repeated verified reviews.",
             }}},
         ])
-        god_turn = AgentEngine(platform, god_provider, max_iterations=1).run(
+        god_turn = AgentBridge(platform, god_provider, max_iterations=1).run(
             role="god", actor_id="god", task_type="trigger:cistern_review_threshold",
         )
         assert god_turn.result["status"] == "accepted"
@@ -398,7 +398,7 @@ def test_story_npc_evidence_and_god_institution_chain_uses_llm_tools(tmp_path: P
         assert {item["function"]["name"] for item in god_provider.calls[0]["tools"]} == {"propose_institution", "wait"}
         pending_god_tasks = [item for item in platform.ready_evolution_tasks() if item["role"] == "god" and item["task_type"] == "event_group:institution_proposal_review"]
         assert pending_god_tasks
-        approve_turn = AgentEngine(platform, god_provider, max_iterations=1).run(
+        approve_turn = AgentBridge(platform, god_provider, max_iterations=1).run(
             role="god", actor_id="god", task_type="event_group:institution_proposal_review",
         )
         assert approve_turn.result["status"] == "accepted"
@@ -460,7 +460,7 @@ def test_god_and_story_continue_after_institution_activation(tmp_path: Path):
         assert ledger[0]["total"] == 3
 
         god_provider = SequenceProvider([{"intent": "wait", "reason": "The active ledger has been reviewed; no further structural change is justified yet."}])
-        god_turn = AgentEngine(platform, god_provider, max_iterations=1).run(
+        god_turn = AgentBridge(platform, god_provider, max_iterations=1).run(
             role="god", actor_id="god", task_type="event_group:institution_ledger_review",
         )
         assert god_turn.result["status"] == "wait"
@@ -508,7 +508,7 @@ def test_god_creates_new_settlement_behavior_after_ledger_review(tmp_path: Path)
             "assign_to": ["梅岚"],
             "evidence": "Three verified ledger entries justify a repeatable settlement behavior.",
         }}}])
-        turn = AgentEngine(platform, god_provider, max_iterations=1).run(role="god", actor_id="god", task_type="event_group:institution_ledger_review", source_events=review_task.get("source_events") or [])
+        turn = AgentBridge(platform, god_provider, max_iterations=1).run(role="god", actor_id="god", task_type="event_group:institution_ledger_review", source_events=review_task.get("source_events") or [])
         assert turn.result["status"] == "accepted"
         behavior = next(item for item in platform.store.repositories.entities.get_definitions("bt_def") if item.get("agent_label") == "Settle Active Institution Allocation")
         assert behavior["id"] in platform.store.repositories.entities.get_agent("mei_lan").get("unlocked_bt_ids", [])
@@ -639,7 +639,7 @@ def test_ten_round_story_god_chain_keeps_creating_followups(tmp_path: Path):
             "goal_hint": "组织首次结算，决定本期公共资源分配。",
             "reason": "The activated institution needs a concrete first settlement step.",
         }}}])
-        initial_story_turn = AgentEngine(platform, story_provider, max_iterations=1).run(
+        initial_story_turn = AgentBridge(platform, story_provider, max_iterations=1).run(
             role="story", actor_id="story", task_type=story_event["task_type"], source_events=story_event.get("source_events") or [],
         )
         assert initial_story_turn.result["status"] == "accepted"
@@ -676,7 +676,7 @@ def test_ten_round_story_god_chain_keeps_creating_followups(tmp_path: Path):
                 "assign_to": ["梅岚"],
                 "evidence": "Three new verified ledger entries require an executable settlement follow-up.",
             }}}])
-            god_turn = AgentEngine(platform, god_provider, max_iterations=1).run(
+            god_turn = AgentBridge(platform, god_provider, max_iterations=1).run(
                 role="god", actor_id="god", task_type=review["task_type"], source_events=review.get("source_events") or [],
             )
             assert god_turn.result["status"] == "accepted"
@@ -685,7 +685,7 @@ def test_ten_round_story_god_chain_keeps_creating_followups(tmp_path: Path):
 
             definition_task = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event:definition.registered")
             wait_provider = SequenceProvider([{"tool_call": {"name": "wait", "arguments": {"reason": "The new settlement behavior is registered and can now be executed by a character."}}}])
-            wait_turn = AgentEngine(platform, wait_provider, max_iterations=1).run(
+            wait_turn = AgentBridge(platform, wait_provider, max_iterations=1).run(
                 role="god", actor_id="god", task_type=definition_task["task_type"], source_events=definition_task.get("source_events") or [],
             )
             assert wait_turn.result["status"] == "wait"
@@ -708,7 +708,7 @@ def test_ten_round_story_god_chain_keeps_creating_followups(tmp_path: Path):
                 "goal_hint": "继续记录下一期公共分配结果并复核制度效果。",
                 "reason": "The validated allocation result supports the next ledger review.",
             }}}])
-            story_turn = AgentEngine(platform, story_provider, max_iterations=1).run(
+            story_turn = AgentBridge(platform, story_provider, max_iterations=1).run(
                 role="story", actor_id="story", task_type=story_task["task_type"], source_events=story_task.get("source_events") or [],
             )
             assert story_turn.result["status"] == "accepted"
@@ -717,7 +717,7 @@ def test_ten_round_story_god_chain_keeps_creating_followups(tmp_path: Path):
 
             if (cycle + 1) % 3 == 0:
                 outcome_task = next(item for item in platform.ready_evolution_tasks() if item["task_type"] == "event_group:institution_outcome_review")
-                innovation = AgentEngine(platform, SequenceProvider([{"tool_call": {"name": "propose_definition", "arguments": {
+                innovation = AgentBridge(platform, SequenceProvider([{"tool_call": {"name": "propose_definition", "arguments": {
                     "definition_type": "capability",
                     "name": f"Water Stewardship {cycle}",
                     "definition": {"default": 0.1, "name": "Water stewardship", "value_path": "agent.capabilities.water_stewardship"},

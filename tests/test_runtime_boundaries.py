@@ -4,12 +4,12 @@ from shutil import copytree
 
 import pytest
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner
 
 
 WORLDS = Path(__file__).parents[1] / "worlds"
@@ -68,6 +68,29 @@ class DisabledProvider:
         return 5.0
 
 
+@pytest.mark.parametrize("narrator", [None, "harbor_chronicler"])
+def test_story_source_commits_with_or_without_a_configured_narrator(tmp_path, narrator):
+    from sim2.world.evolution.config import normalize_evolution_config
+
+    with closing(Platform(create_instance(WORLDS / "three_lanterns_town", "optional-narrator", tmp_path))) as platform:
+        repo = platform.store.repositories
+        roles = {narrator: {"profile": "narrative", "objective": "Record observed findings.", "tools": ["wait"]}} if narrator else {}
+        with platform.store.transaction():
+            repo.metadata.set("evolution", normalize_evolution_config({"agent_roles": roles}))
+            event = platform._services["events"].publish(
+                "research.completed", "mei_lan", 0, {"fact": "The dock can receive freight."}, wake="story_source",
+            )
+        receipt, = repo.events.events_by_ids([event])
+        assert receipt["event_type"] == "research.completed"
+        platform.step()
+        tasks = platform.ready_evolution_tasks()
+        if narrator:
+            task, = tasks
+            assert (task["role"], task["actor_id"], task["source_event_id"]) == (narrator, narrator, event)
+        else:
+            assert tasks == []
+
+
 def test_package_can_omit_evolution_and_continue_the_world(tmp_path):
     pack = tmp_path / "pack"
     copytree(WORLDS / "windward_skyfall", pack)
@@ -75,7 +98,7 @@ def test_package_can_omit_evolution_and_continue_the_world(tmp_path):
     manifest = pack / "manifest.yaml"
     manifest.write_text(manifest.read_text().replace("- evolution.yaml\n", ""))
     with closing(Platform(create_instance(pack, "no-roles", tmp_path))) as platform:
-        providers = {role: DisabledProvider() for role in ("story", "god", "director")}
+        providers = {role: DisabledProvider() for role in ("narrative", "structure", "planning")}
         assert platform.enter_player("hero", "mechanic", name="林晚")["status"] == "accepted"
         result = platform.submit_behavior(BehaviorIntent(
             actor_id="hero", behavior_ref="behavior:rescue_kite_scout", target={}, parameters={},
@@ -87,9 +110,9 @@ def test_package_can_omit_evolution_and_continue_the_world(tmp_path):
         assert report.bt_decisions > 0
         assert platform.store.repositories.metadata.get("world_properties")["dawn_salvage"] == 1
         assert platform.ready_evolution_tasks() == []
-        for role in ("god", "story"):
-            assert AgentEngine(platform, providers[role]).run(role=role, actor_id=role).result["reason"] == "role_disabled"
-        assert run_agenda_turn(platform, providers["director"], 1) is None
+        for role in ("structure", "narrative"):
+            assert AgentBridge(platform, providers[role]).run(role=role, actor_id=role).result["reason"] == "role_disabled"
+        assert run_director_turn(platform, providers["planning"], 1) is None
 
 
 def test_story_can_run_without_god_and_director_and_ignore_old_disabled_tasks(tmp_path):
@@ -100,7 +123,7 @@ def test_story_can_run_without_god_and_director_and_ignore_old_disabled_tasks(tm
         with store.transaction():
             store.repositories.evolution.put_evolution_task("old-god", "god", "god", "god_structural", 0, 0, status="ready")
             config = normalize_evolution_config({
-                "agent_roles": {"story": {"workflow": "world_chronicle", "objective": "Record the world’s outcomes.", "tools": ["wait"]}},
+                "agent_roles": {"story": {"profile": "narrative", "objective": "Record the world’s outcomes.", "tools": ["wait"]}},
             })
             store.repositories.metadata.set("evolution", config)
             store.repositories.evolution.put_evolution_task("new-story", "story", "story", "story:review", 0, 0, status="ready")

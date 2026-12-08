@@ -13,7 +13,7 @@ from typing import Any
 
 from ...dsl.expressions import parse_expression, reference_paths
 from ..growth_evidence import validate_evidence
-from .agent_roles import normalize_agent_roles, role_enabled, workflow_instance, workflow_key, workflow_profile
+from .agent_roles import normalize_agent_roles, role_enabled, role_has_workflow, workflow_instance, workflow_key, workflow_profile
 from .observation import validate_observation_stage
 
 
@@ -174,25 +174,16 @@ def _director(value: Any) -> dict[str, Any]:
         raise ValueError("director must be an object")
     if "instruction" in value:
         raise ValueError("put Director instructions in agent_prompt.protocol.director")
-    unknown = sorted(str(key) for key in value if key not in {"cadence", "window", "targets", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "context_relations", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "gaps", "autonomous_agenda", "agenda_max_active", "agenda_followups", "growth_task"})
+    unknown = sorted(str(key) for key in value if key not in {"role", "cadence", "window", "targets", "max_cell_units", "saturation", "kickoff", "context_properties", "context_events", "context_residents", "context_relations", "behavior_action", "evidence", "followups", "narrative_direction", "replan_on", "gaps", "growth_task"})
     if unknown:
         raise ValueError("unknown director field(s): " + ", ".join(unknown))
     cadence = duration_minutes(value.get("cadence", "1d"))
     window = duration_minutes(value.get("window", "3d"))
     if cadence <= 0 or window < cadence:
         raise ValueError("director.window must be at least one cadence")
-    agenda = value.get("autonomous_agenda", False)
-    agenda_max = value.get("agenda_max_active", 8)
-    if type(agenda) is not bool:
-        raise ValueError("director.autonomous_agenda must be a boolean")
-    if type(agenda_max) is not int or not 2 <= agenda_max <= 12:
-        raise ValueError("director.agenda_max_active must be between 2 and 12")
-    agenda_followups = value.get("agenda_followups", {})
-    if (not isinstance(agenda_followups, dict) or set(agenda_followups) - {"intervention", "chronicle"}
-            or any(not isinstance(binding, dict) or set(binding) != {"role", "task"}
-                   or any(not isinstance(item, str) or not item.strip() for item in binding.values())
-                   for binding in agenda_followups.values())):
-        raise ValueError("director.agenda_followups must bind phases to a declared role and task")
+    role = value.get("role")
+    if "role" in value and (not isinstance(role, str) or not role.strip()):
+        raise ValueError("director.role must name a configured planning role")
     growth_task = value.get("growth_task")
     if growth_task is not None and (
         not isinstance(growth_task, dict) or set(growth_task) != {"role", "task"}
@@ -280,8 +271,7 @@ def _director(value: Any) -> dict[str, Any]:
         "cadence_minutes": cadence,
         "window_minutes": window,
         "targets": list(dict.fromkeys(targets)),
-        **({"autonomous_agenda": True, "agenda_max_active": agenda_max} if agenda else {}),
-        **({"agenda_followups": agenda_followups} if agenda_followups else {}),
+        **({"role": role} if role is not None else {}),
         **({"growth_task": growth_task} if growth_task else {}),
         **({"narrative_direction": True} if narrative_direction else {}),
         **({"replan_on": list(dict.fromkeys(item.strip() for item in replan_on))} if replan_on else {}),
@@ -431,6 +421,9 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
         root["stagnation"] = _stagnation(root["stagnation"])
     if "director" in root:
         root["director"] = _director(root["director"])
+        role = root["director"].get("role")
+        if role is not None and not role_has_workflow(root, role, "planning"):
+            raise ValueError("director.role must name a configured planning role")
         for followup in root["director"].get("followups", {}).values():
             contract = (root.get("contracts") or {}).get(followup["task"]) if isinstance(root.get("contracts"), dict) else None
             if not isinstance(contract, dict) or not contract.get("tools") or not contract.get("result"):
@@ -440,14 +433,6 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             _, profile = workflow_profile(root, role)
             if profile.get("task_runtime", {}).get(binding["task"], {}).get("completion") != "structural":
                 raise ValueError("director.growth_task must refer to a configured structural completion profile")
-            binding["role"] = role
-        for phase, binding in root["director"].get("agenda_followups", {}).items():
-            expected = {"intervention": "god", "chronicle": "story"}[phase]
-            role = workflow_instance(root, binding["role"])
-            contracts = root.get("contracts") or {}
-            contract = contracts.get(binding["task"]) if isinstance(contracts, dict) else None
-            if workflow_key(root, role) != expected or not role_enabled(root, role) or not isinstance(contract, dict):
-                raise ValueError(f"director.agenda_followups.{phase} requires a declared {expected} workflow and task contract")
             binding["role"] = role
     if "limits" in root:
         root["limits"] = _limits(root["limits"])
@@ -459,7 +444,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             "tools", "purpose", "result", "assign_to", "required_definition_type",
             "require_story_outcome", "require_resident_assignee", "bind_registered_relationship", "evidence_sources", "continuation", "growth_kind",
             "required_content", "stages", "max_proposals", "max_tool_calls", "max_read_tool_calls", "behavior_constraints",
-            "projection", "event_overrides",
+            "event_overrides",
         }
         for task_type, contract in contracts.items():
             if not isinstance(contract, dict):
@@ -471,8 +456,6 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
                 )
             if contract.get("tools") is not None and not isinstance(contract.get("tools"), list):
                 raise ValueError(f"contract {task_type}.tools must be a list")
-            if "projection" in contract and contract["projection"] not in ("agenda_obstacle",):
-                raise ValueError(f"contract {task_type}.projection is unknown")
             overrides = contract.get("event_overrides", {})
             if not isinstance(overrides, dict) or len(overrides) > 12:
                 raise ValueError(f"contract {task_type}.event_overrides must name event types")

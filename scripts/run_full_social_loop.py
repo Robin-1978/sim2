@@ -19,8 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.director import run_director_turn
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -58,7 +58,7 @@ def _run_npc_turns(platform: Platform, router: LLMRouter, provider: str, model: 
     records: list[dict[str, Any]] = []
     for round_index in range(1, max(1, rounds) + 1):
         for actor in ("mira", "tomas"):
-            turn = AgentEngine(
+            turn = AgentBridge(
                 platform,
                 router.new_provider_for_name(provider, model=model, role="agent_decision"),
             ).run(role="agent_decision", actor_id=actor, task_type=_npc_task(platform, actor))
@@ -111,7 +111,7 @@ def _run_story_tasks(platform: Platform, router: LLMRouter, provider: str, model
     for task in tasks:
         source_events = [item for item in (task.get("source_events") or []) if isinstance(item, dict)]
         provider_obj = router.new_provider_for_name(provider, model=model, role="story")
-        turn = AgentEngine(platform, provider_obj).run(
+        turn = AgentBridge(platform, provider_obj).run(
             role="story",
             actor_id="story",
             task_type=str(task.get("task_type") or "story"),
@@ -131,7 +131,7 @@ def _run_story_tasks(platform: Platform, router: LLMRouter, provider: str, model
 
 def run(platform: Platform, router: LLMRouter, provider: str, model: str | None, *, rounds: int = 2) -> dict[str, Any]:
     report: dict[str, Any] = {"director": {}, "god": {}, "npc": [], "story": [], "next_director": {}}
-    report["director"]["plan"] = run_agenda_turn(platform,
+    report["director"]["plan"] = run_director_turn(platform,
         router.new_provider_for_name(provider, model=model, role="director"),
         5,
     )

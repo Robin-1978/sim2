@@ -3,6 +3,9 @@ agents:
   name: 林汐
   role: 船主
   controller: llm
+  controller_fallback: bt
+  routine_bt_id: service_ferry
+  bt_priority: [service_ferry]
   ultimate_goal: 掌握船班和回航安排，让船班收入覆盖船件，优先保住船与船工。
   agent_roles:
     resident_turn: river_operator
@@ -22,6 +25,8 @@ agents:
   name: 岑禾
   role: 稻户
   controller: llm
+  controller_fallback: bt
+  bt_priority: [warehouse_restock_grower, gather_grain]
   ultimate_goal: 让东岸能不断出粮，同时留住下一批种粮；东岸库存充足时观察西岸成交。
   agent_roles:
     resident_turn: river_operator
@@ -35,12 +40,16 @@ agents:
   needs:
     purpose: 72
   initial_bt_ids:
+  - warehouse_restock_grower
   - gather_grain
   - travel
 - id: song_hui
   name: 宋茴
   role: 粮市掌柜
   controller: llm
+  controller_fallback: bt
+  routine_bt_id: sort_market
+  bt_priority: [sort_market]
   ultimate_goal: 让柳岸粮柜有现粮和补货款；看到居民没钱就安排有账可查的分拣工钱。
   agent_roles:
     resident_turn: river_trader
@@ -60,6 +69,9 @@ agents:
   name: 裴石
   role: 木工
   controller: llm
+  controller_fallback: bt
+  routine_bt_id: saw_boards
+  bt_priority: [saw_boards]
   ultimate_goal: 维持有原料可做桥板的工坊；只有施工或集货有需求时才锯料。
   agent_roles:
     resident_turn: river_operator
@@ -79,6 +91,8 @@ agents:
   name: 叶杏
   role: 绳材货主
   controller: llm
+  controller_fallback: bt
+  bt_priority: [warehouse_restock_rope, twist_rope]
   ultimate_goal: 把绳材的货权保留在自己手里，寻找有实付入仓费记录的新货位。
   agent_roles:
     resident_turn: river_trader
@@ -92,12 +106,15 @@ agents:
   needs:
     purpose: 72
   initial_bt_ids:
+  - warehouse_restock_rope
   - twist_rope
   - travel
 - id: ruan_chuan
   name: 阮川
   role: 脚夫
   controller: llm
+  controller_fallback: bt
+  bt_priority: [runner_relief_cycle, short_haul]
   ultimate_goal: 用现有运脚钱沿可通行路运四袋粮，核对柳岸粮柜容量与付款，必要时回岸再装。
   agent_roles:
     resident_turn: river_trader
@@ -112,13 +129,16 @@ agents:
     purpose: 72
   initial_bt_ids:
   - runner_freight
-  - runner_load
-  - runner_deliver
+  - runner_relief_cycle
+  - short_haul
   - travel
 - id: peng_qu
   name: 彭渠
   role: 河账记事人
   controller: llm
+  controller_fallback: bt
+  routine_bt_id: fund_relief
+  bt_priority: [fund_relief]
   ultimate_goal: 看紧公款与便桥的履约进度，依据真实收货和验车凭据观察交通缺口。
   agent_roles:
     resident_turn: river_steward

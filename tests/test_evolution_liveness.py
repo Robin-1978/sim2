@@ -16,11 +16,11 @@ import pytest
 import yaml
 
 from agent_role_fixtures import role_tools
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance, validate_config
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
+from sim2.bridge.prompts.renderer import render_context
 from sim2.world.growth import growth_outcome_event
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
@@ -320,13 +320,13 @@ def test_structural_stagnation_ignores_a_new_research_source_and_accepts_a_new_p
         state = platform.store.repositories.metadata.get("stagnation_state")
         assert state["growth_mode"] == "structural"
         assert state["stagnant_windows"] == 0
-        assert any(item.startswith("location:") for item in state["world_structure"])
+        assert any(item.startswith("location:") for item in state["structure"])
     finally:
         platform.close()
 
 
 def test_cadence_contract_is_attached_to_god_structural(tmp_path: Path) -> None:
-    from sim2.agents.runtime_policy import configured_evolution_trigger
+    from sim2.bridge.runtime_policy import configured_evolution_trigger
 
     platform = _town(tmp_path, "cadence-contract")
     try:
@@ -346,7 +346,7 @@ def test_cadence_contract_is_attached_to_god_structural(tmp_path: Path) -> None:
         assert contract and contract["contract"] is True
         assert contract["agent_contract"]["required_definition_type"] == "action"
         provider = WaitProvider()
-        AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
+        AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
         prompt = provider.calls[0]["context"]
         assert "world architect" in prompt
         assert "Add one non-research Action and its bound behavior." in prompt
@@ -416,7 +416,7 @@ def test_god_is_woken_with_the_stagnation_evidence_in_its_prompt(tmp_path: Path)
         tasks = [item for item in platform.ready_evolution_tasks() if item["task_type"] == "event_group:option_stagnation"]
         assert len(tasks) == 1 and tasks[0]["role"] == "god"
         provider = WaitProvider()
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="god", actor_id="god", task_type=tasks[0]["task_type"], source_events=tasks[0]["source_events"],
         )
         assert turn.result["status"] == "wait"
@@ -1035,7 +1035,8 @@ def test_proposal_with_a_ledger_selector_that_credits_every_event_is_rejected(tm
 
 
 def test_god_revises_through_the_tool_and_other_roles_cannot(tmp_path: Path) -> None:
-    from sim2.agents.tools import AgentToolExecutor, tool_schemas
+    from sim2.bridge.tool_executor import AgentToolExecutor
+    from sim2.platform.view.tool_registry import tool_schemas
 
     platform = _town(tmp_path, "revise-tool")
     try:
@@ -1137,7 +1138,7 @@ def test_outcome_review_wake_lets_god_revise_the_institution_it_reviewed(tmp_pat
             "reason": "Three settlements left the pool below the minimum, so no settlement could cover everyone.",
             "policy": {"allocation": {"minimum_per_subject": 0.25, "contribution_share": 0.5, "category": "civic_work"}},
         })
-        turn = AgentEngine(platform, provider).run(
+        turn = AgentBridge(platform, provider).run(
             role="god", actor_id="god", task_type=tasks[0]["task_type"], source_events=tasks[0]["source_events"],
         )
         assert turn.result["status"] == "accepted", turn.result
@@ -1270,7 +1271,7 @@ def test_god_history_skips_minute_ticks_and_does_not_repeat_the_trigger(tmp_path
         assert {older, trigger} <= {item["event_id"] for item in history}
 
         provider = WaitProvider()
-        AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="event:cistern.reviewed", source_events=[{"event_id": trigger}])
+        AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="event:cistern.reviewed", source_events=[{"event_id": trigger}])
         prompt = provider.calls[0]["context"]
         assert "world_minute.advanced" not in prompt
         assert prompt.count("Trigger review of the cistern.") == 1  # evidence only, not again in the history
@@ -1370,13 +1371,13 @@ def test_created_place_and_resource_emit_typed_followup_events(tmp_path: Path) -
 
 
 def test_roles_with_one_workflow_have_independent_scheduler_limits(tmp_path: Path) -> None:
-    from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+    from sim2.bridge.simulation.runner import SimulationReport, SimulationRunner
     from sim2.world.evolution.agent_roles import workflow_instance
 
     platform = _town(tmp_path, "configured-queue-bound")
     try:
         roles = {
-            name: {"workflow": "world_buildout", "objective": f"Review {name} evidence.", "tools": ["wait"],
+            name: {"profile": "structure", "objective": f"Review {name} evidence.", "tools": ["wait"],
                    "dispatch": {"max_per_pass": limit}}
             for name, limit in (("field_survey", 1), ("route_review", 2))
         }
@@ -1403,7 +1404,7 @@ def test_limits_config_rejects_bad_values() -> None:
         normalize_evolution_config({"limits": {"max_ready_god_tasks": 0}})
     with pytest.raises(ValueError, match=r"dispatch\.max_per_pass"):
         normalize_evolution_config({"agent_roles": {"auditor": {
-            "workflow": "world_buildout", "objective": "Verify construction.", "tools": ["wait"],
+            "profile": "structure", "objective": "Verify construction.", "tools": ["wait"],
             "dispatch": {"max_per_pass": 0},
         }}})
     preserved = normalize_evolution_config({"limits": {"legacy_weekly_calls": 2}})

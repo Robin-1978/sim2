@@ -1,3 +1,7 @@
+incapacitation:
+  recovery:
+    after_minutes: 720
+    vital_fraction: 0.25
 currency:
   item: coin
   minor_per_major: 1
@@ -24,6 +28,10 @@ resource_regeneration:
   every_minutes: 40
   amount: 2
   cap: 12
+- resource_id: wood
+  every_minutes: 60
+  amount: 1
+  cap: 12
 market_quotes:
   grain_price:
     base: 9
@@ -37,10 +45,14 @@ market_quotes:
     minimum_ratio: 0.88
     maximum_ratio: 1.12
     max_change_ratio: 0.12
+decision_policy:
+  wake_events: [river.supply.claim_opened]
+  resident_requires_model: false
+  max_unlocked_behaviors: 24
 model_request_budget:
-  limits: {resident: 28, director: 4, god: 12, story: 4, interaction: 4}
+  limits: {resident: 28, planning: 4, structure: 24, narrative: 4, interaction: 4}
   emergency: 4
-  emergency_tasks: [director_agenda, agenda_god, agenda_story]
+  emergency_tasks: [god_structural]
 travel:
   observed_routes:
   - from: east_farm
@@ -80,6 +92,14 @@ world_property_labels:
     label: 累计交付的粮
     unit: amount
     group: 两岸账板
+  last_delivery_units:
+    label: 最近一趟交割粮食
+    unit: amount
+    group: 两岸账板
+  last_delivery_paid:
+    label: 最近一趟粮食实付
+    unit: coin
+    group: 两岸账板
   bridge_open:
     label: 便桥通行
     unit: bool
@@ -101,6 +121,25 @@ world_property_labels:
   retail_units:
     label: 住户已买粮
     unit: amount
+    group: 两岸账板
+  market_confidence:
+    label: 粮市信心
+    unit: ratio
+    group: 两岸账板
+    max: 1
+  supply_claim_open:
+    label: 急送争用
+    unit: bool
+    group: 两岸账板
+    max: 1
+  supply_claim_resolved:
+    label: 急送争用已结算
+    unit: bool
+    group: 两岸账板
+    max: 1
+  supply_claim_remaining:
+    label: 急送争用剩余分钟
+    unit: minute
     group: 两岸账板
   ferry_stage:
     label: ferry_stage
@@ -201,7 +240,7 @@ minute_effects:
 - id: opening_warehouse_a_refund
   scope: world
   every_minutes: 1
-  condition: world.window_64_closed == 1 and world.warehouse_a_escrow == 30
+  condition: world.window_64_closed == 1 and world.warehouse_stage < 5 and world.warehouse_a_escrow == 30
   effects:
   - type: world_resource_delta
     resource_id: warehouse_a_escrow
@@ -218,7 +257,7 @@ minute_effects:
 - id: opening_warehouse_b_refund
   scope: world
   every_minutes: 1
-  condition: world.window_64_closed == 1 and world.warehouse_b_escrow == 30
+  condition: world.window_64_closed == 1 and world.warehouse_stage < 5 and world.warehouse_b_escrow == 30
   effects:
   - type: world_resource_delta
     resource_id: warehouse_b_escrow
@@ -340,3 +379,63 @@ minute_effects:
     paid: 40
     price: 10
     location_id: west_market
+- id: river_supply_claim_open
+  scope: world
+  every_minutes: 90
+  condition: world.supply_claim_open == 0 and world.west_grain < 4
+  effects:
+  - {type: world_property_set, property: supply_claim_open, value: 1}
+  - {type: world_property_set, property: supply_claim_resolved, value: 0}
+  - {type: world_property_set, property: supply_claim_remaining, value: 60}
+  event_type: river.supply.claim_opened
+  event_summary: 柳岸只剩不足一批口粮。船班和脚夫都要接下一条急送，谁能真正补上柜台决定下一季由谁定价。
+  event_data:
+    location_id: west_market
+    resource_id: west_grain
+    units: 4
+    claimants: [lin_xi, ruan_chuan]
+    audience: [lin_xi, ruan_chuan]
+    deadline_minutes: 60
+    active_when: world.supply_claim_open == 1
+    miss_cost: 市场信心下降，下一次短缺会先按现价支付本地临时工钱。
+- id: river_supply_claim_countdown
+  scope: world
+  every_minutes: 1
+  condition: world.supply_claim_open == 1 and world.supply_claim_remaining > 0
+  effect:
+    type: world_property_delta
+    property: supply_claim_remaining
+    delta: -1
+    minimum: 0
+- id: river_supply_claim_resolved
+  scope: world
+  every_minutes: 1
+  condition: world.supply_claim_open == 1 and world.west_grain >= 4
+  effects:
+  - {type: world_property_set, property: supply_claim_open, value: 0}
+  - {type: world_property_set, property: supply_claim_resolved, value: 1}
+  - {type: world_property_set, property: supply_claim_remaining, value: 0}
+  - {type: world_property_delta, property: market_confidence, delta: 0.1, maximum: 1}
+  event_type: river.supply.claim_resolved
+  event_summary: 新粮进入柳岸粮柜，急送争用有了可验收的结果。居民能继续买到本窗口的口粮。
+  event_data:
+    location_id: west_market
+    resource_id: west_grain
+    units: 4
+    confidence_delta: 0.1
+- id: river_supply_claim_expired
+  scope: world
+  every_minutes: 1
+  condition: world.supply_claim_open == 1 and world.supply_claim_remaining <= 0
+  effects:
+  - {type: world_property_set, property: supply_claim_open, value: 0}
+  - {type: world_property_set, property: supply_claim_resolved, value: 1}
+  - {type: world_property_delta, property: market_confidence, delta: -0.15, minimum: 0}
+  event_type: river.supply.claim_expired
+  event_summary: 急送争用逾期，柳岸没有拿到承诺的四袋粮。粮市对下一份报价的信心下降。
+  event_data:
+    location_id: west_market
+    resource_id: west_grain
+    units: 4
+    claimants: [lin_xi, ruan_chuan]
+    confidence_delta: -0.15

@@ -14,12 +14,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
+from sim2.world.evolution.agent_roles import workflow_role
 from sim2.world.agent_tools import TOOL_DEFINITIONS
 from sim2.platform.instances.service import create_instance, load_yaml
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner
 from sim2.world.lifecycle import recovery_rule
 
 WORLDS = Path(__file__).parents[1] / "worlds"
@@ -69,8 +70,12 @@ def test_shipped_worlds_are_discovered() -> None:
 @pytest.mark.parametrize("world", SHIPPED, ids=lambda path: path.name)
 def test_world_configures_stagnation_and_wakes_god_on_it(world: Path) -> None:
     evolution = normalize_evolution_config(_yaml(world, "evolution.yaml"))
+    builder = workflow_role(evolution, "structure")
+    assert builder is not None, f"{world.name} has no world-structure Agent"
     assert evolution.get("stagnation", {}).get("window_minutes", 0) > 0, f"{world.name} has no stagnation window"
-    assert "world.stagnation" in _consumer_event_types(evolution, "god"), f"{world.name} never wakes God on stagnation"
+    assert "world.stagnation" in _consumer_event_types(evolution, builder), (
+        f"{world.name} never wakes its world-structure Agent on stagnation"
+    )
 
 
 @pytest.mark.parametrize("world", SHIPPED, ids=lambda path: path.name)
@@ -95,6 +100,9 @@ def test_world_ends_incapacitation_on_its_own(world: Path) -> None:
 def test_a_stagnation_signal_reaches_god_with_its_evidence(world: Path, tmp_path: Path) -> None:
     platform = Platform(create_instance(world, f"liveness-{world.name}", tmp_path / "runtime"))
     try:
+        evolution = platform.store.repositories.metadata.get("evolution", {}) or {}
+        builder = workflow_role(evolution, "structure")
+        assert builder is not None
         event_id = platform.store.repositories.events.append_event(
             "world.stagnation", None, 1,
             {"summary": STAGNATION_SUMMARY, "window_minutes": 1440, "stagnant_windows": 1, "stagnant_minutes": 1440},
@@ -102,12 +110,12 @@ def test_a_stagnation_signal_reaches_god_with_its_evidence(world: Path, tmp_path
         platform.wakes.configured(event_id, "world.stagnation", None, 1)
         tasks = [
             item for item in platform.ready_evolution_tasks()
-            if item["role"] == "god" and any(source.get("event_type") == "world.stagnation" for source in item.get("source_events") or [])
+            if item["role"] == builder and any(source.get("event_type") == "world.stagnation" for source in item.get("source_events") or [])
         ]
         assert len(tasks) == 1, f"{world.name}: expected one God task for the stagnation event"
         provider = WaitProvider()
-        turn = AgentEngine(platform, provider).run(
-            role="god", actor_id="god", task_type=tasks[0]["task_type"], source_events=tasks[0]["source_events"],
+        turn = AgentBridge(platform, provider).run(
+            role=builder, actor_id=builder, task_type=tasks[0]["task_type"], source_events=tasks[0]["source_events"],
         )
         assert turn.result["status"] == "wait"
         assert "<triggering_evidence>" in provider.calls[0]

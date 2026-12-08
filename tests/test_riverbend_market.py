@@ -5,13 +5,13 @@ from pathlib import Path
 
 import yaml
 
-from agent_role_fixtures import AgendaChoice
+from agent_role_fixtures import DirectorChoice
 
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance, describe_config, validate_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationReport, SimulationRunner
+from sim2.bridge.simulation.runner import SimulationReport, SimulationRunner, run_simulation
 
 WORLD = Path(__file__).parents[1] / "worlds" / "riverbend_market"
 
@@ -286,7 +286,7 @@ def test_director_plan_and_god_task_use_the_shared_growth_ledger(tmp_path: Path)
         assert platform.enter_player("hero", "peddler", name="阿岚")["status"] == "accepted"
         with platform.store.transaction():
             platform.store.repositories.metadata.set("world_minute", 2879)
-        platform.run(1, providers={"director": AgendaChoice("place")})
+        run_simulation(platform, 1, providers={"director": DirectorChoice("place")})
         plan = platform.store.repositories.metadata.get("season_plan") or {}
         assert plan.get("status") == "active"
         assert plan.get("target_cell") in {"verb", "social", "rule", "place"}
@@ -410,7 +410,7 @@ def test_director_kickoff_creates_the_first_plan_immediately(tmp_path: Path) -> 
         platform.step()
         assert platform.store.repositories.metadata.get("season_plan") is None
         turns = []
-        platform.run(1, providers={"director": AgendaChoice("place")},
+        run_simulation(platform, 1, providers={"director": DirectorChoice("place")},
                      turn_observer=lambda turn, _: turns.append(turn))
         plan = platform.store.repositories.metadata.get("season_plan") or {}
         assert plan.get("status") == "active"

@@ -1,6 +1,6 @@
 agent_roles:
   river_operator:
-    workflow: resident_turn
+    profile: decision
     objective: 依据人物配置和自己到手的库存、工期与工位安排生产或运输；先预览花费；现金、货权和地点须按已结算凭据认定。
     tools:
     - observe_nearby
@@ -29,7 +29,7 @@ agent_roles:
         behavior.completed:
         - behavior_id
   river_trader:
-    workflow: resident_turn
+    profile: decision
     objective: 履行当前可交付的交易并经营后续生计。比较可达路线、付款方资金、容量、截止和利润；缺条件时建立一个可执行的补足计划。
     tools:
     - observe_nearby
@@ -58,7 +58,7 @@ agent_roles:
         behavior.completed:
         - behavior_id
   river_steward:
-    workflow: resident_turn
+    profile: decision
     objective: 依据可见合同和真实验收跟踪公款、通路与缺粮。优先处理即将到期的承诺；跟踪连续的变化。
     tools:
     - observe_nearby
@@ -87,7 +87,7 @@ agent_roles:
         behavior.completed:
         - behavior_id
   river_reflection:
-    workflow: resident_review
+    profile: reflection
     tools:
     - recall_memory
     - query_known_fact
@@ -95,21 +95,16 @@ agent_roles:
     - update_belief
     - wait
     objective: 用自己最近一次收货、付款、短工或行动受阻的证据，更新一条对下次有用的经验。
-  river_agenda:
-    workflow: world_agenda
+  river_director:
+    profile: planning
     tools:
-    - review_history
-    - submit_review
     - submit_growth_plan
-    objective: 推进两岸从应急到分工。依据重复缺货、持续交付或已验工路线，形成一个能由居民实际完成并留下回执的公共议题。
+    objective: 依据重复缺货、持续交付或已验工路线，直接选择一个可执行的演化缺口并形成增长计划。
     task_tools:
       director_plan:
       - submit_growth_plan
-      director_agenda:
-      - review_history
-      - submit_review
   river_buildout:
-    workflow: world_buildout
+    profile: structure
     tools:
     - query_history
     - query_world_index
@@ -126,7 +121,7 @@ agent_roles:
         completion: structural
         default_iterations: 20
   river_chronicle:
-    workflow: world_chronicle
+    profile: narrative
     tools:
     - query_history
     - query_knowledge_gaps
@@ -162,6 +157,18 @@ cadence:
   reflection: 120m
   innovation: 360m
   resident_turn: 120m
+stagnation:
+  window: 1d
+  max_interval: 7d
+  growth: structural
+  progress_event_types:
+  - river.delivery.settled
+  - river.bridge.commissioned
+  - river.warehouse.received
+  - river.retail.settled
+  - river.supply.claim_resolved
+  - definition.registered
+  - story.beat.activated
 wakes:
 - id: opening_chronicle
   for: river_chronicle
@@ -169,34 +176,57 @@ wakes:
   - river.delivery.settled
   - river.bridge.commissioned
   - river.warehouse.received
+- id: relief_service_growth
+  for: river_buildout
+  task: god_structural
+  external: true
+  'on':
+  - river.supply.claim_resolved
+  count: 2
+- id: stagnation_growth
+  for: river_buildout
+  'on':
+  - world.stagnation
+  tools:
+  - query_world_index
+  - query_history
+  - inspect_definition
+  - propose_definition
+  - wait
+  purpose: 连续一整个观察窗没有出现新的可执行做法，说明两岸可能困在已关闭的循环里。
+  result: 依据最近交割、短缺和居民实际受限的条件，补一项能被居民采用的新做法；证据不足时等待。
 contracts:
-  agenda_god:
-    projection: agenda_obstacle
+  god_structural:
     tools:
     - query_world_index
     - query_history
     - inspect_definition
     - propose_definition
-    - propose_entity
-    - propose_world_change
     - wait
+    required_definition_type: action
+    required_content:
+      definition_types_since_source:
+      - action
+    assign_to:
+    - 阮川
     require_resident_assignee: true
-    max_read_tool_calls: 4
-    max_tool_calls: 8
     max_proposals: 1
-    purpose: 从实际工期、材料和付款方入手，解决河账中已证实的障碍。
+    max_read_tool_calls: 4
+    max_tool_calls: 16
+    purpose: 把反复发生的急送争用变成居民可以再次采用的公开做法。
     result: >-
-      先查议题所涉的现有报价、资金和可行动的居民。已有可执行做法时调用 wait，
-      assessment.state 为 existing_path，填入查到的 actor_id 与 behavior_id。
-      明确缺一个条件且暂时无法解决时，用 wait 提交 blocked 并写明该条件。
-      确须建设时只提交一项资金、货源和承作者均已落实的补足。资源、账户和地点
-      必须使用 query_world_index 返回的精确 id，不要用界面显示名，也不要把
-      未注册的公式当成 id。
-  agenda_story:
-    purpose: 将河账中已证实的成果写进两岸志。
-    result: 依据引用的收货、缺货或验工回执，简述一个已发生的改变和接下来能做的事。
+      两次急送都已经实际结算，但每次争单仍靠个人临时行动。先查这两张结算回执、阮川当前的
+      位置和账户，以及现有运输行为。提交一个只负责公开留证的信号 Action，它的 effects 必须
+      包含 public_event，不得使用 resource_transfer，也不得搬运或铸造钱粮。绑定 Behavior 应
+      复用 Buy Goods、Travel To 和 Sell Goods 完成一次实际补粮，再执行这个新 Action 留下公开
+      回执。Behavior 不得以当前 supply_claim_open == 1 作为唯一入口，因为交割结算后急送可能
+      已经关闭；它应凭 actor.alive 和现有账户、库存条件保持可执行。世界条件必须使用索引返回的
+      精确机器 id（例如 supply_claim_open），地点显示名不能当成随身资源。不得复制 runner_freight
+      或 runner_relief_cycle。公开回执描述“本趟”交割时，delivered 读取 world.last_delivery_units，
+      paid 读取 world.last_delivery_paid；不得把累计 world.grain_delivered 或单价 world.grain_price
+      冒充本趟数量与本趟结款。证据不足时 wait。
 director:
-  autonomous_agenda: true
+  role: river_director
   narrative_direction: true
   context_events:
   - river.delivery.settled
@@ -207,21 +237,16 @@ director:
   - river.market.wages
   - river.market.relief_funded
   - river.retail.settled
-  cadence: 30m
-  window: 360m
-  agenda_max_active: 2
+  - river.supply.claim_opened
+  - river.supply.claim_resolved
+  - river.supply.claim_expired
+  cadence: 1d
+  window: 1d
   targets:
   - place
   - verb
   - social
   - rule
-  agenda_followups:
-    intervention:
-      role: river_buildout
-      task: agenda_god
-    chronicle:
-      role: river_chronicle
-      task: agenda_story
   gaps:
   - id: sustained_west_supply
     label: 柳岸有待买粮的住户。观察几种路线的真实交付，履约不足时再补可运行的服务。
@@ -264,3 +289,15 @@ director:
       - event: river.delivery.settled
         match:
           route_id: land
+  - id: contested_relief_service
+    label: 船班与脚夫争同一条急送。先观察谁能用已有承诺真正补粮，再补一个可复用的社会做法。
+    events:
+    - river.supply.claim_opened
+    targets:
+    - social
+    - verb
+    observe:
+      event: river.supply.claim_resolved
+      match:
+        resource_id: west_grain
+        units: 4

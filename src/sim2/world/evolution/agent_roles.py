@@ -10,14 +10,32 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from ...dsl.expressions import parse_expression, reference_paths
-from ..agent_tools import AGENDA_TOOLS, ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL, TOOL_DEFINITIONS
+from ..agent_tools import ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL, TOOL_DEFINITIONS
 from ..visibility import public_event as public_role_source
 from .project import PROJECT_PROFILE_SCHEMA, PROJECT_TOOL, normalize_project_profile
+from .prompt_sections import DEFAULT_PROMPT_SECTIONS, PROMPT_SECTION_NAMES
 
-WORKFLOWS = {
-    "resident_turn": "agent_decision", "resident_review": "agent_reflection", "world_agenda": "director",
-    "world_buildout": "god", "world_chronicle": "story",
+AGENT_PROFILES = {
+    "decision": "agent_decision",
+    "reflection": "agent_reflection",
+    "planning": "planning",
+    "structure": "structure",
+    "narrative": "narrative",
 }
+PROFILE_ALIASES = {
+    "agent_decision": "decision",
+    "resident_turn": "decision",
+    "agent_reflection": "reflection",
+    "resident_review": "reflection",
+    **{name: name for name in AGENT_PROFILES},
+}
+WORKFLOW_VIEWS = {
+    "agent_decision": "resident", "agent_reflection": "resident",
+    "planning": "world", "structure": "world", "narrative": "narrative",
+}
+WORKFLOW_PROMPT_PROFILES = {name: name for name in AGENT_PROFILES.values()}
+WORKFLOW_VIEWS_VALUES = tuple(sorted(set(WORKFLOW_VIEWS.values())))
+WORKFLOW_PROMPT_PROFILE_VALUES = tuple(sorted(set(WORKFLOW_PROMPT_PROFILES.values())))
 
 _ID = re.compile(r"[a-z][a-z0-9_]{0,47}")
 _EVENT = re.compile(r"[a-zA-Z0-9_-]+(?:[.:][a-zA-Z0-9_-]+)*")
@@ -55,7 +73,15 @@ _ROLE_COMMON = {
     "planning": PROJECT_PROFILE_SCHEMA, "dispatch": ROLE_DISPATCH_SCHEMA,
 }
 _WORKFLOW_FIELDS = {
-    "workflow": {"enum": list(WORKFLOWS)}, "tools": _TOOL_LIST,
+    "profile": {"enum": list(AGENT_PROFILES)}, "tools": _TOOL_LIST,
+    "view": {"enum": list(WORKFLOW_VIEWS_VALUES)},
+    "prompt_profile": {"enum": list(WORKFLOW_PROMPT_PROFILE_VALUES)},
+    "prompt_sections": {
+        "type": "array", "minItems": 1, "maxItems": len(PROMPT_SECTION_NAMES), "uniqueItems": True,
+        "items": {"enum": list(PROMPT_SECTION_NAMES)},
+    },
+    "max_context_chars": {"type": "integer", "minimum": TASK_LIMITS["max_context_chars"][0],
+                           "maximum": TASK_LIMITS["max_context_chars"][1]},
     "task_tools": {"type": "object", "maxProperties": 24, "additionalProperties": _TOOL_LIST},
     "world_read_tools": {"type": "array", "items": {"enum": sorted(WORLD_READ_TOOLS)}},
     "source_policy": {"const": "eligible_story_event"}, "allow_multiple_submissions": {"type": "boolean"},
@@ -92,7 +118,7 @@ def agent_roles_schema() -> dict[str, Any]:
         "additionalProperties": {
             "type": "object", "properties": {**_ROLE_COMMON, **_WORKFLOW_FIELDS, **_EVENT_FIELDS},
             "required": ["objective"], "additionalProperties": False,
-            "if": {"required": ["workflow"]},
+            "if": {"required": ["profile"]},
             "then": {"required": ["tools"], "not": {"required": ["tasks"]}},
             "else": {"required": ["tasks"], "not": {"anyOf": [{"required": [key]} for key in _WORKFLOW_FIELDS]}},
         },
@@ -110,25 +136,98 @@ def configured_roles(evolution: dict[str, Any]) -> dict[str, Any]:
 def workflow_roles(evolution: dict[str, Any]) -> dict[str, str]:
     defaults: dict[str, str] = {}
     for name, entry in _declarations(evolution).items():
-        if key := WORKFLOWS.get(entry.get("workflow")):
+        if key := AGENT_PROFILES.get(entry.get("profile")):
             if name == key or key not in defaults:
                 defaults[key] = name
     return defaults
 
 
+def workflow_role(evolution: dict[str, Any], workflow: str) -> str | None:
+    """Return the configured role that provides one workflow capability."""
+
+    profile = PROFILE_ALIASES.get(workflow, workflow)
+    key = AGENT_PROFILES.get(profile, profile)
+    return workflow_roles(evolution).get(key)
+
+
+def workflow_actor_ids(evolution: dict[str, Any], *workflows: str) -> frozenset[str]:
+    """Resolve configured non-character consumers by workflow capability."""
+
+    profiles = {PROFILE_ALIASES.get(workflow, workflow) for workflow in workflows}
+    return frozenset(
+        role for role, declaration in _declarations(evolution).items()
+        if declaration.get("profile") in profiles
+    )
+
+
 def workflow_key(evolution: dict[str, Any], name: str) -> str:
-    return WORKFLOWS.get(_declarations(evolution).get(name, {}).get("workflow"), name)
+    declaration = _declarations(evolution).get(name, {})
+    if "tasks" in declaration:
+        return "configured"
+    profile = declaration.get("profile") or PROFILE_ALIASES.get(name, name)
+    return AGENT_PROFILES.get(profile, profile)
+
+
+def role_has_workflow(evolution: dict[str, Any], role: str, workflow: str) -> bool:
+    """Check a registered identity against its declared capability."""
+
+    profile = PROFILE_ALIASES.get(workflow, workflow)
+    return profile in AGENT_PROFILES and _declarations(evolution).get(role, {}).get("profile") == profile
 
 
 def workflow_instance(evolution: dict[str, Any], name: str) -> str:
-    key = workflow_key(evolution, name)
-    return key if workflow_roles(evolution).get(key) == name else name
+    declarations = _declarations(evolution)
+    if name in declarations:
+        return name
+    profile = PROFILE_ALIASES.get(name)
+    key = AGENT_PROFILES.get(profile or workflow_key(evolution, name), workflow_key(evolution, name))
+    return workflow_roles(evolution).get(key, name)
 
 
 def workflow_profile(evolution: dict[str, Any], workflow_role: str) -> tuple[str, dict[str, Any]]:
-    declarations = _declarations(evolution)
-    name = workflow_role if workflow_role in declarations else workflow_roles(evolution).get(workflow_role, workflow_role)
+    name = workflow_instance(evolution, workflow_role)
     return name, _declarations(evolution).get(name, {})
+
+
+def workflow_view(evolution: dict[str, Any], role: str) -> str:
+    """Resolve the configured model projection for a role's workflow."""
+
+    _, profile = workflow_profile(evolution, role)
+    return str(profile.get("view") or WORKFLOW_VIEWS.get(workflow_key(evolution, role), "resident"))
+
+
+def workflow_prompt_profile(evolution: dict[str, Any], role: str) -> str:
+    """Resolve prompt composition independently of the role's configured ID."""
+
+    _, profile = workflow_profile(evolution, role)
+    return str(profile.get("prompt_profile") or WORKFLOW_PROMPT_PROFILES.get(
+        workflow_key(evolution, role), "agent_decision",
+    ))
+
+
+def workflow_prompt_sections(evolution: dict[str, Any], role: str) -> list[str]:
+    """Return the configured projection order for this role's prompt profile."""
+
+    _, profile = workflow_profile(evolution, role)
+    configured = profile.get("prompt_sections")
+    if configured:
+        return list(configured)
+    prompt_profile = workflow_prompt_profile(evolution, role)
+    return list(DEFAULT_PROMPT_SECTIONS.get(prompt_profile, ()))
+
+
+def workflow_context_chars(evolution: dict[str, Any], role: str, default: int = 16000) -> int:
+    """Return the role's configured context ceiling, independent of its ID."""
+
+    _, profile = workflow_profile(evolution, role)
+    return int(profile.get("max_context_chars") or default)
+
+
+def execution_mode(evolution: dict[str, Any], role: str) -> str:
+    """Classify a role by runtime mechanics rather than by its configured ID."""
+
+    key = workflow_key(evolution, role)
+    return "actor" if key in {"agent_decision", "agent_reflection"} else "service"
 
 
 def role_dispatch(evolution: dict[str, Any], role: str) -> dict[str, Any]:
@@ -136,7 +235,8 @@ def role_dispatch(evolution: dict[str, Any], role: str) -> dict[str, Any]:
 
 
 def actor_workflow(evolution: dict[str, Any], actor: dict[str, Any], workflow: str) -> str:
-    key = WORKFLOWS[workflow]
+    profile = PROFILE_ALIASES.get(workflow, workflow)
+    key = AGENT_PROFILES.get(profile, profile)
     name = (actor.get("agent_roles") or {}).get(workflow, key)
     return workflow_instance(evolution, name)
 
@@ -146,10 +246,10 @@ def actor_role_errors(evolution: dict[str, Any], actor: dict[str, Any]) -> list[
     if not isinstance(bindings, dict):
         return ["agent_roles must map resident workflows to role IDs"]
     declarations = _declarations(evolution)
-    return [f"agent_roles.{workflow} must name a declared {workflow} role"
+    return [f"agent_roles.{workflow} must name a role with the {workflow} profile"
             for workflow, role in bindings.items()
             if workflow not in ("resident_turn", "resident_review") or not isinstance(role, str)
-            or declarations.get(role, {}).get("workflow") != workflow]
+            or declarations.get(role, {}).get("profile") != PROFILE_ALIASES[workflow]]
 
 
 def task_binding(evolution: dict[str, Any], reference: str) -> tuple[str, str] | None:
@@ -157,14 +257,14 @@ def task_binding(evolution: dict[str, Any], reference: str) -> tuple[str, str] |
     if not separator:
         task = reference
     candidates = [name for name, profile in _declarations(evolution).items()
-                  if (not separator or named_role == name) and "workflow" in profile
+                  if (not separator or named_role == name) and "profile" in profile
                   and (task in profile.get("task_runtime", {}) or task in profile.get("task_tools", {}))]
     return (workflow_instance(evolution, candidates[0]), task) if len(candidates) == 1 else None
 
 
 def role_tools(evolution: dict[str, Any], role: str, task_type: str = "") -> list[str]:
     workflow = workflow_key(evolution, role)
-    if workflow in WORKFLOWS.values():
+    if workflow in AGENT_PROFILES.values():
         profile = workflow_profile(evolution, role)[1]
         tools = profile.get("tools", [])
         restricted = profile.get("task_tools", {}).get(task_type)
@@ -190,6 +290,14 @@ def world_read_tools(evolution: dict[str, Any], role: str) -> list[str]:
     return profile.get("world_read_tools", [])
 
 
+def planning_role(evolution: dict[str, Any]) -> str | None:
+    root = evolution.get("evolution", evolution)
+    selected = (root.get("director") or {}).get("role")
+    if selected is not None:
+        return selected if role_has_workflow(evolution, selected, "planning") else None
+    return workflow_role(evolution, "planning")
+
+
 def role_task_runtime(evolution: dict[str, Any], role: str, task_type: str) -> dict[str, Any]:
     profile = workflow_profile(evolution, role)[1]
     return profile.get("task_runtime", {}).get(task_type, {})
@@ -205,15 +313,9 @@ def growth_task(evolution: dict[str, Any]) -> dict[str, str] | None:
         {"role": workflow_instance(evolution, role), "task": task}
         for role, profile in _declarations(evolution).items()
         for task, options in profile.get("task_runtime", {}).items()
-        if profile.get("workflow") == "world_buildout" and options.get("completion") == "structural"
+        if profile.get("profile") == "structure" and options.get("completion") == "structural"
     ]
     return candidates[0] if len(candidates) == 1 else None
-
-
-def agenda_followup(evolution: dict[str, Any], phase: str) -> dict[str, str] | None:
-    root = evolution.get("evolution", evolution)
-    binding = root.get("director", {}).get("agenda_followups", {}).get(phase)
-    return binding if binding and role_enabled(evolution, binding["role"]) else None
 
 
 def runtime_provider_roles(evolution: dict[str, Any]) -> tuple[str, ...]:
@@ -297,20 +399,18 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
         if "planning" in definition:
             planning = normalize_project_profile(definition["planning"])
             definition["planning"] = planning
-            has_actor = definition.get("workflow") in ("resident_turn", "resident_review")
+            has_actor = definition.get("profile") in ("decision", "reflection")
             if has_actor != (planning["scope"] == "actor"):
-                raise ValueError(f"{path}.planning.scope must match the workflow's actor scope")
+                raise ValueError(f"{path}.planning.scope must match the agent profile's actor scope")
             if planning.get("review_task") in (definition.get("tasks") or {}):
                 raise ValueError(f"{path}.planning.review_task conflicts with an event task")
-        if "workflow" in definition:
-            _object(definition, path, _ROLE_COMMON.keys() | _WORKFLOW_FIELDS.keys(), {"objective", "workflow", "tools"})
-            workflow = definition["workflow"]
-            if not isinstance(workflow, str) or workflow not in WORKFLOWS:
-                raise ValueError(f"{path}.workflow must name a registered workflow")
-            if role in WORKFLOWS.values() and role != WORKFLOWS[workflow]:
-                raise ValueError(f"{path} conflicts with a different workflow key")
+        if "profile" in definition:
+            _object(definition, path, _ROLE_COMMON.keys() | _WORKFLOW_FIELDS.keys(), {"objective", "profile", "tools"})
+            agent_profile = definition["profile"]
+            if not isinstance(agent_profile, str) or agent_profile not in AGENT_PROFILES:
+                raise ValueError(f"{path}.profile must name a registered profile")
             names = definition["tools"]
-            available = AGENDA_TOOLS | {PROJECT_TOOL} if workflow == "world_agenda" else TOOL_DEFINITIONS.keys() - AGENDA_TOOLS - {ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL}
+            available = TOOL_DEFINITIONS.keys() - {ROLE_HISTORY_TOOL, ROLE_RESULT_TOOL}
             if not isinstance(names, list) or any(not isinstance(name, str) or name not in available for name in names):
                 raise ValueError(f"{path}.tools must list operations supported by its workflow")
             if (PROJECT_TOOL in names) != ("planning" in definition):
@@ -341,27 +441,27 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
                 _object(limits, f"{path}.task_runtime.{task}", set(TASK_LIMITS) | {"completion", "every"}, set())
                 for key, number in limits.items():
                     if key == "every":
-                        if workflow not in ("world_buildout", "world_chronicle"):
-                            raise ValueError(f"{path}.task_runtime.{task}.every requires a world buildout or chronicle workflow")
+                        if agent_profile not in ("structure", "narrative"):
+                            raise ValueError(f"{path}.task_runtime.{task}.every requires a structure or narrative profile")
                         continue
                     if key == "completion":
                         if number not in ("structural", "single"):
                             raise ValueError(f"{path}.task_runtime.{task}.completion is unknown")
-                        if number == "structural" and workflow != "world_buildout":
-                            raise ValueError(f"{path}.task_runtime.{task}.completion requires a world buildout workflow")
+                        if number == "structural" and agent_profile != "structure":
+                            raise ValueError(f"{path}.task_runtime.{task}.completion requires a structure profile")
                         continue
                     if type(number) is not int or not TASK_LIMITS[key][0] <= number <= TASK_LIMITS[key][1]:
                         raise ValueError(f"{path}.task_runtime.{task}.{key} is outside the supported range")
-            if "source_policy" in definition and definition["source_policy"] != "eligible_story_event":
-                raise ValueError(f"{path}.source_policy is unknown")
+            if "source_policy" in definition and (
+                definition["source_policy"] != "eligible_story_event" or agent_profile != "narrative"
+            ):
+                raise ValueError(f"{path}.source_policy is only valid for the narrative profile")
             if "allow_multiple_submissions" in definition and type(definition["allow_multiple_submissions"]) is not bool:
                 raise ValueError(f"{path}.allow_multiple_submissions must be a boolean")
             if "instructions" in definition:
                 definition["instructions"] = _text(definition["instructions"], f"{path}.instructions", 600)
             definition["objective"] = _text(definition["objective"], f"{path}.objective", 400)
             continue
-        if role in WORKFLOWS.values():
-            raise ValueError(f"{path} conflicts with a workflow key")
         _object(definition, path, _ROLE_COMMON.keys() | _EVENT_FIELDS.keys(), {"objective", "tasks"})
         definition["objective"] = _text(definition["objective"], f"{path}.objective", 400)
         if "instructions" in definition:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..world.evolution.agent_roles import role_enabled
+from ..world.evolution.agent_roles import workflow_role
 
 from ..world.lifecycle import is_inactive
 
@@ -57,7 +57,7 @@ class StagnationRuntimeMixin:
 
     def _stagnation_config(self) -> dict[str, Any] | None:
         root = self.store.repositories.metadata.get("evolution", {}) or {}
-        if not role_enabled(root, "god"):
+        if workflow_role(root, "structure") is None:
             return None
         config = root.get("evolution", root) if isinstance(root, dict) else {}
         raw = config.get("stagnation") if isinstance(config, dict) else None
@@ -156,11 +156,11 @@ class StagnationRuntimeMixin:
             # behavior, not a new place/verb/social structure/rule.  Structural
             # stagnation therefore also compares the persisted world surface,
             # so the treadmill cannot reset it.
-            known_world = set(state.get("world_structure") or [])
-            current_world = set(self.view.world_structure_signature())
+            known_world = set(state.get("structure") or [])
+            current_world = set(self.view.structure_signature())
             if known_world and current_world - known_world:
                 grew = True
-            world_structure = sorted(current_world)
+            structure = sorted(current_world)
 
         windows = int(state.get("stagnant_windows", 0) or 0)
         next_emit_at = int(state.get("next_emit_at", 1) or 1)
@@ -187,7 +187,7 @@ class StagnationRuntimeMixin:
             "growth_mode": mode,
         }
         if mode == "structural":
-            next_state["world_structure"] = world_structure
+            next_state["structure"] = structure
         self.store.repositories.metadata.set(STAGNATION_STATE_KEY, next_state)
         return event_id
 

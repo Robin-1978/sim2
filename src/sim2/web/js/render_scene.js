@@ -283,10 +283,10 @@ export function renderScene() {
         const source = entry.role === "god" ? "God" : entry.role === "story" ? "Story" : entry.actor;
         if (source) row.append(el("small", "", source));
         if (typeof entry.paid === "number") row.append(el("small", "", `实付 ${entry.paid} 分`));
-        if (entry.agenda_id) {
+        if (entry.direction_id) {
           const link = el("button", "text-button", "去纪事看这条故事");
           link.type = "button";
-          link.onclick = () => openStory(entry.agenda_id);
+          link.onclick = () => openStory(entry.direction_id);
           row.append(link);
         }
         if (entry.place_id && view.map?.nodes?.some(node => node.id === entry.place_id)) {

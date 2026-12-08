@@ -87,10 +87,137 @@ def test_frontier_probe_is_importable_as_a_module():
     assert frontier_template()["world"]["id"] == "frontier_probe"
 
 
+def test_diverted_river_probe_requires_growth_after_the_second_claim() -> None:
+    from scripts import verify_diverted_river_evolution
+
+    report = {
+        "director": {"current_plan": {}, "last_completed_plan": {}, "plan_history": {"plan:1": {}}},
+        "model_usage": {"calls": {"god": {"response": {"god_structural": 1}}}},
+        "registrations": [{"event_id": 15, "definition_type": "action"}],
+        "generated_behavior_uses": [],
+        "story": [{"event_id": 30}],
+        "source_events": [
+            {"event_id": 10, "event_type": "river.supply.claim_resolved"},
+            {"event_id": 20, "event_type": "river.supply.claim_resolved"},
+            {"event_id": 25, "event_type": "river.delivery.settled"},
+        ],
+        "ledger": 950,
+    }
+    assert verify_diverted_river_evolution.flags(report) == ["no_structural_growth"]
+
+    report["registrations"].append({"event_id": 21, "definition_type": "action"})
+    assert verify_diverted_river_evolution.flags(report) == ["generated_content_not_used"]
+
+    report["generated_behavior_uses"].append({"event_id": 19})
+    assert verify_diverted_river_evolution.flags(report) == ["generated_content_not_used"]
+
+    report["generated_behavior_uses"].append({"event_id": 31})
+    assert verify_diverted_river_evolution.flags(report) == []
+
+    report["generated_receipts"] = [{
+        "event_id": 32,
+        "unresolved_expressions": ["route_note"],
+    }]
+    assert verify_diverted_river_evolution.flags(report) == ["unresolved_public_event_expression"]
+
+    report["generated_receipts"] = [{
+        "event_id": 32,
+        "unresolved_expressions": [],
+        "matches_batch_fact": False,
+    }]
+    assert verify_diverted_river_evolution.flags(report) == ["generated_receipt_not_batch_fact"]
+
+    report["generated_receipts"] = []
+    report["director"] = {
+        "cadence_minutes": 1440,
+        "current_plan": {},
+        "last_completed_plan": {},
+        "plan_history": {},
+    }
+    report["world_minute"] = 780
+    assert verify_diverted_river_evolution.flags(report) == []
+    report["world_minute"] = 1440
+    assert verify_diverted_river_evolution.flags(report) == ["no_director_plan"]
+
+
+def test_diverted_river_probe_rejects_model_errors_and_budget_downgrades() -> None:
+    from scripts import verify_diverted_river_evolution
+
+    report = {
+        "director": {"current_plan": {}, "last_completed_plan": {}, "plan_history": {"plan:1": {}}},
+        "model_usage": {"calls": {
+            "god": {"llm_error": {"god_structural": 1}},
+            "story": {"model_request_budget": {"event_group:opening_chronicle": 1}},
+        }},
+        "registrations": [{"event_id": 21, "definition_type": "action"}],
+        "generated_behavior_uses": [{"event_id": 31}],
+        "generated_receipts": [],
+        "story": [{"event_id": 30}],
+        "source_events": [
+            {"event_id": 10, "event_type": "river.supply.claim_resolved"},
+            {"event_id": 20, "event_type": "river.supply.claim_resolved"},
+            {"event_id": 25, "event_type": "river.delivery.settled"},
+        ],
+        "ledger": 950,
+    }
+
+    assert verify_diverted_river_evolution.flags(report) == [
+        "model_call_error",
+        "model_request_budget_downgrade",
+    ]
+
+
+def test_diverted_river_probe_finds_nested_unresolved_receipt_expressions() -> None:
+    from scripts import verify_diverted_river_evolution
+
+    assert verify_diverted_river_evolution.unresolved_expression_paths({
+        "route_note": "context.args.route_note",
+        "evidence": [{"actor": "actor.id"}],
+    }) == ["route_note", "evidence[0].actor"]
+
+
+def test_diverted_river_probe_does_not_truncate_evidence_to_the_latest_twenty() -> None:
+    from scripts import verify_diverted_river_evolution
+
+    observed = {}
+
+    class Events:
+        def recent_events_by_types(self, event_types, **kwargs):
+            observed.update(kwargs)
+            return [{"event_id": 1, "event_type": event_types[0]}]
+
+    platform = SimpleNamespace(store=SimpleNamespace(repositories=SimpleNamespace(events=Events())))
+    assert verify_diverted_river_evolution.event_rows(platform, ["behavior.completed"])[0]["event_id"] == 1
+    assert observed["limit"] == 10000
+    assert observed["oldest_first"] is True
+
+
+def test_diverted_river_probe_finds_generated_receipts_with_new_event_names() -> None:
+    from scripts import verify_diverted_river_evolution
+
+    observed = {}
+
+    class Events:
+        def recent_events(self, **kwargs):
+            observed.update(kwargs)
+            return [
+                {"event_id": 3, "action_id": "generated:receipt", "delivered": 4, "paid": 28},
+                {"event_id": 2, "action_id": "configured:receipt", "delivered": 12, "paid": 84},
+                {"event_id": 1, "action_id": "generated:receipt", "result": "completed"},
+            ]
+
+    platform = SimpleNamespace(store=SimpleNamespace(repositories=SimpleNamespace(events=Events())))
+    rows = verify_diverted_river_evolution.generated_receipt_rows(
+        platform, {"generated:receipt"},
+    )
+    assert [row["event_id"] for row in rows] == [3]
+    assert observed["limit"] == 10000
+
+
 def test_resident_probe_checks_each_lesson_in_its_authors_next_planning_prompt():
     from scripts.verify_all_agents import observe_reflection_handoff
     from sim2.agents.session import AgentTurn
-    from sim2.agents.prompts.formatting import memory_line
+    from sim2.bridge.prompts.formatting import memory_line
 
     handoffs = []
     memory = {"id": 11, "summary": "Carry water before the market opens."}

@@ -117,3 +117,20 @@ def test_director_role_has_its_own_provider_and_limits(tmp_path: Path):
     assert director.config.model == "deep-model"
     assert director.max_agent_iterations == 4
     assert director.max_read_tool_calls == 2
+
+
+def test_missing_api_key_envs_names_each_affected_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = _write_config(tmp_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["providers"]["fast"]["api_key_env"] = "SIM2_TEST_MISSING_KEY"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    monkeypatch.delenv("SIM2_TEST_MISSING_KEY", raising=False)
+
+    config = LLMConfig.load(path)
+
+    assert config.missing_api_key_envs(["agent_decision", "agent_reflection"]) == {
+        "agent_decision": "SIM2_TEST_MISSING_KEY",
+        "agent_reflection": "SIM2_TEST_MISSING_KEY",
+    }
+    monkeypatch.setenv("SIM2_TEST_MISSING_KEY", "configured")
+    assert config.missing_api_key_envs(["agent_decision", "agent_reflection"]) == {}

@@ -13,9 +13,9 @@ import json
 import tempfile
 from pathlib import Path
 
-from sim2.agents.context.validator import validate_agent_view
-from sim2.agents.engine import AgentEngine
-from sim2.agents.quality import evaluate_turn
+from sim2.platform.view.validator import validate_agent_view
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.quality import evaluate_turn
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
@@ -36,7 +36,7 @@ def main() -> int:
         platform = Platform(db)
         try:
             for actor_id in args.agents:
-                turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id=actor_id, task_type="review")
+                turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id=actor_id, task_type="review")
                 view = turn.initial_context
                 context_errors = validate_agent_view(view, role="agent_decision")
                 quality = evaluate_turn(turn, view)

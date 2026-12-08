@@ -4,5 +4,6 @@ story:
   - river.bridge.commissioned
   - river.warehouse.received
   - river.market.shortage
-  - director.issue.opened
-  - director.issue.resolved
+  - river.supply.claim_opened
+  - river.supply.claim_resolved
+  - river.supply.claim_expired

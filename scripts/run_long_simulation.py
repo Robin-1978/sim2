@@ -15,6 +15,7 @@ import re
 import tempfile
 from pathlib import Path
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
@@ -123,7 +124,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="sim2-long-run-") as runtime:
         platform = Platform(create_instance(config, args.instance_id, Path(runtime)))
         try:
-            report = platform.run(args.minutes, providers={"agent_decision": provider, "agent_reflection": provider, "god": provider, "story": provider})
+            report = run_simulation(platform, args.minutes, providers={"agent_decision": provider, "agent_reflection": provider, "god": provider, "story": provider})
             agents = []
             for agent in platform.store.repositories.entities.list_agents():
                 state = dict(agent.get("initial_state", {}) or {})

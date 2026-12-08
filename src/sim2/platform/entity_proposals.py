@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from ..world.evolution.agent_roles import role_has_workflow
 from ..world.navigation import location_is_open
 from .entity_intents import EntityIntentError, register_entity_intents
 from .entity_proposal_validation import EntitySubmission, entity_failed_check
@@ -87,7 +88,11 @@ class EntityProposalRuntimeMixin:
                 return plan
         elif entity_type == "location":
             self._promote_location_structure(plan)
-            if submission.actor_id == "god":
+            if role_has_workflow(
+                self.store.repositories.metadata.get("evolution", {}) or {},
+                submission.actor_id,
+                "structure",
+            ):
                 plan.entity_data["definition_source"] = "god_proposal"
         if proposal.get("location_id"):
             plan.entity_data["initial_state"]["location_id"] = proposal["location_id"]
@@ -134,13 +139,17 @@ class EntityProposalRuntimeMixin:
                         {"entity_id": entity_id, "name": proposal.get("name"), "location_id": proposal.get("location_id"), "summary": f"New resource {proposal.get('name')} at {proposal.get('location_id')}: {proposal.get('description', '')}"},
                         wake="configured",
                     )
-                if actor_id == "god":
-                    self.store.repositories.memory.remember_role("god", "world_entity", {
+                if role_has_workflow(
+                    self.store.repositories.metadata.get("evolution", {}) or {},
+                    actor_id,
+                    "structure",
+                ):
+                    self.store.repositories.memory.remember_role(actor_id, "world_entity", {
                         "summary": f"Created {plan.entity_type}: {proposal.get('name', entity_id)}.",
                         "entity_type": plan.entity_type,
                         "entity_id": entity_id,
                         "status": "accepted",
-                    }, memory_key=f"god:entity:{intent_id}", source_event_id=event_id)
+                    }, memory_key=f"{actor_id}:entity:{intent_id}", source_event_id=event_id)
                 result = {**interactions, "status": "accepted", "intent_id": intent_id, "entity_id": entity_id, "event_id": event_id, "applied": True}
                 self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         except EntityIntentError as exc:
@@ -164,7 +173,7 @@ class EntityProposalRuntimeMixin:
         if not selected or not location_is_open(location):
             raise _ResidentAdmissionError("Choose an open configured resident arrival site.")
         resident["inventory"] = {}
-        permitted, reason, _ = self.resources.quote(
+        permitted, reason, _ = self.resources.reserve(
             resident, {"costs": {"reserve": selected["reserve"]}}, {},
         )
         if not permitted:

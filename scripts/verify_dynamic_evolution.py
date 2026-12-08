@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sim2.agents.engine import AgentEngine, AgentTurn
+from sim2.agents.session import AgentTurn
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.infra.models.config import LLMConfig
@@ -86,7 +87,7 @@ def main() -> int:
             )
         platform.wakes.configured(safety_event_id, "resource.safety_low", None, 1)
         god_task = next(item for item in platform.ready_evolution_tasks() if item.get("task_type") == "event_group:resource_safety")
-        god_turn = AgentEngine(platform, god_provider).run(
+        god_turn = AgentBridge(platform, god_provider).run(
             role="god",
             actor_id="god",
             task_type=god_task["task_type"],
@@ -140,7 +141,7 @@ def main() -> int:
         )
         if not story_task:
             raise RuntimeError(f"Story was not queued for the actual outcome event {story_event_id}")
-        story_turn = AgentEngine(platform, story_provider).run(
+        story_turn = AgentBridge(platform, story_provider).run(
             role="story",
             actor_id="story",
             task_type=story_task["task_type"],

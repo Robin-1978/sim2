@@ -6,12 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from sim2.agents.intent_gateway import AgentIntentGateway
-from sim2.agents.memory.reflection import MEANINGFUL_REFLECTION_EVENTS
-from sim2.agents.tool_executor import AgentToolExecutor
+from sim2.bridge.intent_gateway import AgentIntentGateway
+from sim2.platform.memory.reflection import MEANINGFUL_REFLECTION_EVENTS
+from sim2.bridge.tool_executor import AgentToolExecutor
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
+from sim2.bridge.prompts.renderer import render_context
 
 EXPECTED_EVENTS = {
     "behavior.completed",
@@ -35,8 +35,22 @@ def _tool_result(*, event_type: str | None = None, outcomes: bool = False, memor
     """Call record_experience as a reflecting Agent whose recent history is exactly the given evidence."""
 
     events = [{"event_type": event_type}] if event_type else []
+    metadata_data = {
+        "evolution": {
+            "agent_roles": {
+                "agent_reflection": {
+                    "profile": "reflection",
+                    "tools": ["record_experience"],
+                },
+            },
+        },
+    }
+    metadata = SimpleNamespace(
+        get=lambda key, default=None: metadata_data.get(key, default),
+        config_fields=lambda *keys: {},
+    )
     repositories = SimpleNamespace(
-        metadata=SimpleNamespace(config_fields=lambda *keys: {}),
+        metadata=metadata,
         events=SimpleNamespace(
             recent_outcomes_for_actor=lambda actor_id, limit: [{"result": "done"}] if outcomes else [],
             recent_events_by_types=lambda types, **kwargs: events if event_type in types else [],

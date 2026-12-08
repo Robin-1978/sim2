@@ -12,6 +12,7 @@ from ..world.actions.conditions import ConditionEngine
 from ..world.actions.effects import EffectPipeline
 from ..world.bindings import iter_behavior_effects
 from ..world.authorization import ACCESS_DENIAL_REQUIRED
+from ..world.evolution.agent_roles import role_has_workflow
 from ..world.schema import AttributeSchema
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 from .definition_validation import DEFINITION_TABLES
@@ -205,14 +206,14 @@ class DefinitionRuntimeMixin:
         intent_id = str(uuid4())
         plan = self._plan_definition(actor_id, proposal)
         data = {**proposal, "actor_id": actor_id, "definition": plan.definition}
+        if plan.errors:
+            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {"status": "rejected", "message": "Definition proposal failed validation.", "failed_check": "definition_schema", "errors": plan.errors, "retryable": True})
         if contract:
             error = self._definition_contract_error(plan, contract, proposal)
             if error:
                 return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {
                     "status": "rejected", "failed_check": "evolution_contract", "retryable": True, **error,
                 })
-        if plan.errors:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {"status": "rejected", "message": "Definition proposal failed validation.", "failed_check": "definition_schema", "errors": plan.errors, "retryable": True})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         try:
             with self.store.transaction(savepoint=True):
@@ -226,13 +227,17 @@ class DefinitionRuntimeMixin:
                 self._register_definition(plan)
                 event_ids = self._publish_definition_events(plan, actor_id, world_minute, str(proposal.get("evidence") or ""))
                 self._assign_new_behavior(plan, event_ids, world_minute)
-                if actor_id == "god":
-                    self.store.repositories.memory.remember_role("god", "world_definition", {
+                if role_has_workflow(
+                    self.store.repositories.metadata.get("evolution", {}) or {},
+                    actor_id,
+                    "structure",
+                ):
+                    self.store.repositories.memory.remember_role(actor_id, "world_definition", {
                         "summary": f"Registered {plan.definition_type}: {plan.name}.",
                         "definition_type": plan.definition_type,
                         "definition_id": plan.definition.get("id"),
                         "status": "accepted",
-                    }, memory_key=f"god:definition:{intent_id}", source_event_id=event_ids.definition)
+                    }, memory_key=f"{actor_id}:definition:{intent_id}", source_event_id=event_ids.definition)
                 result = self._definition_result(plan, intent_id, event_ids)
                 self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         except ValueError as exc:
@@ -433,8 +438,9 @@ class DefinitionRuntimeMixin:
         raw_definition = self._canonicalize_visible_item_references(definition_type, raw_definition)
         definition, errors = self._validate_definition_proposal(definition_type, name, raw_definition)
         plan = DefinitionPlan(definition_type, name, definition, errors)
-        if actor_id != "god":
-            errors.append("only God may register world definitions")
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        if not role_has_workflow(evolution, actor_id, "structure"):
+            errors.append("registering world definitions requires a configured structure role")
         if errors:
             return plan
         assign_to = list(proposal.get("assign_to") or [])

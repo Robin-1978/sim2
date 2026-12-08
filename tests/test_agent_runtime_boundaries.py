@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner
 from sim2.world_builder.service import WorldBuilderService
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +53,7 @@ def test_all_submission_formats_obey_role_tools(village, response, allowed):
     with village.store.transaction():
         metadata.set("evolution", config)
     provider = Provider(response, WAIT)
-    turn = AgentEngine(village, provider).run(role="agent_decision", actor_id="yu_ge")
+    turn = AgentBridge(village, provider).run(role="agent_decision", actor_id="yu_ge")
     assert village.store.connection.execute("SELECT count(*) FROM dialogue_exchange").fetchone()[0] == allowed
     assert turn.result["status"] == ("accepted" if allowed else "wait")
     if not allowed:
@@ -64,7 +64,7 @@ def test_all_submission_formats_obey_role_tools(village, response, allowed):
 def test_native_batch_respects_one_submission_and_recovers_from_malformed_call(village, second_args):
     response = {"tool_calls": [native("send_message", MESSAGE, "first"), native("send_message", second_args, "second")]}
     provider = Provider(response, WAIT)
-    turn = AgentEngine(village, provider).run(role="agent_decision", actor_id="yu_ge", task_type="instant:dialogue.completed")
+    turn = AgentBridge(village, provider).run(role="agent_decision", actor_id="yu_ge", task_type="instant:dialogue.completed")
     count = village.store.connection.execute("SELECT count(*) FROM dialogue_exchange").fetchone()[0]
     if isinstance(second_args, str):
         assert count == 0
@@ -237,7 +237,7 @@ def test_interaction_view_does_not_compile_behaviors(village, monkeypatch):
 
     monkeypatch.setattr(village.view, "_compile_behavior", compile_behavior)
     provider = Provider(WAIT)
-    turn = AgentEngine(village, provider).run(
+    turn = AgentBridge(village, provider).run(
         role="agent_decision", actor_id="yu_ge", task_type="instant:dialogue.completed",
         interaction={"from": "费兰", "topic": "route", "message": "Check the route."},
     )
@@ -253,7 +253,7 @@ def test_world_builder_isolated_from_runtime_and_requires_exact_validation(villa
 
     provider = Provider(WAIT)
     with pytest.raises(ValueError, match="unknown agent role"):
-        AgentEngine(village, provider).run(role="world_builder", actor_id="world_builder")
+        AgentBridge(village, provider).run(role="world_builder", actor_id="world_builder")
     assert not provider.calls
     assert not hasattr(village, "submit_world_template")
     assert village.store.connection.execute("SELECT count(*) FROM event_log WHERE event_type='world.template.accepted'").fetchone()[0] == 0

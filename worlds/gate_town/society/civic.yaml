@@ -142,7 +142,7 @@ civic:
           - {type: world_property_set, property: charter_support_trade, value: 0}
           - {type: world_property_set, property: charter_support_housing, value: 0}
           - type: public_event
-            event: town.agenda_opened
+            event: town.civic_assembly_opened
             summary: 水庭、商会和南巷收到议事邀请，荀莲看公仓余粮，白砾查货门，冯禾核床位。江遥召集的议事可在联署后拨款。你召集的议事由你先选，满一天后江遥可接办。
             data: {location_id: gate_square}
           interrupt_if: world.charter_stage != 0

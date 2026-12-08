@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..world.behavior.controllers import routine_error
+from ..world.evolution.agent_roles import role_has_workflow
 from ..world.schema import AttributeSchema
 
 
@@ -270,7 +271,7 @@ class EntityProposalValidationMixin:
             step(submission)
 
     def _check_location_facilities(self, submission: EntitySubmission) -> None:
-        if submission.proposal.get("entity_type") != "location" or submission.actor_id != "god":
+        if submission.proposal.get("entity_type") != "location" or not self._is_world_builder(submission.actor_id):
             return
         policy = self.store.repositories.metadata.rules().get("generated_economy") or {}
         state = submission.proposal.get("state")
@@ -344,7 +345,7 @@ class EntityProposalValidationMixin:
     def _check_god_limits(self, submission: EntitySubmission) -> None:
         """God cannot stock a resource directly, and a location it creates must join existing locations."""
 
-        if submission.actor_id != "god":
+        if not self._is_world_builder(submission.actor_id):
             return
         proposal = submission.proposal
         entity_type = str(proposal.get("entity_type", ""))
@@ -352,6 +353,10 @@ class EntityProposalValidationMixin:
         self._check_god_resource(submission, entity_type, state)
         if entity_type == "location":
             self._check_god_location(submission, state)
+
+    def _is_world_builder(self, actor_id: str) -> bool:
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        return role_has_workflow(evolution, actor_id, "structure")
 
     def _check_god_resource(self, submission: EntitySubmission, entity_type: str, state: dict[str, Any]) -> None:
         rules = self.store.repositories.metadata.get("rules", {}) or {}

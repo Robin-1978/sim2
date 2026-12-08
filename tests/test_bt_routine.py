@@ -10,7 +10,7 @@ from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner, run_simulation
 
 
 WINDWARD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
@@ -112,7 +112,7 @@ def test_resident_routine_recovers_works_waits_and_returns_without_model_calls(t
     db = create_instance(package, "bt-resident-routine", tmp_path / "runtime")
     with closing(Platform(db)) as platform:
         store = platform.store
-        report = platform.run(12, providers={})
+        report = run_simulation(platform, 12, providers={})
         completed = store.repositories.events.recent_events_by_types(["action.completed"], limit=20)
         actions_done = [event["action_id"] for event in reversed(completed) if event["actor_id"] == "alan"]
         assert actions_done[:2] == ["drink_at_camp", "rest_at_camp"], (actions_done, report.as_dict())
@@ -126,14 +126,14 @@ def test_resident_routine_recovers_works_waits_and_returns_without_model_calls(t
     # reopen work, then shelter again after the public route becomes unsafe.
     with closing(Platform(db)) as platform:
         store = platform.store
-        report = platform.run(16, providers={})
+        report = run_simulation(platform, 16, providers={})
         actor = store.repositories.entities.get_agent("alan")
         assert actor["initial_state"]["location_id"] == "windworn_woods", report.as_dict()
         assert actor["inventory"]["wood"] == 2
         with store.transaction():
             properties = store.repositories.metadata.get("world_properties")
             store.repositories.metadata.set("world_properties", {**properties, "work_gate_closed": 1})
-        platform.run(9, providers={})
+        run_simulation(platform, 9, providers={})
         assert store.repositories.entities.get_agent("alan")["initial_state"]["location_id"] == "lantern_cape"
         assert store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == 0
 
@@ -168,7 +168,7 @@ def test_bt_residents_record_conversations_without_model_replies_or_reflections(
             store.repositories.evolution.put_evolution_task(
                 "explicit-worker-reflection", "agent_reflection", actor_id, "inbound_news", 0, 0, status="ready",
             )
-        report = platform.run(1, providers={"agent_reflection": NoCalls()})
+        report = run_simulation(platform, 1, providers={"agent_reflection": NoCalls()})
         assert report.reflections == 0
         assert not any(task["task_id"] == "explicit-worker-reflection" for task in platform.ready_evolution_tasks())
         assert store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == 0

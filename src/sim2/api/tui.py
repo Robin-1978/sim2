@@ -13,7 +13,7 @@ from textual.widgets import Button, DataTable, Footer, Header, Input, RichLog, S
 
 from ..platform.runtime import Platform
 from ..infra.models.gateway import LLMRouter
-from ..platform.simulation.runner import SimulationRunner
+from ..bridge.simulation.runner import SimulationRunner
 from .map_view import render_topology_map
 from .service import ControlService
 from .text import TextWorldSession

@@ -10,9 +10,9 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentEngine
-from sim2.agents.outcome_quality import evaluate_behavior_outcome
-from sim2.agents.quality import evaluate_turn
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.outcome_quality import evaluate_behavior_outcome
+from sim2.bridge.quality import evaluate_turn
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -45,7 +45,7 @@ def run_case(platform: Platform, world: str, provider: Any, *, relief_due: bool,
     choices = []
     while True:
         start = metadata.get("world_minute")
-        turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id=actor)
+        turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id=actor)
         if not turns:
             visible = {item.get("ref") for item in turn.initial_context.get("executable_behaviors") or []}
             choices = sorted(visible & {DEFENSE, RELIEF})

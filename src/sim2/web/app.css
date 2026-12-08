@@ -2093,10 +2093,21 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
   .game-grid .center-stage { grid-template-columns: minmax(0,1fr); gap: 10px; }
   .game-grid[data-screen="character"] .left-rail, .game-grid[data-screen="journal"] .right-rail { grid-template-columns: minmax(0,1fr); }
   .scene-panel > .scene-art, .scene-panel > .scene-art:has(+ .opportunity-panel:not(.hidden)) { min-height: clamp(210px, 32svh, 330px); padding: 20px; }
-  .game-grid .scene-panel { grid-template-columns: minmax(0,1fr); }
+  .game-grid .scene-panel { display: flex; flex-direction: column; }
+  .scene-panel > .scene-countdown { order: 0; }
+  .scene-panel > .scene-art { order: 1; }
+  .scene-panel > #scene-encounters { order: 2; }
+  .scene-panel > #scene-counter { order: 3; }
+  .scene-panel > .opportunity-panel { order: 4; }
+  .scene-panel > #worksite { order: 5; }
+  .scene-panel > #route-progress { order: 6; }
+  .scene-panel > #local-news { order: 7; }
+  .scene-panel > #neighborhood { order: 8; }
+  .scene-panel > .scene-footer { order: 9; }
+  #center-stage:not(.street-scene-layout) .scene-panel.scene-with-venture > .opportunity-panel { order: 1; }
+  #center-stage:not(.street-scene-layout) .scene-panel.scene-with-venture > .scene-art { order: 2; }
   .scene-art:has(+ .opportunity-panel:not(.hidden)) .scene-copy { max-width: 100%; }
   .scene-panel > .opportunity-panel { grid-row: 3; grid-column: 1; margin: 0; border-width: 1px 0 0; padding: 14px; }
-  .scene-panel > .scene-footer { grid-row: 4; }
   .scene-copy p { margin-top: 5px; }
   .entry-shell { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .entry-heading h1 { font-size: clamp(48px, 12vw, 80px); }
@@ -2179,10 +2190,10 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 #city-milestone-list li { padding-top: 6px; border-top: 1px solid #b49e7738; }
 #city-milestone-list small { margin-right: 7px; color: #c5b794; }
 #city-milestone-list p { margin: 3px 0; }
-.city-agendas { display: grid; gap: 8px; margin-block: 10px; }
-.city-agenda, .story-chapter { padding: 8px 10px; border-left: 2px solid #b88f59; }
-.city-agenda h3, .story-chapter h3 { margin: 3px 0; font: 600 15px/1.4 var(--serif); }
-.city-agenda p, .story-chapter p { margin: 4px 0; }
+.city-directions { display: grid; gap: 8px; margin-block: 10px; }
+.city-direction-card, .story-chapter { padding: 8px 10px; border-left: 2px solid #b88f59; }
+.city-direction-card h3, .story-chapter h3 { margin: 3px 0; font: 600 15px/1.4 var(--serif); }
+.city-direction-card p, .story-chapter p { margin: 4px 0; }
 .story-thread { padding: 9px 0; border-top: 1px solid #b49e7738; }
 .story-thread summary { cursor: pointer; }
 .story-thread summary small { margin-inline-start: 8px; }
@@ -2553,6 +2564,7 @@ body:has(.game-grid:not([data-screen="scene"])) .mobile-action-bar { display: no
 .scene-panel:has(> #scene-encounters:not(.hidden)) > .scene-footer { grid-row: 5; }
 @media (max-width: 860px) {
   #center-stage .scene-panel:has(> #scene-encounters:not(.hidden)) > .opportunity-panel { grid-row: 4; }
+  #center-stage .scene-panel:has(> #scene-encounters:not(.hidden)) > .scene-footer { grid-row: 6; }
 }
 .encounter-card {
   display: grid;

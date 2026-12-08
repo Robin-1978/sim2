@@ -22,8 +22,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentEngine
-from sim2.agents.context.action_text import choice_key
+from sim2.bridge.agent import AgentBridge
+from sim2.platform.view.action_text import choice_key
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.infra.models.config import LLMConfig
@@ -131,7 +131,7 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
 
     # 1) Tomas decides from the actual denial now present in his view.
     try:
-        tomas_turn = AgentEngine(
+        tomas_turn = AgentBridge(
             platform, router.new_provider_for_name(provider_name, model=model, role="agent_decision")
         ).run(
             role="agent_decision",
@@ -160,7 +160,7 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
             item["ref"] == "behavior:approve_withdrawal" for item in mira_view["executable_behaviors"]
         )
         try:
-            mira_turn = AgentEngine(
+            mira_turn = AgentBridge(
                 platform, router.new_provider_for_name(provider_name, model=model, role="agent_decision")
             ).run(
                 role="agent_decision",
@@ -190,7 +190,7 @@ def run_probe(platform: Platform, router: LLMRouter, provider_name: str, model: 
                 report["notes"].append("The authorized withdrawal is absent from the decision view.")
                 return report
             try:
-                follow_turn = AgentEngine(
+                follow_turn = AgentBridge(
                     platform, router.new_provider_for_name(provider_name, model=model, role="agent_decision")
                 ).run(
                     role="agent_decision",

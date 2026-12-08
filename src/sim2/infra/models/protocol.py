@@ -11,13 +11,12 @@ from __future__ import annotations
 import copy
 import inspect
 import json
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
 from .budget import ContextBudgetExceeded, DEFAULT_CONTEXT_WINDOW_TOKENS, request_metrics
 from .config import DEFAULT_MAX_COMPLETION_TOKENS
-from .request_budget import model_request
 
 
 @dataclass(frozen=True)
@@ -33,6 +32,15 @@ class ProviderProtocol:
     def __init__(self, provider: Any) -> None:
         self.provider = provider
 
+    def accepts_tools(self) -> bool:
+        return "tools" in self._parameters()
+
+    def _parameters(self) -> dict[str, inspect.Parameter]:
+        try:
+            return dict(inspect.signature(self.provider.complete_json).parameters)
+        except (TypeError, ValueError):
+            return {}
+
     def prepare(
         self,
         *,
@@ -42,12 +50,8 @@ class ProviderProtocol:
         messages: list[dict[str, Any]] | None = None,
         tool_schemas: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        method = self.provider.complete_json
         kwargs: dict[str, Any] = {"system": system, "context": context}
-        try:
-            parameters = inspect.signature(method).parameters
-        except (TypeError, ValueError):
-            parameters = {}
+        parameters = self._parameters()
         if "tools" in parameters:
             kwargs["tools"] = tool_schemas or []
         if "role" in parameters:
@@ -81,12 +85,14 @@ class ProviderProtocol:
     def complete(self, **kwargs: Any) -> ProviderReply:
         return self.complete_prepared(self.prepare(**kwargs))
 
-    def send(self, request: dict[str, Any], *, budget: dict | None = None, store: Any = None,
-             role: str = "", task_type: str = "") -> Any:
+    def send(
+        self, request: dict[str, Any], *, budget: dict | None = None,
+        request_scope: AbstractContextManager[None] | None = None,
+    ) -> Any:
         metrics = self.budget(request) if budget is None else budget
         if metrics["request_total_tokens_est"] > metrics["context_window_tokens"]:
             raise ContextBudgetExceeded("The model request exceeds the configured context window.")
-        with model_request(store, role, task_type) if store is not None else nullcontext():
+        with request_scope if request_scope is not None else nullcontext():
             return self.provider.complete_json(**request)
 
     def complete_prepared(self, request: dict[str, Any], **scope: Any) -> ProviderReply:

@@ -5,18 +5,18 @@ from pathlib import Path
 import httpx
 import pytest
 
-from sim2.agents.engine import AgentEngine
-from sim2.agents.quality import evaluate_turn
-from sim2.agents.session import TOOL_RESULT_MAX_CHARS, model_tool_result
+from sim2.bridge.agent import AgentBridge
+from sim2.bridge.quality import evaluate_turn
+from sim2.bridge.session import TOOL_RESULT_MAX_CHARS, model_tool_result
 from sim2.infra.models.tool_protocol import trim_conversation_messages
 from sim2.infra.models.tool_protocol import parse_tool_batch
-from sim2.agents.tool_executor import AgentToolExecutor
+from sim2.bridge.tool_executor import AgentToolExecutor
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.budget import ContextBudgetExceeded, request_metrics
 from sim2.infra.models.config import ProviderConfig
 from sim2.infra.models.gateway import OpenAICompatibleProvider
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context_with_metrics
+from sim2.bridge.prompts.renderer import render_context_with_metrics
 from sim2.world_builder.service import WorldBuilderError, WorldBuilderService
 
 
@@ -50,13 +50,13 @@ def test_full_request_budget_compacts_native_history_and_keeps_feedback(platform
     monkeypatch.setattr(AgentToolExecutor, "execute", lambda self, tool, arguments: {
         "status": "ok", "message": "Water reserve was checked.", "events": [{"summary": "风暴" * 140}] * 6,
     })
-    baseline = AgentEngine(platform, Provider(responses)).run(role="agent_decision", actor_id="su_wu")
+    baseline = AgentBridge(platform, Provider(responses)).run(role="agent_decision", actor_id="su_wu")
     first_request = baseline.context_metrics[0]
     assert first_request["request_tool_tokens_est"] > 0
     assert first_request["request_message_tokens_est"] > first_request["estimated_tokens"]
     provider = Provider(responses)
     provider.context_window_tokens = baseline.context_metrics[1]["request_total_tokens_est"] + 400
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["status"] == "wait", turn.result
     assert len(provider.requests) == len(turn.context_metrics) == 3
     for (messages, tools), metrics in zip(provider.requests, turn.context_metrics):
@@ -72,7 +72,7 @@ def test_full_request_budget_compacts_native_history_and_keeps_feedback(platform
 def test_impossible_request_reports_budget_and_never_calls_provider(platform):
     provider = Provider([])
     provider.context_window_tokens = 900
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["failed_check"] == "context_budget"
     assert turn.result["retryable"] is True
     assert evaluate_turn(turn, turn.initial_context)["grade"] == "context_budget"
@@ -88,7 +88,7 @@ def test_structural_budget_respects_the_declared_role_limits(platform, tool_limi
     provider.max_agent_iterations = 13
     provider.max_read_tool_calls = 3
     provider.max_tool_calls = tool_limit
-    turn = AgentEngine(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
+    turn = AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
     assert turn.iteration_budget == 13
     metrics = turn.context_metrics[0]
     assert metrics["session_iterations_limit"] == 13
@@ -101,7 +101,7 @@ def test_tool_budget_keeps_the_last_call_for_submission(platform):
         {"tool": "observe_nearby", "arguments": {}},
         {"tool": "wait", "arguments": {"reason": "No action justified."}},
     ])
-    turn = AgentEngine(platform, provider, max_tool_calls=1).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider, max_tool_calls=1).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["status"] == "wait"
     assert [step["result"].get("failed_check") for step in turn.transcript if step["step"] == "tool"] == ["read_budget", None]
     assert not any(tool["function"]["name"] == "observe_nearby" for tool in provider.requests[0][1])
@@ -114,7 +114,7 @@ def test_role_token_limit_applies_to_the_final_render_even_if_markers_fit(platfo
         rules["context_limits"] = {"roles": {"agent_decision": {"max_tokens": 128, "max_chars": 16000}}}
         metadata.set("rules", rules)
     provider = Provider([])
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["failed_check"] == "context_budget"
     assert not provider.requests
     assert turn.context_metrics[0]["max_tokens"] == 128
@@ -153,7 +153,7 @@ def test_context_only_provider_sees_the_full_page_and_its_cursor(tmp_path):
         {"intent_type": "wait", "reason": "I inspected the catalog."},
     ])
     with closing(Platform(create_instance(world, "context-only", tmp_path))) as instance:
-        turn = AgentEngine(instance, provider).run(role="agent_decision", actor_id="ashi")
+        turn = AgentBridge(instance, provider).run(role="agent_decision", actor_id="ashi")
     latest = json.loads(provider.prompts[1].split("Latest conversation exchange:\n")[1])
     page = json.loads(latest[-1]["content"].removeprefix("Tool results: "))
     assert page["next_offset"] == len(page["behaviors"]) == 12
@@ -172,7 +172,7 @@ def test_disabled_read_tools_are_absent_from_compact_behavior_instructions(tmp_p
     provider = Provider([{"intent_type": "wait", "reason": "No further evidence is needed."}])
     world = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
     with closing(Platform(create_instance(world, "no-read-hints", tmp_path))) as instance:
-        turn = AgentEngine(instance, provider, max_read_tool_calls=0).run(role="agent_decision", actor_id="alan")
+        turn = AgentBridge(instance, provider, max_read_tool_calls=0).run(role="agent_decision", actor_id="alan")
     assert turn.result["status"] == "wait"
     assert "<more_behaviors>" in turn.prompt_history[0]
     assert "query_behavior_catalog" not in turn.prompt_history[0]
@@ -197,11 +197,11 @@ def test_world_index_can_follow_a_cursor_past_500(platform):
 
 def test_request_budget_compacts_snapshot_after_accounting_for_tools(platform):
     wait = {"intent_type": "wait", "reason": "No world change is needed."}
-    baseline = AgentEngine(platform, Provider([wait])).run(role="agent_decision", actor_id="su_wu")
+    baseline = AgentBridge(platform, Provider([wait])).run(role="agent_decision", actor_id="su_wu")
     original = baseline.context_metrics[0]
     provider = Provider([wait])
     provider.context_window_tokens = original["request_total_tokens_est"] - 350
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["status"] == "wait", turn.result
     fitted = turn.context_metrics[0]
     assert fitted["request_total_tokens_est"] <= provider.context_window_tokens
@@ -240,7 +240,7 @@ def test_react_extends_the_previous_request_prefix_and_keeps_live_feedback(platf
         {"tool_calls": [{"id": "look", "type": "function", "function": {"name": "observe_nearby", "arguments": "{}"}}]},
         {"intent_type": "wait", "reason": "No world change is needed."},
     ])
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     first, tools = provider.requests[0]
     second, second_tools = provider.requests[1]
     assert second_tools == tools
@@ -278,7 +278,7 @@ def test_agent_can_follow_behavior_catalog_cursors_through_every_match(tmp_path)
     with closing(Platform(create_instance(world, "catalog-pages", tmp_path))) as instance:
         executor = AgentToolExecutor(instance, role="agent_decision", actor_id="ashi")
         provider = PagingProvider()
-        turn = AgentEngine(instance, provider).run(role="agent_decision", actor_id="ashi")
+        turn = AgentBridge(instance, provider).run(role="agent_decision", actor_id="ashi")
         expected = []
         offset = 0
         while offset is not None:
@@ -319,7 +319,7 @@ def test_memory_reads_deduplicate_the_query_with_its_effective_scope_and_limit(p
             {"question": "water reserve", "limit": 2},
         ]
     ] + [{"intent_type": "wait", "reason": "The relevant memories were checked."}])
-    turn = AgentEngine(platform, provider, max_iterations=6).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider, max_iterations=6).run(role="agent_decision", actor_id="su_wu")
     results = [step["model_result"] for step in turn.transcript if step["step"] == "tool"]
     assert turn.result["status"] == "wait"
     assert [item["status"] for item in results] == ["ok", "ok", "rejected", "ok", "ok"]
@@ -331,7 +331,7 @@ def test_memory_reads_deduplicate_the_query_with_its_effective_scope_and_limit(p
 def test_prompt_and_native_tools_share_the_remaining_read_budget(platform, read_budget):
     reads = [{"tool": "observe_nearby", "arguments": {}}] if read_budget else []
     provider = Provider(reads + [{"intent_type": "wait", "reason": "No further evidence is needed."}])
-    turn = AgentEngine(platform, provider, max_read_tool_calls=read_budget).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider, max_read_tool_calls=read_budget).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["status"] == "wait"
     for index, (messages, tools) in enumerate(provider.requests):
         tool_section = messages[1]["content"].split("<allowed_intents_and_tools>")[1].split("</allowed_intents_and_tools>")[0]
@@ -380,7 +380,7 @@ def test_native_continuation_replays_wire_contract_over_http(platform, monkeypat
     provider = OpenAICompatibleProvider(ProviderConfig(
         "test", "openai_compatible", "https://example.invalid", "test", adapter=adapter, extra_body=extra,
     ))
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["status"] == "wait"
     assert len(posted) == 2
     messages = posted[1]["messages"]
@@ -418,7 +418,7 @@ def test_protocol_retry_keeps_downgraded_history_and_prompt_calls(platform, monk
     provider = OpenAICompatibleProvider(ProviderConfig(
         "test", "openai_compatible", "https://example.invalid", "test",
     ))
-    turn = AgentEngine(platform, provider).run(role="agent_decision", actor_id="su_wu")
+    turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="su_wu")
     assert turn.result["status"] == "wait"
     assert len(posted) == 6
     assert "tools" in posted[1]

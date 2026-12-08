@@ -23,7 +23,7 @@ export function toggleStoryTracking(id) {
 }
 
 export function trackedPlace(view) {
-  return view?.city_watch?.directions?.find(issue => tracksStory(issue.id))?.place_id;
+  return view?.city_watch?.directions?.find(direction => tracksStory(direction.id))?.place_id;
 }
 
 export function placeNews(view, locationId) {
@@ -44,11 +44,11 @@ export function placeNews(view, locationId) {
     .map(row => ({title: row.text, role: "signal"}));
   const offers = (view?.scene_opportunities?.opening || []).filter(row => row.location_id === locationId)
     .map(row => ({title: row.label, summary: row.text, role: "signal"}));
-  const issues = (watch.directions || []).filter(row => row.place_id === locationId
+  const directions = (watch.directions || []).filter(row => row.place_id === locationId
       && !["expired", "closed", "merged", "archive_unverified"].includes(row.status))
     .map(row => ({ title: row.objective, summary: row.stage, minute: row.updated_minute,
-      role: "director", agenda_id: row.id }));
-  return [...encounters, ...offers, ...signals, ...latest, ...issues];
+      role: "director", direction_id: row.id }));
+  return [...encounters, ...offers, ...signals, ...latest, ...directions];
 }
 
 export function placeButton(id, label) {
@@ -62,7 +62,7 @@ export function renderLocalNews() {
   const root = $("local-news");
   const view = state.view;
   const rows = placeNews(view, view.location?.id);
-  const tracked = view.city_watch?.directions?.find(issue => tracksStory(issue.id) && issue.place_id);
+  const tracked = view.city_watch?.directions?.find(direction => tracksStory(direction.id) && direction.place_id);
   root.replaceChildren();
   const hidden = !rows.length && !tracked;
   const cue = $("open-local-news");
@@ -94,7 +94,7 @@ export function renderLocalNews() {
   }
   for (const row of rows.slice(0, 3)) {
     const line = el("article", "local-news-entry");
-    const source = {director: "Director · 议题", god: "God · 世界变化", story: "Story · 续篇", signal: "现场线索"}[row.role] || "当地见闻";
+    const source = {director: "Director · 世界走向", god: "God · 世界变化", story: "Story · 续篇", signal: "现场线索"}[row.role] || "当地见闻";
     line.append(el("small", "", [source, row.minute == null ? "" : formatMinute(row.minute)].filter(Boolean).join(" · ")),
       el("strong", "", row.title));
     if (row.summary && row.summary !== row.title) line.append(el("p", "", row.summary));
@@ -106,10 +106,10 @@ export function renderLocalNews() {
       choose.onclick = () => beginAction(action, choose);
       line.append(choose);
     }
-    if (row.agenda_id) {
+    if (row.direction_id) {
       const more = el("button", "text-button", "读这件事的前后经过");
       more.type = "button";
-      more.onclick = () => viewEffects.openStory(row.agenda_id);
+      more.onclick = () => viewEffects.openStory(row.direction_id);
       line.append(more);
     }
     root.append(line);

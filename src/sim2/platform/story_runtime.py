@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from ..world.evolution.agent_roles import workflow_actor_ids
 from ..world.evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
@@ -99,12 +100,6 @@ class StoryRuntimeMixin:
             submission = self._open_submission(actor_id, proposal, source_event_ids)
             if source_event_ids and submission.source_event is None:
                 return self._reject(submission, "source_event", "The selected source event does not exist.", True)
-            source = submission.source_event or {}
-            if source.get("event_type") == "director.issue.resolved":
-                from ..world.evolution.agenda_evidence import verified_agenda_resolution
-
-                if not verified_agenda_resolution(self.store.repositories, source):
-                    return {"status": "wait", "reason": "This archive has no typed confirmation of the outcome."}
             for gate in (
                 self._choose_beat,
                 self._check_beat_state,
@@ -140,12 +135,18 @@ class StoryRuntimeMixin:
         state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
         recent = self.store.repositories.events.recent_events(limit=500)
         bound_sources = self.store.repositories.events.events_by_ids([int(item) for item in (source_event_ids or []) if int(item) > 0])
-        source_event = next(reversed(bound_sources), None) if source_event_ids is not None else select_story_source(recent[:80], story_root)
+        ignored = workflow_actor_ids(
+            self.store.repositories.metadata.get("evolution", {}) or {},
+            "planning", "structure", "narrative",
+        )
+        source_event = next(reversed(bound_sources), None) if source_event_ids is not None else select_story_source(
+            recent[:80], story_root, ignored_actor_ids=ignored,
+        )
         observed_events = {str(item.get("event_type", "")) for item in recent[:80]}
         observed_events.update(story_evidence_event_types(source_event))
         fact_rows = self.store.connection.execute("SELECT fact_key FROM knowledge_fact").fetchall()
         observed_facts = {str(row["fact_key"]) for row in fact_rows}
-        scoped_beats = [] if (source_event or {}).get("agenda_id") else eligible_story_beats(
+        scoped_beats = eligible_story_beats(
             beats,
             state,
             source_event_type=story_evidence_event_types(source_event),
@@ -262,10 +263,6 @@ class StoryRuntimeMixin:
         if not (submission.emergent and source_event):
             return None
         beat = submission.beat
-        if agenda_id := source_event.get("agenda_id"):
-            previous = (submission.state.get("agenda_chapters") or {}).get(agenda_id, {})
-            if previous.get("source_event_id", 0) >= source_event["event_id"]:
-                return {"status": "wait", "reason": "A newer chapter already covers this issue."}
         prior_emergent = list(submission.state.get("emergent_beats", []) or [])
         if (
             any(item.get("source_event_id") == source_event["event_id"] for item in prior_emergent if isinstance(item, dict))
@@ -282,7 +279,7 @@ class StoryRuntimeMixin:
         # narrative thread until the fact itself changes; the source event
         # remains in the audit log for causal analysis.
         candidate_signature = _signature(beat.get("fact") or beat.get("summary"))
-        if not source_event.get("agenda_id") and len(candidate_signature) >= 16 and any(
+        if len(candidate_signature) >= 16 and any(
             _signature(item.get("fact") or item.get("summary")) == candidate_signature
             for item in prior_emergent
             if isinstance(item, dict)
@@ -299,14 +296,6 @@ class StoryRuntimeMixin:
             str(source_event.get(key, ""))
             for key in ("event_type", "summary", "fact", "result", "actor_id", "location")
         )
-        if str(source_event.get("event_type", "")).startswith("director.issue."):
-            from ..agents.context.agenda import project_event, public_evidence
-
-            receipts = self.store.repositories.events.events_by_ids(source_event.get("source_event_ids") or [])
-            source_text = " ".join(
-                str(value) for event in receipts if public_evidence(event)
-                for key, value in project_event(event).items() if not key.endswith("_id") and key != "world_minute"
-            )
         unsupported = sorted(set(_NUMBER.findall(narrative)) - set(_NUMBER.findall(source_text)))
         if unsupported:
             return self._reject(
@@ -498,7 +487,7 @@ class StoryRuntimeMixin:
 
     def _check_duplicate_continuation(self, submission: _Submission) -> dict[str, Any] | None:
         source_event, beat = submission.source_event, submission.beat
-        if not (submission.emergent and source_event) or source_event.get("agenda_id"):
+        if not (submission.emergent and source_event):
             return None
         candidate_followup_values = tuple(sorted(str(item) for item in (beat.get("unlock_behavior_ids") or [])))
         candidate_followups = candidate_followup_values or _NO_FOLLOWUP
@@ -534,7 +523,16 @@ class StoryRuntimeMixin:
         beat, beat_id, proposal, state = submission.beat, submission.beat_id, submission.proposal, submission.state
         actor_id, minute, audience = submission.actor_id, submission.minute, submission.audience
         source_event = submission.source_event or {}
-        agenda_id = source_event.get("agenda_id") if str(source_event.get("event_type", "")).startswith("director.issue.") else None
+        metadata = self.store.repositories.metadata
+        direction = metadata.get("season_plan", {}) or {}
+        if direction.get("status") != "active":
+            direction = metadata.get("last_completed_season_plan", {}) or {}
+        thread = {}
+        if direction.get("plan_id"):
+            thread = {
+                "direction_id": str(direction["plan_id"]),
+                "direction_status": str(direction.get("status") or ""),
+            }
         with self.store.transaction():
             self.store.repositories.evolution.create_intent(submission.intent_id, actor_id, "propose_story_beat", proposal, minute)
             state[beat_id] = {
@@ -556,22 +554,7 @@ class StoryRuntimeMixin:
                 emergent_beats = list(state.get("emergent_beats", []) or [])
                 emergent_beats.append({key: value for key, value in beat.items() if key != "unlock_choices"})
                 state["emergent_beats"] = emergent_beats[-64:]
-            thread = {}
-            if agenda_id:
-                chapters = state.setdefault("agenda_chapters", {})
-                previous = chapters.get(agenda_id) or {}
-                thread = {"agenda_id": agenda_id, "previous_chapter_id": previous.get("event_id"),
-                          "agenda_status": source_event["status"], "location_id": source_event.get("location_id"),
-                          "evidence_ids": source_event.get("source_event_ids") or [],
-                          "question": source_event.get("question")}
-                from ..agents.context.agenda import public_evidence
-
-                receipts = self.store.repositories.events.events_by_ids(thread["evidence_ids"])
-                facts = list(dict.fromkeys(str(item.get("summary") or item.get("fact") or item.get("result") or item["event_type"])
-                                           for item in receipts))
-                if receipts and len(receipts) == len(set(thread["evidence_ids"])) and all(map(public_evidence, receipts)):
-                    thread["public_title"] = thread["question"]
-                    thread["public_summary"] = " ".join(fact for fact in facts if fact)[:400]
+            if thread:
                 state[beat_id].update(thread)
             self.store.repositories.metadata.set("story_state", state)
             for audience_id in audience:
@@ -590,18 +573,14 @@ class StoryRuntimeMixin:
                 "public_event": beat.get("public_event"),
                 "reason": proposal.get("reason", ""),
             }, wake="configured")
-            if agenda_id:
-                chapters[agenda_id] = {"event_id": event_id, "beat_id": beat_id, "source_event_id": source_event["event_id"],
-                                       "summary": beat.get("summary", ""), "question": thread["question"]}
-                self.store.repositories.metadata.set("story_state", state)
-            self.store.repositories.memory.remember_role("story", "story_thread", {
+            self.store.repositories.memory.remember_role(submission.actor_id, "story_thread", {
                 "summary": str(beat.get("summary") or beat.get("fact") or ""),
                 "beat_id": beat_id,
                 "goal_hint": str(beat.get("goal_hint") or proposal.get("goal_hint") or ""),
                 "audience": list(audience),
                 "source_event_type": str((source_event or {}).get("event_type") or ""),
                 "status": "active",
-            }, memory_key=f"story:beat:{beat_id}:{source_event.get('event_id') if isinstance(source_event, dict) else event_id}", source_event_id=int((source_event or {}).get("event_id") or event_id))
+            }, memory_key=f"{submission.actor_id}:beat:{beat_id}:{source_event.get('event_id') if isinstance(source_event, dict) else event_id}", source_event_id=int((source_event or {}).get("event_id") or event_id))
             self.store.repositories.evolution.finish_intent(submission.intent_id, "accepted", {"status": "accepted", "intent_id": submission.intent_id, "beat": beat.get("agent_label") or beat_id, "event_id": event_id, "activated": True})
         return {"status": "accepted", "intent_id": submission.intent_id, "beat": beat.get("agent_label") or beat_id, "event_id": event_id, "activated": True}
 

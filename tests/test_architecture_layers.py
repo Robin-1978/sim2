@@ -95,9 +95,17 @@ def test_world_configuration_package_depends_on_nothing_above_the_dsl():
             assert not target or not (SRC / target).is_dir() or target in {"world", "dsl"}, (path, node.lineno)
 
 
-def test_platform_does_not_import_api_presentations():
+def test_platform_has_no_agent_or_application_dependencies():
     for path in (SRC / "platform").rglob("*.py"):
-        assert all(_target_package(path, node) != "api" for node in _runtime_imports(path)), path
+        for node in _runtime_imports(path):
+            assert _target_package(path, node) not in {"agents", "bridge", "api"}, (path, node.lineno)
+
+
+def test_agent_has_no_simulation_dependencies():
+    for path in (SRC / "agents").rglob("*.py"):
+        for node in _runtime_imports(path):
+            target = _target_package(path, node)
+            assert not target or not (SRC / target).is_dir() or target in {"agents", "infra"}, (path, node.lineno)
 
 
 def _runtime_imports(path: Path):
@@ -106,15 +114,6 @@ def _runtime_imports(path: Path):
                    and isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING"
                    for statement in block.body for node in ast.walk(statement)}
     return (node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node not in typing_only)
-
-
-def test_agent_projection_does_not_import_the_agent_runtime():
-    forbidden = {"engine", "session", "tool_executor", "intent_gateway"}
-    for path in (SRC / "agents" / "context").glob("*.py"):
-        imports = (node for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, ast.ImportFrom))
-        for node in imports:
-            parts = (node.module or "").split(".")
-            assert not (node.level == 2 or parts[:2] == ["sim2", "agents"]) or parts[-1] not in forbidden
 
 
 def test_platform_services_call_each_other_through_public_methods():

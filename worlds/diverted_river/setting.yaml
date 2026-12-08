@@ -2,6 +2,11 @@ name: 改道
 genre: 河运经营与演化沙盒
 locale: zh-CN
 premise: 洪水冲断便桥，东岸的粮送不到西岸。你带着 120 币，从试航、承揽便桥、租仓集货三张报价里挑一笔生意。接哪一单，会决定哪条路、哪间仓、谁手里的粮先有变化。
+ui_text:
+  travel_choice: 前往 {name}
+  travel_summary: 沿当前道路前往{name}。
+  travel_time: 约 {minutes} 分钟
+  world_label: 改道
 calendar:
   minutes_per_day: 120
   day_phases:
@@ -36,7 +41,6 @@ ui:
   - peng_qu
   pulse_prefixes:
   - river.
-  - director.issue.
   - role.result.
   - story.
   - world.change

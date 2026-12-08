@@ -6,7 +6,8 @@ from copy import deepcopy
 
 from test_world_authoring import orbital_template
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance_from_template
 from sim2.platform.runtime import Platform
 
@@ -44,7 +45,7 @@ def project_template() -> dict:
         "scope": "actor", "receipts": {"behavior.completed": []}, "max_minutes": 25, "public": True,
     }
     roles["relay_coordinator"] = {
-        "workflow": "world_agenda", "objective": "Verify deployment of the coil array.",
+        "profile": "planning", "objective": "Verify deployment of the coil array.",
         "tools": ["manage_project"],
         "planning": {"scope": "world", "receipts": {
             "relay.inspection": ["station"], "relay.commissioned": ["station", "actual_delta"],
@@ -75,11 +76,11 @@ def test_npc_commits_two_prerequisites_and_resumes_original_blocked_behavior(tmp
     db = create_instance_from_template(project_template(), "coil-project", tmp_path)
     with closing(Platform(db)) as world:
         provider = Responses(save_steps())
-        decision = AgentEngine(world, provider).run(role="unit_operator", actor_id=ACTOR)
+        decision = AgentBridge(world, provider).run(role="unit_operator", actor_id=ACTOR)
         assert decision.result["status"] == "accepted", decision.result
         prompt = provider.requests[0][0]
         assert CHOICES[-1] in prompt.split("<project_view>")[1].split("</project_view>")[0]
-        first = AgentEngine(world, Responses({"choice": CHOICES[0]})).run(role="unit_operator", actor_id=ACTOR)
+        first = AgentBridge(world, Responses({"choice": CHOICES[0]})).run(role="unit_operator", actor_id=ACTOR)
         assert first.result["status"] == "accepted", first.result
         world.step()
         stored = world.project_view("unit_operator", ACTOR)["project"]
@@ -100,7 +101,7 @@ def test_npc_commits_two_prerequisites_and_resumes_original_blocked_behavior(tmp
         })["status"] == "accepted"
         for choice in CHOICES[1:]:
             provider = Responses({"choice": choice})
-            turn = AgentEngine(world, provider).run(role="unit_operator", actor_id=ACTOR)
+            turn = AgentBridge(world, provider).run(role="unit_operator", actor_id=ACTOR)
             assert turn.result["status"] == "accepted", turn.result
             assert f'"choice":"{choice}"' in provider.requests[0][0].split("<project_view>")[1].split("</project_view>")[0]
             world.step()
@@ -131,7 +132,7 @@ def test_world_project_is_woken_by_public_evidence_and_only_settled_once(tmp_pat
         provider = Responses({"tool_calls": [{"id": "review", "type": "function",
             "function": {"name": "manage_project", "arguments": json.dumps(plan)}}]})
         turns = []
-        world.run(1, providers={"relay_coordinator": provider}, turn_observer=lambda turn, _: turns.append(turn))
+        run_simulation(world, 1, providers={"relay_coordinator": provider}, turn_observer=lambda turn, _: turns.append(turn))
         assert turns[0].result["status"] == "accepted", turns[0].result
         prompt, tools = provider.requests[0]
         assert "kepler" in prompt and "private_detail" not in prompt and "unverified" not in prompt
@@ -156,12 +157,12 @@ def test_world_project_is_woken_by_public_evidence_and_only_settled_once(tmp_pat
 def test_importance_stays_fixed_while_deadline_changes_the_priority(tmp_path):
     with closing(Platform(create_instance_from_template(project_template(), "project-priority", tmp_path))) as world:
         project = {**save_steps(), "importance": 0.8, "minutes": 8}
-        turn = AgentEngine(world, Responses(project)).run(role="unit_operator", actor_id=ACTOR)
+        turn = AgentBridge(world, Responses(project)).run(role="unit_operator", actor_id=ACTOR)
         assert turn.result["project"]["priority"] == "important"
         for _ in range(2):
             world.step()
         followup = Responses({"intent_type": "wait"})
-        AgentEngine(world, followup).run(role="unit_operator", actor_id=ACTOR)
+        AgentBridge(world, followup).run(role="unit_operator", actor_id=ACTOR)
         assert '"priority":"important_urgent"' in followup.requests[0][0]
         assert '"minutes_left":6' in followup.requests[0][0]
         assert world.project_view("unit_operator", ACTOR)["project"]["importance"] == 0.8
@@ -174,10 +175,10 @@ def test_a_completed_behavior_with_other_parameters_does_not_advance_the_plan(tm
     with closing(Platform(create_instance_from_template(template, "bound-parameters", tmp_path))) as world:
         plan = save_steps()
         plan["steps"][0]["match"] = {"parameters.batch": "intended"}
-        opened = AgentEngine(world, Responses(plan)).run(role="unit_operator", actor_id=ACTOR)
+        opened = AgentBridge(world, Responses(plan)).run(role="unit_operator", actor_id=ACTOR)
         assert opened.result["status"] == "accepted", opened.result
         unrelated = Responses({"choice": CHOICES[0], "parameters": {"batch": "other"}})
-        assert AgentEngine(world, unrelated).run(role="unit_operator", actor_id=ACTOR).result["status"] == "accepted"
+        assert AgentBridge(world, unrelated).run(role="unit_operator", actor_id=ACTOR).result["status"] == "accepted"
         world.step()
         assert world.store.repositories.metadata.world_properties()["coil_stage"] == 1
         pending = world.project_view("unit_operator", ACTOR)["project"]
@@ -194,7 +195,7 @@ def test_an_urgent_world_project_wakes_without_a_new_external_event(tmp_path):
             "objective": "Verify real commissioning at Kepler.",
             "steps": [{"label": "Actual use", "event": "relay.commissioned", "match": {"station": "kepler"}}],
         }, {"operation": "wait", "revision": 1})
-        world.run(3, providers={"relay_coordinator": provider})
+        run_simulation(world, 3, providers={"relay_coordinator": provider})
         assert len(provider.requests) == 2
         assert '"urgent":true' in provider.requests[1][0]
         assert world.project_view("relay_coordinator", "")["project"]["status"] == "active"
@@ -209,14 +210,14 @@ def test_agent_creates_capped_projects_and_switches_without_losing_progress(tmp_
         def manage(data):
             view = world.project_view("unit_operator", ACTOR)
             response = {"revision": view["revision"], **data}
-            return AgentEngine(world, Responses(response), max_iterations=1).run(
+            return AgentBridge(world, Responses(response), max_iterations=1).run(
                 role="unit_operator", actor_id=ACTOR, task_type="portfolio_review",
             )
 
         denied = world.submit_project("unit_operator", "unit_operator", "portfolio_review", save_steps())
         assert denied["failed_check"] == "project_owner"
         first = manage(save_steps()).result["project"]["key"]
-        agent = AgentEngine(world, Responses({"choice": CHOICES[0]}))
+        agent = AgentBridge(world, Responses({"choice": CHOICES[0]}))
         assert agent.run(role="unit_operator", actor_id=ACTOR).result["status"] == "accepted"
         world.step()
         view = world.project_view("unit_operator", ACTOR)
@@ -240,7 +241,7 @@ def test_agent_creates_capped_projects_and_switches_without_losing_progress(tmp_
         assert restored["next_step"]["choice"] == CHOICES[1]
         replacement = manage({**other, "revision": restored["revision"], "title": "Prepare another coil"}).result["project"]
         assert replacement["status"] == "queued" and replacement["key"] != queued["key"]
-        engine = AgentEngine(world, Responses({"choice": CHOICES[1]}))
+        engine = AgentBridge(world, Responses({"choice": CHOICES[1]}))
         assert engine.run(role="unit_operator", actor_id=ACTOR).result["status"] == "accepted"
         in_flight = world.submit_project("unit_operator", ACTOR, "portfolio_review", {
             "operation": "resume", "project_key": replacement["key"], "revision": replacement["revision"],

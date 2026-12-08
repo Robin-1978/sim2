@@ -23,6 +23,22 @@ from .action_variants import bind_action_kind
 CONTEXT_PREFIX = "context."
 
 
+def context_parameter_name(value: Any) -> str | None:
+    """Return the Agent parameter named by a context expression.
+
+    Conditions use the explicit ``context.args.<name>`` form while effect
+    shorthand historically used ``context.<name>``. Both name the same
+    submitted parameter and must resolve identically in preview and runtime.
+    """
+
+    if not isinstance(value, str) or not value.startswith(CONTEXT_PREFIX):
+        return None
+    name = value.removeprefix(CONTEXT_PREFIX)
+    if name.startswith("args."):
+        name = name.removeprefix("args.")
+    return name or None
+
+
 def resolve_binding(value: Any, parameters: dict[str, Any], _seen: set[str] | None = None) -> Any:
     """Resolve every ``context.<name>`` reference in a configured value.
 
@@ -32,8 +48,7 @@ def resolve_binding(value: Any, parameters: dict[str, Any], _seen: set[str] | No
     therefore recursive, with a guard against a self-referential binding.
     """
 
-    if isinstance(value, str) and value.startswith(CONTEXT_PREFIX):
-        name = value.removeprefix(CONTEXT_PREFIX)
+    if name := context_parameter_name(value):
         seen = set(_seen or ())
         if name in seen:
             return parameters.get(name)
@@ -55,8 +70,8 @@ def bind_node_parameters(parameters: dict[str, Any], scope: dict[str, Any]) -> d
         return dict(parameters)
 
     def bind(value: Any) -> Any:
-        if isinstance(value, str) and value.startswith(CONTEXT_PREFIX):
-            return scope.get(value.removeprefix(CONTEXT_PREFIX), value)
+        if name := context_parameter_name(value):
+            return scope.get(name, value)
         if isinstance(value, dict):
             return {key: bind(item) for key, item in value.items()}
         if isinstance(value, list):

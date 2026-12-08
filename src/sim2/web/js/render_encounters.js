@@ -113,12 +113,10 @@ function renderJournalEncounter(item, view) {
     }
     article.append(timeline);
   }
-  for (const issue of item.directions) {
+  for (const direction of item.directions) {
     const row = el("div", "encounter-credit");
-    row.append(el("small", "", `Director · ${issue.stage}`), el("p", "", issue.objective),
-      button("读议题和依据", () => openStory(issue.id), "text-button"));
-    const assessment = {wait: "God 核查后等待现有工序", blocked: "God 核查后登记了缺少的条件"}[issue.god_status];
-    if (assessment) row.append(el("small", "", assessment));
+    row.append(el("small", "", `Director · ${direction.stage}`), el("p", "", direction.objective),
+      button("读世界走向和依据", () => openStory(direction.id), "text-button"));
     article.append(row);
   }
   for (const change of item.changes) {
@@ -129,7 +127,7 @@ function renderJournalEncounter(item, view) {
     if (change.role === "god" && change.place && change.place_id !== view.location.id) {
       row.append(goTo(item, change.place_id, `去${change.place}`));
     }
-    if (change.agenda_id) row.append(button("读前后经过", () => openStory(change.agenda_id), "text-button"));
+    if (change.direction_id) row.append(button("读前后经过", () => openStory(change.direction_id), "text-button"));
     article.append(row);
   }
   article.append(button("取消追踪", () => {

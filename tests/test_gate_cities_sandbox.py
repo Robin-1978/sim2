@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.world.actions.conditions import ConditionEngine
 from sim2.api.catalog import bundled_world_catalog
 from sim2.platform.map_view import build_map_view
@@ -155,14 +156,14 @@ def test_appointment_changes_controller_without_replacing_the_resident(tmp_path:
             props.update(merit_count=3, service_votes=2)
             store.repositories.metadata.set("world_properties", props)
         play(service, "authorize_appointment")
-        platform.run(45, providers={})
+        run_simulation(platform, 45, providers={})
         resident = store.repositories.entities.get_agent("porter_bai")
         assert resident["controller"] == "llm"
         assert resident["controller_fallback"] == "bt"
         assert resident["initial_state"]["office"] == 1
         assert resident["initial_state"]["home_location"] == original["initial_state"]["home_location"]
         play(service, "close_office")
-        platform.run(40, providers={})
+        run_simulation(platform, 40, providers={})
     with closing(ControlService(database)) as reloaded:
         resident = reloaded.platform.store.repositories.entities.get_agent("porter_bai")
         assert resident["controller"] == "bt"
@@ -268,7 +269,7 @@ def test_commissioned_workshop_resident_earns_the_wage_and_delivers_paid_work(tm
         play(service, "open_paving_shop")
         play(service, "appoint_shop_crew")
         start_wage = store.repositories.entities.get_agent(mason_id)["inventory"].get("coin", 0)
-        platform.run(25, providers={})
+        run_simulation(platform, 25, providers={})
         events = store.repositories.events.recent_events_by_types(["gatebuild.shop_batch_sold"], limit=5)
         assert [event["actor_id"] for event in events] == [mason_id]
         assert store.repositories.entities.get_agent(mason_id)["inventory"]["coin"] == start_wage + 1
@@ -292,7 +293,7 @@ def test_market_job_with_a_bed_changes_the_resident_home(tmp_path: Path) -> None
             candidate["initial_state"]["location_id"] = "low_market"
             candidate["needs"].update(hydration=90, satiety=90)
             store.repositories.entities.update_agent(candidate["id"], candidate)
-        platform.run(20, providers={})
+        run_simulation(platform, 20, providers={})
         resident = store.repositories.entities.get_agent(candidate["id"])
         assert resident["initial_state"]["home_location"] == "low_market"
         assert resident["initial_state"]["job_region"] == "market"

@@ -15,7 +15,7 @@ import pytest
 
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context, render_context_with_metrics
+from sim2.bridge.prompts.renderer import render_context, render_context_with_metrics
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
 UNLIMITED = 10**7
@@ -185,7 +185,7 @@ def test_tight_limit_keeps_the_executable_choices_and_the_task_verbatim(tmp_path
 def test_oversized_behavior_catalog_keeps_complete_blocks_and_decision():
     """A catalog that cannot fit at all must degrade to complete blocks, not a broken prompt."""
 
-    from sim2.agents.prompts.compaction import fit_to_limit
+    from sim2.bridge.prompts.compaction import fit_to_limit
 
     blocks = [
         f"    <behavior>\n      name: Choice {index}\n      choice: Choice {index}\n    </behavior>"
@@ -210,7 +210,7 @@ def test_oversized_behavior_catalog_keeps_complete_blocks_and_decision():
 def test_oversized_compact_catalog_keeps_complete_lines():
     """A large compact list is trimmed by whole lines, never mid-line."""
 
-    from sim2.agents.prompts.compaction import fit_to_limit
+    from sim2.bridge.prompts.compaction import fit_to_limit
 
     blocks = [
         f"    <behavior>\n      name: Full {index}\n      choice: Full {index}\n    </behavior>"
@@ -278,7 +278,7 @@ def test_token_budget_is_enforced_without_dropping_the_decision(tmp_path: Path):
 
 
 def test_agent_turn_records_context_budget_metrics(tmp_path: Path):
-    from sim2.agents.engine import AgentEngine
+    from sim2.bridge.agent import AgentBridge
 
     class WaitProvider:
         max_agent_iterations = 2
@@ -288,7 +288,7 @@ def test_agent_turn_records_context_budget_metrics(tmp_path: Path):
 
     platform = _platform(tmp_path)
     try:
-        turn = AgentEngine(platform, WaitProvider()).run(role="agent_decision", actor_id="su_wu")
+        turn = AgentBridge(platform, WaitProvider()).run(role="agent_decision", actor_id="su_wu")
         metrics = turn.context_metrics[0]
         assert metrics["role"] == "agent_decision"
         assert metrics["estimated_tokens"] > 0
@@ -307,7 +307,8 @@ def test_story_followup_choice_is_copyable_without_its_purpose():
     choice = "在旧站打两件修具"
     purpose = "在旧站修具台完成：在旧站打两件修具"
     prompt = render_context({
-        "role": "story",
+        "role": "narrative",
+        "prompt_profile": "narrative",
         "audience_candidates": [{
             "name": "唐真",
             "executable_behaviors": [{"choice": choice, "purpose": purpose}],
@@ -321,7 +322,7 @@ def test_story_followup_choice_is_copyable_without_its_purpose():
 @pytest.mark.parametrize(("role", "fields", "required"), [
     ("agent_decision", {"self": {"name": "Mira"}}, {"self", "state_attributes", "needs_and_state"}),
     ("agent_reflection", {"memories": [{"summary": "A witnessed result"}]}, {"knowledge_and_memory"}),
-    ("story", {"validated_source": {"summary": "A witnessed result"}, "audience_candidates": [{"name": "Mira"}]},
+    ("narrative", {"prompt_profile": "narrative", "validated_source": {"summary": "A witnessed result"}, "audience_candidates": [{"name": "Mira"}]},
      {"validated_source", "audience_candidates"}),
 ])
 def test_live_role_context_preserves_the_evidence_needed_to_act(role, fields, required):

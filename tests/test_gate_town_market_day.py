@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.world.intents.models import BehaviorIntent
 from test_gate_town import PLAYER, cash_total, finish, inn_choice, stage_inn_actor, start, town
 from test_gate_town_market import go
@@ -224,7 +225,7 @@ def test_grower_brings_harvest_and_player_keeps_the_exchanged_tool(town):
 def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
     from contextlib import closing
     from sim2.api.service import ControlService
-    from sim2.platform.simulation.runner import SimulationRunner
+    from sim2.bridge.simulation.runner import SimulationRunner
 
     host = "host_hefeng"
     store = town.platform.store
@@ -289,7 +290,7 @@ def test_resident_endorsement_requires_need_and_rechecks_before_signing(town):
 
 
 def test_refunded_buyer_prefers_available_spot_goods_without_reviving_old_wake(town):
-    from sim2.platform.simulation.runner import SimulationRunner
+    from sim2.bridge.simulation.runner import SimulationRunner
 
     host = "host_hefeng"
     store = town.platform.store
@@ -352,15 +353,15 @@ def test_fixed_freight_kind_quotes_return_and_payment_from_the_same_manifest(tow
     assert cash_total(town) == 20000
 
 
-def test_steward_can_finish_an_abandoned_player_agenda_after_a_day(town):
+def test_steward_can_finish_an_abandoned_player_civic_assembly_after_a_day(town):
     from test_gate_town import endorse
 
     for ref in ("start_food", "call_meeting"):
         start(town, ref)
         finish(town)
     opened = town.player_view(PLAYER)["world_properties"]["charter_opened_at"]
-    agenda, = town.platform.store.repositories.events.recent_events_by_types(["town.agenda_opened"])
-    assert "江遥召集的议事可在联署后拨款" in agenda["summary"]
+    assembly, = town.platform.store.repositories.events.recent_events_by_types(["town.civic_assembly_opened"])
+    assert "江遥召集的议事可在联署后拨款" in assembly["summary"]
     endorse(town, "housing")
     actor = "town_steward"
     stage_inn_actor(town, actor, "gate_square", rested=True)
@@ -521,7 +522,7 @@ def test_competing_long_bed_payments_charge_only_one_payer(town):
     till = repo.metadata.world_properties()["inn_cash"]
     start(town, "sponsor_resident")
     start(town, "rent_long_bed", resident)
-    platform.run(12, providers={})
+    run_simulation(platform, 12, providers={})
     receipt, = repo.events.recent_events_by_types(["town.housing_reserved"])
     for actor, original in before.items():
         assert repo.entities.get_agent(actor)["inventory"]["coin"] == original - (120 if actor == receipt["actor_id"] else 0)

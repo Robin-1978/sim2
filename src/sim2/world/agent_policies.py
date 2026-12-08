@@ -35,14 +35,16 @@ def default_protocol(role: str) -> list[str]:
     return list(PROTOCOLS.get(str(role), []))
 
 
-def role_protocol(prompt: dict, role: str) -> list[str]:
+def role_protocol(prompt: dict, role: str, *, fallback_role: str | None = None) -> list[str]:
     settings = prompt.get("agent_prompt", prompt)
     lines = (settings.get("protocol") or {}).get(role) if isinstance(settings, dict) else None
+    if lines is None and fallback_role:
+        lines = (settings.get("protocol") or {}).get(fallback_role) if isinstance(settings, dict) else None
     if lines is None:
-        return default_protocol(role)
+        return default_protocol(fallback_role or role)
     if not isinstance(lines, list) or any(not isinstance(line, str) or not line.strip() for line in lines):
         raise ValueError(f"agent_prompt.protocol.{role} must be a list of nonempty instructions")
-    return lines or default_protocol(role)
+    return lines or default_protocol(fallback_role or role)
 
 
 def agent_objective_errors(prompt: dict, configured_roles: Collection[str] = ()) -> list[str]:

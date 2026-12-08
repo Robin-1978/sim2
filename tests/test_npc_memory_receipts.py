@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from sim2.agents.memory.reflection import daily_reflection_evidence
+from sim2.platform.memory.reflection import daily_reflection_evidence
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 

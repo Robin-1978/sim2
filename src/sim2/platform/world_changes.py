@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from ..world.actions.conditions import ConditionEngine
+from ..world.evolution.agent_roles import role_has_workflow
 from .world_change_validation import WorldChangeSubmission
 
 
@@ -237,14 +238,18 @@ class WorldChangesRuntimeMixin:
         event_data["expected_state"] = expected
         event_id = self._context.services["events"].publish(f"world.change.{change_type}", actor_id, world_minute, event_data, wake="configured")
         self.store.repositories.evolution.put_world_proposal(intent_id, intent_id, actor_id, change_type, "pending_evaluation", world_minute, evaluation_due_minute, {"effects": event_data["expected_effects"], "summary": event_data["summary"], "state": expected}, {"event_id": event_id, "effect": effect})
-        if actor_id == "god":
-            self.store.repositories.memory.remember_role("god", "world_proposal", {
+        if role_has_workflow(
+            self.store.repositories.metadata.get("evolution", {}) or {},
+            actor_id,
+            "structure",
+        ):
+            self.store.repositories.memory.remember_role(actor_id, "world_proposal", {
                 "summary": str(proposal.get("summary", "")),
                 "change_type": change_type,
                 "expected_effects": list(event_data["expected_effects"]),
                 "status": "pending_evaluation",
                 "evaluation_due_minute": evaluation_due_minute,
-            }, memory_key=f"god:proposal:{intent_id}", source_event_id=event_id)
+            }, memory_key=f"{actor_id}:proposal:{intent_id}", source_event_id=event_id)
         return event_id, event_data["expected_effects"]
 
     def _world_proposal_expectation(self, change_type: str, proposal: dict[str, Any], effect: dict[str, Any]) -> dict[str, Any]:

@@ -1,29 +1,27 @@
 agent_roles:
   agent_decision:
-    workflow: resident_turn
+    profile: decision
     tools: [observe_nearby, inspect_entity, listen, read_public_record, query_known_fact, recall_memory, query_behavior_catalog, preview_behavior, send_message, create_trade_offer, accept_trade_offer, counter_trade_offer, reject_trade_offer, request_behavior, wait]
     objective: Choose one action that advances this character's needs, commitments,
       or goals.
   agent_reflection:
-    workflow: resident_review
+    profile: reflection
     tools: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, update_goal, propose_behavior, wait]
     task_tools:
       daily_reflection: [recall_memory, query_known_fact, record_experience, update_capability, update_belief, wait]
     objective: Learn one change to this character's future decisions from their own
       settled outcome.
   director:
-    workflow: world_agenda
-    tools: [review_history, submit_review, submit_growth_plan]
+    profile: planning
+    tools: [submit_growth_plan]
     task_tools:
       director_plan: [submit_growth_plan]
-      director_agenda: [review_history, submit_review]
     task_runtime:
       director_plan: {max_iterations: 2, max_read_tool_calls: 0}
-      director_agenda: {max_iterations: 2, max_tool_calls: 3, max_read_tool_calls: 1, max_context_chars: 36000}
     objective: Advance the world's development by choosing an evidence-backed bottleneck
       for people to address.
   god:
-    workflow: world_buildout
+    profile: structure
     evidence: {chapter_notices: true, relationship_receipts: true, trigger_limit: 8}
     dispatch: {max_per_pass: 4, max_pending: 4}
     allow_multiple_submissions: true
@@ -35,7 +33,7 @@ agent_roles:
     objective: Supply the smallest usable world capability needed by the active plan
       or verified obstacle.
   story:
-    workflow: world_chronicle
+    profile: narrative
     evidence: {chapter_notices: true}
     dispatch: {before_tick: true}
     allow_multiple_submissions: true

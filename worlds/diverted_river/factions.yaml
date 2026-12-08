@@ -1,0 +1,41 @@
+factions:
+- id: river_haulers
+  name: 河运同业
+  description: 船班和脚夫共用旧码头、客户与低潮窗口。合作能凑齐一辆车，也会争下一份急单。
+  leader_id: lin_xi
+- id: river_market
+  name: 粮市联营
+  description: 粮柜、农户与绳坊围绕库存、工资和回款结成松散联营。人人都想先拿到短缺时的现款。
+  leader_id: song_hui
+
+relationships:
+- from: lin_xi
+  to: ruan_chuan
+  type: route_rival
+  relation_strength: -0.3
+  note: 两人都想拿下第一条稳定补粮线。船快但成本高，脚夫慢却能把价格压低。
+- from: ruan_chuan
+  to: lin_xi
+  type: reluctant_partner
+  relation_strength: 0.15
+  note: 遇到整车货时愿意合班，但会记住谁先拿到客户承诺。
+- from: cen_he
+  to: song_hui
+  type: supplier
+  relation_strength: 0.55
+  note: 岑禾愿意稳定供粮，条件是不动用下一批留种且按期结款。
+- from: song_hui
+  to: cen_he
+  type: credit_watch
+  relation_strength: 0.2
+  note: 宋茴会先看实际交付再决定赊账，短缺时更偏向拿出真货的人。
+- from: ye_xing
+  to: pei_shi
+  type: warehouse_neighbor
+  relation_strength: 0.35
+  note: 两人共用晾仓和人工，谁先占下清点工班，另一人的货就得多等一班。
+- from: peng_qu
+  to: lin_xi
+  type: public_accountability
+  relation_strength: 0.1
+  note: 彭渠认可试航带来的收益，也会追问公共泊位和维修费由谁承担。

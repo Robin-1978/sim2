@@ -1,7 +1,7 @@
 # Social Authority Loop — Current Goal and Open Issues
 
 Status: **ACTIVE**
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## 1. User goal (verbatim)
 
@@ -68,14 +68,16 @@ new status instead.
 | G-08 | Context grows with the world and the 16k-char compaction omits action/behavior catalogs | Before: ~15.9k chars, `compacted: true`, catalogs omitted. After the relevance index: broad staged run 1/1 complete core, legal and violation chains, 15 accepted / 0 rejected, prompt 14,423 to 15,396 chars, `omitted_required: []`, `omitted: []` | Implemented a relevance-scoped `world_index`, paged `query_world_index`, one-definition `inspect_definition`, persisted stage progress and structural history summaries | A larger world keeps the structural prompt bounded while the model can still see the current target's relevant content and does not duplicate existing definitions | FIXED / VERIFIED (broad remote 1/1; 100-entry prompt test) |
 | G-09 | Automatic growth still depended on a probe calling the Director, and a generic structural contract could accept content that did not increase the target cell | Before: `SimulationRunner` never called `plan_with_provider`; a place/verb session reached 24 iterations with `budget_exhausted`; an agent proposal left `social` at baseline; a location with `routes:[{to,distance}]` failed validation | `director.policy: llm` calls the one-call Director before the tick with deterministic fallback; `max_proposals`; `required_content.growth_cell`; cell-count definitions in the God ledger; route-object normalization; immediate `tool_budget` stop; Director-cadence retries capped to the plan window; Director calls and plan history are audited | A continuous `Platform.run` reaches multiple Director plans, completes plans, creates structural units, and an NPC executes a new behavior | FIXED / VERIFIED (Aster 360 min: 18 Director calls, 22 units, 5 new behaviors executed, 13 beats, 0 rejected sessions; tidebound 2-day social plan completed and the next plan opened) |
 | G-10 | Add-only behavior growth can exhaust the NPC prompt and reward reskinned verbs | Before: 20 unlocked behaviors produced 14.4k chars, 40 reached the 16k cap, and 160 cut a block and dropped `<decision>`; no catalog cap and no Director cell cap | Catalog rotation `max_unlocked_behaviors` (24), tiered rendering (five full + compact rest), `query_behavior_catalog`, Action shape dedup, `director.max_cell_units` saturation, compaction that keeps complete blocks and the decision | A large catalog stays inside the prompt with a decision, and saturated cells stop opening plans | FIXED / VERIFIED (160 behaviors: 15,983 chars, 5 full + 102 compact + 58 omitted, decision present; focused suite 40 + changed workers) |
-
 | G-11 | A withdrawal/take could execute without the actor at the stock, and a generated Behavior could put the stock-location binding on the Action | Previous growth `log_approved_rationed_draw` bound `Public Energy Reserve` with no Travel; the residual replay completed remotely before the fix. The first post-fix growth run accepted `withdraw_reserve_energy` with `parameter_bindings` on the Action and only a decision-view-inferred Travel target; a later run still produced a local-only `meter_storm_cellar_charge_into_ledger` Behavior | `resource_location` binding, gates in admission/start/parallel/completion/view, reject Action-level `parameter_bindings`/`authorization_operation`, require the binding when a node uses `context.resource_location_id`, and require Travel or `resource.here` for a God-proposed withdrawal/take | Remote growth after the fix: two no-Travel `Log Power Draw` attempts rejected with `resource_location`; accepted `log_an_approved_power_draw` declares the Behavior binding and Travel, executes with intent `resource_location_id=relay_lab`, stock 1→0; a later 240-minute run rejects the no-Travel `Draw Reserve Power` Behavior and all accepted stock behaviors travel to Relay Lab; free loop flags []; focused tests | FIXED / VERIFIED |
+| G-12 | Generated public events could retain unresolved `context.*` text, and the diverted-river probe could miss model-chosen receipt event names or accept cumulative delivery facts as one batch | A preliminary 720-minute remote run persisted cumulative totals and unit price instead of the latest batch, while later God output used `actor.name`, recursive `context.args.*`, and a new `river.delivery.receipt_registered` event name | Resolve Action, Behavior and nested public-event parameters through one semantic path; reject missing or cyclic values; store latest batch units/payment as world facts; identify generated receipts by generated Action IDs plus delivery fields; require structural registration and use after the second claim source | Focused binding and probe regressions; 780-minute remote run on `deepseek-v4.1-flash`: flags `[]`, ledger 950, 8 claims opened / 7 resolved / 1 expired, 3 generated Action+Behavior pairs, 6 generated Behavior executions, 6 matching `4 / 28` receipts including both `actor.name` and a model-named event | FIXED / VERIFIED |
+| G-13 | Completed trades were written but absent from redacted observer telemetry because participant ids made the generic public-event predicate reject them | The clean baseline `c149a3b` failed `test_dialogue_trade_negotiation_and_observer_text_view`; the trade completed and the observer timeline omitted `trade.completed` | Add a separate observer projection that includes completed trades only when they are public, then keep the existing API field whitelist so participant ids and trade terms are not returned | Observer includes `trade.completed` with no `recipient_id` or `offerer_id`; privacy receipt tests remain green | FIXED / VERIFIED (2 focused + 138 related tests) |
+| G-14 | The bootstrap task regression asserted a task id that no longer matches the compiled role/task cadence namespace | The clean baseline `c149a3b` failed `test_town_bootstrap_creates_reflection_and_god_review_tasks` with `KeyError: god_local`, while the configured recurring task is compiled as `cadence:god:god_local` | Update the stale bootstrap assertion to verify the current stable cadence id and task type | A fresh town instance creates `cadence:god:god_local`, with role `god` and task type `god_local` | FIXED / VERIFIED (focused + 138 related tests) |
 
 ### 5.1 Status summary
 
 | Status | Count | IDs |
 | --- | --- | --- |
-| Fixed / verified | 11 | G-01, G-02, G-03, G-04, G-05, G-06, G-07, G-08, G-09, G-10, G-11 |
+| Fixed / verified | 14 | G-01, G-02, G-03, G-04, G-05, G-06, G-07, G-08, G-09, G-10, G-11, G-12, G-13, G-14 |
 | Open / partial / in progress | 0 | none |
 
 All tracked issues are closed. The evidence is:
@@ -92,6 +94,12 @@ All tracked issues are closed. The evidence is:
   recorded 18 LLM Director decisions, 22 structural units, five new behaviors
   executed by characters, 13 Story beats and no rejected sessions; a two-day
   tidebound run completed its social plan and opened the next one.
+- **G-12** the diverted-river loop repeats through real remote assignment and
+  execution: 780 minutes produced three generated Action+Behavior pairs, six
+  generated Behavior executions and six batch-truth receipts with `flags: []`.
+- **G-13/G-14** the clean full-suite baseline regressions now have focused
+  regressions for redacted trade telemetry and the current compiled cadence
+  task id; the related 138-test slice is green.
 
 The local role values and the separate Director configuration are recorded in
 [llm-role-configuration.md](llm-role-configuration.md).
@@ -113,7 +121,8 @@ Completed: **G-01** 3/3 legal chains, **G-02** contract-driven broad,
 **G-03** event-driven wakes, **G-04** pressure tension, **G-05** 8-round free
 growth, **G-06** reliable broad run, **G-07** corrected counts, **G-08**
 relevance-scoped context, **G-09** automatic multi-cell growth through the
-ordinary runner.
+ordinary runner, **G-10** bounded behavior catalogs, **G-11** stock-location
+bindings, **G-12** recursive public-event facts and model-neutral receipt probes.
 
 Completed architectural prerequisite: **G-08** relevance-scoped context, bounded
 index reads, persisted stage progress and omission telemetry. The next structural
@@ -1802,3 +1811,31 @@ Agent 的感知、记忆、上下文和提示并入 Agent 包。Platform 持有�
 《改道》将原有 32 个世界 Action 定义换成 13 个共用 Action 和世界条款，将五条多步业务线路换成一种可参数化的顺序 BT。便桥工段、仓储验收与陆运资金路径由条款表编译。55 项定向测试通过，覆盖首单、时限、退款、两笔仓单反序及重复验收、居民运脚账户和配置角色。独立 HTTP 实例按网页接口完成试航。见[《改道》0.3 实测记录](../specs/diverted-river/playtest.md#03-action-与-bt-复用)。
 
 0.3 远程复验首次营造回合达到迭代上限。补充配置中的已有路径和暂时受阻提交格式后，同一缺款场景完成立项、营造处理、彭渠拨款和第 210 分钟成交。最终样本中两次会话无模型错误、无拒绝。
+
+### 《改道》0.5 连续急送与生成内容采用
+
+2026-12-08 的最终远程探针从新实例推进到 780 个世界分钟。居民决策、复盘、议局、营造、交付复核和编年的实际调用均由 `deepseek-v4.1-flash` 响应，探针没有注入事件、阶段说明或居民决定。最终报告为 `flags: []`，账本保持 950，业务结构校验为 `diverted-river-0.5`，45/45 个报价的 purpose、success 与 failure 语义完整。
+
+世界自动开出 8 次四袋急送窗口，其中 7 次由真实交割关闭，1 次在第 509 分钟逾期。议局形成 3 个地区议题，2 个由后续零售或交付回执结案，1 个在到期后关闭。真正进入结构增长的是第 206、406 和 651 分钟的三组 Action+Behavior，阮川在 325、410、485、570、655 和 743 分钟实际执行生成 Behavior 共 6 次。
+
+第三次生成 Action 使用了 `actor.name`，公开事件名由模型选为 `river.delivery.receipt_registered`，并继续引用嵌套的 `context.args.note`。最终实现统一解析 `context.args.*`、`context.actor`、`context.actor.id`、`context.actor.name` 和 `actor.name`。未填参数或循环绑定会阻止事件发布。探针改为按注册 Action ID 和交割字段识别回执，6 条生成回执全部对应最新交割批次，均为本趟 4 袋、实付 28 币，不再混用累计交割量或单价。
+
+此前 720 分钟样本曾用累计值 `16/20/24/28` 和单价 `10` 冒充分批回执，增强后的探针在语义修复前成功报出 `generated_receipt_not_batch_fact`。修复后另外补齐最新批次世界属性、配置契约说明和失败路径回归。最终 780 分钟报告保留 9 次 Story 情节事件，河运同业、粮市联营与六条有方向关系也进入居民事实。详细记录见[《改道》0.5 试玩记录](../specs/diverted-river/playtest.md#05-连续急送自动成长与公开回执)。
+
+全量门禁还修复了几处跨世界边界。公开完成的交易现在进入脱敏观察者遥测，参与者和交易条款仍由 API 白名单隐藏。居民入场会原子预留并提交床位、口粮和饮水库存，失败时不留下半完成状态。现金账户提案进入账户专用结算错误路径，调用方会收到需要资金动作的反馈，而不是泛化的权限拒绝。行为预览把下一步动作的提交分钟与当前日历分钟分开，三张开局报价在最后可提交分钟后关闭，夜尽等天亮仍按当前阶段显示一分钟。旧包夹具迁到格式 2 的 `sources` 入口，移动场景面板、地图前往和产业卡片的旧文案及可见顺序也同步修正。
+
+最终四进程全量回归为 2250 项通过，四组分别为 576、546、556、572，包含浏览器、移动布局、世界包、Agent 和长时模拟覆盖。受本轮行为预览、截止报价和昼夜日历影响的 331 项完整文件复跑另行通过。`python -m compileall -q src scripts`、`git diff --check` 与 `sim2 validate-world --config worlds/diverted_river` 均通过，世界校验为 `diverted-river-0.5`，45/45 个报价语义完整。1000 个 Agent 跑 5 次，单 tick p95 为 403.896 ms。
+
+### 配置角色迁移后的运行身份复验
+
+规划调度按所选 `planning` 角色取得 provider、任务工具和上下文预算。计划和模型审计保留注册角色 ID，包可以用 `director.role` 显式选定规划者。结构提交、停滞判断与纪事派工使用声明的能力。配置事件角色即使与能力同名也只收到自己的提交工具，新增同类角色会一起进入身份过滤。未配置叙事能力的世界仍会写入研究回执。
+
+14 项最终定向复验覆盖改名规划者的 provider、预算、计划归属、可选纪事角色、结构派工和探针引用。新建《改道》远程短档只缩短了规划周期，使用真实便桥验收回执唤醒 `river_chronicle` 和 `river_director`。两者均成功，规划的来源回执和模型审计身份一致。《改道》、门下小镇和 Aster Relay 验包通过。通用 Agent 与 Platform 之间的拟议桥接边界记录在[架构设计](configured-agent-roles.md#通用-agent-与-platform-之间的桥接边界)。
+
+### 通用 Agent、Bridge 与 Platform 独立运行验收
+
+通用 Agent 只接收任务、模型和工具接口，统一处理 ReAct、原生函数调用、JSON、预算、缓存前缀与回合记录。Bridge 负责配置角色、上下文编排、查询与意图转换、结构阶段、审计和跨模块调度。Platform 维护授权视图、个人记忆、世界配额、时钟与事务。分层检查覆盖到函数内的依赖。独立进程未加载 Agent、Bridge 或模型网关，提交林泊的查粮意图并在第 35 分钟完成。
+
+同一能力下两个结构角色的定向测试核对了 provider 实际收到的角色协议与世界规则。视图根据注册角色查找策略，缺省值按提示配置档选择。回归复核了结构协议中的里程碑、实体登记和定义登记提示。
+
+交互式 Shell 远程复验中，独立 Agent 两轮调用内存工具并返回通过 Schema 的 JSON，独立进程未加载 World、Platform 或 Bridge。配置角色 freight 审查两轮完成历史读取和提交，第二轮复用了上一轮输入前缀，供应商实报 640 个缓存 token，结果引用正确原始回执。《改道》远程短档从新实例真实便桥回执 107 唤醒编年和议局，两者均接受，议局计划保留来源与注册角色审计身份。同类角色、提示结构与分层复验 52 项通过。ReAct 请求预算、对话和结构提案复验 105 项通过。CLI、运行时边界、模型配额和 Action 定位复验 124 项通过，另有 2 项 Web 定向通过。Web、世界包、对话、BT 与争议资源的并行复验共 198 项通过。通过全库测试收集、源编译检查与《改道》验包。

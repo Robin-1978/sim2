@@ -4,7 +4,7 @@ from typing import Any
 
 from ..world.evolution.agent_roles import project_profiles, role_task_id, role_wake_targets
 from ..world.evolution.project import BEHAVIOR_RECEIPT
-from ..agents.memory.receipts import receipt_fields, receipt_recipients, receipt_summary
+from .memory.receipts import receipt_fields, receipt_recipients, receipt_summary
 from .services import PlatformService
 
 

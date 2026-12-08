@@ -6,8 +6,7 @@ from threading import RLock
 from typing import Any, BinaryIO
 
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ..world.evolution.agent_roles import role_enabled
-from ..world.evolution.agent_roles import task_binding, workflow_key
+from ..world.evolution.agent_roles import execution_mode, role_enabled, task_binding
 from ..world.time import world_time_view
 from .services import PlatformContext, PlatformService
 
@@ -165,14 +164,13 @@ class EvolutionService(PlatformService):
             if binding := task_binding(evolution, str(target)):
                 role, task_type = binding
                 resolved_actor = actor_id
-                if not resolved_actor and workflow_key(evolution, role) in {"agent_decision", "agent_reflection"}:
+                if not resolved_actor and execution_mode(evolution, role) == "actor":
                     continue
             else:
                 role, resolved_actor = self._context.services["api"].resolve_evolution_consumer(str(target), actor_id)
-                workflow = workflow_key(evolution, role)
-                if workflow in {"agent_decision", "agent_reflection"} and resolved_actor:
+                if execution_mode(evolution, role) == "actor" and resolved_actor:
                     task_type = f"trigger:{trigger_id}"
-                elif workflow in {"god", "story"}:
+                elif execution_mode(evolution, role) == "service":
                     task_type = str(target)
                 else:
                     continue

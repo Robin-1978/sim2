@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from agent_role_fixtures import role_tools
-from sim2.agents.tools import tool_schemas
+from sim2.platform.view.tool_registry import tool_schemas
 from sim2.platform.instances.service import create_instance, upgrade_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context
+from sim2.bridge.prompts.renderer import render_context
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 

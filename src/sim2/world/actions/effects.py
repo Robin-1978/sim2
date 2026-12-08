@@ -6,6 +6,7 @@ from typing import Any
 from ...dsl.evaluation import UNKNOWN, evaluate_tree
 from ...dsl.expressions import ExpressionSyntaxError, numeric_formula
 
+from ..bindings import context_parameter_name
 from ..schema import AttributeSchema
 
 
@@ -27,7 +28,9 @@ def held_amounts(reservations: list[dict]) -> dict[str, float]:
 def property_effect_value(effect: dict, before: Any, parameters: dict, reservations: dict[str, float]) -> Any:
     if (effect.get("type") or effect.get("op")) == "world_property_set":
         value = parameters.get(str(effect["value_from"] or "")) if "value_from" in effect else effect.get("value")
-        return parameters.get(value.removeprefix("context."), value) if isinstance(value, str) and value.startswith("context.") else value
+        if name := context_parameter_name(value):
+            return parameters.get(name, value)
+        return value
     delta = effect.get("delta", effect.get("value", 0))
     if isinstance(delta, str) and delta.startswith("reserved."):
         key = delta.removeprefix("reserved.")
@@ -45,11 +48,10 @@ def property_effect_value(effect: dict, before: Any, parameters: dict, reservati
 def resolve_effect(effect: dict, parameters: dict, actor: dict, minute: int, reservations: list[dict],
                    consumed: set[tuple[str, str]]) -> dict:
     """Bind context and a held inventory credit identically in preview and settlement."""
-    bound = {
-        key: parameters.get(value.removeprefix("context."), value)
-        if isinstance(value, str) and value.startswith("context.") else value
-        for key, value in effect.items()
-    }
+    bound = dict(effect)
+    for key, value in effect.items():
+        if name := context_parameter_name(value):
+            bound[key] = parameters.get(name, value)
     quantity = effect.get("quantity")
     if isinstance(quantity, str) and quantity.startswith("reserved."):
         source = ("world", quantity.removeprefix("reserved."))

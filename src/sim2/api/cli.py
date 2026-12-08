@@ -13,14 +13,14 @@ from typing import Any, Callable
 
 import yaml
 
-from ..agents.engine import AgentEngine
+from ..bridge.agent import AgentBridge
 from ..platform.instances.package import compile_plan
 from ..platform.instances.service import create_instance, describe_config, validate_config, world_template_schema, write_world_package_from_template
-from ..world.evolution.agent_roles import workflow_profile
+from ..world.evolution.agent_roles import workflow_profile, workflow_role
 from ..infra.models.gateway import LLMRouter
 from ..infra.storage.compaction import compact_save
 from ..platform.runtime import Platform
-from ..platform.simulation.runner import SimulationRunner
+from ..bridge.simulation.runner import SimulationRunner, run_simulation
 from worlds import world_path
 from .text import TextWorldSession
 from .http import ControlHTTPServer
@@ -265,8 +265,12 @@ def _run_artwork(args: argparse.Namespace) -> None:
     if not args.db.is_file():
         raise SystemExit("Artwork worker requires an existing world save")
     config = ArtworkConfig.load(args.config)
-    story = LLMRouter.from_default_config().provider_for_role("story")
     with closing(WorldStore(args.db)) as store, httpx.Client(timeout=120) as client:
+        role = workflow_role(store.repositories.metadata.get("evolution", {}) or {}, "narrative")
+        if role is None:
+            print(json.dumps({"artwork": "idle"}), flush=True)
+            return
+        story = LLMRouter.from_default_config().provider_for_role(role)
         worker = ArtworkWorker(store, story, ImageBackend(config, client))
         try:
             while True:
@@ -385,7 +389,7 @@ def _run_decide(args: argparse.Namespace) -> None:
         router = LLMRouter.from_default_config()
         name, _ = workflow_profile(platform.store.repositories.metadata.get("evolution", {}) or {}, args.role)
         provider = router.provider_for_role(name)
-        engine = AgentEngine(platform, provider)
+        engine = AgentBridge(platform, provider)
         turn = engine.run(role=args.role, actor_id=args.agent_id)
         print(json.dumps({"response": turn.response, "result": turn.result, "iterations": turn.iterations}, ensure_ascii=False))
     finally:
@@ -417,7 +421,8 @@ def _run_mud(args: argparse.Namespace) -> None:
 def _run_simulate(args: argparse.Namespace) -> None:
     platform = Platform(args.db)
     try:
-        report = platform.run(
+        report = run_simulation(
+            platform,
             args.minutes,
             provider_name=args.provider,
             wait_cooldown_minutes=args.wait_cooldown,

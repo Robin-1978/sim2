@@ -97,6 +97,45 @@ def test_context_binding_resolves_from_agent_parameters() -> None:
     assert effect["scope"] == "resource_withdrawal"
 
 
+def test_explicit_context_args_binding_resolves_from_agent_parameters() -> None:
+    action_defs = {
+        "withdraw_stock": {
+            "id": "withdraw_stock",
+            "parameters": {"resource_id": "string", "scope": "string"},
+            "effects": [{
+                "type": "resource_withdrawal",
+                "resource_id": "context.args.resource_id",
+                "amount": 1,
+                "scope": "context.args.scope",
+            }],
+        },
+    }
+    behavior = {
+        "id": "withdraw_resource",
+        "agent_parameters": {
+            "resource_id": {"type": "string", "required": True},
+            "scope": {"type": "string", "required": True},
+        },
+        "nodes": [
+            {
+                "type": "action",
+                "action_id": "withdraw_stock",
+                "parameters": {"resource_id": "context.args.resource_id", "scope": "context.args.scope"},
+            }
+        ],
+    }
+
+    effect = resolve_behavior_effect(
+        behavior,
+        "resource_withdrawal",
+        action_defs,
+        parameters={"resource_id": "coolant_reserve", "scope": "coolant_withdrawal"},
+    )
+
+    assert effect["resource_id"] == "coolant_reserve"
+    assert effect["scope"] == "coolant_withdrawal"
+
+
 def test_nested_behavior_binding_reaches_the_action() -> None:
     behavior_defs = {
         "withdraw_resource": {

@@ -14,11 +14,12 @@ from contextlib import closing, nullcontext
 from functools import partial
 from pathlib import Path
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.world.behavior.controllers import controller_mode
 from sim2.agents.session import AgentTurn
 from sim2.platform.instances.service import create_instance, create_instance_from_template
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.formatting import memory_line
+from sim2.bridge.prompts.formatting import memory_line
 from sim2.world_builder import WorldBuilderError, WorldBuilderService
 from sim2.world_builder.service import TemplateValidation
 from worlds import world_path
@@ -63,7 +64,7 @@ def resident_day(root: Path, provider: str, *, days: int = 1) -> dict:
                 if result.get("status") == "rejected":
                     checks[result.get("failed_check", "unknown")] += 1
 
-        report = platform.run(1440 * days, provider_name=provider, turn_observer=observe)
+        report = run_simulation(platform, 1440 * days, provider_name=provider, turn_observer=observe)
         rows = platform.store.connection.execute("""
             SELECT e.actor_id, COUNT(*) AS starts, COUNT(l.call_id) AS linked
             FROM event_log e LEFT JOIN llm_call l
@@ -118,7 +119,7 @@ def world_builder(root: Path, provider: str) -> dict:
         before = platform.store.repositories.metadata.get("world_properties").get("observation_count")
         if not isinstance(before, (int, float)):
             raise ValueError("Generated station has no observation_count")
-        report = platform.run(120, providers={})
+        report = run_simulation(platform, 120, providers={})
         after = platform.store.repositories.metadata.get("world_properties")["observation_count"]
         events = platform.store.repositories.events
         completed = events.recent_events_by_types(["behavior.completed"], limit=1)

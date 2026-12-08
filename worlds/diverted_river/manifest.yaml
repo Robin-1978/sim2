@@ -1,8 +1,8 @@
 world_id: diverted_river
 name: 改道
 order: 24
-config_version: diverted-river-0.3
-content_version: diverted-river-0.3
+config_version: diverted-river-0.5
+content_version: diverted-river-0.5
 time_unit: minute
 start_world_minute: 0
 random_seed: 17
@@ -14,6 +14,7 @@ sources:
 - behavior_trees.yaml
 - contract_steps.yaml
 - evolution.yaml
+- factions.yaml
 - intents.yaml
 - locations.yaml
 - objects.yaml

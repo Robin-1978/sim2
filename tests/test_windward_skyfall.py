@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent_role_fixtures import AgendaChoice
+from agent_role_fixtures import DirectorChoice
 
-from sim2.agents.agenda import run_agenda_turn
+from sim2.bridge.director import run_director_turn
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance, describe_config, upgrade_instance, validate_config
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.world.intents.models import BehaviorIntent
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner
 from worlds import world_path
 
 WORLD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
@@ -919,7 +919,7 @@ def test_upgrade_teaches_existing_crew_and_player_the_new_survival_behaviors(tmp
         assert stock["initial_state"]["quantity"] == 0
         assert all(task["task_id"] != "god_local" for task in platform.ready_evolution_tasks())
         platform.step()
-        assert metadata.get("season_plan")["plan_id"] != "old-verb-plan"
+        assert metadata.get("season_plan")["status"] == "expired"
         assert metadata.get("season_plan_history")["old-verb-plan"]["status"] == "expired"
     finally:
         service.close()
@@ -1077,7 +1077,7 @@ def test_unused_rule_wakes_god_then_closes_on_its_resident_followup(tmp_path):
     try:
         _at_minute(platform, 30)
         provider = _ScenarioProvider([{"target_cell": "rule", "reason": "Watch provisions"}])
-        plan = run_agenda_turn(platform, provider, 30)
+        plan = run_director_turn(platform, provider, 30)
         created = platform.submit_world_change("god", {"change_type": "rule", "summary": "记录营地休整",
             "rule": {"id": "camp_watch", "condition": "actor.alive", "effect": {"type": "policy"},
                      "behavior_ids": ["rest_at_camp"]}})
@@ -1179,7 +1179,7 @@ def test_god_contract_rejects_direct_and_tool_mutations_and_caps_a_native_batch(
         _configure_legacy_salvage(platform)
         platform.enter_player("hero", "mechanic", name="林晚")
         platform.step()
-        run_agenda_turn(platform, AgendaChoice("verb"), 1)
+        run_director_turn(platform, DirectorChoice("verb"), 1)
         def tool_call(call_id: str, proposal: dict) -> dict:
             return {"id": call_id, "type": "function", "function": {
                 "name": "propose_definition", "arguments": json.dumps(proposal, ensure_ascii=False),
@@ -1192,10 +1192,10 @@ def test_god_contract_rejects_direct_and_tool_mutations_and_caps_a_native_batch(
                 tool_call("over_budget", _salvage_proposal("over_budget", "stone")),
             ]},
         ])
-        turn = AgentEngine(platform, provider, max_iterations=5).run(role="god", actor_id="god", task_type="god_structural")
+        turn = AgentBridge(platform, provider, max_iterations=5).run(role="god", actor_id="god", task_type="god_structural")
         assert turn.result["status"] == "accepted", turn.result
         checks = {step.get("result", {}).get("failed_check") for step in turn.transcript}
-        assert {"task_tool", "evolution_contract", "proposal_budget"} <= checks
+        assert {"intent_type", "evolution_contract", "proposal_budget"} <= checks
         definitions = {row["id"] for row in platform.store.repositories.entities.get_definitions("bt_def")}
         assert {"dyn_salvage_valid"} == {name for name in definitions if name.startswith("dyn_salvage_")}
         assert not any(row["name"] == "超出契约" for row in platform.store.repositories.entities.entities_of_type("resource"))
@@ -1213,7 +1213,7 @@ def test_director_reenters_a_second_salvage_plan_through_the_runner(tmp_path: Pa
             {"tool": "propose_definition", "arguments": _salvage_proposal("duplicate", "wood")},
             {"intent_type": "propose_definition", **_salvage_proposal("second", "stone")},
         ])
-        runner = SimulationRunner(platform, {"god": provider, "director": AgendaChoice("verb")})
+        runner = SimulationRunner(platform, {"god": provider, "director": DirectorChoice("verb")})
         runner.run(61)
         assert provider.calls == 1
         assert not any(row.get("role") == "player" for row in platform.store.repositories.entities.list_agents())
@@ -1229,7 +1229,7 @@ def test_director_reenters_a_second_salvage_plan_through_the_runner(tmp_path: Pa
         SimulationRunner(platform, {}).run(300)
         assert platform.store.repositories.entities.get_agent("ke")["inventory"]["stone"] == 2
         _at_minute(platform, 5759)
-        SimulationRunner(platform, {"director": AgendaChoice("verb")}).run(1)
+        SimulationRunner(platform, {"director": DirectorChoice("verb")}).run(1)
         assert metadata.get("last_completed_season_plan")["baseline"] == 1
         assert metadata.get("season_plan")["baseline"] == 2
     finally:

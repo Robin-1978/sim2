@@ -1,6 +1,6 @@
 """Guards for the AgentViewCompiler mixin modules.
 
-``AgentViewCompiler`` is composed from mixins in ``agents/context/`` that share the
+``AgentViewCompiler`` is composed from mixins in ``platform/view/`` that share the
 attributes its constructor creates.  A method that mentions an attribute nothing
 defines only fails when that branch runs, and a method defined by two mixins is
 silently resolved by the class order, so both are checked statically.
@@ -11,9 +11,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from sim2.agents.context.compiler import AgentViewCompiler
+from sim2.platform.view.compiler import AgentViewCompiler
 
-PACKAGE = Path(__file__).parents[1] / "src" / "sim2" / "agents" / "context"
+PACKAGE = Path(__file__).parents[1] / "src" / "sim2" / "platform" / "view"
 
 
 def _view_modules() -> list[Path]:
@@ -35,7 +35,9 @@ def _self_attributes(path: Path) -> tuple[set[str], set[str]]:
 def test_every_self_attribute_a_view_module_reads_is_defined_by_the_composed_class() -> None:
     loads: set[str] = set()
     stores: set[str] = set()
-    for path in _view_modules():
+    modules = _view_modules()
+    assert PACKAGE / "compiler.py" in modules
+    for path in modules:
         module_loads, module_stores = _self_attributes(path)
         loads |= module_loads
         stores |= module_stores

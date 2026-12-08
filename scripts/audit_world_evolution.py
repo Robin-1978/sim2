@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -235,7 +236,7 @@ def main() -> int:
             before_event_id = int(before_event_id_row["value"])
             before_call_id = int(before_call_id_row["value"])
             turns.clear()
-            report = platform.run(
+            report = run_simulation(platform,
                 minutes,
                 providers=providers,
                 turn_observer=lambda turn, actor_id: turns.append((turn, actor_id)),

@@ -1,7 +1,7 @@
 """Verify that a running world grows without harness-authored rounds.
 
 The probe is the declarative Aster Relay world from
-``audit_dynamic_evolution_loop`` with a registered world agenda role and a generic
+``audit_dynamic_evolution_loop`` with a registered Director role and a generic
 ``god_structural`` contract.  Everything runs through ``Platform.run``: the
 Director chooses a target, God proposes a growth unit, NPCs decide through the
 ordinary Agent engine, and Story reacts to validated events.  The harness only
@@ -24,7 +24,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from sim2.agents.engine import AgentTurn
+from sim2.bridge.simulation.runner import run_simulation
+from sim2.bridge.agent import AgentTurn
 from sim2.platform.instances.service import create_instance_from_template
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
@@ -177,7 +178,7 @@ def main() -> int:
         while remaining > 0:
             chunk = min(max(1, int(args.chunk_minutes)), remaining)
             records: list[dict[str, Any]] = []
-            report = platform.run(chunk, providers=providers, turn_observer=_observe(records))
+            report = run_simulation(platform, chunk, providers=providers, turn_observer=_observe(records))
             state = _state(platform, baseline)
             director_calls = platform.store.connection.execute(
                 "SELECT call_id,world_minute,response_json FROM llm_call WHERE role='director' ORDER BY call_id"

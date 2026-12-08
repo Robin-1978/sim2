@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 
 from agent_role_fixtures import role_tools
-from sim2.agents.tool_executor import AgentToolExecutor
-from sim2.agents.context.tool_registry import TOOL_DEFINITIONS
+from sim2.bridge.tool_executor import AgentToolExecutor
+from sim2.platform.view.tool_registry import TOOL_DEFINITIONS
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
-from sim2.agents.prompts.renderer import render_context, render_context_with_metrics
+from sim2.bridge.prompts.renderer import render_context, render_context_with_metrics
 from sim2.world.index import build_world_index, inspect_definition, query_world_index
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
@@ -41,7 +41,8 @@ def _context(action_count: int = 100) -> dict:
         for index in range(action_count)
     ]
     return {
-        "role": "god",
+        "role": "structure",
+        "prompt_profile": "structure",
         "prompt_protocol": ["Platform owns validation and world time."],
         "platform_rules": ["Never invent an internal identifier."],
         "world_time": {"minute": 12, "label": "day 1, 00:12"},
@@ -52,7 +53,7 @@ def _context(action_count: int = 100) -> dict:
         "recent_history": [],
         "world_rules": [],
         "prompt_sections": [],
-        "evolution_trigger": {"id": "director:growth:12", "purpose": "Grow the resource cell."},
+        "evolution_trigger": {"id": "world-plan:growth:12", "purpose": "Grow the resource cell."},
         "season_plan": {"status": "active", "target_cell": "resource", "reason": "fill the empty cell", "expires_minute": 72},
         "world_growth_ledger": {"cells": {"place": {"count": 2}, "verb": {"count": 100}, "social": {"count": 3}, "rule": {"count": 1}, "resource": {"count": 1}}, "empty_cells": [], "dead_content": []},
         "world_index": {
@@ -97,7 +98,7 @@ def test_structural_prompt_indexes_a_large_catalog_instead_of_rendering_it() -> 
 def test_staged_contract_replaces_the_full_free_form_contract() -> None:
     staged = _context()
     staged["evolution_trigger"] = {
-        "id": "director:growth:12",
+        "id": "world-plan:growth:12",
         "purpose": "Grow the resource cell.",
         "stages": [{"instruction": "Create the required resource.", "required_content": {"entities": ["Reserve"]}}],
     }
@@ -112,7 +113,7 @@ def test_staged_contract_replaces_the_full_free_form_contract() -> None:
 
 
 def test_god_contract_schema_stays_compact() -> None:
-    from sim2.agents.context.tool_registry import tool_schemas
+    from sim2.platform.view.tool_registry import tool_schemas
 
     contract = tool_schemas(["query_history", "query_knowledge_gaps", "propose_entity", "propose_definition", "propose_world_change", "wait"],
     )
@@ -123,7 +124,7 @@ def test_god_contract_schema_stays_compact() -> None:
 
 
 def test_all_tool_descriptions_are_short_and_complete() -> None:
-    from sim2.agents.context.tool_registry import tool_schemas
+    from sim2.platform.view.tool_registry import tool_schemas
 
     def descriptions(value, path=""):
         if isinstance(value, dict):
@@ -182,7 +183,7 @@ def test_growth_review_preserves_the_task_and_latest_correction_when_history_is_
 
 
 def test_structural_history_keeps_only_a_name_level_index_summary() -> None:
-    from sim2.agents.structural_contract import StructuralContract
+    from sim2.bridge.structural_contract import StructuralContract
 
     compact = StructuralContract.history_result(
         "query_world_index",
@@ -200,9 +201,9 @@ def test_structural_history_keeps_only_a_name_level_index_summary() -> None:
 
 
 def test_contract_tools_alias_filters_the_role_catalog() -> None:
-    from sim2.agents.engine import AgentEngine
+    from sim2.bridge.agent import AgentBridge
 
-    engine = AgentEngine.__new__(AgentEngine)
+    engine = AgentBridge.__new__(AgentBridge)
     engine.platform = None
     context = {
         "tools": [
@@ -225,7 +226,7 @@ def test_contract_tools_alias_filters_the_role_catalog() -> None:
 
 
 def test_structural_history_summarizes_proposal_arguments() -> None:
-    from sim2.agents.structural_contract import StructuralContract
+    from sim2.bridge.structural_contract import StructuralContract
 
     compact = StructuralContract.history_arguments(
         "propose_definition",

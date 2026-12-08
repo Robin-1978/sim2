@@ -18,12 +18,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentTurn
+from sim2.bridge.agent import AgentTurn
 from sim2.platform.instances.service import create_instance
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
-from sim2.platform.simulation.runner import SimulationRunner
+from sim2.bridge.simulation.runner import SimulationRunner
 
 
 def _session(turn: AgentTurn, actor_id: str, *, full: bool = False) -> dict[str, Any]:

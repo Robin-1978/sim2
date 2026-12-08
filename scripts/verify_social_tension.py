@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from sim2.agents.engine import AgentEngine
+from sim2.bridge.agent import AgentBridge
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.infra.models.config import LLMConfig
@@ -228,7 +228,7 @@ def _run_turn(
     actor: str,
     task_type: str,
 ) -> Any:
-    return AgentEngine(
+    return AgentBridge(
         platform,
         router.new_provider_for_name(provider, model=model, role="agent_decision"),
     ).run(role="agent_decision", actor_id=actor, task_type=task_type)

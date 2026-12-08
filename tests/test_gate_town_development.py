@@ -2,11 +2,11 @@
 
 import pytest
 
-from sim2.agents.agenda import run_agenda_turn
-from sim2.agents.context.compiler import AgentViewCompiler
+from sim2.bridge.director import run_director_turn
+from sim2.platform.view.compiler import AgentViewCompiler
 from sim2.world.intents.models import BehaviorIntent
-from sim2.agents.prompts.renderer import render_context
-from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town, use_legacy_director
+from sim2.bridge.prompts.renderer import render_context
+from test_gate_town import PLAYER, cash_total, finish, stage_inn_actor, start, town
 from test_gate_town_market_day import routine
 
 MASTER = "workshop_master"
@@ -125,7 +125,6 @@ def test_two_buyers_use_a_real_urn_after_independent_production(town, path):
 
 
 def test_director_observes_adoption_without_commissioning_god(town):
-    use_legacy_director(town)
     repo = time_of_second_dawn(town)
     with town.platform.store.transaction():
         source_id = repo.events.append_event("town.thermal_knowledge", MASTER, 1350, {"location_id": "old_workshop"})
@@ -138,11 +137,11 @@ def test_director_observes_adoption_without_commissioning_god(town):
                     "objective": "观察南巷新茶桶的实际出茶", "reason": "保温工艺已有试烧回执",
                     "player_choice": {"option_a": "买一碗茶", "option_b": "照常办事", "tradeoff": "现金换茶水"}}
 
-    director = town.platform._services["agenda"]
+    director = town.platform._services["director"]
     config = director._config()
     assert not director._eligible_gaps(config, 1439, ["verb"])
     assert director._eligible_gaps(config, 1440, ["verb"])[0]["gap_id"] == "thermal_adoption"
-    plan = run_agenda_turn(town.platform, Director(), 1440)
+    plan = run_director_turn(town.platform, Director(), 1440)
     assert plan["observe"]["count"] == 2
     assert town.platform.store.connection.execute(
         "SELECT count(*) FROM evolution_task WHERE task_type='god_structural'"
@@ -151,10 +150,10 @@ def test_director_observes_adoption_without_commissioning_god(town):
         repo.events.append_event("town.tea_brewed", COOK, 1441, {"location_id": "river_kitchen", "units": 2})
         repo.events.append_event("town.public_tea_sale", PLAYER, 1442, {"location_id": "south_inn", "paid": 40})
         first = repo.events.append_event("town.tea_brewed", KEEPER, 1450, {"service": "public_urn", "units": 2})
-    assert run_agenda_turn(town.platform, Director(), 1920)["first_use_event_id"] == first
+    assert run_director_turn(town.platform, Director(), 1920)["first_use_event_id"] == first
     with town.platform.store.transaction():
         second = repo.events.append_event("town.tea_brewed", KEEPER, 1921, {"service": "public_urn", "units": 2})
-    run_agenda_turn(town.platform, Director(), 2400)
+    run_director_turn(town.platform, Director(), 2400)
     assert repo.metadata.get("season_plan")["status"] == "active"
     with town.platform.store.transaction():
         repo.events.append_event("town.public_tea_sale", PLAYER, 2401, {"location_id": "river_kitchen", "paid": 40})
@@ -201,7 +200,6 @@ def test_world_prompts_keep_the_distinct_roles_and_tool_authority(town):
 
 
 def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
-    use_legacy_director(town)
     from sim2.platform.runtime import Platform
 
     p = town.platform
@@ -219,18 +217,18 @@ def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
             return {"target_cell": "wait", "reason": "等待已托管的车轴完工"}
 
     director = Director()
-    assert run_agenda_turn(p, director, 480)["status"] == "wait"
+    assert run_director_turn(p, director, 480)["status"] == "wait"
     assert '"gap_id": "thermal_trial"' not in prompts[0]
     assert all(name in prompts[0] for name in ("唐真", "梁照", "白砾"))
     reopened = Platform(p.store.db_path)
     try:
-        assert run_agenda_turn(reopened, director, 480)["minute"] == 480
+        assert run_director_turn(reopened, director, 480)["minute"] == 480
         assert len(prompts) == 1
-        assert run_agenda_turn(reopened, director, 960)["review_at"] == 1440
+        assert run_director_turn(reopened, director, 960)["review_at"] == 1020
         assert len(prompts) == 2
         with reopened.store.transaction():
             reopened.store.repositories.events.append_event("town.cart_repaired", MASTER, 961, {})
-        run_agenda_turn(reopened, director, 961)
+        run_director_turn(reopened, director, 961)
         assert '"gap_id": "cart_service"' not in prompts[-1]
         assert len(prompts) == 3
     finally:
@@ -238,7 +236,6 @@ def test_director_skips_resolved_orders_and_keeps_wait_across_reopen(town):
 
 
 def test_interleaved_commissions_require_the_selected_order_receipt(town):
-    use_legacy_director(town)
     p = town.platform
     repo = p.store.repositories
     with p.store.transaction():
@@ -257,10 +254,10 @@ def test_interleaved_commissions_require_the_selected_order_receipt(town):
                     "objective": "试烧", "reason": "已托管", "player_choice": "优先试烧或修车"}
 
     director = Director()
-    run_agenda_turn(p, director, 480)
+    run_director_turn(p, director, 480)
     with p.store.transaction():
         repo.events.append_event("town.thermal_knowledge", MASTER, 490, {"order_id": "b"})
-    assert run_agenda_turn(p, director, 960)["status"] == "active"
+    assert run_director_turn(p, director, 960)["status"] == "active"
     with p.store.transaction():
         done = repo.events.append_event("town.thermal_knowledge", MASTER, 970, {"order_id": "a"})
     p.plan_structure(1440)
@@ -315,7 +312,7 @@ def test_broker_cosigns_only_after_trust_and_settles_the_dispute(town):
 
 
 def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call(town):
-    from sim2.agents.engine import AgentEngine
+    from sim2.bridge.agent import AgentBridge
     from test_agent_runtime_boundaries import Provider
 
     p = town.platform
@@ -325,7 +322,7 @@ def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call
     lesson = "夹具松开后要先复查，不再贸然开工。"
     model = Provider({"intent_type": "record_experience", "event_ref": f"event:{source}", "claim_status": "inferred",
                       "summary": lesson, "confidence": 0.9})
-    engine = AgentEngine(p, model)
+    engine = AgentBridge(p, model)
     turn = engine.run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection")
     assert turn.result["status"] == "accepted", turn.result
     assert "their own settled outcome" in turn.initial_context["task_objective"]["objective"]
@@ -335,10 +332,10 @@ def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call
     with p.store.transaction():
         repo.events.append_event("behavior.completed", MASTER, 1, {"behavior_id": "inspect", "result": "Checked the clamp."})
     retry = Provider({"intent_type": "wait", "reason": "The existing lesson still holds."})
-    assert AgentEngine(p, retry).run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 1
+    assert AgentBridge(p, retry).run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 1
     with p.store.transaction():
         repo.events.append_event("behavior.completed", MASTER, 2, {"behavior_id": "inspect", "result": "Checked the clamp."})
-    assert AgentEngine(p, retry).run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 0
+    assert AgentBridge(p, retry).run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection").iterations == 0
     assert len(retry.calls) == 1
 
     class Resident:
@@ -346,7 +343,7 @@ def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call
             assert lesson in context
             return {"intent_type": "wait", "reason": lesson}
 
-    decision = AgentEngine(p, Resident()).run(role="agent_decision", actor_id=MASTER)
+    decision = AgentBridge(p, Resident()).run(role="agent_decision", actor_id=MASTER)
     assert decision.result["status"] == "wait"
 
 
@@ -375,7 +372,6 @@ def test_resident_attributes_match_material_state_and_directed_relationships(tow
 
 
 def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town):
-    use_legacy_director(town)
     from test_agent_runtime_boundaries import Provider
 
     p = town.platform
@@ -387,17 +383,17 @@ def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town)
     )
     with p.store.transaction():
         repo.events.append_event("town.cart_repair_funded", PLAYER, 479, {"target_id": MASTER, "visibility": "private"})
-    run_agenda_turn(p, model, 480)
+    run_director_turn(p, model, 480)
     assert repo.metadata.get("director_review")["status"] == "no_candidates"
     assert not model.calls
     with p.store.transaction():
         repo.events.append_event("town.cart_repair_funded", PLAYER, 481, {"target_id": MASTER})
-    run_agenda_turn(p, model, 960)
+    run_director_turn(p, model, 960)
     assert repo.metadata.get("director_review")["status"] == "invalid_response"
     with pytest.raises(RuntimeError, match="offline"):
-        run_agenda_turn(p, model, 960)
+        run_director_turn(p, model, 960)
     assert repo.metadata.get("director_review")["status"] == "provider_error"
-    assert run_agenda_turn(p, model, 960)["status"] == "wait"
+    assert run_director_turn(p, model, 960)["status"] == "wait"
     assert len(model.calls) == 3
 
 
@@ -407,7 +403,7 @@ def test_director_separates_no_candidate_wait_invalid_and_provider_failure(town)
     (0.6, {"type": "relationship_delta", "target_id": "south_inn", "relation": "supply_broker", "delta": 0.2}, 0.2),
 ])
 def test_social_followup_binds_the_registered_participants_and_produces_a_receipt(town, strength, bad, delta):
-    from sim2.agents.engine import AgentEngine
+    from sim2.bridge.agent import AgentBridge
 
     platform = town.platform
     source, target = "bay_broker_wenlu", "river_kitchen"
@@ -434,7 +430,7 @@ def test_social_followup_binds_the_registered_participants_and_produces_a_receip
                     "followup_behavior": {"name": "闻鹭核验炊坊委托", "assign_to": ["闻鹭"],
                                           "definition": {"nodes": [{"type": "action", "action_id": name}]}}}
 
-    turn = AgentEngine(platform, Provider(), max_iterations=2).run(
+    turn = AgentBridge(platform, Provider(), max_iterations=2).run(
         role="god", actor_id="god", task_type="gate_town_social_use", source_event_id=event["event_id"])
     assert turn.result["status"] == "accepted", turn.result
     assert any(s.get("result", {}).get("failed_check") == "evolution_contract" for s in turn.transcript)

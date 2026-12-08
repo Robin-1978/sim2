@@ -5,10 +5,16 @@ from __future__ import annotations
 from dataclasses import replace
 import pytest
 
-from sim2.agents.engine import AgentTurn
-from sim2.agents.quality import evaluate_turn
+from sim2.bridge.agent import AgentTurn
+from sim2.bridge.quality import evaluate_turn
 
 SESSION_CHECKS = ["session_finished", "bounded_session", "platform_feedback_visible"]
+TEST_PROFILES = {
+    "agent_decision": "agent_decision",
+    "agent_reflection": "agent_reflection",
+    "god": "structure",
+    "story": "narrative",
+}
 
 
 def make_turn(role, name, arguments=None, status="accepted", result=None, iterations=1, transcript=None):
@@ -20,6 +26,7 @@ def make_turn(role, name, arguments=None, status="accepted", result=None, iterat
         result={"status": status, **(result or {})},
         iterations=iterations,
         transcript=[step] if transcript is None else transcript,
+        initial_context={"prompt_profile": TEST_PROFILES[role]} if role in TEST_PROFILES else {},
     )
 
 
@@ -117,6 +124,22 @@ def test_each_role_runs_only_its_own_checks():
     assert failed_of(evaluate_turn(make_turn("god", "propose_story_beat", beat), {})) == ["god_submission_is_known"]
     assert failed_of(evaluate_turn(make_turn("agent_reflection", "propose_world_change", {}), {})) == ["reflection_intent_is_known"]
     assert names_of(evaluate_turn(make_turn("observer", "propose_world_change", {}), {})) == SESSION_CHECKS
+
+
+def test_quality_dispatch_uses_the_declared_profile_not_the_role_id():
+    structural = make_turn("atlas", "wait", status="wait")
+    structural = replace(
+        structural,
+        initial_context={"registered_role": "atlas", "prompt_profile": "structure"},
+    )
+    narrative = make_turn("herald", "wait", status="wait")
+    narrative = replace(
+        narrative,
+        initial_context={"registered_role": "herald", "prompt_profile": "narrative"},
+    )
+
+    assert names_of(evaluate_turn(structural, {}))[3:] == ["god_can_wait_without_supported_proposal"]
+    assert names_of(evaluate_turn(narrative, {}))[3:] == ["story_can_wait_without_unlocked_beat"]
 
 
 # --- character decisions ---
