@@ -70,6 +70,19 @@ def test_restore_validates_runtime_configuration_before_replacing_active_save(se
     assert server.control.status()["status"] == "running"
 
 
+def test_restore_rejects_retired_format_before_replacing_active_save(server):
+    snapshot = server.snapshots_root() / "retired.sqlite3"
+    server.control.snapshot(snapshot)
+    with closing(sqlite3.connect(snapshot)) as connection:
+        connection.execute("PRAGMA user_version = 0")
+    original = server.control.platform.tick_snapshot()
+
+    result = server.snapshot_restore({"snapshot_id": snapshot.stem})
+
+    assert result["status"] == "rejected" and "Unsupported Sim2 save format 0" in result["message"]
+    assert server.control.platform.tick_snapshot() == original
+
+
 def test_restore_resets_live_and_reconnecting_event_streams(server):
     hub = server.stream
     saved = server.snapshot_create({"label": "opening"})["snapshot_id"]
@@ -204,25 +217,20 @@ def test_cadence_and_event_identity_use_configured_instance_start(tmp_path):
         )
         assert all(task["due_minute"] == 20160 + task["cadence_minutes"] for task in tasks)
         assert store.repositories.events.recent_events(limit=1)[0]["world_instance_id"] == "later-start"
-        with store.transaction() as connection:
-            connection.execute("UPDATE event_log SET data_json=json_set(data_json, '$.world_instance_id', ?)", (WORLD.name,))
         assert {event["data"]["world_instance_id"] for event in platform.export_audit()["events"]} == {"later-start"}
 
 
-def test_recovery_uses_failure_event_order_with_legacy_revision_fallback(tmp_path):
+def test_recovery_uses_the_committed_failure_event_order(tmp_path):
     with closing(Platform(create_instance(WORLD, "recovery", tmp_path))) as platform:
         store = platform.store
         events = platform._services.events
         with store.transaction():
             events.append("resource.changed", "lin_bo", 5, {})
             failure = events.append("behavior.failed", "lin_bo", 5, {})
-            revision = store.repositories.metadata.world_revision()
-        block = {"failed_at": 5, "failed_world_revision": revision}
-        assert not failure_block_recovered(store, {**block, "failed_event_id": failure})
+        block = {"failed_at": 5, "failed_event_id": failure}
         assert not failure_block_recovered(store, block)
         with store.transaction():
             events.append("resource.changed", "lin_bo", 5, {})
-        assert failure_block_recovered(store, {**block, "failed_event_id": failure})
         assert failure_block_recovered(store, block)
 
 

@@ -459,7 +459,7 @@ def test_god_and_story_continue_after_institution_activation(tmp_path: Path):
         ledger = platform.store.repositories.social.institution_ledger_totals(active["institution_id"])
         assert ledger[0]["total"] == 3
 
-        god_provider = SequenceProvider([{"intent": "wait", "reason": "The active ledger has been reviewed; no further structural change is justified yet."}])
+        god_provider = SequenceProvider([{"intent_type": "wait", "reason": "The active ledger has been reviewed; no further structural change is justified yet."}])
         god_turn = AgentBridge(platform, god_provider, max_iterations=1).run(
             role="god", actor_id="god", task_type="event_group:institution_ledger_review",
         )

@@ -82,9 +82,6 @@ markets:
       costs:
         reserve: {plot_shift_slot: 1, plot_checkout: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
       - {type: world_resource_delta, resource_id: plot_checkout, delta: 1}
@@ -103,9 +100,6 @@ markets:
       costs:
         reserve: {}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_property_set, property: plot_meal_floor, value: 2}
       - type: public_event
@@ -119,9 +113,6 @@ markets:
       costs:
         reserve: {}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_property_set, property: plot_meal_floor, value: 0}
       - type: public_event
@@ -136,9 +127,6 @@ markets:
       costs:
         reserve: {plot_shift_slot: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
       - {type: world_property_set, property: plot_staff_limit, value: 125}
@@ -155,9 +143,6 @@ markets:
       costs:
         reserve: {plot_shift_slot: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: plot_shift_slot, delta: 1}
       - {type: world_property_set, property: plot_staff_limit, value: 250}
@@ -176,9 +161,6 @@ markets:
       costs:
         reserve: {meal: 2, public_cash: 70}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: public_food, delta: 2}
       - {type: inventory_add, item: coin, quantity: 70}
@@ -198,9 +180,6 @@ markets:
       costs:
         reserve: {meal: 2, inn_cash: 80}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_food, delta: 2}
       - {type: inventory_add, item: coin, quantity: 80}
@@ -220,9 +199,6 @@ markets:
       costs:
         reserve: {ore: 2, bay_cash: 130}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: bay_ore, delta: 2}
       - {type: inventory_add, item: coin, quantity: 130}
@@ -242,9 +218,6 @@ markets:
       costs:
         reserve: {ore: 2, workshop_cash: 100}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: workshop_ore, delta: 2}
       - {type: inventory_add, item: coin, quantity: 100}
@@ -264,9 +237,6 @@ markets:
       costs:
         reserve: {hot_tea: 2, freight_cash: 80}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: shed_staff_tea, delta: 2}
       - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 80}
@@ -284,9 +254,6 @@ markets:
       costs:
         reserve: {hot_tea: 2, workshop_cash: 90}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: workshop_staff_tea, delta: 2}
       - {type: world_resource_delta, resource_id: holding_inn_cash, delta: 90}
@@ -302,9 +269,6 @@ markets:
       costs:
         reserve: {coin: 80, shed_ore: 2}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: freight_cash, delta: 80}
       - {type: inventory_add, item: ore, quantity: 2}

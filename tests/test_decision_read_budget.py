@@ -119,7 +119,7 @@ def test_planning_wait_is_a_terminal_intent_even_with_available_work(tmp_path: P
         role = "agent_decision"
         view = platform.view.build_decision_view(actor, role=role)
         assert view["executable_behaviors"]
-        response = {"choice": " Wait ", "reason": "等商队回来。"}
+        response = {"intent_type": "wait", "reason": "等商队回来。"}
         provider = ReadThenChooseProvider("")
         provider.responses = [response]
         engine = AgentBridge(platform, provider)
@@ -130,19 +130,19 @@ def test_planning_wait_is_a_terminal_intent_even_with_available_work(tmp_path: P
 
         submit = engine.intent_gateway.submit
         assert submit(role, actor, response, context=view, task_type="event:alarm")["status"] == "wait"
-        assert submit(role, actor, response, context=view, task_type="instant:player_dialogue.completed")["status"] == "rejected"
+        assert submit(role, actor, response, context=view, task_type="instant:player_dialogue.completed")["status"] == "wait"
         assert submit(role, actor, response, context=view, task_type=task,
                       allowed_tools=["request_behavior"])["failed_check"] == "task_tool"
         for payload in (
-            {**response, "intent_type": "select_behavior"},
-            {**response, "target": {"name": "旧商路"}},
-            {**response, "choice": "wait and see"},
+            {"intent_type": "request_behavior", "choice": "Wait"},
+            {"choice": "Wait", "target": {"name": "旧商路"}},
+            {"choice": "wait and see"},
         ):
             assert submit(role, actor, payload, context=view, task_type=task)["failed_check"] == "behavior_choice"
 
         # The same text can be an actual visible behavior in another world.
         ref = view["executable_behaviors"][0]["ref"]
-        result = submit(role, actor, response, context={**view, "choice_refs": {"wait": ref}}, task_type=task)
+        result = submit(role, actor, {"choice": "Wait"}, context={**view, "choice_refs": {"wait": ref}}, task_type=task)
         assert result["status"] == "accepted"
     finally:
         platform.close()

@@ -5,7 +5,6 @@ import shutil
 import pytest
 import yaml
 
-from sim2.platform.instances.package import convert_legacy_package
 from sim2.platform.instances.service import create_instance, validate_config, world_package_template, write_world_package_from_template
 from sim2.platform.instances.template_validation import validate_world_template
 from sim2.platform.runtime import Platform
@@ -14,7 +13,7 @@ from sim2.platform.runtime import Platform
 WORLDS = sorted(path.parent for path in (Path(__file__).parents[1] / "worlds").glob("*/manifest.yaml"))
 
 
-def test_legacy_package_is_converted_before_runtime_validation(tmp_path):
+def test_old_package_format_is_rejected(tmp_path):
     original = next(path for path in WORLDS if path.name == "starter_village")
     source = tmp_path / "legacy"
     shutil.copytree(original, source)
@@ -24,9 +23,16 @@ def test_legacy_package_is_converted_before_runtime_validation(tmp_path):
     data["files"] = data.pop("sources") + data.get("files", [])
     manifest.write_text(yaml.safe_dump(data))
     assert validate_config(source)["errors"] == ["manifest.format_version must be 2"]
-    converted = convert_legacy_package(source, tmp_path / "current")
-    assert validate_config(converted)["valid"]
-    assert world_package_template(converted) == world_package_template(original)
+
+
+def test_manifest_uses_one_authored_version(tmp_path):
+    original = next(path for path in WORLDS if path.name == "starter_village")
+    source = shutil.copytree(original, tmp_path / "package")
+    manifest = source / "manifest.yaml"
+    data = yaml.safe_load(manifest.read_text())
+    data["config_version"] = data["content_version"]
+    manifest.write_text(yaml.safe_dump(data))
+    assert validate_config(source)["errors"] == ["use manifest.content_version"]
 
 
 @pytest.mark.parametrize("source", WORLDS, ids=lambda path: path.name)

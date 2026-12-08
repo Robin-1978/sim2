@@ -115,7 +115,7 @@ def test_generic_verb_is_preferred_over_a_new_specific_action(tmp_path: Path) ->
 
         view = platform.decision_view("mei_lan")
         entry = next(item for item in view["executable_behaviors"] if item.get("ref") == "behavior:transfer_stored_resource_behavior")
-        names = {item["name"] for item in entry["parameter_options"]["resource_id"]}
+        names = {item["name"] for item in entry["parameter_candidates"]["resource_id"]["options"]}
         assert "蓄水" in names
     finally:
         platform.close()

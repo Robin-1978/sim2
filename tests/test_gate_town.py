@@ -582,7 +582,7 @@ def test_gate_town_model_residents_wait_for_provider_and_choose_with_llm(town):
 
         def complete_json(self, **_):
             self.calls += 1
-            return {"intent_type": "select_behavior", "behavior_ref": "behavior:filter_water"}
+            return {"choice": platform.store.repositories.entities.behavior_definition("filter_water")["agent_label"]}
 
     provider = Provider()
     store = platform.store
@@ -985,9 +985,10 @@ def test_failed_resident_schedule_reconsiders_its_branches_after_its_idle_interv
     with platform.store.transaction():
         agent = repo.entities.get_agent(actor)
         agent["initial_state"]["status"] = "failed"
+        failure = repo.events.append_event("behavior.failed", actor, failed_at, {})
         agent["initial_state"]["blocked_behaviors"] = {
-            "resident_routine": {"result": "An earlier shift was denied.", "failed_at": failed_at},
-            "drink": {"result": "A drink was unavailable.", "failed_at": failed_at},
+            "resident_routine": {"result": "An earlier shift was denied.", "failed_at": failed_at, "failed_event_id": failure},
+            "drink": {"result": "A drink was unavailable.", "failed_at": failed_at, "failed_event_id": failure},
         }
         repo.entities.update_agent(actor, agent)
         repo.metadata.set("world_minute", failed_at + 49)
@@ -1992,7 +1993,7 @@ def test_waystation_construction_has_to_be_funded(town):
 
     class ShelterDecision:
         def complete_json(self, **_):
-            return {"intent_type": "select_behavior", "behavior_ref": "behavior:rest_at_public_shelter"}
+            return {"choice": platform.store.repositories.entities.behavior_definition("rest_at_public_shelter")["agent_label"]}
 
     run_simulation(platform, 55, providers={"agent_decision": ShelterDecision()})
     visits = store.repositories.events.recent_events_by_types(["town.waystation_used"], location_id=place)

@@ -12,8 +12,6 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
-import shutil
-from tempfile import TemporaryDirectory
 from typing import Any, Iterable
 
 import yaml
@@ -289,7 +287,7 @@ def compile_package(config_dir: Path, *, include_artwork: bool = False) -> Compi
             runtime = RuntimePackage(
                 setting=setting,
                 artwork=read_package_artwork(root, setting.get("ui")),
-                behaviors=_package_behavior_definitions(root, template["actions"], raw=True),
+                behaviors=_package_behavior_definitions(root, template["actions"]),
                 people=package_people(root, "people.yaml"),
                 player_template=parse_player_template(template["player_template"]),
                 evolution=normalize_evolution_config(template["evolution"]),
@@ -345,34 +343,3 @@ def compile_plan(before_dir: Path, after_dir: Path) -> dict[str, Any]:
             "errors": after.validation.get("errors", []),
         },
     }
-
-
-def convert_legacy_package(source: Path, destination: Path) -> Path:
-    source = source.resolve()
-    destination = destination.resolve()
-    if destination.exists():
-        raise FileExistsError(f"destination already exists: {destination}")
-    manifest = yaml.safe_load((source / "manifest.yaml").read_text(encoding="utf-8"))
-    if not isinstance(manifest, dict) or manifest.get("format_version", 1) != 1:
-        raise ValueError("conversion expects format_version 1")
-    if not (content_version := manifest.get("content_version") or manifest.get("config_version")):
-        raise ValueError("conversion requires a content version")
-    manifest["format_version"] = 2
-    manifest["content_version"] = content_version
-    manifest["sources"] = sorted(
-        path.relative_to(source).as_posix()
-        for path in source.rglob("*")
-        if path.is_file() and path.suffix in {".yaml", ".yml"} and path != source / "manifest.yaml"
-    )
-    manifest["files"] = asset_files(manifest)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="sim2-convert-", dir=destination.parent) as staging:
-        package = Path(staging) / "package"
-        shutil.copytree(source, package, symlinks=True)
-        (package / "manifest.yaml").unlink()
-        (package / "manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")
-        after = compile_package(package)
-        if not after.valid:
-            raise ValueError("; ".join(after.validation["errors"]))
-        package.rename(destination)
-    return destination

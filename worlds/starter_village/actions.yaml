@@ -28,8 +28,8 @@ actions:
   effects:
   - {type: inventory.consume_item, item: context.item_id, quantity: 1}
   - {type: need_delta, need: satiety, delta: 30}
-  success: {condition: food.consumed, result: ate_food}
-  failure: {condition: food.unavailable, result: eating_failed}
+  success: {condition: "true", result: ate_food}
+  failure: {condition: "false", result: eating_failed}
   interaction_policy: deny
   definition_source: config
   kind: atomic
@@ -43,8 +43,8 @@ actions:
     reserve: {resource_parameter: resource_id, resource_amount: 1}
   effects:
   - {type: inventory_add, item: context.item_id, quantity: 1}
-  success: {condition: resource.withdrawn, result: stock_withdrawn}
-  failure: {condition: resource.empty, result: stock_unavailable}
+  success: {condition: "true", result: stock_withdrawn}
+  failure: {condition: "false", result: stock_unavailable}
   definition_source: config
   kind: atomic
 - id: buy_food
@@ -57,8 +57,8 @@ actions:
     reserve: {coin: 1, market_rations: 1}
   effects:
   - {type: inventory_add, item: rations, quantity: 1}
-  success: {condition: ration.purchased, result: ration_purchased}
-  failure: {condition: market.empty, result: ration_unavailable}
+  success: {condition: "true", result: ration_purchased}
+  failure: {condition: "false", result: ration_unavailable}
   interrupt_policy: cancel
   definition_source: config
   kind: atomic
@@ -75,7 +75,7 @@ actions:
   - {type: state_delta, state: exposure, delta: -1}
   - {type: state_delta, state: attention, delta: -2}
   success: {condition: actor.state.energy >= 80, result: rested}
-  failure: {condition: danger.detected, result: interrupted}
+  failure: {condition: "false", result: interrupted}
   interrupt_policy: pause
   definition_source: config
   kind: atomic
@@ -91,8 +91,8 @@ actions:
     per_minute: {energy: 0.25}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
-  success: {condition: resource.collected, result: resource_collected}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_collected}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   definition_source: config
   kind: atomic
@@ -104,8 +104,8 @@ actions:
   duration: {minutes: 120}
   costs:
     per_minute: {energy: 0.25, exposure: 0.2}
-  success: {condition: route.completed, result: patrol_reported}
-  failure: {condition: hostile_contact, result: emergency}
+  success: {condition: "true", result: patrol_reported}
+  failure: {condition: "false", result: emergency}
   information:
     event_type: security.patrol_reported
     wake: []
@@ -132,8 +132,8 @@ actions:
   - {type: need_delta, need: belonging, delta: 0.2}
   effects:
   - {type: attribute_delta, attribute: health, delta: 30, target: target}
-  success: {condition: patient.fever_reduced, result: patient_stabilized}
-  failure: {condition: medicine.failed, result: failed}
+  success: {condition: "true", result: patient_stabilized}
+  failure: {condition: "false", result: failed}
   interrupt_policy: pause
   definition_source: config
   kind: atomic
@@ -148,8 +148,8 @@ actions:
     per_minute: {energy: 0.2}
   effects:
   - {type: attribute_delta, attribute: health, delta: 30}
-  success: {condition: treatment.completed, result: self_stabilized}
-  failure: {condition: medicine.failed, result: treatment_failed}
+  success: {condition: "true", result: self_stabilized}
+  failure: {condition: "false", result: treatment_failed}
   interrupt_policy: pause
   definition_source: core_catalog
   kind: atomic
@@ -162,7 +162,7 @@ actions:
   costs:
     reserve: {rations: 1}
     per_minute: {energy: 0.2, exposure: 0.3}
-  success: {condition: area.survey_complete, result: exploration_completed}
+  success: {condition: "true", result: exploration_completed}
   failure: {condition: actor.incapacitated, result: failed}
   interrupt_policy: pause
   definition_source: config
@@ -176,8 +176,8 @@ actions:
   duration: {minutes: 15}
   costs:
     per_minute: {attention: 1}
-  success: {condition: dialogue.completed, result: dialogue_recorded}
-  failure: {condition: target.refused, result: conversation_refused}
+  success: {condition: "true", result: dialogue_recorded}
+  failure: {condition: "false", result: conversation_refused}
   interrupt_policy: cancel
   definition_source: config
   kind: atomic
@@ -189,8 +189,8 @@ actions:
   duration: {minutes: 240}
   costs:
     per_minute: {energy: 0.2, attention: 0.4}
-  success: {condition: research.new_fact_found, result: research_completed}
-  failure: {condition: source.destroyed, result: failed}
+  success: {condition: "true", result: research_completed}
+  failure: {condition: "false", result: failed}
   progress:
     key: research:{source_id}
     scope: world
@@ -207,8 +207,8 @@ actions:
   duration: {minutes: 30}
   costs:
     per_minute: {attention: 0.2}
-  success: {condition: inventory.read_complete, result: stock_reported}
-  failure: {condition: location.locked, result: denied}
+  success: {condition: "true", result: stock_reported}
+  failure: {condition: "false", result: denied}
   information:
     event_type: observation.object_inspected
     summary: The configured object or stock was inspected.
@@ -228,8 +228,8 @@ actions:
   duration: {minutes: 60}
   costs:
     per_minute: {attention: 0.6}
-  success: {condition: negotiation.recorded, result: terms_recorded}
-  failure: {condition: trust.collapsed, result: negotiation_failed}
+  success: {condition: "true", result: terms_recorded}
+  failure: {condition: "false", result: negotiation_failed}
   effects:
   - {type: relationship_delta, relation: trust, delta: 0.02}
   information:
@@ -251,8 +251,8 @@ actions:
     per_minute: {energy: 0.8, attention: 0.3}
   progress_effects:
   - {type: state_delta, state: threat_level, delta: 0.2}
-  success: {condition: attack.resolved, result: attack_completed}
-  failure: {condition: target.out_of_range, result: attack_blocked}
+  success: {condition: "true", result: attack_completed}
+  failure: {condition: "false", result: attack_blocked}
   effects:
   - type: attribute_delta
     attribute: health
@@ -272,7 +272,7 @@ actions:
     per_minute: {energy: 0.3, attention: 0.4}
   progress_effects:
   - {type: status_add, status: guarded, duration_minutes: 6}
-  success: {condition: defense.window_complete, result: defended}
+  success: {condition: "true", result: defended}
   failure: {condition: actor.stunned, result: interrupted}
   information: {event_type: defense.completed, wake: [], summary: A defensive response was completed at the configured position., result: defended}
   interrupt_policy: interruptible
@@ -284,7 +284,7 @@ actions:
   duration: {mode: route_distance}
   costs:
     per_minute: {energy: 0.5}
-  success: {condition: actor.at_safe_location, result: escaped}
+  success: {condition: "true", result: escaped}
   failure: {condition: actor.exhausted, result: collapsed}
   effects:
   - {type: location_set, location_id: context.destination_id}
@@ -320,8 +320,8 @@ actions:
   duration: {minutes: 3}
   costs:
     per_minute: {attention: 0.2}
-  success: {condition: alarm.broadcast, result: alarm_raised}
-  failure: {condition: alarm_device.broken, result: failed}
+  success: {condition: "true", result: alarm_raised}
+  failure: {condition: "false", result: failed}
   information:
     event_type: alarm.raised
     data: {visibility: public, broadcast: true}
@@ -338,8 +338,8 @@ actions:
   costs:
     reserve: {recipe_inputs: 1}
     per_minute: {energy: 0.2, attention: 0.5}
-  success: {condition: outputs.created, result: recipe_completed}
-  failure: {condition: inputs.lost or station.damaged, result: crafting_failed}
+  success: {condition: "true", result: recipe_completed}
+  failure: {condition: "false", result: crafting_failed}
   interrupt_policy: pause
   definition_source: config
   kind: atomic
@@ -356,7 +356,7 @@ actions:
   - {type: entity_state_set, entity_id: context.object_id, state: recovered, value: true}
   - {type: world_property_delta, property: public_trust, delta: 0.04}
   - {type: public_event, event: trade.ledger_recovered}
-  success: {condition: object.recovered, result: object_recovered}
+  success: {condition: "true", result: object_recovered}
   failure: {condition: actor.incapacitated, result: recovery_failed}
   interrupt_policy: pause
   information: {object_parameter: object_id, record_object_discovery: true}
@@ -375,7 +375,7 @@ actions:
   - {type: entity_state_set, entity_id: context.entity_id, state: installed, value: true}
   - {type: entity_state_set, entity_id: context.entity_id, state: location_id, value: context.location_id}
   - {type: world_property_delta, property: north_gate_alarm_ready, delta: 1, maximum: 1}
-  success: {condition: entity.installed, result: entity_installed}
+  success: {condition: "true", result: entity_installed}
   failure: {condition: actor.incapacitated, result: installation_failed}
   information:
     event_type: entity.installed
@@ -437,7 +437,7 @@ actions:
   duration: {minutes: 90}
   costs:
     per_minute: {energy: 0.2, exposure: 0.15}
-  success: {condition: route.completed, result: marks_classified}
+  success: {condition: "true", result: marks_classified}
   failure: {condition: actor.incapacitated, result: investigation_failed}
   information:
     event_type: security.marks_classified

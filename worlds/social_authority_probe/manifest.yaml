@@ -1,4 +1,3 @@
-config_version: social-authority-probe-0.1.0
 world_id: social_authority_probe
 kind: probe
 name: Social Authority Probe

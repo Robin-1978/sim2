@@ -8,14 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from .store import WorldStore
-
-
-def copy_saved_database(source: Path, destination: Path) -> None:
-    """Copy a saved database, including committed records still in the WAL."""
-    with closing(sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)) as source_db:
-        with closing(sqlite3.connect(destination)) as copy:
-            source_db.backup(copy)
+from .store import WorldStore, ensure_save_format
 
 
 class SnapshotRepository:
@@ -49,17 +42,10 @@ class SnapshotRepository:
                     result[-1]["result"] = json.loads(result[-1].pop("result_json"))
             return result
 
-        events = rows("SELECT * FROM event_log ORDER BY event_id")
-        metadata = self.store.repositories.metadata
-        instance_id, world_id = metadata.instance_id(), metadata.world_id()
-        if instance_id:
-            for event in events:
-                if event["data"].get("world_instance_id") in (None, "", world_id):
-                    event["data"]["world_instance_id"] = instance_id
         return {
             "status": "ok",
             "world_minute": int(self.store.repositories.metadata.get("world_minute", 0)),
-            "events": events,
+            "events": rows("SELECT * FROM event_log ORDER BY event_id"),
             "intents": rows("SELECT * FROM intent ORDER BY created_minute,intent_id"),
             "llm_calls": rows("SELECT * FROM llm_call ORDER BY call_id"),
         }
@@ -95,14 +81,11 @@ class SnapshotRepository:
         try:
             with TemporaryDirectory(prefix="sim2-restore-") as directory:
                 staged_path = Path(directory) / "world.sqlite3"
-                copy_saved_database(source, staged_path)
-                with closing(sqlite3.connect(staged_path)) as staged:
-                    self._validate_snapshot(staged, metadata.instance_id(), metadata.world_id())
+                with closing(sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)) as saved:
+                    with closing(sqlite3.connect(staged_path)) as staged:
+                        saved.backup(staged)
+                        self._validate_snapshot(staged, metadata.instance_id(), metadata.world_id())
                 with closing(WorldStore(staged_path)) as staged_store:
-                    try:
-                        staged_store.repositories.events.migrate_interaction_consumption()
-                    except (AttributeError, TypeError, ValueError) as exc:
-                        raise ValueError(f"invalid snapshot scheduler state: {exc}") from exc
                     yield staged_store
         except sqlite3.Error as exc:
             raise ValueError(str(exc)) from exc
@@ -120,6 +103,7 @@ class SnapshotRepository:
 
     @staticmethod
     def _validate_snapshot(connection: sqlite3.Connection, instance_id: str, world_id: str) -> None:
+        ensure_save_format(connection)
         if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise ValueError("snapshot failed SQLite integrity check")
         required = {

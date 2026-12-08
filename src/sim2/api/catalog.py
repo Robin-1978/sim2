@@ -78,7 +78,7 @@ def bundled_world_catalog() -> list[dict[str, Any]]:
                 "locale": str(setting.get("locale") or "en"),
                 "kind": str(manifest.get("kind") or "world"),
                 "order": order,
-                "config_version": str(manifest.get("config_version") or ""),
+                "config_version": str(manifest.get("content_version") or ""),
                 "source": "bundled",
                 "status": "passed",
                 "errors": [],

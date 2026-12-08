@@ -12,7 +12,7 @@ from sim2.bridge.director import run_director_turn
 from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
 from sim2.bridge.agent import AgentBridge
-from sim2.platform.instances.service import create_instance, describe_config, upgrade_instance, validate_config
+from sim2.platform.instances.service import create_instance, describe_config, validate_config
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.bridge.simulation.runner import SimulationRunner
@@ -193,7 +193,7 @@ def test_gathering_tools_match_player_preview_and_settlement(
         service.close()
 
 
-def test_tool_upgrade_keeps_the_duration_of_an_active_mining_job(tmp_path):
+def test_replacing_a_definition_keeps_the_duration_of_an_active_mining_job(tmp_path):
     db = create_instance(WORLD, "existing-mining-save", tmp_path)
     service = ControlService(db)
     try:
@@ -203,7 +203,7 @@ def test_tool_upgrade_keeps_the_duration_of_an_active_mining_job(tmp_path):
         _set_inventory(platform, stone_pick=1, copper_pick=1)
         entities = platform.store.repositories.entities
         coal = next(action for action in entities.get_definitions("action_def") if action["id"] == "mine_coal")
-        coal["duration"].pop("tool_bonuses")
+        bonuses = coal["duration"].pop("tool_bonuses")
         with platform.store.transaction():
             entities.put_definition("action_def", "mine_coal", coal)
         started = _start(platform, "mine_coal", "old-job")
@@ -212,10 +212,12 @@ def test_tool_upgrade_keeps_the_duration_of_an_active_mining_job(tmp_path):
     finally:
         service.close()
 
-    upgrade_instance(WORLD, db)
     service = ControlService(db)
     try:
         platform = service.platform
+        with platform.store.transaction():
+            coal["duration"]["tool_bonuses"] = bonuses
+            platform.store.repositories.entities.put_definition("action_def", "mine_coal", coal)
         assert _finish(platform)["inventory"]["coal"] == 2
         assert platform.status()["world_minute"] == 75
         next_job = _start(platform, "mine_coal", "new-job")
@@ -745,7 +747,7 @@ def test_galley_batches_pay_for_ingredients_and_feed_pantry_or_player(tmp_path: 
         assert after["world_properties"]["ration"] == before["world_properties"]["ration"] + 6
         assert after["inventory"]["berries"] == 2 and after["inventory"]["salt"] == 1
         craft = next(action for action in after["actions"] if action["ref"] == "behavior:craft")
-        ration_option = next(option for option in craft["parameter_options"]["recipe_id"] if option["value"] == "camp_ration")
+        ration_option = next(option for option in craft["parameter_candidates"]["recipe_id"]["options"] if option["value"] == "camp_ration")
         assert "浆果×2、盐×1 → 口粮×6" in ration_option["name"]
         _do(platform, "craft", "make-travel-food", {"recipe_id": "camp_ration"})
         assert service.player_view("hero")["inventory"]["ration"] == before["inventory"]["ration"] + 6
@@ -844,87 +846,6 @@ def test_night_hides_gathering_and_offers_wait_for_dawn(tmp_path: Path) -> None:
         service.close()
 
 
-def test_upgrade_teaches_existing_crew_and_player_the_new_survival_behaviors(tmp_path: Path) -> None:
-    db_path = create_instance(WORLD, "windward-upgrade", tmp_path / "runtime")
-    service = ControlService(db_path)
-    platform = service.platform
-    try:
-        assert platform.enter_player("hero", "mechanic", name="林晚")["status"] == "accepted"
-        with platform.store.transaction():
-            alan = platform.store.repositories.entities.get_agent("alan")
-            alan["controller"] = "bt"
-            alan.pop("controller_fallback")
-            alan["initial_bt_ids"] = [item for item in alan["initial_bt_ids"] if item not in {"take_ration", "fill_water"}]
-            platform.store.repositories.entities.put_agent("alan", alan, "阿岚")
-            player = platform.store.repositories.entities.get_agent("hero")
-            new_expedition_behaviors = {
-                "fit_crosswind_beacon", "fit_copper_tow_rig", "supply_rainshade_lookout", "salvage_copper_tide_haul",
-            }
-            player["initial_bt_ids"] = [
-                item for item in player["initial_bt_ids"]
-                if item not in {"wait_for_dawn", "rescue_kite_scout", "salvage_dawn_copper"} | new_expedition_behaviors
-            ]
-            player["inventory"]["copper_ore"] = 2
-            platform.store.repositories.entities.put_agent("hero", player, "林晚")
-            metadata = platform.store.repositories.metadata
-            metadata.set("world_minute", 124)
-            metadata.set("story", {"beats": [{"id": "previous_chapter"}]})
-            metadata.set("story_state", {"previous_chapter": {"status": "completed"}})
-            platform.store.repositories.memory.put_prompt("agent", {"agent_prompt": {"role_policies": {"god": "old"}}})
-            properties = metadata.get("world_properties")
-            for key in ("dawn_salvage", "emergency_stock", "supply_consultation", "supply_relief_due", "supply_minutes", "supply_spare_plates"):
-                properties.pop(key)
-            for key in ("crosswind_beacon", "copper_tow_rig", "rainshade_lookout_supplied", "copper_tide_haul_taken"):
-                properties.pop(key)
-            properties["hull_integrity"] = 0.72
-            metadata.set("world_properties", properties)
-            platform.store.connection.execute("DELETE FROM entity WHERE id=?", ("emergency_copper_cache",))
-            metadata.set("evolution", normalize_evolution_config({"agent_roles": platform.store.repositories.metadata.get("evolution")["agent_roles"]}))
-            metadata.set("season_plan", {"plan_id": "old-verb-plan", "target_cell": "verb", "status": "active", "baseline": 12, "behavior_action": "dynamic_salvage", "expires_minute": 10081})
-            platform.store.repositories.evolution.put_evolution_task("god_local", "god", None, "god_local", 124, 10080, status="ready")
-    finally:
-        service.close()
-
-    result = upgrade_instance(WORLD, db_path)
-    assert result["agents_updated"] >= 1
-    assert result["players_updated"] >= 1
-
-    service = ControlService(db_path)
-    platform = service.platform
-    try:
-        alan = platform.store.repositories.entities.get_agent("alan")
-        player = platform.store.repositories.entities.get_agent("hero")
-        assert {"take_ration", "fill_water"} <= set(alan["initial_bt_ids"])
-        assert "wait_for_dawn" in player["initial_bt_ids"]
-        assert {"rescue_kite_scout", "salvage_dawn_copper"} <= set(player["initial_bt_ids"])
-        assert new_expedition_behaviors <= set(player["initial_bt_ids"])
-        view = service.player_view("hero")
-        assert "dawn_salvage" not in {goal["id"] for goal in view["goals"]}
-        assert not {"behavior:rescue_kite_scout", "behavior:salvage_dawn_copper"} & {action["ref"] for action in view["actions"]}
-        assert any(
-            goal["id"] == "prepare_expedition" and "behavior:fit_copper_tow_rig" in goal["ready_behavior_refs"]
-            for goal in view["goals"]
-        )
-        assert (alan["controller"], alan["controller_fallback"]) == ("llm", "bt")
-        metadata = platform.store.repositories.metadata
-        assert metadata.get("world_minute") == 124
-        assert metadata.get("story")["beats"] == []
-        assert metadata.get("story_state")["previous_chapter"]["status"] == "completed"
-        assert "propose_world_change" in metadata.get("evolution")["agent_roles"]["god"]["tools"]
-        properties = metadata.get("world_properties")
-        assert properties["hull_integrity"] == 0.72
-        assert properties["crosswind_beacon"] == properties["copper_tow_rig"] == 0
-        assert properties["emergency_stock"] == properties["supply_consultation"] == 0
-        stock = platform.store.repositories.entities.get_entity("emergency_copper_cache")
-        assert stock["initial_state"]["quantity"] == 0
-        assert all(task["task_id"] != "god_local" for task in platform.ready_evolution_tasks())
-        platform.step()
-        assert metadata.get("season_plan")["status"] == "expired"
-        assert metadata.get("season_plan_history")["old-verb-plan"]["status"] == "expired"
-    finally:
-        service.close()
-
-
 def _at_minute(platform, minute: int) -> None:
     with platform.store.transaction():
         platform.store.repositories.metadata.set("world_minute", minute)
@@ -1014,26 +935,6 @@ def test_day_thirty_cloud_surge_keeps_an_active_launch_playable(tmp_path: Path) 
         assert counts["skyfall.long_drift"] == 1
         assert counts["skyfall.launched"] == 1
         assert any(task["task_type"] == "event_group:story_after_ending" for task in platform.ready_evolution_tasks())
-    finally:
-        service.close()
-
-
-def test_old_day_thirty_stop_is_reopened_without_erasing_history(tmp_path: Path) -> None:
-    service = ControlService(create_instance(WORLD, "windward-old-stopped-voyage", tmp_path))
-    platform = service.platform
-    try:
-        platform.enter_player("hero", "mechanic", name="林晚")
-        _at_minute(platform, 29 * 1440 - 420)
-        _set_properties(platform, ending_trigger=5, day=30, beacon_frame=1, beacon_cores=3)
-        events = platform.store.repositories.events
-        with platform.store.transaction():
-            events.append_event("skyfall.long_drift", None, platform.status()["world_minute"], {"summary": "旧航线关闭"})
-        platform.step()
-        assert _properties(platform)["ending_trigger"] == 0
-        assert _properties(platform)["long_drift_seen"] == 1
-        assert events.event_type_counts()["skyfall.long_drift"] == 1
-        assert events.event_type_counts()["skyfall.navigation_resumed"] == 1
-        assert "behavior:launch_escape" in {action["ref"] for action in service.player_view("hero")["actions"]}
     finally:
         service.close()
 
@@ -1248,7 +1149,7 @@ def test_residents_use_model_decisions_with_offline_bt_fallback(tmp_path: Path) 
     platform = service.platform
     try:
         residents = {agent["id"] for agent in platform.store.repositories.entities.list_agents()}
-        provider = _ScenarioProvider([{"intent": "wait", "reason": "No urgent tasks."}] * len(residents))
+        provider = _ScenarioProvider([{"intent_type": "wait", "reason": "No urgent tasks."}] * len(residents))
         roles: list[str] = []
         report = SimulationRunner(platform, {"agent_decision": provider}, turn_observer=lambda _turn, actor: roles.append(actor)).run(1)
         assert set(roles) == residents

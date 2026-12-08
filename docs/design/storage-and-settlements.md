@@ -3,9 +3,9 @@
 The world does not have one implicit global warehouse. A stock is a normal
 world entity whose configured location and access policy determine where it
 can be used. In the Starter Village package, `village_food` is a `shared_stock`
-resource located at `granary`; its `village_food` world-property entry is only
-a compatibility projection for the configured food-crisis rule. The resource
-entity is the quantity that actions reserve and change.
+resource located at `granary`. Actions reserve and change the resource quantity.
+The `village_food` world property reflects that quantity for the configured
+food-crisis rule.
 
 Use this shape for a local store:
 

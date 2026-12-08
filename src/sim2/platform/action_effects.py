@@ -9,7 +9,7 @@ from ..world.actions.effects import PROPERTY_EFFECTS, held_amounts, property_eff
 from ..world.behavior.controllers import controller_mode
 from ..world.bindings import context_parameter_name
 from .context import execution_condition_context
-from ..world.definition_compiler import bind_legacy_inventory_effect, effect_payload_error
+from ..world.definition_compiler import effect_payload_error
 from .execution_recipes import execution_recipe
 from ..world.stock_location import stock_location_error
 from .properties import set_world_property, world_property_key
@@ -77,7 +77,6 @@ class ActionEffects(PlatformService):
         reserved_quantities = held_amounts(reservations or [])
         effects = list(action.get("effects", []) or [])
         for effect in effects:
-            effect = bind_legacy_inventory_effect(effect, action.get("parameters") or {}, parameters)
             if error := effect_payload_error(effect):
                 return [*errors, error]
             try:
@@ -138,8 +137,8 @@ class ActionEffects(PlatformService):
                      **({"mode": "set", "delta": None} if is_set else {"delta": after - float(before or 0)})},
                 )
             elif effect_type == "world_resource_delta":
-                if error := self.resources.adjust_stock(agent, self._effect_resource(resolved_effect), resolved_effect):
-                    errors.append(error)
+                if self.resources.adjust_stock(self._effect_resource(resolved_effect), resolved_effect, agent=agent) is None:
+                    errors.append("world_resource_delta target must be an existing world resource")
                     continue
             elif effect_type == "resource_withdrawal":
                 receipt, error = self.resources.withdraw(agent, self._effect_resource(resolved_effect), resolved_effect, minute)

@@ -9,7 +9,6 @@ from ..platform.view.tool_registry import TOOL_DEFINITIONS, validate_tool_argume
 from ..world.evolution.agent_roles import ROLE_RESULT_TOOL, role_tools, workflow_key
 from ..world.evolution.project import PROJECT_TOOL
 from ..world.intents.models import BehaviorIntent
-from .intent_normalization import normalize_provider_intent
 from ..platform.memory.reflection import MEANINGFUL_REFLECTION_EVENTS
 from .runtime_policy import interaction_tools, is_triggered_task
 
@@ -79,7 +78,7 @@ class AgentIntentGateway:
         self.platform = platform
         self.model_selected = model_selected
         self._handlers: dict[str, Callable[[IntentCall], dict[str, Any]]] = {
-            "select_behavior": self._select_behavior,
+            "request_behavior": self._request_behavior,
             "send_message": self._send_message,
             "create_trade_offer": self._create_trade_offer,
             "accept_trade_offer": self._accept_trade_offer,
@@ -166,22 +165,19 @@ class AgentIntentGateway:
     ) -> dict[str, Any]:
         if not isinstance(response, dict):
             return {"status": "rejected", "failed_check": "intent_schema", "retryable": True, "message": "Intent must be an object."}
-        data = response["intent"] if isinstance(response.get("intent"), dict) else response
+        data = dict(response)
         evolution = self.platform.evolution_config()
         registered = (context or {}).get("registered_role", role)
         grants = role_tools(evolution, registered, task_type)
         role = workflow_key(evolution, registered)
-        data = self.normalize_provider_intent_data(role, data)
-        if data.get("type") == "intent":
-            data.pop("type", None)
         contract = (context or {}).get("evolution_trigger") or {}
-        allowed = contract.get("allowed_tools", contract.get("tools"))
+        allowed = contract.get("tools")
         effective_tools = set(grants)
         for names in (allowed_tools, allowed):
             if isinstance(names, list):
                 effective_tools.intersection_update(names)
         intent_type = self._resolve_intent_type(role, data, context, task_type, effective_tools)
-        tool_name = "request_behavior" if intent_type == "select_behavior" else intent_type
+        tool_name = intent_type
         rejection = self._reject_disallowed(tool_name, task_type)
         if rejection is not None:
             return rejection
@@ -194,11 +190,11 @@ class AgentIntentGateway:
                     return {"status": "rejected", "failed_check": "role_output_schema", "retryable": True,
                             "message": "Use submit_role_result with only choice and source_event_id.", "errors": errors}
             else:
-                errors = self._validate_direct_arguments(tool_name, data)
+                errors = validate_tool_arguments(tool_name, {key: value for key, value in data.items() if key != "intent_type"})
             if errors:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True, "message": "; ".join(errors)}
         if intent_type == "wait":
-            result = {"status": "wait", "reason": str(data.get("reason") or data.get("message") or "No suitable behavior now.")}
+            result = {"status": "wait", "reason": str(data.get("reason") or "No suitable behavior now.")}
             if executor is not None and executor.commit_intent is not None:
                 return executor.commit_intent(lambda: result)
             return result
@@ -214,57 +210,17 @@ class AgentIntentGateway:
             return {"status": "rejected", "failed_check": "intent_schema", "message": str(exc)}
         return {"status": "rejected", "failed_check": "intent_type", "message": "Intent was not handled."}
 
-    @staticmethod
-    def _validate_direct_arguments(tool_name: str, data: dict[str, Any]) -> list[str]:
-        # Normalize older JSON-mode fields before validating the shared schema.
-        aliases = {
-            "request_behavior": {"behavior_ref": "choice", "behavior_id": "choice", "behavior": "choice", "decision_summary": "reason"},
-            "send_message": {"target_id": "recipient"},
-            "create_trade_offer": {"recipient_id": "recipient"},
-            "accept_trade_offer": {"offer_id": "offer"},
-            "counter_trade_offer": {"offer_id": "offer"},
-            "reject_trade_offer": {"offer_id": "offer"},
-            "record_experience": {"event_ref": "event"},
-            "update_goal": {"goal": "statement"},
-        }
-        properties = TOOL_DEFINITIONS[tool_name]["parameters"]["properties"]
-        args = {key: value for key, value in data.items() if key in properties}
-        for old, new in aliases.get(tool_name, {}).items():
-            if old in data and new not in args:
-                args[new] = data[old]
-        if tool_name == "send_message":
-            args.setdefault("topic", "general")
-        if tool_name == "propose_behavior" and "action_ids" in data:
-            args.setdefault("actions", data["action_ids"])
-        return validate_tool_arguments(tool_name, args)
-
     # ------------------------------------------------------ intent resolution
 
     def _resolve_intent_type(
         self, role: str, data: dict[str, Any], context: dict[str, Any] | None, task_type: str, tools: set[str],
     ) -> str:
-        if (
-            "request_behavior" in tools and not task_type.startswith("instant:")
-            and data.keys() <= {"choice", "reason"}
-            and str(data.get("choice", "")).strip().casefold() == "wait"
-            and context is not None
-            and "wait" not in (context.get("choice_refs") or {})
-            and not any(choice_key(item.get("choice")) == "wait" for item in context.get("executable_behaviors", []))
-        ):
-            return "wait"
-        command = next((data[key].casefold() for key in ("intent", "decision", "action") if isinstance(data.get(key), str)), "")
-        declared = data.get("intent_type") or data.get("kind")
-        if not declared and (command in TOOL_DEFINITIONS or command == "select_behavior"):
-            declared = command
+        declared = data.get("intent_type")
         if not declared:
             declared = self._shape_intent_type(data, tools)
             if declared == "record_experience":
-                self._default_event_ref(data, context)
-        intent_type = str(declared or ("select_behavior" if self._names_behavior(data) else "")).casefold()
-        if intent_type == "request_behavior":
-            intent_type = "select_behavior"
-        if data.get("wait") is True or command == "wait":
-            return "wait"
+                self._default_event(data, context)
+        intent_type = str(declared or ("request_behavior" if data.get("choice") else ""))
         return "wait" if self._implies_wait(role, data, intent_type, context, task_type) else intent_type
 
     @staticmethod
@@ -276,22 +232,18 @@ class AgentIntentGateway:
         return candidates[0] if len(candidates) == 1 else None
 
     @staticmethod
-    def _default_event_ref(data: dict[str, Any], context: dict[str, Any] | None) -> None:
+    def _default_event(data: dict[str, Any], context: dict[str, Any] | None) -> None:
         """Use the latest visible outcome as the audit reference of a bare lesson."""
 
         recent_outcomes = (context or {}).get("recent_outcomes") or []
         if recent_outcomes:
             latest = recent_outcomes[0]
             data.setdefault(
-                "event_ref",
+                "event",
                 f"{latest.get('event_type', 'behavior.outcome')} at world minute {latest.get('world_minute', 'unknown')}",
             )
         else:
-            data.setdefault("event_ref", "reflection")
-
-    @staticmethod
-    def _names_behavior(data: dict[str, Any]) -> bool:
-        return any(data.get(key) for key in ("choice", "behavior_ref", "behavior_id", "behavior"))
+            data.setdefault("event", "reflection")
 
     def _implies_wait(
         self, role: str, data: dict[str, Any], intent_type: str, context: dict[str, Any] | None, task_type: str
@@ -339,19 +291,6 @@ class AgentIntentGateway:
             }
         return None
 
-    @staticmethod
-    def normalize_provider_intent_data(role: str, data: dict[str, Any]) -> dict[str, Any]:
-        """Normalize harmless provider wrappers without changing world semantics.
-
-        Some JSON-mode models put the intent name in ``choice`` and the real
-        visible behavior in ``behavior`` or a nested ``parameters.choice``.
-        The model-facing contract remains the visible choice; this boundary
-        repair is accepted only for the decision role and still passes through
-        exact Platform choice resolution.
-        """
-
-        return normalize_provider_intent(role, data)
-
     # ------------------------------------------------- Platform submissions
 
     @staticmethod
@@ -360,20 +299,15 @@ class AgentIntentGateway:
         proposal.pop("intent_type", None)
         return proposal
 
-    def _select_behavior(self, call: IntentCall) -> dict[str, Any]:
-        data = call.data
-        if data.get("choice") and not any(data.get(key) for key in ("behavior_ref", "behavior_id", "behavior")):
-            # The model-facing contract uses a visible choice name.  The
-            # canonical ref is resolved from the current Platform view
-            # immediately before submission and never guessed by the LLM.
-            choice = data["choice"]
-            observed = (call.context or {}).get("choice_refs") or {}
-            behavior, error = self.platform.view.resolve_behavior_choice(call.actor_id, observed.get(choice_key(choice), choice))
-            if error:
-                return error
-            data = dict(data)
-            data["behavior_ref"] = behavior["ref"]
-        data = dict(data)
+    def _request_behavior(self, call: IntentCall) -> dict[str, Any]:
+        choice = call.data["choice"]
+        observed = (call.context or {}).get("choice_refs") or {}
+        behavior, error = self.platform.view.resolve_behavior_choice(
+            call.actor_id, choice, offered_ref=observed.get(choice_key(choice)),
+        )
+        if error:
+            return error
+        data = {**call.data, "behavior_ref": behavior["ref"]}
         if isinstance(call.context, dict):
             data["observed_world_revision"] = call.context.get("world_revision")
             data["observed_agent_revision"] = call.context.get("agent_revision")
@@ -383,7 +317,7 @@ class AgentIntentGateway:
 
     def _send_message(self, call: IntentCall) -> dict[str, Any]:
         data = call.data
-        recipient = str(data.get("recipient") or data.get("target_id") or "")
+        recipient = str(data.get("recipient") or "")
         sender = ((call.context or {}).get("interaction") or {}).get("sender_id")
         message = str(data.get("message") or "")
         if len(message) > 240 or len(_message_sentences(message)) > 2:
@@ -401,7 +335,7 @@ class AgentIntentGateway:
         data = call.data
         return self.platform.create_trade_offer(
             call.actor_id,
-            str(data.get("recipient") or data.get("recipient_id") or ""),
+            str(data.get("recipient") or ""),
             dict(data.get("give") or {}),
             dict(data.get("want") or {}),
         )
@@ -410,7 +344,7 @@ class AgentIntentGateway:
         interaction = (call.context or {}).get("interaction") or {}
         offer_id = interaction.get("offer_id") if call.task_type.startswith("instant:") else None
         return self.platform.view.resolve_trade_offer_choice(
-            call.actor_id, call.data.get("offer") or call.data.get("offer_id"), offer_id=offer_id,
+            call.actor_id, call.data.get("offer"), offer_id=offer_id,
         )
 
     def _accept_trade_offer(self, call: IntentCall) -> dict[str, Any]:
@@ -449,7 +383,7 @@ class AgentIntentGateway:
         data = call.data
         return self.platform.submit_experience(
             call.actor_id,
-            str(data.get("event") or data.get("event_ref") or ""),
+            str(data.get("event") or ""),
             str(data.get("summary") or ""),
             float(data.get("confidence", 1.0)),
             str(data.get("claim_status") or "inferred"),
@@ -514,7 +448,7 @@ class AgentIntentGateway:
         return self.platform.submit_belief_update(
             call.actor_id,
             "",
-            str(data.get("statement") or data.get("belief") or ""),
+            str(data.get("statement") or ""),
             float(data.get("confidence", 0.0)),
             str(data.get("reason") or ""),
             previous_statement=str(data.get("previous_statement") or ""),
@@ -525,14 +459,13 @@ class AgentIntentGateway:
         return self.platform.submit_goal_update(
             call.actor_id,
             "ultimate_goal",
-            str(data.get("statement") or data.get("goal") or ""),
+            str(data.get("statement") or ""),
             str(data.get("status") or "active"),
             float(data.get("priority", 1.0)),
         )
 
     def _propose_behavior(self, call: IntentCall) -> dict[str, Any]:
         proposal = self._proposal(call)
-        proposal["summary"] = proposal.get("summary") or proposal.get("goal")
         proposal["behavior_id"] = ""
         proposal["agent_label"] = str(proposal.pop("name", "") or "")
         return self.platform.submit_behavior_proposal(call.actor_id, proposal)

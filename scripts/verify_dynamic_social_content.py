@@ -472,7 +472,7 @@ def run_probe(platform: Platform, router: LLMRouter, provider: str, model: str |
     with platform.store.transaction():
         current = _resource_amount(platform, resource_id)
         if current < 10:
-            platform.resources._change_world_resource(resource_id, 10 - current, actor_id="probe")
+            platform.resources.adjust_stock(resource_id, {"delta": 10 - current})
     report["content"]["stock_initialized_by_harness"] = True
     for agent_id in (steward_id, actor_id):
         if location_id:

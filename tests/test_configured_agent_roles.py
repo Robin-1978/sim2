@@ -317,6 +317,29 @@ def test_role_can_grant_world_queries_and_narrow_them_per_task(platform):
     assert not silent_model.prompts
 
 
+def test_wake_contract_uses_event_specific_tools(platform):
+    role = "season_reviewer"
+    config = normalize_evolution_config({
+        "agent_roles": {role: {"profile": "structure", "objective": "Review the water records.",
+                               "tools": ["query_history", "wait"]}},
+        "contracts": {"review": {"tools": ["query_history", "wait"], "result": "Review the verified event.",
+                                 "event_overrides": {"rain.measured": {"tools": ["wait"]}}}},
+        "wakes": [{"id": "rain_review", "on": "rain.measured", "for": role, "task": "review"}],
+    })
+    with platform.store.transaction():
+        platform.store.repositories.metadata.set("evolution", config)
+    event_id = platform.inject_event("rain.measured", {"summary": "Rain was recorded."})["event_id"]
+    model = Json([{"intent_type": "wait", "reason": "The report requires no intervention."}])
+
+    turn = AgentBridge(platform, model).run(
+        role=role, actor_id=role, task_type="event_group:rain_review", source_event_id=event_id,
+    )
+
+    assert turn.result["status"] == "wait"
+    assert [tool["name"] for tool in turn.initial_context["tools"]] == ["wait"]
+    assert "Review the verified event." in model.prompts[0]
+
+
 @pytest.mark.parametrize("fields", [{"tools": ["invent_operation"]}, {"tools": ["wait"], "task_tools": {"check": ["query_history"]}},
                                    {"tools": ["wait"], "world_read_tools": ["query_history"]}, {}])
 def test_workflow_rejects_implicit_or_invalid_grants(fields):

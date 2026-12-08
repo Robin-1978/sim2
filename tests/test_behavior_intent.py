@@ -109,7 +109,11 @@ def test_failure_while_opening_the_activity_rolls_everything_back(platform: Plat
 
 
 def test_admission_checks_run_in_a_fixed_order(platform: Platform) -> None:
-    set_state(platform, "mei_lan", status="paused", blocked_behaviors={"inspect_cistern": {"result": "failed", "failed_at": 10**6}})
+    with platform.store.transaction():
+        event = platform.store.repositories.events.append_event("behavior.failed", "mei_lan", 0, {})
+    set_state(platform, "mei_lan", status="paused", blocked_behaviors={
+        "inspect_cistern": {"result": "failed", "failed_at": 0, "failed_event_id": event},
+    })
 
     unregistered = submit(platform, "mei_lan", "behavior:no_such_behavior", intent_id="order-1")
     locked = submit(platform, "mei_lan", "behavior:gather_reeds", intent_id="order-2")

@@ -134,7 +134,7 @@ def _causality(platform: Platform, sessions: list[dict[str, Any]]) -> dict[str, 
         "SELECT event_id, event_type, actor_id, world_minute, data_json FROM event_log ORDER BY event_id"
     ).fetchall()
     accepted = [dict(row) for row in intents if row["status"] in {"accepted", "completed", "wait"}]
-    behavior_intents = [item for item in accepted if item["intent_type"] in {"select_behavior", "request_behavior"}]
+    behavior_intents = [item for item in accepted if item["intent_type"] == "request_behavior"]
     behavior_events = [dict(row) for row in events if str(row["event_type"]).startswith("behavior.")]
     behavior_outcome_ids = {
         str(json.loads(row["data_json"] or "{}").get("execution_id"))

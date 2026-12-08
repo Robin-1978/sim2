@@ -92,7 +92,6 @@ class Platform:
         self.inject_event = api.inject_event
         self.enter_player = api.enter_player
         self.enter_owned_player = api.enter_owned_player
-        self.sync_player_template = api.sync_player_template
         self.decision_view = api.decision_view
         self.observer_view = api.observer_view
         self.map_view = api.map_view

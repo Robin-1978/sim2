@@ -266,18 +266,3 @@ def test_world_builder_isolated_from_runtime_and_requires_exact_validation(villa
     draft = WorldBuilderService(provider).build("An orbital relay")
     assert draft.iterations == 2
     assert [row["tool_call_id"] for row in provider.calls[1][2] if row["role"] == "tool"] == ["validate", "changed"]
-
-
-def test_legacy_interaction_acknowledgements_survive_queue_upgrade(village):
-    handled = village.submit_dialogue("fei_lan", "yu_ge", "route", "The road is clear.")
-    pending = village.submit_dialogue("fei_lan", "yu_ge", "ledger", "Please bring the ledger.")
-    with village.store.transaction():
-        village.store.repositories.metadata.set("runtime_scheduler_state", {"interaction_events_seen": [handled["event_id"]]})
-
-    provider = Provider(WAIT)
-    report = SimulationRunner(village, {"agent_decision": provider}).resolve_pending_interactions()
-    assert report.decisions == 1
-    assert "Please bring the ledger." in provider.calls[0][0]
-    assert "The road is clear." not in provider.calls[0][0].split("</incoming_interaction>")[0].split("<incoming_interaction>")[-1]
-    assert village.store.repositories.metadata.get("interaction_event_cursor") == pending["event_id"]
-    assert not village.store.repositories.events.pending_interactions()

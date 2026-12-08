@@ -975,7 +975,7 @@ export function renderDiagnostics(result, extra = null) {
         /^Imported package passed package validation; (\d+) unified-template advisories are source-format specific\.$/,
         "已按导入包校验；$1 条模板格式提示不影响运行。",
       );
-      box.append(make("div", "diagnostic-line warning", `兼容提示：${text}`));
+      box.append(make("div", "diagnostic-line warning", `编译提示：${text}`));
     }
     const description = result?.description || {};
     const people = description.people || {};

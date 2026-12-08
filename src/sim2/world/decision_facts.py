@@ -70,10 +70,4 @@ def decision_facts_errors(value: object) -> list[str]:
 
 
 def projectable_decision_facts(value: object) -> FreightFacts | RetailFacts | None:
-    if value is None:
-        return None
-    try:
-        return parse_decision_facts(value)
-    except ValidationError:
-        # An older save can contain unvalidated optional display data.
-        return None
+    return parse_decision_facts(value) if value is not None else None

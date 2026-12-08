@@ -172,7 +172,7 @@ function renderMarket(plot, view, active, unit, map) {
     const prepare = plot.market.prepare;
     if (prepare && quotes.some(quote => quote.status === "need_goods")) {
         const action = catalogAction(view, prepare.ref);
-        const option = action?.parameter_options?.entry_id?.find(row => row.value === prepare.entry);
+        const option = action?.parameter_candidates?.entry_id?.options?.find(row => row.value === prepare.entry);
         const button = option ? catalogChoice(action, option, active)
             : marketRoute(view, prepare.location, prepare.label, active, report.market_prepare_travel);
         panel.append(button || el("p", "holding-note", prepare.label));
@@ -188,7 +188,7 @@ function renderMarket(plot, view, active, unit, map) {
         entry.append(title, el("small", "", [quote.buyer, place].filter(Boolean).join(" · ")));
         entry.append(el("p", "", quote.purpose), el("small", "",
             `${stock} × ${quote.units} · 行囊 ${quote.carried} · ${clockAt(quote.until_minute)} 截止`));
-        const option = action?.parameter_options?.entry_id?.find(row => row.value === quote.id);
+        const option = action?.parameter_candidates?.entry_id?.options?.find(row => row.value === quote.id);
         const travelTime = quote.travel_minutes ? `走 ${quote.travel_minutes} 分钟 · ` : "";
         const when = `${travelTime}验货 ${quote.settlement_minutes} 分钟`;
         const button = quote.status === "ready" && option
@@ -238,9 +238,10 @@ function renderCounter(plot, view, active, unit) {
         panel.append(el("p", "holding-note", `晚间预订 · ${props[booking.count] || 0}/${booking.total} 位已入住 · 饭水单独预留`));
     }
     const action = catalogAction(view, config.ref);
-    if (action?.parameter_options?.entry_id?.length) {
+    const entries = action?.parameter_candidates?.entry_id?.options;
+    if (entries?.length) {
         const choices = el("div", "holding-menu");
-        for (const option of action.parameter_options.entry_id) choices.append(catalogChoice(action, option, active));
+        for (const option of entries) choices.append(catalogChoice(action, option, active));
         panel.append(choices);
     } else if (!active && view.location?.id !== plot.location) {
         panel.append(el("p", "holding-note", "回到驿舍可管理昼柜与陈设。"));
@@ -258,7 +259,7 @@ function renderRoom(plot, view, active) {
         `${furnishings.filter(item => props[item.property]).length}/${slots.length} 处已布置`));
     const floor = el("div", "holding-floor");
     const action = catalogAction(view, ref);
-    const options = new Map((action?.parameter_options?.entry_id || []).map(option => [option.value, option]));
+    const options = new Map((action?.parameter_candidates?.entry_id?.options || []).map(option => [option.value, option]));
     const displayed = new Set();
     for (const slot of slots) {
         const item = furnishings.find(row => props[row.property] === slot.id);

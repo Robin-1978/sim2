@@ -22,8 +22,8 @@
   `/admin.html#view=authoring-view&operator=<session>`。运营台读取后立即
   `history.replaceState` 去掉 token，只保留 `#view=...`，所以刷新或创建
   实例后仍回到编辑器，而令牌不会进入服务器日志。
-- 主游戏页和运营台共享 `sessionStorage` 中的 Operator session，兼容旧的
-  `sim2_operator_token` 键；在独立标签打开时由 fragment 完成交接。
+- 主游戏页和运营台用 `sessionStorage` 中的 `sim2.game.operator` 共享会话。
+  独立标签通过 fragment 交接会话。
 - 运营台顶栏提供“返回游戏”。在 iframe 中通过 `postMessage` 请求父页面关闭
   编辑器；独立标签中直接回到 `/`。
 

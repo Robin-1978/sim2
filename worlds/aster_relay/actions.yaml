@@ -29,8 +29,8 @@ actions:
     scope: world
     amount: 1
     wake: [story, god]
-  success: {condition: research.new_fact_found, result: research_completed}
-  failure: {condition: source.destroyed, result: failed}
+  success: {condition: "true", result: research_completed}
+  failure: {condition: "false", result: failed}
 - id: inspect_archive
   verb: inspect
   description: Inspect the public reserve and archive console until the configured stability review threshold.

@@ -17,7 +17,7 @@ _SPEC.loader.exec_module(liveness)
 CHARACTER_CONTEXT = """<executable_behaviors>
   <behavior>
     parameters: source_id (required string): Exact visible source name.
-    parameter_options: {'source_id': [{'name': 'Signal Archive', 'location': 'Relay Lab'}]}
+    parameter_options: source_id: Signal Archive
     choice: Study Configured Source
   </behavior>
 </executable_behaviors>"""
@@ -35,7 +35,7 @@ def test_scripted_character_fills_a_required_parameter_from_the_offered_options(
 
 def test_scripted_character_waits_when_a_required_parameter_has_no_option() -> None:
     agents = liveness.ScriptedAgents(0, "Mira", "Relay Lab")
-    context = CHARACTER_CONTEXT.replace("parameter_options: {'source_id': [{'name': 'Signal Archive', 'location': 'Relay Lab'}]}", "parameter_options: {}")
+    context = CHARACTER_CONTEXT.replace("    parameter_options: source_id: Signal Archive\n", "")
 
     assert agents.complete_json(system="decision", context=context)["intent_type"] == "wait"
 

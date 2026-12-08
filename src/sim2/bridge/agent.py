@@ -305,13 +305,13 @@ class AgentBridge:
 
         Returns ``(interaction_tools, session_tools)``: an instant interaction
         exposes only its direct reply tools, a trigger its configured
-        ``allowed_tools``, anything else the role's configured tools.
+        contract tools, anything else the role's configured tools.
         """
 
         interaction_allowlist = interaction_tools(task_type)
         allowed = {item["name"] for item in (context.get("tools") or [])}
         if isinstance(trigger_contract, dict):
-            trigger_tools = trigger_contract.get("allowed_tools", trigger_contract.get("tools"))
+            trigger_tools = trigger_contract.get("tools")
             if isinstance(trigger_tools, list):
                 allowed.intersection_update(trigger_tools)
         if interaction_allowlist is not None:

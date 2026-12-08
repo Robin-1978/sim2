@@ -295,7 +295,7 @@ def fit_to_limit(
                 return rendered + note
     if required_sections:
         # Under an aggregate request limit, remove whole optional blocks
-        # before attempting the legacy line-based fallbacks.
+        # before trying to compact individual lines.
         for tag in section_sizes(rendered):
             if tag in required_sections:
                 continue

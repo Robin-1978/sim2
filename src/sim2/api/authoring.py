@@ -63,7 +63,7 @@ class AuthoringService:
                     "id": str(manifest.get("world_id") or path.name),
                     "name": str(manifest.get("name") or manifest.get("world_id") or path.name),
                     "path": str(path),
-                    "config_version": str(manifest.get("content_version") or manifest.get("config_version") or "unknown"),
+                    "config_version": str(manifest.get("content_version") or "unknown"),
                     "format_version": int(manifest.get("format_version", 1) or 1),
                     "status": status,
                     "errors": errors,
@@ -156,7 +156,7 @@ class AuthoringService:
             "diagnostics": self.diagnostics(errors),
             "description": {
                 "world_id": (validation.get("manifest") or {}).get("world_id"),
-                "config_version": (validation.get("manifest") or {}).get("content_version", (validation.get("manifest") or {}).get("config_version")),
+                "config_version": (validation.get("manifest") or {}).get("content_version"),
                 "format_version": (validation.get("manifest") or {}).get("format_version", 1),
                 "source_hash": compiled.source_hash,
                 "semantic_hash": compiled.semantic_hash,

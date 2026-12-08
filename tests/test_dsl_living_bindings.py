@@ -115,7 +115,7 @@ def test_world_property_set_accepts_a_parameter_value(tmp_path: Path) -> None:
                 "parameters": {"slot": "string", "value": "integer"},
                 "preconditions": ["actor.alive"],
                 "duration": {"minutes": 1},
-                "costs": {"reserve": {}, "per_minute": {}, "on_success": {}, "on_failure": {}, "refund": {}},
+                "costs": {"reserve": {}, "per_minute": {}},
                 "effects": [{"type": "world_property_set", "property": "context.slot", "value": "context.value"}],
                 "success": {"condition": "actor.alive", "result": "slot_set"},
                 "failure": {"condition": "actor.incapacitated", "result": "failed"},

@@ -278,7 +278,7 @@ export async function boot() {
     if (state.booted) return;
     state.booted = true;
     try {
-      state.operatorToken = sessionStorage.getItem(OPERATOR_KEY) || sessionStorage.getItem("sim2_operator_token") || null;
+      state.operatorToken = sessionStorage.getItem(OPERATOR_KEY) || null;
     } catch (error) {
       state.operatorToken = null;
     }

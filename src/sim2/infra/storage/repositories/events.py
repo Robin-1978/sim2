@@ -77,23 +77,13 @@ class EventsRepository:
             f"SELECT MAX(world_minute) FROM event_log WHERE event_type IN ({placeholders})", event_types,
         ).fetchone()[0]
 
-    def has_event_since(self, event_types: set[str], minute: int, *, event_id: int | None = None,
-                        revision: int | None = None) -> bool:
+    def has_event_after(self, event_types: set[str], event_id: int) -> bool:
         if not event_types:
             return False
-        if event_id is not None:
-            after = "event_id>?"
-            bounds = (event_id,)
-        elif revision is not None:
-            after = "(world_minute>? OR (world_minute=? AND json_extract(data_json, '$.world_revision')>?))"
-            bounds = (minute, minute, revision)
-        else:
-            after = "world_minute>?"
-            bounds = (minute,)
         placeholders = ",".join("?" for _ in event_types)
         return self.store.connection.execute(
-            f"SELECT 1 FROM event_log WHERE {after} AND event_type IN ({placeholders}) LIMIT 1",
-            (*bounds, *sorted(event_types)),
+            f"SELECT 1 FROM event_log WHERE event_id>? AND event_type IN ({placeholders}) LIMIT 1",
+            (event_id, *sorted(event_types)),
         ).fetchone() is not None
 
     def sales_units_since(self, event_type: str, minute: int) -> float | None:
@@ -110,18 +100,16 @@ class EventsRepository:
                GROUP BY event_type ORDER BY event_type""", (start, end, cursor),
         )]
 
-    def first_rule_followup(self, start: int, end: int, cursor: int, expected_rule: str, legacy_name: str) -> int | None:
+    def first_rule_followup(self, start: int, end: int, cursor: int, expected_rule: str) -> int | None:
         row = self.store.connection.execute(
             """SELECT done.event_id FROM event_log AS done
                WHERE done.event_type='behavior.completed'
                  AND done.world_minute BETWEEN ? AND ? AND done.event_id>?
                  AND EXISTS (
                    SELECT 1 FROM json_each(done.data_json,'$.outcome.rule_followups') AS followup
-                   WHERE followup.type='object' AND (
-                     json_extract(followup.value,'$.rule_id')=? OR
-                     (json_extract(followup.value,'$.rule_id') IS NULL AND json_extract(followup.value,'$.rule')=?))
+                   WHERE followup.type='object' AND json_extract(followup.value,'$.rule_id')=?
                  )
-               ORDER BY done.event_id LIMIT 1""", (start, end, cursor, expected_rule, legacy_name),
+               ORDER BY done.event_id LIMIT 1""", (start, end, cursor, expected_rule),
         ).fetchone()
         return int(row["event_id"]) if row else None
 
@@ -188,7 +176,7 @@ class EventsRepository:
     def append_event(self, event_type: str, actor_id: str | None, world_minute: int, data: dict[str, Any]) -> int:
         data = dict(data)
         metadata = self.store.repositories.metadata
-        data["world_instance_id"] = metadata.instance_id() or metadata.world_id()
+        data["world_instance_id"] = metadata.instance_id()
         data.setdefault("world_revision", int(self.store.repositories.metadata.get("world_revision", 0) or 0))
         if data.get("intent_id") and not data.get("causation_id"):
             data["causation_id"] = str(data["intent_id"])
@@ -310,38 +298,6 @@ class EventsRepository:
             "INSERT OR IGNORE INTO interaction_claim(event_id, claimed_minute) VALUES (?, ?)",
             (event_id, world_minute),
         )
-
-    def migrate_interaction_consumption(self) -> None:
-        """Carry forward legacy event acknowledgements and its retention window."""
-
-        metadata = self.store.repositories.metadata
-        if metadata.get("interaction_consumption_version"):
-            return
-        with self.store.transaction():
-            if metadata.get("interaction_consumption_version"):
-                return
-            state = metadata.get("runtime_scheduler_state", {}) or {}
-            minute = metadata.world_minute()
-            if state:
-                self.store.connection.executemany(
-                    "INSERT OR IGNORE INTO interaction_claim(event_id, claimed_minute) VALUES (?, ?)",
-                    ((int(event_id), minute) for event_id in state.get("interaction_events_seen", [])),
-                )
-                # The previous scheduler pruned claims at this horizon and
-                # never revisited historical events outside its recent window.
-                self.store.connection.execute(
-                    """
-                    INSERT OR IGNORE INTO interaction_claim(event_id, claimed_minute)
-                    SELECT event_id, world_minute FROM event_log
-                    WHERE event_type IN ('dialogue.completed','trade.offer_created','trade.countered')
-                      AND world_minute < ?
-                    """,
-                    (minute - 43200,),
-                )
-            pending = self.pending_interactions(limit=1)
-            cursor = int(pending[0]["event_id"]) - 1 if pending else self.latest_event_id()
-            metadata.set("interaction_event_cursor", cursor)
-            metadata.set("interaction_consumption_version", 1)
 
     def latest_event_id(self, through_minute: int | None = None) -> int:
         """Return the newest committed event id, or zero for an empty log."""

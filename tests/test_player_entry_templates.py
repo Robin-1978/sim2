@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from sim2.api.cli import _dialogue_reply_handler, _ensure_player
 from sim2.api.service import ControlService
@@ -127,26 +126,21 @@ def test_tidebound_player_gets_configured_capabilities_and_supplies(tmp_path: Pa
         platform.close()
 
 
-def test_resuming_an_old_player_backfills_the_template_profile(tmp_path: Path):
+def test_resume_uses_the_persisted_player_origin_and_inventory(tmp_path: Path):
     db_path = create_instance(WORLDS / "tidebound_commons", "tidebound-player-resume", tmp_path / "runtime")
     platform = Platform(db_path)
     try:
         assert platform.enter_player("player_one", "forager", name="Ari")["status"] == "accepted"
         agent = platform.store.repositories.entities.get_agent("player_one")
-        agent["capabilities"] = {}
-        agent["inventory"] = {}
-        agent["initial_bt_ids"] = []
-        agent.pop("controller", None)
+        agent["inventory"]["food_ration"] = 0
         with platform.store.transaction():
-            platform.store.repositories.entities.put_agent("player_one", agent, "Ari")
-
-        resumed = platform.enter_player("player_one", "", name="Ari")
-        assert resumed["status"] == "accepted"
-        assert resumed["resumed"] is True and resumed["migrated"] is True
-        restored = platform.store.repositories.entities.get_agent("player_one")
-        assert restored["controller"] == "manual"
-        assert restored["capabilities"]["gathering"] == 0.5
-        assert restored["inventory"]["food_ration"] == 3
+            platform.store.repositories.entities.update_agent("player_one", agent)
+        revision = platform.world_revision()
+        resumed = platform.enter_player("player_one", "steward", name="Other name")
+        assert resumed["status"] == "accepted" and resumed["resumed"]
+        assert resumed["origin_id"] == "forager" and resumed["name"] == "Ari"
+        assert platform.world_revision() == revision
+        assert platform.store.repositories.entities.get_agent("player_one")["inventory"]["food_ration"] == 0
 
         rejected = platform.enter_player("mara", "forager")
         assert rejected["status"] == "rejected"
@@ -164,36 +158,6 @@ def test_three_lanterns_canonical_origins_can_enter_the_world(tmp_path: Path):
         agent = platform.store.repositories.entities.get_agent("player_one")
         assert agent["initial_state"]["location_id"] == "lantern_square"
         assert agent["ultimate_goal"] == DEFAULT_PLAYER_GOAL
-    finally:
-        platform.close()
-
-
-def test_sync_player_template_backfills_an_existing_instance(tmp_path: Path):
-    db_path = create_instance(WORLDS / "tidebound_commons", "tidebound-player-sync", tmp_path / "runtime")
-    platform = Platform(db_path)
-    try:
-        assert platform.enter_player("player_one", "forager", name="Ari")["status"] == "accepted"
-        agent = platform.store.repositories.entities.get_agent("player_one")
-        agent["capabilities"] = {}
-        agent["inventory"] = {}
-        agent["initial_bt_ids"] = []
-        agent.pop("controller", None)
-        with platform.store.transaction():
-            platform.store.repositories.entities.put_agent("player_one", agent, "Ari")
-            platform.store.repositories.metadata.set("player_template", {
-                "entry_location_id": "commons_quay",
-                "origins": [{"id": "forager"}],
-            })
-
-        raw_template = yaml.safe_load((WORLDS / "tidebound_commons" / "player_template.yaml").read_text(encoding="utf-8"))
-        result = platform.sync_player_template(raw_template)
-        assert result["status"] == "ok"
-        assert result["updated_players"] == ["player_one"]
-        restored = platform.store.repositories.entities.get_agent("player_one")
-        assert restored["controller"] == "manual"
-        assert restored["capabilities"]["gathering"] == 0.5
-        assert restored["inventory"]["food_ration"] == 3
-        assert "gather_water" in restored["initial_bt_ids"]
     finally:
         platform.close()
 

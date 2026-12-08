@@ -34,7 +34,6 @@ emergent_source_event_types:
 - skyfall.crash
 - skyfall.long_drift
 - skyfall.next_voyage_started
-- skyfall.navigation_resumed
 situation_anchor_window_minutes: 43200
 situation_anchors:
 - id: first_landing
@@ -131,13 +130,5 @@ endings:
   goal_hint: 清点补给、修船，并向附近的人寻找帮忙的条件。
   condition: world.ending_trigger == 4
   trigger_event: skyfall.crash
-  kind: stage
-  stats: *id001
-- id: long_drift
-  title: 阶段完成 · 云海合拢
-  summary: 第三十天，云海合拢。风脊号还在灯岬，工坊还在，船员还在；只是高环门已经看不见了。天空替你做了决定。
-  goal_hint: 寻找云层上方的航线窗口，继续准备信标。
-  condition: world.ending_trigger == 5
-  trigger_event: skyfall.long_drift
   kind: stage
   stats: *id001

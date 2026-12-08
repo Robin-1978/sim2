@@ -353,7 +353,7 @@ def _database_checks(data: dict[str, Any]) -> dict[str, Any]:
         if open_tasks:
             issues.append(_issue("evolution_tasks_unresolved", str([{key: row[key] for key in ("task_id", "status", "due_minute")} for row in open_tasks])))
 
-        accepted_behavior_intents = rows("SELECT intent_id,result_json FROM intent WHERE status IN ('accepted','completed') AND intent_type IN ('select_behavior','request_behavior')")
+        accepted_behavior_intents = rows("SELECT intent_id,result_json FROM intent WHERE status IN ('accepted','completed') AND intent_type='request_behavior'")
         for row in accepted_behavior_intents:
             result = payload(row, "result_json")
             execution_id = str(result.get("execution_id") or "")

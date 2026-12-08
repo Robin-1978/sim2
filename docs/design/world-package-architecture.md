@@ -1,8 +1,6 @@
 # sim2 世界配置架构
 
-状态为设计提案。当前行为与验证基线记录在目标台账。本方案用于世界作者、工作台、WorldBuilder 和 Platform 的接口设计。 [当前基线](social-authority-loop-goal.md#13-个世界的配置去重与源文件编写)
-
-实施顺序、文件收敛、岗位/cast、合同状态和 LLM 投影的完整迁移方案见 [world-config-refactor-plan.md](world-config-refactor-plan.md)。
+世界作者、工作台、WorldBuilder 和 Platform 共用当前世界包契约。每项实施验证记录在目标台账。 [当前基线](social-authority-loop-goal.md#13-个世界的配置去重与源文件编写)
 
 ## 设计决策
 
@@ -110,9 +108,7 @@ flowchart LR
     Compile --> Snapshot["确定性的编译结果"]
     Compile --> Explain["来源定位与发布差异"]
     Snapshot --> Init["新实例初始化"]
-    Snapshot --> Upgrade["存档升级"]
     Init --> State["SQLite 状态、目录和回执"]
-    Upgrade --> State
     Proposal["运行时 God 提案"] --> Shared["共享定义校验"]
     Shared --> State
     State --> Views["玩家、居民和 God 的投影"]
@@ -123,12 +119,12 @@ flowchart LR
 | 加载 | 严格解析 YAML，记录文件、行列、字段路径和记录 ID。解析显式清单、库版本与素材。 |
 | 校验源契约 | 用同一类型模型生成 JSON Schema。执行字段默认、引用类型检查、ID 查重、单位范围和循环校验。 |
 | 编译 | 解析领域行与绑定，生成规范化的对象、Action、BT、Offer、Rule、授权及初始状态。跑跨表约束，例如库存类型相符、守恒、路线可达和效果引用有效。 |
-| 比较、初始化和升级 | 预览、建档和升级消费同一编译入口的结果。按类型和 ID 规范化无序集合，保留执行顺序。保存源摘要和编译结果摘要。 |
+| 比较和初始化 | 预览与建档消费同一编译入口的结果。按类型和 ID 规范化无序集合，保留执行顺序。保存源摘要和编译结果摘要。 |
 | 执行与成长 | Platform 读取已登记的定义，创建行为实例时固定某次执行需要的定义版本、实参和结算账本。God 通过现有工具提交规范定义，并由同一套定义校验检查，在 SQLite 事务内登记。 |
 
 离线 WorldBuilder 生成待审核的源包或具名记录，运行中的 God 创建实例定义。两者共用原子定义校验。包内引用校验读取整个世界图，运行提案校验读取当前实例的对象、授权和规则。任何预览、CLI 与工作台都从相同的已编译定义看报价、参数和可用原因。
 
-存档升级在同一事务内校验世界身份，固定在途执行计划，合并世界包定义和运行时状态，再写入构建记录。移除常规货运线路后，新单入口关闭，已接单的承运人继续按原条款交割或退货。后续升级在该线路结清后清理旧入口。新版缺少可用的结算定义时，升级会回滚并报告线路。
+世界包更新通过当前格式创建新实例。已接单的行动使用开工时固定的执行计划和结算条款。世界运行中新增的定义通过 Platform 提案登记。
 
 领域表生成 Action 种类、Offer、运单托管和授权时记录源行。工作台使用这些记录定位文件和行列。货运与零售的决策事实共用字段校验，编写检查和覆盖报告识别相同的事实类型，决策视图按观察者可见范围读取库存和历史。
 
@@ -136,9 +132,9 @@ flowchart LR
 
 | 模块方向 | 建议实现落点 |
 | --- | --- |
-| 包源码、来源和验证 | 在 `sim2.bootstrap` 收拢清单解析、当前 YAML 载入逻辑、领域表编译与包级检查 |
+| 包源码、来源和验证 | 在 `sim2.platform.instances` 收拢清单解析、当前 YAML 载入逻辑、领域表编译与包级检查 |
 | 原子定义契约 | 沿用 `sim2.world.definition_compiler` 和 `sim2.dsl`，向工作台、WorldBuilder 和 God 输出同一套定义 Schema |
-| 事务与状态 | 保留在 `sim2.platform` 和 `sim2.persistence`，初始化一次消费编译结果 |
+| 事务与状态 | 保留在 `sim2.platform` 和 `sim2.infra.storage`，初始化一次消费编译结果 |
 | 工作台 | 使用已有 YAML 文件草稿、编译、试玩、导出和发布接口，增加来源跳转、语义 diff 与查看展开定义 |
 
 [现有 Action 与 BT 契约](../specs/SEMANTIC-OFFERS/design.md) · [表达式与执行快照](dsl-and-ast.md) · [定义编译器](../../src/sim2/world/definition_compiler.py)

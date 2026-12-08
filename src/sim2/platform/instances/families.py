@@ -27,7 +27,6 @@ class FamilySupport(BaseModel):
     resources: list[dict[str, Any]] = []
     grants: list[str] = []
     result_labels: dict[str, str] = {}
-    upgrade_guards: list[dict[str, Any]] = []
 
 
 class Family(BaseModel):

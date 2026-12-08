@@ -924,7 +924,7 @@ four-day run on the real engine.
 signal, cadence, the Platform's proposal checks and the SQLite event log
 (`run_week` in `scripts/verify_week_liveness.py`).  Scripted
 (`ScriptedAgents`): the character takes the first behavior it is
-offered and fills required parameters from `parameter_options`; God proposes a
+offered and fills required parameters from the projected options. God proposes a
 new research source made of words of its own unless the scenario tells it to
 decline or the wake does not offer `propose_entity`, and then answers `wait`;
 reflection and Story answer `wait`.  A proposed source has two

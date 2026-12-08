@@ -54,10 +54,8 @@ class WorldProposalEvaluator:
                 match_reason = "faction_reached" if matched else "faction_not_at_expected_value"
             elif mode == "followup_event":
                 expected_rule = str(expected.get("rule_id") or "")
-                rule = proposal["result"].get("effect", {}).get("rule_added", {})
-                legacy_name = rule.get("name") or rule.get("label") or expected_rule
                 # A completed execution carries the rules its dispatcher actually matched.
-                outcome_event_id = events.first_rule_followup(*window, expected_rule, legacy_name)
+                outcome_event_id = events.first_rule_followup(*window, expected_rule)
                 matched = outcome_event_id is not None
                 match_reason = "configured_followup_observed" if matched else "configured_followup_not_observed"
             else:

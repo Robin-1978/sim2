@@ -84,7 +84,7 @@ def test_wake_tools_are_offered_to_the_woken_role(world: Path) -> None:
     consumers = (evolution.get("event_wake_policy") or {}).get("consumers", {})
     for role, consumer in consumers.items():
         for group in consumer.get("event_groups") or []:
-            allowed = set((group.get("agent_contract") or {}).get("allowed_tools") or [])
+            allowed = set((group.get("agent_contract") or {}).get("tools") or [])
             assert allowed <= TOOL_DEFINITIONS.keys(), (
                 f"{world.name} wake {group.get('id')} offers {role} unknown tools {sorted(allowed - TOOL_DEFINITIONS.keys())}"
             )

@@ -14,7 +14,7 @@ class BehaviorIntent:
     reason: str
     confidence: float
     intent_id: str
-    intent_type: str = "select_behavior"
+    intent_type: str = "request_behavior"
     observed_world_revision: int | None = None
     observed_agent_revision: int | None = None
 
@@ -24,17 +24,15 @@ class BehaviorIntent:
 
     @classmethod
     def from_json(cls, data: dict[str, Any], *, actor_id: str | None = None) -> "BehaviorIntent":
-        ref = data.get("behavior_ref") or data.get("behavior_id") or data.get("behavior")
+        ref = data.get("behavior_ref")
         if not isinstance(ref, str) or not ref:
             raise ValueError("behavior_ref is required")
-        if not ref.startswith("behavior:"):
-            ref = f"behavior:{ref}"
         return cls(
             actor_id=str(actor_id or data.get("actor_id") or ""),
             behavior_ref=ref,
             target=dict(data.get("target") or {}),
             parameters=dict(data.get("parameters") or {}),
-            reason=str(data.get("reason") or data.get("decision_summary") or ""),
+            reason=str(data.get("reason") or ""),
             confidence=float(data.get("confidence", 0.0)),
             intent_id=str(data.get("intent_id") or uuid4()),
             observed_world_revision=int(data["observed_world_revision"]) if data.get("observed_world_revision") is not None else None,

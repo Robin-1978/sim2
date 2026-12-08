@@ -52,15 +52,13 @@ class ActivityService(PlatformService):
     story: StoryService
     targets: TargetResolver
 
-    def _action_definition(self, action_info: dict[str, Any]) -> dict[str, Any] | None:
-        if "definition_snapshot" in action_info:
-            return action_info["definition_snapshot"]
-        return self.store.repositories.entities.action_definition(action_info.get("action_id"))
+    @staticmethod
+    def _action_definition(action_info: dict[str, Any]) -> dict[str, Any] | None:
+        return action_info.get("definition_snapshot")
 
-    def _behavior_definition(self, bt_data: dict[str, Any], behavior_id: str) -> dict[str, Any]:
-        if "behavior_snapshot" in bt_data:
-            return bt_data["behavior_snapshot"]
-        return self.store.repositories.entities.behavior_definition(behavior_id) or {}
+    @staticmethod
+    def _behavior_definition(bt_data: dict[str, Any]) -> dict[str, Any]:
+        return bt_data.get("behavior_snapshot") or {}
 
     def _start_action(
         self, agent: dict[str, Any], execution_id: str, action_info: dict[str, Any], bt_data: dict[str, Any], minute: int,
@@ -107,7 +105,7 @@ class ActivityService(PlatformService):
             return False, location_reason
         duration = self.execution.action_duration(agent, action, parameters, state.get("location_id"))
         if already_at_destination:
-            behavior = self._behavior_definition(bt_data, str(state.get("active_behavior_id") or ""))
+            behavior = self._behavior_definition(bt_data)
             if "no_op_travel_minutes" in behavior:
                 duration = max(0, int(behavior.get("no_op_travel_minutes", 1) or 0))
         if already_at_destination:
@@ -453,7 +451,6 @@ class ActivityService(PlatformService):
                 return self._fail_behavior_step(agent, execution_id, behavior_id, step, reason, minute)
             state = agent["initial_state"]
         action_id = state.get("active_action")
-        # An already-running step may hold an older snapshot than its legacy plan.
         action = state.get("active_action_definition") or self._action_definition(step)
         if not action:
             return self._fail_behavior_step(agent, execution_id, behavior_id, step, "action_missing", minute)
@@ -595,13 +592,7 @@ class ActivityService(PlatformService):
         return None
 
     def _action_success_reason(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], target: dict[str, Any] | None, minute: int) -> str | None:
-        """Return a failure result when a machine-checkable postcondition fails.
-
-        Configured result labels remain descriptive contracts.  Only predicates
-        understood by the generic ConditionEngine are enforced here; unknown
-        labels are satisfied by the configured effect/information pipeline and
-        retain their normal result text.
-        """
+        """Apply the configured postcondition after the pending effects."""
 
         success = action.get("success") or {}
         condition = str(success.get("condition") or "").strip()
@@ -609,15 +600,14 @@ class ActivityService(PlatformService):
             return None
         self_only = condition in {"actor.alive", "actor.incapacitated"}
         context = None if self_only else execution_condition_context(self.store, self.targets.canonical_id, agent, action, parameters, target, minute)
-        verdict = self.rules.conditions.evaluate_known(
+        allowed = self.rules.conditions.evaluate(
             condition,
             agent=agent,
             target={**parameters, **(target or {})},
             context=context,
             world=self.store.repositories.metadata.get("world_properties", {}) or {},
-            allow_outcome_label=True,
         )
-        if verdict is False:
+        if not allowed:
             return str(success.get("failure_result") or f"success condition failed: {condition}")
         return None
 
@@ -713,7 +703,7 @@ class ActivityService(PlatformService):
         bt_data = bt_row["data"] if bt_row else {}
         before = dict(bt_data.get("before") or {})
         pinned = self.store.repositories.activity.execution_plan(bt_data)
-        behavior_definition = self._behavior_definition(pinned, behavior_id)
+        behavior_definition = self._behavior_definition(pinned)
         if status == "completed" and result == "behavior_completed":
             result = str(state.get("last_action_result") or result)
         outcome_effects = behavior_definition.get("outcome_effects") or []
@@ -828,7 +818,6 @@ class ActivityService(PlatformService):
             blocked_behaviors[str(behavior_id)] = {
                 "result": str(result),
                 "failed_at": int(minute),
-                "failed_world_revision": int(self.store.repositories.metadata.get("world_revision", 0) or 0),
             }
         state["blocked_behaviors"] = blocked_behaviors
         assignments = list(agent.get("behavior_assignments", []) or [])

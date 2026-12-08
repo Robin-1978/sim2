@@ -55,9 +55,9 @@ triggers:
   when: world.cistern_reviews >= 1
   invoke: [god_local]
   agent_contract:
-    allowed_tools: [propose_institution, wait]
+    tools: [propose_institution, wait]
     purpose: Repeated verified cistern reviews justify deciding whether a public allocation institution is needed.
-    required_result: Create one evidence-backed institution proposal, or wait only when the persisted evidence is insufficient.
+    result: Create one evidence-backed institution proposal, or wait only when the persisted evidence is insufficient.
     evidence_sources:
     - event_types: [cistern.reviewed]
       behavior_ids: [inspect_cistern]

@@ -1,7 +1,6 @@
 world_id: gate_cities
 name: 诸城之门
 order: 18
-config_version: gate-cities-0.1
 random_seed: 3107
 time_unit: minute
 start_world_minute: 0

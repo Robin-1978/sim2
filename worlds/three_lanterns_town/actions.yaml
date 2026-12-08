@@ -23,8 +23,8 @@ actions:
   duration: {minutes: 30}
   costs:
     per_minute: {vigor: 0.1}
-  success: {condition: inventory.read_complete, result: record_inspected}
-  failure: {condition: location.locked, result: denied}
+  success: {condition: "true", result: record_inspected}
+  failure: {condition: "false", result: denied}
   information:
     event_type: observation.object_inspected
     summary: A configured town record was inspected.
@@ -48,8 +48,8 @@ actions:
   effects:
   - {type: inventory.consume_item, item: context.item_id, quantity: 1}
   - {type: need_delta, need: hydration, delta: 30}
-  success: {condition: water.consumed, result: drank_water}
-  failure: {condition: water.unavailable, result: drinking_failed}
+  success: {condition: "true", result: drank_water}
+  failure: {condition: "false", result: drinking_failed}
   interaction_policy: deny
   definition_source: config
 - id: gather_resource
@@ -64,8 +64,8 @@ actions:
     per_minute: {vigor: 0.2}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
-  success: {condition: resource.collected, result: resource_collected}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_collected}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
 - id: explore_area
   verb: explore
@@ -75,7 +75,7 @@ actions:
   duration: {minutes: 180}
   costs:
     per_minute: {vigor: 0.2}
-  success: {condition: area.survey_complete, result: exploration_completed}
+  success: {condition: "true", result: exploration_completed}
   failure: {condition: actor.incapacitated, result: failed}
   effects:
   - {type: need_delta, need: purpose, delta: 0.4}
@@ -88,8 +88,8 @@ actions:
   duration: {minutes: 120}
   costs:
     per_minute: {vigor: 0.15}
-  success: {condition: research.new_fact_found, result: research_completed}
-  failure: {condition: source.destroyed, result: failed}
+  success: {condition: "true", result: research_completed}
+  failure: {condition: "false", result: failed}
   effects:
   - {type: need_delta, need: purpose, delta: 0.5}
   progress:
@@ -107,8 +107,8 @@ actions:
   duration: {minutes: 15}
   costs:
     per_minute: {belonging: 0.0}
-  success: {condition: dialogue.completed, result: dialogue_recorded}
-  failure: {condition: target.refused, result: conversation_refused}
+  success: {condition: "true", result: dialogue_recorded}
+  failure: {condition: "false", result: conversation_refused}
   effects:
   - {type: need_delta, need: belonging, delta: 0.1}
   interrupt_policy: cancel

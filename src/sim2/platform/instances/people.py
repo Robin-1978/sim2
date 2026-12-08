@@ -18,7 +18,6 @@ class Position(BaseModel):
     capabilities: list[str] = []
     offers: list[str] = []
     routine: str | None = None
-    legacy_member: str | None = None
 
 
 class Contract(BaseModel):

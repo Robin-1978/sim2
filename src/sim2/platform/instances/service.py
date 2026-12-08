@@ -4,7 +4,6 @@ from __future__ import annotations
 import base64
 import shutil
 import tempfile
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,6 @@ from ...world.action_variants import bind_action_kind
 from ...world.behavior.bindings import departure_conditions, expand_behavior_binding
 from ...world.evolution.config import normalize_evolution_config
 from ...world.evolution.agent_roles import agent_roles_schema, result_event_type, role_task_id, role_wake_targets, wake_consumers, workflow_instance
-from ...infra.storage.repositories.metadata import MetadataRepository
 from ...infra.storage.store import WorldStore
 from ...world.player_template import PlayerTemplateError, parse_player_template
 from ...world.definition_compiler import EFFECT_TYPES
@@ -22,7 +20,6 @@ from ...world.schema import AttributeSchema
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .content import TARGETS, ContentError, _read_fragment, expand_content, read_package_yaml
 from .family_support import append_family_rows, family_support
-from .upgrade_guards import check_upgrade_guards
 from .layout import document_reference, validate_layout
 from .manifest import asset_files, expand_source, yaml_sources
 from .snapshot import package_document, package_snapshot
@@ -128,9 +125,6 @@ def world_template_schema() -> dict[str, Any]:
                 "properties": {
                     "reserve": {"type": "object"},
                     "per_minute": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
-                    "on_success": {"type": "object", "maxProperties": 0},
-                    "on_failure": {"type": "object", "maxProperties": 0},
-                    "refund": {"type": "object", "maxProperties": 0},
                 },
                 "additionalProperties": False,
             },
@@ -429,9 +423,8 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
         "valid": validation["valid"],
         "errors": validation["errors"],
         "world_id": manifest.get("world_id"),
-        "config_version": manifest.get("config_version"),
-        "format_version": manifest.get("format_version", 1),
-        "content_version": manifest.get("content_version", manifest.get("config_version")),
+        "format_version": manifest.get("format_version"),
+        "content_version": manifest.get("content_version"),
         "time_unit": manifest.get("time_unit", "minute"),
         "counts": counts,
         "files": list(asset_files(manifest)),
@@ -492,10 +485,10 @@ def _world_package_template(config_dir: Path, _name: str, include_artwork: bool)
 
     prompts = _package_prompts(config_dir)
     actions = collection("actions.yaml", "actions")
-    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir, actions, legacy_only=True)]
+    behavior_trees = [expand_behavior_binding(row) for row in _package_behavior_definitions(config_dir, actions, include_offers=False)]
     semantics = package_offer_sources(config_dir)
     return {
-        "template_version": str(manifest.get("content_version", manifest.get("config_version", "draft-1"))),
+        "template_version": str(manifest.get("content_version")),
         "world": world,
         "attributes": collection("attributes.yaml", "attributes"),
         "locations": collection("locations.yaml", "locations"),
@@ -553,7 +546,6 @@ def _load_package_document(config_dir: Path, name: str, default: Any) -> Any:
                 if duplicates:
                     raise ValueError(f"duplicate family result labels: {', '.join(sorted(duplicates))}")
                 labels.update(support["result_labels"])
-                body["instance_upgrade_guards"] = support["upgrade_guards"]
             elif name == "player_template.yaml":
                 grants = body.get("initial_bt_ids", [])
                 body["initial_bt_ids"] = [
@@ -726,18 +718,11 @@ def _inherit_binding_conditions(item: dict, actions: dict) -> dict:
     return item
 
 
-def _package_behavior_definitions(
-    config_dir: Path, action_rows: list[dict[str, Any]], errors: list[str] | None = None, *,
-    raw: bool = False, legacy_only: bool = False,
-) -> list[dict[str, Any]]:
-    definitions, issues, legacy_count = _compile_package_behaviors(config_dir, "behaviors", action_rows, legacy_only)
-    if errors is None and issues:
+def _package_behavior_definitions(config_dir: Path, actions: list[dict[str, Any]], *, include_offers: bool = True) -> list[dict[str, Any]]:
+    definitions, issues, _ = _compile_package_behaviors(config_dir, "behaviors", actions, include_offers)
+    if issues:
         raise ValueError("; ".join(issues))
-    if errors is not None:
-        errors.extend(issues)
-    if raw or legacy_only:
-        return definitions
-    return [*definitions[:legacy_count], *_offer_catalog(definitions[legacy_count:]).values()]
+    return definitions
 
 
 def _offer_catalog(definitions: list[dict[str, Any]]) -> BehaviorCatalog:
@@ -747,7 +732,7 @@ def _offer_catalog(definitions: list[dict[str, Any]]) -> BehaviorCatalog:
 
 
 @package_document
-def _compile_package_behaviors(config_dir: Path, _name: str, action_rows: list[dict[str, Any]], legacy_only: bool):
+def _compile_package_behaviors(config_dir: Path, _name: str, action_rows: list[dict[str, Any]], include_offers: bool):
     issues: list[str] = []
     actions = {row["id"]: row for row in action_rows if isinstance(row, dict) and row.get("id")}
     result = []
@@ -788,15 +773,15 @@ def _compile_package_behaviors(config_dir: Path, _name: str, action_rows: list[d
                 result.append(_inherit_binding_conditions(item, actions) if isinstance(item, dict) else item)
             except (ValueError, KeyError, TypeError, AttributeError) as error:
                 issues.append(f"{filename} behavior {item.get('id')}: {error}")
-    legacy_count = len(result)
-    if not legacy_only and (sources := package_offer_sources(config_dir)):
+    direct_count = len(result)
+    if include_offers and (sources := package_offer_sources(config_dir)):
         try:
             locations = {item["id"] for item in load_yaml(config_dir, "locations.yaml", {}).get("locations", [])}
             plans, offers = compile_offers(sources, sources["bt_templates"], action_rows, locations)
             result.extend([*plans, *offers])
         except (TypeError, KeyError, AttributeError, ValueError) as exc:
             issues.append(f"semantic offers: {exc}")
-    return result, issues, legacy_count
+    return result, issues, direct_count
 
 
 def _ids(values: list[dict[str, Any]], label: str, errors: list[str]) -> set[str]:
@@ -974,8 +959,10 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
     version = manifest.get("format_version")
     if type(version) is not int or version != 2:
         return {"valid": False, "errors": ["manifest.format_version must be 2"], "manifest": manifest}
-    if not manifest.get("content_version") and not manifest.get("config_version"):
+    if not manifest.get("content_version"):
         errors.append("manifest.content_version is required")
+    if "config_version" in manifest:
+        errors.append("use manifest.content_version")
     declared = manifest.get("files", [])
     sources = manifest.get("sources", [])
     if not isinstance(sources, list) or not sources:
@@ -1027,11 +1014,11 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
             errors.append(f"{filename}.{key} must be a list")
             values = []
         data[key] = values
-    definitions, issues, legacy_count = _compile_package_behaviors(config_dir, "behaviors", data["actions"], False)
+    definitions, issues, direct_count = _compile_package_behaviors(config_dir, "behaviors", data["actions"], True)
     errors.extend(issues)
-    catalog = _offer_catalog(definitions[legacy_count:])
+    catalog = _offer_catalog(definitions[direct_count:])
     data["behavior_trees"] = [
-        *(expand_behavior_binding(row) if isinstance(row, dict) else row for row in definitions[:legacy_count]),
+        *(expand_behavior_binding(row) if isinstance(row, dict) else row for row in definitions[:direct_count]),
         *catalog.values(),
     ]
     ids_by_key = {key: _ids(values, key, errors) for key, values in data.items()}
@@ -1171,12 +1158,12 @@ def _package_prompts(config_dir: Path) -> dict[str, Any]:
 
 def _record_package_version(store: WorldStore, compiled: CompiledWorldPackage) -> None:
     manifest = compiled.manifest
-    version = manifest.get("content_version", manifest.get("config_version", "unknown"))
+    version = manifest["content_version"]
     store.repositories.metadata.set("config_version", version)
     store.repositories.metadata.set("config_hash", compiled.source_hash)
     store.repositories.metadata.set("package_build", {
         "world_id": manifest.get("world_id"),
-        "format_version": manifest.get("format_version", 1),
+        "format_version": manifest.get("format_version"),
         "content_version": version,
         "source_hash": compiled.source_hash,
         "semantic_hash": compiled.semantic_hash,
@@ -1232,7 +1219,6 @@ def _bootstrap_instance(config_dir: Path, instance_id: str, db_path: Path) -> No
             store.repositories.metadata.set("world_properties", data["world"]["properties"])
             rules = data["rules"]
             store.repositories.metadata.set("rules", rules)
-            store.repositories.metadata.set("package_rule_ids", [key for rule in rules.get("world_rules", []) if (key := _rule_key(rule))])
             store.repositories.metadata.set("attributes", data["attributes"])
             attribute_schema = AttributeSchema(store.repositories.metadata.get("attributes", []) or [], rules)
             default_needs = attribute_schema.need_defaults()
@@ -1455,7 +1441,6 @@ def write_world_package_from_template(
         **package,
         "format_version": 2,
         "content_version": str(template.get("template_version", "template-1")),
-        "config_version": str(template.get("template_version", "template-1")),
         "world_id": str(world.get("id")),
         "name": str(world.get("title") or world.get("id")),
         "time_unit": str(world.get("time_unit", "minute")),
@@ -1474,286 +1459,6 @@ def write_world_package_from_template(
             shutil.rmtree(output_dir, ignore_errors=True)
         raise ValueError("Generated world package is invalid: " + "; ".join(package_validation["errors"]))
     return output_dir
-
-
-def _add_package_locations(store: WorldStore, locations: list[dict[str, Any]]) -> int:
-    """Install new locations and their authored entrances on existing maps."""
-    entities = store.repositories.entities
-    existing = {item["id"]: item for item in entities.entities_of_type("location")}
-    additions = {item["id"] for item in locations if item["id"] not in existing}
-    for entry in locations:
-        location_id = entry["id"]
-        if location_id in additions:
-            try:
-                entities.get_entity(location_id)
-            except KeyError:
-                pass
-            else:
-                raise ValueError(f"package location {location_id} conflicts with an existing entity")
-            entities.put_entity(location_id, "location", entry.get("name", location_id), entry)
-            continue
-        entrances = [destination for destination in entry.get("routes") or [] if destination in additions]
-        if not entrances:
-            continue
-        state = entities.get_entity(location_id)
-        routes = list(state.get("routes") or [])
-        distances = dict(state.get("route_distances") or {})
-        authored = entry.get("route_distances") or {}
-        for entrance in entrances:
-            if entrance not in routes:
-                routes.append(entrance)
-            if entrance in authored:
-                distances.setdefault(entrance, authored[entrance])
-        entities.put_entity(location_id, "location", state["name"], {**state, "routes": routes, "route_distances": distances})
-    return len(additions)
-
-
-def _rule_key(rule: Any) -> str:
-    return str(rule.get("id") or rule.get("name") or "") if isinstance(rule, dict) else ""
-
-
-def _check_upgrade_world(compiled: CompiledWorldPackage, read_field: Callable[[str], Any]) -> None:
-    world_id = read_field("world_id")
-    previous_build = read_field("package_build") or {}
-    next_world_id = compiled.manifest.get("world_id")
-    if next_world_id and next_world_id == world_id and previous_build.get("world_id") in {None, world_id}:
-        return
-    # Older packages without a world ID used the instance ID. Only the same
-    # recorded package directory can upgrade an instance under that convention.
-    origin = (read_field("bootstrap_report") or {}).get("config_dir")
-    if (
-        not next_world_id and not previous_build.get("world_id")
-        and world_id == read_field("instance_id") and origin
-        and Path(origin).resolve() == compiled.config_dir
-    ):
-        return
-    raise ValueError(f"Cannot upgrade world {world_id!r} with package for {next_world_id or compiled.config_dir.name!r}")
-
-
-def upgrade_instance(
-    config_dir: Path, db_path: Path, *, preserve_controllers: bool = False,
-) -> dict[str, Any]:
-    """Apply a world package's declarative config to an existing save.
-
-    Definitions and presentation metadata are upserted; entities, agents,
-    inventories, world properties, memories, relationships and story state are
-    preserved. Runtime-authored rules under ``world_rules`` survive the merge.
-    Stop the HTTP/play server before calling this function.
-    """
-
-    compiled, package, data = _instance_package(config_dir)
-    instance_setting, artwork_blobs = resolved_setting_artwork(package.setting, package.artwork)
-    db_path = Path(db_path)
-    if not db_path.exists():
-        raise FileNotFoundError(f"world instance database does not exist: {db_path}")
-    saved = MetadataRepository.read_saved_fields(db_path, "world_id", "package_build", "bootstrap_report", "instance_id")
-    _check_upgrade_world(compiled, saved.get)
-    store = WorldStore(db_path)
-    try:
-        with store.transaction():
-            _check_upgrade_world(compiled, store.repositories.metadata.get)
-            retired_offers = check_upgrade_guards(store, data["actions"], package.behaviors)
-            if retired_offers:
-                entities = store.repositories.entities
-                entities.remove_offers(retired_offers)
-                for actor in entities.list_agents():
-                    granted = actor.get("initial_bt_ids") or []
-                    if retired_offers.intersection(granted):
-                        actor["initial_bt_ids"] = [ref for ref in granted if ref not in retired_offers]
-                        entities.update_agent(actor["id"], actor)
-            existing_rules = dict(store.repositories.metadata.get("rules", {}) or {})
-            next_rules = dict(data["rules"])
-            authored_rules = list(next_rules.get("world_rules") or [])
-            package_ids = {key for rule in authored_rules if (key := _rule_key(rule))}
-            ownership = store.repositories.metadata.get("package_rule_ids")
-            previous_ids = set(ownership or [])
-            replaced_ids = previous_ids | package_ids
-            if ownership is not None:
-                local_ids = {_rule_key(rule) for rule in existing_rules.get("world_rules", [])} - previous_ids
-                conflicts = sorted(local_ids & package_ids)
-                if conflicts:
-                    raise ValueError("package rule conflicts with a runtime rule: " + ", ".join(conflicts))
-            for key, value in existing_rules.items():
-                if key not in next_rules and key != "world_rules":
-                    next_rules[key] = value
-            # Legacy saves have no ownership record. Preserve their unknown rules.
-            if authored_rules or "world_rules" in existing_rules:
-                local_rules = []
-                insert_at = None
-                for rule in existing_rules.get("world_rules") or []:
-                    if _rule_key(rule) in replaced_ids or rule in authored_rules:
-                        if insert_at is None:
-                            insert_at = len(local_rules)
-                    else:
-                        local_rules.append(rule)
-                # Keep local precedence when a runtime rule was ahead of the package.
-                if insert_at is None:
-                    insert_at = len(local_rules)
-                local_rules[insert_at:insert_at] = authored_rules
-                next_rules["world_rules"] = local_rules
-            next_setting = dict(store.repositories.metadata.get("setting", {}) or {})
-            next_setting.update(instance_setting)
-            if "instance_upgrade_guards" not in instance_setting:
-                next_setting.pop("instance_upgrade_guards", None)
-            next_evolution = package.evolution
-            configured_attributes = data["attributes"]
-            attribute_labels = {
-                item["id"]: item["label"]
-                for item in configured_attributes
-                if item.get("label")
-            }
-            counts: dict[str, int] = {}
-            store.repositories.activity.snapshot_active_definitions()
-            store.repositories.metadata.set("setting", next_setting)
-            if "ui" in instance_setting:
-                store.repositories.artwork.replace(artwork_blobs)
-            store.repositories.metadata.set("rules", next_rules)
-            store.repositories.metadata.set("package_rule_ids", sorted(package_ids))
-            attributes = store.repositories.metadata.get("attributes", []) or []
-            existing_attribute_ids = {attr.get("id") for attr in attributes}
-            store.repositories.metadata.set("attributes", [
-                {**attr, "label": attribute_labels[attr["id"]]} if attr.get("id") in attribute_labels else attr
-                for attr in attributes
-            ] + [attr for attr in configured_attributes if attr.get("id") not in existing_attribute_ids])
-            store.repositories.metadata.set("story", data["story"])
-            for role, prompt in data["prompts"].items():
-                store.repositories.memory.put_prompt(role, prompt)
-            properties = dict(store.repositories.metadata.get("world_properties", {}) or {})
-            for key, value in data["world"]["properties"].items():
-                properties.setdefault(key, value)
-            store.repositories.metadata.set("world_properties", properties)
-            counts["locations_added"] = _add_package_locations(store, data["locations"])
-            for resource in data["resources"]:
-                try:
-                    store.repositories.entities.get_entity(resource["id"])
-                except KeyError:
-                    store.repositories.entities.put_entity(resource["id"], "resource", resource.get("name", resource["id"]), resource)
-            for obj in data["objects"]:
-                try:
-                    existing = store.repositories.entities.get_entity(obj["id"])
-                except KeyError:
-                    store.repositories.entities.put_entity(obj["id"], obj.get("type", "object"), obj.get("name", obj["id"]), obj)
-                else:
-                    if obj.get("facility") and existing["entity_type"] == "facility":
-                        store.repositories.entities.put_entity(
-                            obj["id"], existing["entity_type"], existing["name"],
-                            {**existing, "facility": obj["facility"]},
-                        )
-            schedule = {}
-            minute = int(store.repositories.metadata.get("world_minute", 0) or 0)
-            if next_evolution is not None:
-                store.repositories.metadata.set("evolution", next_evolution)
-                schedule = next_evolution.get("evolution", next_evolution).get("schedule", {})
-                store.repositories.evolution.sync_world_cadence(next_evolution, minute)
-            authored_behavior_ids: set[str] = set()
-            for table, items in (
-                ("recipe_def", data["recipes"]),
-                ("action_def", data["actions"]),
-                ("bt_def", package.behaviors),
-            ):
-                for item in items:
-                    if isinstance(item, dict) and item.get("id"):
-                        store.repositories.entities.put_definition("offer_def" if table == "bt_def" and "bt" in item else table, str(item["id"]), item)
-                        if table == "bt_def":
-                            authored_behavior_ids.add(str(item["id"]))
-                counts[table] = len(items)
-            # New authored behaviors must reach existing characters too.  A
-            # package upgrade previously upserted the definition tables but
-            # left old agents with their original initial_bt_ids, so fixes
-            # such as "crew can take food and water" never reached a live save.
-            configured_agents = data["agents"]
-            agents_updated = 0
-            retired_routine_ids: set[str] = set()
-            controller_keys = ("bt_priority", "routine_bt_id") if preserve_controllers else (
-                "controller", "controller_fallback", "bt_priority", "routine_bt_id", "agent_roles",
-            )
-            people = package.people
-            previous_roles = store.repositories.metadata.get("package_positions")
-            current_roles = people.model_dump()["positions"]
-            if not isinstance(previous_roles, dict):
-                previous_roles = {
-                    key: {**role, "members": [role["legacy_member"]]}
-                    for key, role in current_roles.items() if role["legacy_member"]
-                }
-            for item in configured_agents:
-                if not isinstance(item, dict) or not item.get("id"):
-                    continue
-                agent_id = str(item["id"])
-                try:
-                    existing_agent = store.repositories.entities.get_agent(agent_id)
-                except KeyError:
-                    continue
-                current = [str(value) for value in (existing_agent.get("initial_bt_ids") or [])]
-                previous_routine = existing_agent.get("routine_bt_id")
-                next_routine = item.get("routine_bt_id")
-                if previous_routine and next_routine and previous_routine != next_routine and next_rules.get("resident_routines"):
-                    if previous_routine not in authored_behavior_ids:
-                        retired_routine_ids.add(previous_routine)
-                    current = [value for value in current if value != previous_routine]
-                configured_grants = item.get("initial_bt_ids") or []
-                former_roles = [role for role in previous_roles.values() if agent_id in role["members"]]
-                revoked = {offer for role in former_roles for offer in role["offers"]} - set(configured_grants)
-                current = [offer for offer in current if offer not in revoked]
-                additions = [str(value) for value in configured_grants if str(value) not in current]
-                capabilities = dict(existing_agent.get("capabilities") or {})
-                configured_capabilities = item.get("capabilities") or {}
-                obsolete = {cap for role in former_roles for cap in role["capabilities"]} - set(configured_capabilities)
-                for capability in obsolete:
-                    capabilities.pop(capability, None)
-                for capability in people.capabilities_for(agent_id):
-                    capabilities.setdefault(capability, configured_capabilities[capability])
-                controller_config = {
-                    key: item[key] for key in controller_keys
-                    if key in item and item[key] != existing_agent.get(key)
-                }
-                if additions or revoked or controller_config or capabilities != (existing_agent.get("capabilities") or {}):
-                    if capabilities or "capabilities" in existing_agent:
-                        existing_agent["capabilities"] = capabilities
-                    existing_agent["initial_bt_ids"] = [*current, *additions]
-                    existing_agent.update(controller_config)
-                    store.repositories.entities.put_agent(
-                        agent_id,
-                        existing_agent,
-                        str(existing_agent.get("name") or agent_id),
-                    )
-                    agents_updated += 1
-            if retired_routine_ids:
-                for row in store.repositories.entities.get_definitions("bt_def"):
-                    if row["id"] in retired_routine_ids:
-                        store.repositories.entities.put_definition("bt_def", row["id"], {**row, "controller_only": True})
-            if next_evolution is not None:
-                for agent in store.repositories.entities.list_agents():
-                    store.repositories.evolution.sync_resident_cadence(agent, minute, schedule)
-            if previous_roles or current_roles:
-                store.repositories.metadata.set("package_positions", current_roles)
-            counts["agents_updated"] = agents_updated
-            player_template = data["player_template"]
-            if player_template:
-                store.repositories.metadata.set("player_template", player_template)
-            template_behaviors = [
-                str(value) for value in (player_template.get("initial_bt_ids") or [])
-            ]
-            players_updated = 0
-            if template_behaviors:
-                for existing_agent in store.repositories.entities.list_agents():
-                    if str(existing_agent.get("role") or "") != "player" and str(existing_agent.get("controller") or "") != "manual":
-                        continue
-                    current = [str(value) for value in (existing_agent.get("initial_bt_ids") or [])]
-                    additions = [value for value in template_behaviors if value not in current]
-                    if not additions:
-                        continue
-                    existing_agent["initial_bt_ids"] = [*current, *additions]
-                    store.repositories.entities.put_agent(
-                        str(existing_agent["id"]),
-                        existing_agent,
-                        str(existing_agent.get("name") or existing_agent["id"]),
-                    )
-                    players_updated += 1
-            counts["players_updated"] = players_updated
-            _record_package_version(store, compiled)
-        return {"status": "ok", "db_path": str(db_path), "config_hash": compiled.source_hash, **counts}
-    finally:
-        store.close()
 
 
 def create_instance_from_template(template: dict[str, Any], instance_id: str, runtime_root: Path | None = None) -> Path:

@@ -135,23 +135,22 @@ def configured_roles(evolution: dict[str, Any]) -> dict[str, Any]:
 
 
 def workflow_roles(evolution: dict[str, Any]) -> dict[str, str]:
-    defaults: dict[str, str] = {}
+    candidates: dict[str, list[str]] = {}
     explicit: dict[str, str] = {}
     declarations = _declarations(evolution)
-    for name, entry in sorted(declarations.items()):
+    for name, entry in declarations.items():
         if key := AGENT_PROFILES.get(entry.get("profile")):
-            if name == key or key not in defaults:
-                defaults[key] = name
+            candidates.setdefault(key, []).append(name)
             if entry.get("default") is True:
                 explicit[key] = name
     director_role = (evolution.get("evolution", evolution).get("director") or {}).get("role")
     if isinstance(director_role, str) and declarations.get(director_role, {}).get("profile") == "planning":
         explicit["planning"] = director_role
-    return {**defaults, **explicit}
+    return {**{key: roles[0] for key, roles in candidates.items() if len(roles) == 1}, **explicit}
 
 
 def validate_workflow_defaults(evolution: dict[str, Any]) -> None:
-    """Require a single declared default for each shared capability in new packages."""
+    """Require a single declared default for each shared capability."""
 
     declarations = _declarations(evolution)
     director_role = (evolution.get("director") or {}).get("role")
@@ -200,7 +199,7 @@ def role_has_workflow(evolution: dict[str, Any], role: str, workflow: str) -> bo
 
 
 def wake_consumers(declaration: dict[str, Any]) -> tuple[str, ...]:
-    wake = declaration.get("wake", declaration.get("wake_roles"))
+    wake = declaration.get("wake")
     if isinstance(wake, str):
         wake = [wake]
     if not isinstance(wake, (list, tuple)):

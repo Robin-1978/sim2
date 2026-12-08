@@ -181,7 +181,7 @@ actions:
   - {type: need_delta, need: purpose, delta: 4}
   - {type: world_property_delta, property: explored_islands, delta: 1, maximum: 9, label: 已探岛屿}
   - {type: world_property_delta, property: storm_pressure, delta: 1, maximum: 100, label: 风暴压力}
-  success: {condition: area.survey_complete, result: exploration_completed}
+  success: {condition: "true", result: exploration_completed}
   failure: {condition: actor.incapacitated, result: failed}
   interrupt_policy: pause
   interaction_policy: allow
@@ -219,8 +219,8 @@ actions:
     per_minute: {stamina: 0.15}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -237,8 +237,8 @@ actions:
     per_minute: {stamina: 0.15}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 5}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -259,8 +259,8 @@ actions:
     per_minute: {stamina: 0.15}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 5}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -282,8 +282,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
   - {type: world_property_delta, property: storm_pressure, delta: 2, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -304,8 +304,8 @@ actions:
     per_minute: {stamina: 0.15}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -326,8 +326,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 1}
   - {type: world_property_delta, property: storm_pressure, delta: 4, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -348,8 +348,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 1}
   - {type: world_property_delta, property: storm_pressure, delta: 2, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -370,8 +370,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
   - {type: world_property_delta, property: storm_pressure, delta: 1, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -389,8 +389,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 1}
   - {type: world_property_delta, property: storm_pressure, delta: 3, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -408,8 +408,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 1}
   - {type: world_property_delta, property: storm_pressure, delta: 1, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -428,8 +428,8 @@ actions:
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 1}
   - {type: world_property_delta, property: storm_pressure, delta: 6, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -470,8 +470,8 @@ actions:
     per_minute: {stamina: 0.15}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -507,8 +507,8 @@ actions:
     per_minute: {stamina: 0.15}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 3}
-  success: {condition: resource.collected, result: resource_gathered}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_gathered}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
   interaction_policy: allow
   kind: atomic
@@ -1583,5 +1583,5 @@ actions:
   effects:
   - {type: inventory_add, item: context.item_id, quantity: 2}
   - {type: world_property_delta, property: storm_pressure, delta: 12, maximum: 100, label: 风暴压力}
-  success: {condition: resource.collected, result: resource_gathered}
+  success: {condition: "true", result: resource_gathered}
   failure: {condition: actor.incapacitated, result: gathering_failed}

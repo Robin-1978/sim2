@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
+SAVE_FORMAT = 1
+
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS instance_meta (
@@ -390,6 +392,16 @@ def json_dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def ensure_save_format(connection: sqlite3.Connection, *, allow_empty: bool = False) -> bool:
+    """Check the save format and indicate whether an empty database needs a schema."""
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version == SAVE_FORMAT:
+        return False
+    if allow_empty and version == 0 and connection.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is None:
+        return True
+    raise ValueError(f"Unsupported Sim2 save format {version}. Create a fresh instance with sim2 init.")
+
+
 class WorldStore:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
@@ -397,6 +409,11 @@ class WorldStore:
         # The control adapter may dispatch read requests on worker threads;
         # Platform still serializes writes through ``transaction``.
         self._writer = sqlite3.connect(self.db_path, check_same_thread=False)
+        try:
+            initialize = ensure_save_format(self._writer, allow_empty=True)
+        except (ValueError, sqlite3.Error):
+            self._writer.close()
+            raise
         self._write_lock = threading.RLock()
         self._read_context = threading.local()
         self._reader: sqlite3.Connection | None = None
@@ -419,24 +436,8 @@ class WorldStore:
         self._checkpoint_interval = 64
         self._checkpoint_thread: threading.Thread | None = None
         self.connection.execute("PRAGMA busy_timeout = 5000")
-        self.connection.executescript(SCHEMA)
-        # The current schema is used for new instances.  Keep an additive
-        # compatibility check so a previously opened instance gains the
-        # explicit short/long memory tier without rewriting its records.
-        columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(memory_item)").fetchall()}
-        if "memory_tier" not in columns:
-            self.connection.execute("ALTER TABLE memory_item ADD COLUMN memory_tier TEXT NOT NULL DEFAULT 'long_term'")
-            self.connection.execute(
-                "UPDATE memory_item SET memory_tier=CASE WHEN memory_type IN ('experience','summary','belief','goal','knowledge','capability') THEN 'long_term' ELSE 'short_term' END"
-            )
-        llm_columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(llm_call)").fetchall()}
-        if "request_latency_ms" not in llm_columns:
-            self.connection.execute("ALTER TABLE llm_call ADD COLUMN request_latency_ms REAL")
-        if "prompt_tokens_est" not in llm_columns:
-            self.connection.execute("ALTER TABLE llm_call ADD COLUMN prompt_tokens_est INTEGER")
-        if "context_metrics_json" not in llm_columns:
-            self.connection.execute("ALTER TABLE llm_call ADD COLUMN context_metrics_json TEXT")
-        self.connection.commit()
+        if initialize:
+            self.connection.executescript(f"BEGIN IMMEDIATE;\n{SCHEMA}\nPRAGMA user_version = {SAVE_FORMAT};\nCOMMIT;")
         from .repositories.entities import EntitiesRepository
         from .repositories.memory import MemoryRepository
         from .repositories.activity import ActivityRepository

@@ -100,14 +100,11 @@ def _add_world_package_commands(sub: argparse._SubParsersAction[argparse.Argumen
     describe_world = sub.add_parser("describe-world", help="show a world package inventory and validation result")
     describe_world.add_argument("--config", type=Path, required=True)
 
-    world = sub.add_parser("world", help="inspect and convert world packages")
+    world = sub.add_parser("world", help="inspect world packages")
     commands = world.add_subparsers(dest="world_command", required=True)
     plan = commands.add_parser("plan", help="compare two world packages")
     plan.add_argument("before", type=Path)
     plan.add_argument("after", type=Path)
-    convert = commands.add_parser("convert", help="convert a format 1 source package into format 2")
-    convert.add_argument("source", type=Path)
-    convert.add_argument("destination", type=Path)
 
     sub.add_parser("world-schema", help="print the machine-readable WorldBuilder template schema")
 
@@ -214,9 +211,7 @@ def _add_instance_commands(sub: argparse._SubParsersAction[argparse.ArgumentPars
     enter.add_argument("--player-id", required=True)
     enter.add_argument("--origin", required=True)
     enter.add_argument("--name")
-    sync_player = sub.add_parser("sync-player-template", help="reload the player entry template and backfill existing players")
-    sync_player.add_argument("--db", type=Path, required=True)
-    sync_player.add_argument("--config", type=Path, help="world package directory; defaults to the instance bootstrap_report config_dir")
+
     inject = sub.add_parser("inject", help="append an external world event")
     inject.add_argument("--db", type=Path, required=True)
     inject.add_argument("--event-type", required=True)
@@ -292,16 +287,7 @@ def _run_describe_world(args: argparse.Namespace) -> None:
 
 
 def _run_world(args: argparse.Namespace) -> None:
-    if args.world_command == "plan":
-        result = compile_plan(args.before, args.after)
-    else:
-        from ..platform.instances.package import convert_legacy_package
-
-        try:
-            target = convert_legacy_package(args.source, args.destination)
-        except (OSError, ValueError) as exc:
-            raise SystemExit(str(exc)) from exc
-        result = {"status": "converted", "path": str(target)}
+    result = compile_plan(args.before, args.after)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if result["status"] == "invalid":
         raise SystemExit(1)
@@ -426,7 +412,7 @@ def _run_simulate(args: argparse.Namespace) -> None:
 
 
 def _run_serve(
-    args: argparse.Namespace, *, open_browser: bool = False, upgrade_bundled: bool = False,
+    args: argparse.Namespace, *, open_browser: bool = False,
     play_stop: Path | None = None, listener: socket.socket | None = None,
     on_ready: Callable[[], None] | None = None,
 ) -> None:
@@ -443,13 +429,6 @@ def _run_serve(
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-    if upgrade_bundled and db_path is not None:
-        upgrade = InstanceRegistry(args.runtime_root).upgrade_bundled_for_play(db_path)
-        if upgrade:
-            logging.getLogger("sim2.play").warning(
-                "Upgraded save from %s to %s. Backup saved at %s",
-                upgrade["from"], upgrade["to"], upgrade["snapshot"],
-            )
     server_kwargs = {
         "authoring_root": args.authoring_root,
         "operator_token": args.operator_token,
@@ -506,22 +485,8 @@ def _run_play(args: argparse.Namespace) -> None:
         with play_slot(args.runtime_root) as request, play_listener(args.host, args.port) as listener:
             if not args.keep_other_worlds:
                 stop_other_play_servers()
-            _run_serve(args, open_browser=not args.no_browser, upgrade_bundled=True,
+            _run_serve(args, open_browser=not args.no_browser,
                        play_stop=request, listener=listener, on_ready=launch.close)
-
-
-def _sync_player_template(platform: Platform, args: argparse.Namespace) -> Any:
-    config_dir = args.config
-    if config_dir is None:
-        source = platform.source_directory()
-        if not source:
-            raise SystemExit("sync-player-template needs --config because the instance has no bootstrap_report config_dir")
-        config_dir = Path(str(source))
-    template_path = Path(config_dir) / "player_template.yaml"
-    if not template_path.is_file():
-        raise SystemExit(f"player template not found: {template_path}")
-    raw_template = yaml.safe_load(template_path.read_text(encoding="utf-8")) or {}
-    return platform.sync_player_template(raw_template)
 
 
 def _inject_event(platform: Platform, args: argparse.Namespace) -> Any:
@@ -544,7 +509,6 @@ _PLATFORM_COMMANDS: dict[str, Callable[[Platform, argparse.Namespace], Any]] = {
     "snapshot": lambda platform, args: {"snapshot": str(platform.snapshot(args.destination))},
     "restore": lambda platform, args: platform.restore_snapshot(args.source),
     "enter-player": lambda platform, args: platform.enter_player(args.player_id, args.origin, name=args.name),
-    "sync-player-template": _sync_player_template,
     "inject": _inject_event,
 }
 

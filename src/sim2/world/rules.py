@@ -86,8 +86,7 @@ class RuleCompiler:
 
     @classmethod
     def _valid_shape(cls, rule: dict[str, Any]) -> bool:
-        # Older saves may contain a scoped denial that used an unsupported selector.
-        # Exclude it from enforcement so it cannot turn into a global action ban.
+        # Reject an unsupported selector before it can become a global denial.
         if cls._unsupported_denial_target(rule):
             return False
         return bool(str(rule.get("id") or rule.get("name") or "").strip()) and bool(str(rule.get("condition", rule.get("when", ""))).strip()) and bool(rule.get("effect", rule.get("enforcement")))

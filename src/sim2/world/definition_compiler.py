@@ -78,29 +78,6 @@ def _validate_parameter_specs(parameters: Any, errors: list[str]) -> None:
             errors.append(f"action.parameters.{parameter_name} must declare a supported type")
 
 
-def bind_legacy_inventory_effect(
-    effect: dict[str, Any], declarations: dict[str, Any], parameters: dict[str, Any]
-) -> dict[str, Any]:
-    """Read the parameter pair found in inventory effects in older saves."""
-    if (effect.get("type") or effect.get("op")) not in {"inventory_add", "inventory_remove", "inventory.consume_item"}:
-        return effect
-    item_ref = effect.get("item_id")
-    quantity_key = effect.get("quantity_parameter")
-    if (not isinstance(item_ref, str) or not item_ref.startswith("context.")
-            or not isinstance(quantity_key, str) or not quantity_key
-            or any(key in effect for key in ("item", "amount", "quantity"))):
-        return effect
-    item_key = item_ref.removeprefix("context.")
-    if item_key not in declarations or quantity_key not in declarations:
-        return effect
-    item, quantity = parameters.get(item_key), parameters.get(quantity_key)
-    if not isinstance(item, str) or not item.strip() or item.startswith("context.") or not _is_number(quantity) or quantity <= 0:
-        return effect
-    bound = dict(effect)
-    del bound["item_id"], bound["quantity_parameter"]
-    return {**bound, "item": item, "quantity": quantity}
-
-
 def effect_payload_error(effect: dict[str, Any], field: str = "effects") -> str | None:
     effect_type = effect.get("type") or effect.get("op")
     if effect_type == "attribute_delta" and "formula" in effect:

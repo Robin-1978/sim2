@@ -25,8 +25,8 @@ def test_action_without_followup_behavior_is_rejected(tmp_path: Path) -> None:
                     "duration": {"minutes": 1},
                     "preconditions": ["actor.alive"],
                     "effects": [],
-                    "success": {"condition": "done", "result": "done"},
-                    "failure": {"condition": "failed", "result": "failed"},
+                    "success": {"condition": "true", "result": "done"},
+                    "failure": {"condition": "false", "result": "failed"},
                 },
             },
         )
@@ -420,8 +420,8 @@ def test_recipe_action_recipe_and_behavior_bind_atomically(tmp_path: Path) -> No
                     "parameters": {"recipe_id": "string"},
                     "duration": {"mode": "recipe_duration"},
                     "costs": {"reserve": {"recipe_inputs": 1}},
-                    "success": {"condition": "recipe.crafted", "result": "token_crafted"},
-                    "failure": {"condition": "recipe.failed", "result": "craft_failed"},
+                    "success": {"condition": "true", "result": "token_crafted"},
+                    "failure": {"condition": "false", "result": "craft_failed"},
                 },
                 "followup_recipe": {
                     "name": "Test Token Recipe",

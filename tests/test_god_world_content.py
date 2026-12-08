@@ -4,7 +4,7 @@ from pathlib import Path
 
 from agent_role_fixtures import role_tools
 from sim2.platform.view.tool_registry import tool_schemas
-from sim2.platform.instances.service import create_instance, upgrade_instance
+from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.bridge.prompts.renderer import render_context
@@ -103,22 +103,8 @@ def test_new_residents_use_the_world_cadence_from_their_arrival(tmp_path: Path):
         assert not any(task["actor_id"] == resident for task in platform.ready_evolution_tasks())
         platform.step()
         assert [task["task_type"] for task in platform.ready_evolution_tasks() if task["actor_id"] == resident] == ["daily_reflection"]
-        # Earlier saves had the resident but no recurring tasks. Apply the
-        # package's cadence at the current minute without replaying past turns.
-        with platform.store.transaction():
-            platform.store.connection.execute("DELETE FROM evolution_task WHERE actor_id=?", (resident,))
-        path = platform.store.db_path
     finally:
         platform.close()
-    upgrade_instance(WORLD, path)
-    restored = Platform(path)
-    try:
-        tasks = restored.store.connection.execute(
-            "SELECT task_type,due_minute,cadence_minutes FROM evolution_task WHERE actor_id=?", (resident,),
-        ).fetchall()
-        assert [tuple(task) for task in tasks] == [("daily_reflection", restored.status()["world_minute"] + 1440, 1440)]
-    finally:
-        restored.close()
 
 
 def test_god_prompt_describes_world_content_creation_beyond_institutions(tmp_path: Path):
@@ -262,7 +248,7 @@ def test_god_can_create_a_behavior_that_changes_a_world_resource(tmp_path: Path)
                 "description": "Add one unit to a visible local stock.",
                 "parameters": {"resource_id": "string"},
                 "duration": {"minutes": 5},
-                "costs": {"reserve": {}, "per_minute": {}, "on_success": {}, "on_failure": {}, "refund": {}},
+                "costs": {"reserve": {}, "per_minute": {}},
                 "preconditions": ["actor.alive"],
                 "effects": [{"type": "world_resource_delta", "resource_id": "context.resource_id", "delta": 1, "maximum": 5}],
                 "success": {"condition": "actor.alive", "result": "local stock added"},
@@ -356,7 +342,7 @@ def test_positive_world_resource_delta_needs_a_cap_and_respects_it(tmp_path: Pat
                     "description": "Add to a visible capped stock.",
                     "parameters": {"resource_id": "string"},
                     "duration": {"minutes": 5},
-                    "costs": {"reserve": {}, "per_minute": {}, "on_success": {}, "on_failure": {}, "refund": {}},
+                    "costs": {"reserve": {}, "per_minute": {}},
                     "preconditions": ["actor.alive"],
                     "effects": [effect],
                     "success": {"condition": "actor.alive", "result": "capped stock added"},

@@ -70,7 +70,7 @@ def test_layout_adds_a_slot_and_round_trips_through_flat_package(tmp_path):
 
 def test_intent_fragment_drives_both_offer_and_action_terms(tmp_path):
     (tmp_path / "manifest.yaml").write_text(
-        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "format_version: 2\nworld_id: test\ncontent_version: test-1\n"
         "sources: [actions.yaml, intents.yaml, workshop.yaml]\n"
     )
     (tmp_path / "actions.yaml").write_text("actions: [{id: craft}]\nvariant_includes: [{intent_terms: intents.yaml}]\n")
@@ -111,7 +111,7 @@ def test_invalid_source_returns_a_validation_report(tmp_path, sources, fragment,
     manifest = {
         "format_version": 2,
         "world_id": "test",
-        "config_version": "1",
+        "content_version": "1",
         "sources": ["rules.yaml"],
     }
     rules = {"needs": {}}
@@ -142,7 +142,7 @@ def test_retail_uses_world_supplied_currency_and_explicit_player_access(tmp_path
         {"id": "get_cell", "label": "Oxygen cell", "item": "cell", "stock": "dock_cells", "price": 3, "pack": 2},
     ]}}}
     (tmp_path / "retail.yaml").write_text(yaml.safe_dump(source))
-    (tmp_path / "manifest.yaml").write_text("content: {retail: [retail.yaml]}\nfiles: [retail.yaml]\n")
+    (tmp_path / "manifest.yaml").write_text("content: {retail: [retail.yaml]}\nsources: [retail.yaml]\n")
     action, = load_yaml(tmp_path, "actions.yaml", {})["actions"]
     assert action["duration"] == {"minutes": 7}
     assert action["costs"]["reserve"] == {"credits": {"scope": "agent", "formula": "3"},
@@ -161,7 +161,7 @@ def test_item_kind_rejects_invalid_duration(minutes):
 
 def test_family_row_binds_both_the_action_and_its_travel_option(tmp_path):
     (tmp_path / "manifest.yaml").write_text(
-        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "format_version: 2\nworld_id: test\ncontent_version: test-1\n"
         "sources: [actions.yaml, behavior_trees.yaml, shelves.yaml]\n"
     )
     (tmp_path / "actions.yaml").write_text(
@@ -206,7 +206,7 @@ behavior_bindings:
 ])
 def test_invalid_family_reports_source_and_row(tmp_path, row, terms, error):
     (tmp_path / "manifest.yaml").write_text(
-        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "format_version: 2\nworld_id: test\ncontent_version: test-1\n"
         "sources: [actions.yaml, samples.yaml]\n"
     )
     (tmp_path / "actions.yaml").write_text(
@@ -266,7 +266,7 @@ def test_duplicated_yaml_keys_reject_the_package_with_source_lines(tmp_path):
 
 def test_resource_row_derives_the_initial_world_quantity_and_caps(tmp_path):
     (tmp_path / "manifest.yaml").write_text(
-        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "format_version: 2\nworld_id: test\ncontent_version: test-1\n"
         "sources: [locations.yaml, rules.yaml, world_state.yaml]\n"
     )
     (tmp_path / "locations.yaml").write_text("""
@@ -290,7 +290,7 @@ resources:
 
 def test_compact_behavior_derives_departure_conditions_from_its_action(tmp_path):
     (tmp_path / "manifest.yaml").write_text(
-        "format_version: 2\nworld_id: test\nconfig_version: test-1\n"
+        "format_version: 2\nworld_id: test\ncontent_version: test-1\n"
         "sources: [behavior_trees.yaml]\n"
     )
     path = tmp_path / "behavior_trees.yaml"
@@ -338,9 +338,9 @@ def test_workbench_exports_and_builds_a_changed_source_table(tmp_path):
 
 def test_manifest_separates_yaml_sources_from_assets():
     legacy = {"files": ["rules.yaml", "assets/cover.webp"]}
-    assert yaml_sources(legacy) == ["rules.yaml"]
+    assert yaml_sources(legacy) == []
     assert asset_files(legacy) == ["assets/cover.webp"]
-    assert declared_files(legacy) == ["rules.yaml", "assets/cover.webp"]
+    assert declared_files(legacy) == ["assets/cover.webp"]
 
     current = {"format_version": 2, "sources": ["rules.yaml"], "files": ["assets/cover.webp"]}
     assert yaml_sources(current) == ["rules.yaml"]
@@ -382,7 +382,7 @@ def test_generated_package_uses_format_two_sources(tmp_path):
     package = write_world_package_from_template(orbital_template(), tmp_path / "generated")
     manifest = yaml.safe_load((package / "manifest.yaml").read_text())
     assert manifest["format_version"] == 2
-    assert manifest["content_version"] == manifest["config_version"]
+    assert manifest["content_version"]
     assert "rules.yaml" in manifest["sources"]
     assert "files" not in manifest
     assert describe_config(package)["valid"] is True
@@ -529,7 +529,7 @@ def test_people_document_can_use_a_domain_section(tmp_path):
     assert compiled.source_for("positions", "inn_supply_duty")["path"] == "roles_and_contracts.positions.inn_supply_duty"
 
 
-def test_create_and_upgrade_use_the_compiled_snapshot(tmp_path, monkeypatch):
+def test_create_uses_the_compiled_snapshot(tmp_path, monkeypatch):
     import sim2.platform.instances.service as bootstrap
     from sim2.infra.storage.store import WorldStore
 
@@ -539,64 +539,12 @@ def test_create_and_upgrade_use_the_compiled_snapshot(tmp_path, monkeypatch):
     monkeypatch.setattr(bootstrap, "compile_world_package", lambda _: compiled)
     (root / "agents.yaml").unlink()
     db = create_instance(root, "test", tmp_path)
-    assert bootstrap.upgrade_instance(root, db)["config_hash"] == compiled.source_hash
     with closing(WorldStore(db)) as store:
         build = store.repositories.metadata.get("package_build")
         assert build["semantic_hash"] == compiled.semantic_hash
         assert {agent["id"] for agent in store.repositories.entities.list_agents()} == {
             row["id"] for row in compiled.template["agents"]
         }
-
-
-@pytest.mark.parametrize("legacy", [False, True])
-def test_upgrade_rejects_another_world_without_changing_the_save(tmp_path, legacy):
-    import sqlite3
-    import subprocess
-    import sys
-
-    from sim2.platform.instances.service import upgrade_instance
-    from sim2.infra.storage.store import WorldStore
-
-    source = world_path("starter_village")
-    db = create_instance(source, "test", tmp_path)
-    with closing(WorldStore(db)) as store:
-        if legacy:
-            with store.transaction():
-                store.repositories.metadata.set("package_build", None)
-        before = list(store.connection.iterdump())
-    with closing(sqlite3.connect(db)) as connection:
-        connection.execute("PRAGMA journal_mode = DELETE")
-    original_bytes = db.read_bytes()
-    with pytest.raises(ValueError, match="Cannot upgrade world 'starter_village'.*social_authority_probe"):
-        upgrade_instance(world_path("social_authority_probe"), db)
-    if not legacy:
-        script = Path(__file__).parents[1] / "scripts" / "upgrade_instance.py"
-        result = subprocess.run(
-            [sys.executable, str(script), "--world", str(world_path("social_authority_probe")),
-             "--instance-id", "test", "--runtime-root", str(tmp_path)],
-            capture_output=True, text=True, check=False,
-        )
-        assert result.returncode == 1
-        assert result.stderr.startswith("Upgrade rejected: Cannot upgrade world 'starter_village'")
-    assert db.read_bytes() == original_bytes
-    with closing(WorldStore(db)) as store:
-        assert list(store.connection.iterdump()) == before
-    assert upgrade_instance(source, db)["status"] == "ok"
-
-
-def test_legacy_package_without_world_id_upgrades_from_its_recorded_directory(tmp_path):
-    from sim2.platform.instances.service import upgrade_instance
-
-    source = copytree(world_path("starter_village"), tmp_path / "legacy")
-    manifest_path = source / "manifest.yaml"
-    manifest = yaml.safe_load(manifest_path.read_text())
-    del manifest["world_id"]
-    manifest_path.write_text(yaml.safe_dump(manifest))
-    db = create_instance(source, "legacy-save", tmp_path)
-    assert upgrade_instance(source, db)["status"] == "ok"
-    other = copytree(source, tmp_path / "other")
-    with pytest.raises(ValueError, match="Cannot upgrade world 'legacy-save'.*other"):
-        upgrade_instance(other, db)
 
 
 def test_retail_fact_contract_is_shared_by_validation_and_coverage(tmp_path):
@@ -643,54 +591,6 @@ def test_added_freight_route_registers_parcel_escrow_and_player_grants(tmp_path)
         assert cash_total(service) == opening_cash
 
 
-@pytest.mark.parametrize("change", ["reprice", "retire"])
-@pytest.mark.parametrize("pending", ["traveling", "loaded"])
-def test_package_upgrade_preserves_unsettled_commitments(tmp_path, change, pending):
-    from sim2.platform.instances.service import upgrade_instance
-
-    package = copytree(world_path("gate_town"), tmp_path / "package")
-    source = package / "economy/freight.yaml"
-    domain = yaml.safe_load(source.read_text())
-    rows = domain["freight_routes"]["rows"]
-    rows["test_grain"] = {**rows["grain"], "parcel": "parcel_test_grain", "parcel_name": "试运谷"}
-    source.write_text(yaml.safe_dump(domain, allow_unicode=True, sort_keys=False))
-    db = create_instance(package, "test", tmp_path)
-    with closing(ControlService(db)) as service:
-        assert service.enter_player("hero", "entrepreneur", "旅人")["status"] == "accepted"
-        session = TextWorldSession(service.platform, player_id="hero")
-        assert session.execute("do behavior:carry_test_grain").startswith("status=accepted")
-        if pending == "traveling":
-            service.platform.step()
-        else:
-            session.execute("wait 60")
-        before = list(service.platform.store.connection.iterdump())
-
-        if change == "reprice":
-            rows["test_grain"].update(payment=81, wage=25)
-        else:
-            del rows["test_grain"]
-        source.write_text(yaml.safe_dump(domain, allow_unicode=True, sort_keys=False))
-        with pytest.raises(ValueError, match="carry_test_grain.*settle its pending commitments"):
-            upgrade_instance(package, db)
-        assert list(service.platform.store.connection.iterdump()) == before
-        session.execute("wait 60")
-        repo = service.platform.store.repositories
-        assert repo.metadata.world_properties()["carry_test_grain_escrow"] == 90
-        assert session.execute("do behavior:carry_test_grain_return").startswith("status=accepted")
-        session.execute("wait 60")
-        assert repo.metadata.world_properties()["carry_test_grain_escrow"] == 0
-
-    assert upgrade_instance(package, db)["status"] == "ok"
-    with closing(ControlService(db)) as service:
-        repo = service.platform.store.repositories
-        terms = repo.entities.action_definition("freight_load")["variants"]
-        if change == "retire":
-            assert "test_grain" not in terms
-            assert repo.entities.behavior_definition("carry_test_grain") is None
-        else:
-            assert terms["test_grain"]["reserve"]["kitchen_cash"] == 81
-
-
 def test_behavior_history_uses_the_actor_and_the_simulation_window(tmp_path):
     from sim2.infra.storage.store import WorldStore
 
@@ -709,55 +609,6 @@ def test_behavior_history_uses_the_actor_and_the_simulation_window(tmp_path):
         assert history["freight"]["completed"] == 1
         assert history["freight"]["failed"] == 0
         assert history["freight"]["interrupted"] == 1
-
-
-def test_position_rebind_updates_legacy_save_without_resetting_contract(tmp_path, monkeypatch):
-    from sim2.platform.instances import service as bootstrap
-    from sim2.platform.instances.service import upgrade_instance
-    from sim2.infra.storage.store import WorldStore
-
-    package = copytree(world_path("gate_town"), tmp_path / "package")
-    db = create_instance(package, "test", tmp_path)
-    with closing(WorldStore(db)) as store:
-        with store.transaction():
-            props = store.repositories.metadata.world_properties()
-            props.update(hefeng_buyer=1, hefeng_misses=2, fenghe_supper_choice=1)
-            store.repositories.metadata.set("world_properties", props)
-
-    source = package / "people.yaml"
-    people = yaml.safe_load(source.read_text())
-    people["positions"]["inn_supply_duty"]["members"] = ["grocer_luxian"]
-    people["positions"]["kitchen_cook"]["members"].append("clerk_xuwen")
-    source.write_text(yaml.safe_dump(people, allow_unicode=True, sort_keys=False))
-
-    def fail_after_writes(*args):
-        raise RuntimeError("upgrade rollback probe")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(bootstrap, "_record_package_version", fail_after_writes)
-        with pytest.raises(RuntimeError, match="upgrade rollback probe"):
-            upgrade_instance(package, db)
-    with closing(WorldStore(db)) as store:
-        assert store.repositories.entities.get_agent("host_hefeng")["capabilities"]["inn_supply_duty"] == 1
-        assert "restock_inn" not in store.repositories.entities.get_agent("grocer_luxian")["initial_bt_ids"]
-
-    assert upgrade_instance(package, db)["status"] == "ok"
-    assert upgrade_instance(package, db)["status"] == "ok"
-    with closing(WorldStore(db)) as store:
-        repo = store.repositories
-        before, after = map(repo.entities.get_agent, ("host_hefeng", "grocer_luxian"))
-        assert "restock_inn" not in before["initial_bt_ids"]
-        assert "inn_supply_duty" not in before.get("capabilities", {})
-        assert "restock_inn" in after["initial_bt_ids"]
-        assert after["capabilities"]["inn_supply_duty"] == 1
-        other_cook = repo.entities.get_agent("clerk_xuwen")
-        assert "cook_shift" in other_cook["initial_bt_ids"]
-        assert other_cook["capabilities"]["kitchen_cook"] == 1
-        props = repo.metadata.world_properties()
-        assert [props[key] for key in ("hefeng_buyer", "hefeng_misses", "fenghe_supper_choice")] == [1, 2, 1]
-        routines = repo.metadata.get("rules")["resident_routines"]
-        profile = routines["profiles"][routines["members"][after["id"]]]
-        assert "restock_inn" in profile["activities"]
 
 
 def test_domain_workbench_round_trips_source_assets_and_semantics(tmp_path):
@@ -795,32 +646,24 @@ def test_gate_town_opening_trade_projection_reports_coverage(tmp_path):
         assert view["unavailable_behavior_diagnostics"]
 
 
-def test_legacy_conversion_and_single_file_layout_preserve_semantics(tmp_path):
-    from sim2.platform.instances.package import convert_legacy_package
-
-    source = copytree(world_path("starter_village"), tmp_path / "legacy")
-    manifest_path = source / "manifest.yaml"
-    manifest = yaml.safe_load(manifest_path.read_text())
-    files = manifest.pop("sources")
-    manifest.pop("format_version")
-    manifest["files"] = files
-    manifest_path.write_text(yaml.safe_dump(manifest))
-    converted = convert_legacy_package(source, tmp_path / "converted")
-    original = compile_package(converted)
+def test_single_file_layout_preserves_semantics(tmp_path):
+    package = copytree(world_path("starter_village"), tmp_path / "package")
+    original = compile_package(package)
     assert original.valid
+    files = original.manifest["sources"]
     body = {}
     mapping = {}
     for name in files:
-        path = converted / name
-        section = path.relative_to(converted).with_suffix("").as_posix().replace("/", "_")
+        path = package / name
+        section = path.relative_to(package).with_suffix("").as_posix().replace("/", "_")
         body[section] = yaml.safe_load(path.read_text())
         mapping[name] = f"domain.yaml#{section}"
         path.unlink()
-    (converted / "domain.yaml").write_text(yaml.safe_dump(body, allow_unicode=True, sort_keys=False))
-    (converted / "manifest.yaml").write_text(yaml.safe_dump({
+    (package / "domain.yaml").write_text(yaml.safe_dump(body, allow_unicode=True, sort_keys=False))
+    (package / "manifest.yaml").write_text(yaml.safe_dump({
         **original.manifest, "layout": "domains", "documents": mapping, "sources": ["domain.yaml"],
     }))
-    merged = compile_package(converted)
+    merged = compile_package(package)
     assert merged.valid, merged.validation["errors"]
     assert merged.semantic_hash == original.semantic_hash
 
@@ -880,45 +723,6 @@ def test_reassigned_inn_duty_and_second_cook_run_from_registered_behaviors(tmp_p
         assert repo.entities.relationship_strength("grocer_luxian", PLAYER, "trust") == 0.25
         start(service, "reserve_inn_meals")
         assert finish(service)["world_properties"]["inn_supply_advance_buyer"] == "grocer_luxian"
-
-
-def test_legacy_inn_escrow_keeps_its_buyer_when_duty_changes(tmp_path):
-    from sim2.platform.instances.service import upgrade_instance
-    from test_gate_town import PLAYER, finish, stage_inn_actor, start
-
-    package = copytree(world_path("gate_town"), tmp_path / "package")
-    db = create_instance(package, "old-deposit", tmp_path)
-    with closing(ControlService(db)) as service:
-        assert service.enter_player(PLAYER, "entrepreneur", "旅人")["status"] == "accepted"
-        stage_inn_actor(service, PLAYER, "gate_shop_plot", rested=True)
-        platform = service.platform
-        repo = platform.store.repositories
-        with platform.store.transaction():
-            world = repo.metadata.world_properties()
-            initial_cash = world["inn_cash"]
-            world.pop("inn_supply_counter_buyer")
-            world.pop("inn_supply_advance_buyer")
-            repo.metadata.set("package_positions", None)
-            repo.metadata.set("world_properties", world)
-            for key, value in {
-                "plot_stage": 3, "plot_checkout": 1, "plot_owner": PLAYER,
-                "inn_cash": initial_cash - 80, "hefeng_deposit": 80,
-            }.items():
-                platform._services.tick.set_world_property(key, value)
-
-    source = package / "people.yaml"
-    people = yaml.safe_load(source.read_text())
-    people["positions"]["inn_supply_duty"]["members"] = ["grocer_luxian"]
-    source.write_text(yaml.safe_dump(people, allow_unicode=True, sort_keys=False))
-    assert upgrade_instance(package, db)["status"] == "ok"
-    with closing(ControlService(db)) as service:
-        start(service, "return_counter_pledge")
-        after = finish(service)["world_properties"]
-        assert after["hefeng_deposit"] == 0
-        assert after["inn_cash"] == initial_cash
-        assert after["hefeng_last_supplier"] == "refunded"
-        receipt, = service.platform.store.repositories.events.recent_events_by_types(["town.counter_refunded"])
-        assert receipt["buyer_id"] == "host_hefeng"
 
 
 def test_fixed_retail_price_projects_the_amount_actually_debited(tmp_path):

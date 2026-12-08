@@ -561,9 +561,6 @@ shift_tea:
       costs:
         reserve: {shed_staff_tea: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: need_delta, need: hydration, delta: 38}
       - {type: attribute_delta, attribute: stamina, delta: 12}
@@ -578,9 +575,6 @@ shift_tea:
       costs:
         reserve: {workshop_staff_tea: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: need_delta, need: hydration, delta: 38}
       - {type: attribute_delta, attribute: stamina, delta: 12}

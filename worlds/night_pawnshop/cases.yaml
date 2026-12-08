@@ -413,9 +413,6 @@ appraisal:
     costs:
       reserve: {}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_property_delta, property: 'appraised_${number}', delta: 1, maximum: 1}
     - {type: world_property_delta, property: clues, delta: 1, maximum: 10}
@@ -444,9 +441,6 @@ trade:
     costs:
       reserve: {coin: '${pawn_price}'}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: inventory_add, item: '${item}', quantity: 1}
     - {type: world_property_delta, property: 'case_${number}', delta: 1, maximum: 9}
@@ -475,9 +469,6 @@ trade:
     costs:
       reserve: {}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_property_delta, property: 'case_${number}', delta: 2, maximum: 9}
     - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
@@ -505,9 +496,6 @@ trade:
     costs:
       reserve: {'${item}': 1}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_property_delta, property: 'case_${number}', delta: 2, maximum: 9}
     - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
@@ -542,9 +530,6 @@ trade:
     costs:
       reserve: {'${item}': 1}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_property_delta, property: 'case_${number}', delta: 2, maximum: 9}
     - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
@@ -579,9 +564,6 @@ trade:
     costs:
       reserve: {'${item}': 1}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_property_delta, property: 'case_${number}', delta: 4, maximum: 9}
     - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}
@@ -616,9 +598,6 @@ trade:
     costs:
       reserve: {}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_property_delta, property: 'case_${number}', delta: 4, maximum: 9}
     - {type: world_property_delta, property: night_actions, delta: -1, minimum: 0}

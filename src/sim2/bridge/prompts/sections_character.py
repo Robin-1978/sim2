@@ -341,35 +341,27 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
     # wait because no behavior is currently executable.
     for behavior in behaviors[:full_count]:
         lines.append("    <behavior>")
+        candidates = behavior.get("parameter_candidates") or {}
+        parameter_lines = [
+            f"{name} ({'required' if spec['required'] else 'optional'} {spec['type']}): {spec['description']}"
+            + (f" [default: {spec['default']}]" if spec.get("default") is not None else "")
+            for name, spec in candidates.items()
+        ]
+        option_lines = []
+        for name, spec in candidates.items():
+            if options := spec["options"]:
+                names = [
+                    str(option["name"]) + ("" if option.get("available", True) else " (blocked)")
+                    for option in options[:8]
+                ]
+                option_lines.append(f"{name}: " + ", ".join(names))
+        fields = {**behavior, "parameters": parameter_lines, "parameter_options": "; ".join(option_lines)}
         previous_values: dict[str, str] = {}
         for label in ("name", "summary", "why_now", "history", "purpose", "when", "requires", "target", "parameters", "parameter_options", "steps", "time", "cost", "impact", "success", "failure", "interrupt", "cooldown_minutes", "tags", "goal_tags", "drive_tags", "supports_drive_tags"):
             if compact and label not in compact_fields:
                 continue
-            value = behavior.get(label)
-            candidates = behavior.get("parameter_candidates")
-            if candidates is not None and label == "parameters":
-                value = [
-                    f"{name} ({'required' if spec['required'] else 'optional'} {spec['type']}): {spec['description']}"
-                    + (f" [default: {spec['default']}]" if spec.get("default") is not None else "")
-                    for name, spec in candidates.items()
-                ]
-            if candidates is not None and label == "parameter_options":
-                value = {name: spec["options"] for name, spec in candidates.items() if spec.get("options")}
+            value = fields.get(label)
             if value:
-                if label == "parameter_options" and isinstance(value, dict):
-                    rendered_options = []
-                    for name, entries in value.items():
-                        names = [
-                            str(entry.get("name") if isinstance(entry, dict) else entry)
-                            + ("" if not isinstance(entry, dict) or entry.get("available", True) else " (blocked)")
-                            for entry in (entries or [])
-                        ]
-                        if names:
-                            rendered_options.append(f"{name}: " + ", ".join(names[:8]))
-                    if rendered_options:
-                        options = "; ".join(rendered_options)
-                        lines.append("      parameter_options: " + (options[:compact_fields[label]] if compact else options))
-                    continue
                 if isinstance(value, list):
                     value = "; ".join(str(item) for item in value)
                 value_text = str(value)

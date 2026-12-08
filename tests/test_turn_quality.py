@@ -187,7 +187,7 @@ def test_an_interaction_is_graded_as_an_interaction_even_when_it_also_waits():
 
 @pytest.mark.parametrize(
     ("name", "arguments", "status"),
-    [("wait", {}, "wait"), ("wait", {}, "accepted"), ("request_behavior", {"intent": "wait"}, "accepted"), ("request_behavior", {}, "wait")],
+    [("wait", {}, "wait"), ("wait", {}, "accepted"), ("request_behavior", {}, "wait")],
 )
 def test_waiting_is_graded_as_a_grounded_wait(name, arguments, status):
     quality = decide(arguments, decision_view(behavior(0)), name=name, status=status)

@@ -356,8 +356,7 @@ class StoryViewMixin:
                 {
                     "choice": str(item.get("choice") or item.get("name") or ""),
                     "purpose": str(item.get("purpose") or item.get("summary") or ""),
-                    "parameters": list(item.get("parameters") or []),
-                    "parameter_options": dict(item.get("parameter_options") or {}),
+                    "parameter_candidates": item["parameter_candidates"],
                 }
                 for item in (candidate_view.get("executable_behaviors") or [])[:8]
             ]

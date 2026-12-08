@@ -23,7 +23,6 @@ from ...world.bindings import iter_bound_action_nodes, iter_behavior_actions, re
 from ...world.contested import resource_take_effect
 from ..context import action_condition_context, calendar_context, configured_context_values
 from ...world.decision_facts import projectable_decision_facts
-from ...world.definition_compiler import bind_legacy_inventory_effect
 from ...world.schema import AttributeSchema
 from ..time import day_phase_duration
 from .action_text import action_view, label, predicate_text
@@ -177,13 +176,7 @@ class BehaviorViewMixin:
             receipt_options[required_selection] = [str(receipt["event_id"]) for receipt in denial_memories]
         for key, values in receipt_options.items():
             guidance.parameter_options[key] = [{"name": value, "value": value} for value in values]
-        parameter_candidates = self._parameter_candidates(bt, guidance.parameter_options, required_selection)
-        entry["parameter_candidates"] = parameter_candidates
-        entry["parameter_options"] = {name: options for name, options in guidance.parameter_options.items() if options}
-        entry["parameters"] = [
-            f"{name} ({'required' if spec['required'] else 'optional'} {spec['type']}): {spec['description']}"
-            for name, spec in parameter_candidates.items()
-        ]
+        entry["parameter_candidates"] = self._parameter_candidates(bt, guidance.parameter_options, required_selection)
         risk = self._contested_risk(frame, bt)
         if risk:
             entry["risk"] = risk
@@ -632,7 +625,6 @@ class BehaviorViewMixin:
                 continue
             if effect_type in ACTOR_EFFECTS and effect.get("target") == "target" and validation_target and validation_target.get("id") != simulated_agent.get("id"):
                 continue
-            effect = bind_legacy_inventory_effect(effect, action.get("parameters") or {}, parameters)
             try:
                 resolved = resolve_effect(effect, parameters, simulated_agent, minute, reservations, consumed)
             except ValueError:
@@ -1012,7 +1004,7 @@ class BehaviorViewMixin:
         steps, costs, impacts = sim.steps, sim.costs, sim.impacts
         action_successes, action_failures = sim.successes, sim.failures
         target_text, target_required, target_options = guidance.text, guidance.required, guidance.options
-        parameter_options, source_parameter = guidance.parameter_options, guidance.source_parameter
+        source_parameter = guidance.source_parameter
         estimate_parameters = {"safe_location_id": safe_location_id, **behavior_context}
         if source_parameter is not None and research_sources:
             source = research_sources[0]
@@ -1024,19 +1016,12 @@ class BehaviorViewMixin:
             if len(steps) == 1 and destination and destination != location_id and not bt.get("agent_parameters")
             else {}
         )
-        defaults = bt.get("parameter_defaults") or {}
-        numeric_parameters = {
-            key: {**spec, **({"default": defaults[key]} if key in defaults else {})}
-            for key, spec in (bt.get("agent_parameters") or {}).items()
-            if isinstance(spec, dict) and spec.get("type") in {"number", "integer"}
-        }
         projection = self._project_behavior(frame, str(bt_id), bt, sim)
         authored_summary = bt.get("description") or bt.get("summary")
         if authored_summary in {bt.get("agent_label"), bt.get("label")}:
             authored_summary = None
         return {
             **route,
-            **({"numeric_parameters": numeric_parameters} if numeric_parameters else {}),
             "ref": f"behavior:{bt_id}",
             "registration": "platform_validated",
             "catalog_source": bt.get("kind", "configured"),
@@ -1053,7 +1038,6 @@ class BehaviorViewMixin:
             "target_options": target_options if target_required else [],
             "steps": steps[:5],
             "time": f"{minutes} minutes",
-            "parameter_options": parameter_options,
             "cost": projection.get("cost") or self._merge_cost_lines(costs)[:6] or ["Costs are defined by the selected steps."],
             "impact": projection.get("impact") or list(dict.fromkeys(impacts))[:3] or ["Platform applies configured effects and records events."],
             "success": [str(item).replace("_", " ") for item in bt.get("success_results", [])] or list(dict.fromkeys(action_successes))[:4] or ["Platform reports the configured success result."],

@@ -1,22 +1,17 @@
 from __future__ import annotations
 
-import copy
 import json
 from functools import lru_cache
 from typing import Any
 
 from ..behavior_snapshots import (
-    PLAN_REFERENCE,
     finished_behavior_data,
-    is_pinned_plan,
     pack_action_execution,
     pack_execution,
     resolve_action_definition,
     resolve_execution_plan,
 )
 from ..store import json_dumps
-from ....world.action_variants import bind_action_kind
-from ....world.execution_recipes import recipe_snapshots
 
 
 @lru_cache(maxsize=32)
@@ -129,40 +124,6 @@ class ActivityRepository:
                 if action_id in action_ids and isinstance(kind, str):
                     result.setdefault(row["actor_id"], set()).add((action_id, kind))
         return result
-
-    def snapshot_active_definitions(self) -> None:
-        """Pin definitions for unfinished activities from saves predating snapshots."""
-
-        rows = self.store.connection.execute(
-            "SELECT execution_id,behavior_id,data_json FROM bt_instance WHERE status IN ('executing','paused')"
-        ).fetchall()
-        if not rows:
-            return
-        definitions = self.store.repositories.entities
-        behaviors = definitions.behavior_catalog()
-        actions = {row["id"]: row for row in definitions.get_definitions("action_def")}
-        for row in rows:
-            data = json.loads(row["data_json"])
-            if data.get(PLAN_REFERENCE):
-                pinned = self.execution_plan(data)
-                if is_pinned_plan(pinned):
-                    continue
-                data.update(copy.deepcopy(pinned))
-                data.pop(PLAN_REFERENCE)
-            if "behavior_snapshot" not in data:
-                data["behavior_snapshot"] = behaviors.get(row["behavior_id"], {})
-            for action in data.get("actions") or []:
-                if "definition_snapshot" not in action and action.get("action_id") in actions:
-                    action["definition_snapshot"] = bind_action_kind(actions[action["action_id"]], action.get("parameters") or {})
-            if "recipe_snapshots" not in data:
-                data["recipe_snapshots"] = recipe_snapshots(
-                    data.get("actions") or [], data.get("parameters") or {},
-                    recipes=lambda: self.store.repositories.entities.get_definitions("recipe_def"),
-                )
-            self.store.connection.execute(
-                "UPDATE bt_instance SET data_json=? WHERE execution_id=?",
-                (pack_execution(self.store.connection, data), row["execution_id"]),
-            )
 
     def put_action_instance(self, action_instance_id: str, execution_id: str, actor_id: str, action_id: str, status: str, elapsed_minutes: int, remaining_minutes: int, data: dict[str, Any], started_minute: int, updated_minute: int) -> None:
         self.store.connection.execute(

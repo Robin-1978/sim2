@@ -1285,7 +1285,7 @@ def test_research_submission_note_is_contract_driven_not_evidence_driven(tmp_pat
         view["evolution_trigger"] = {
             "id": "event_group:research_synthesis",
             "condition": "configured evidence group",
-            "required_result": "Create one new research source for the researchers.",
+            "result": "Create one new research source for the researchers.",
             "required_definition_type": "research",
             "evidence_sources": [{"event_types": ["research.completed"]}],
         }

@@ -320,7 +320,7 @@ def test_daily_lesson_reaches_next_decision_and_identical_evidence_costs_no_call
     with p.store.transaction():
         source = repo.events.append_event("behavior.failed", MASTER, 0, {"result": "The clamp slipped on the bench."})
     lesson = "夹具松开后要先复查，不再贸然开工。"
-    model = Provider({"intent_type": "record_experience", "event_ref": f"event:{source}", "claim_status": "inferred",
+    model = Provider({"intent_type": "record_experience", "event": f"event:{source}", "claim_status": "inferred",
                       "summary": lesson, "confidence": 0.9})
     engine = AgentBridge(p, model)
     turn = engine.run(role="agent_reflection", actor_id=MASTER, task_type="daily_reflection")

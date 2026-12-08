@@ -9,7 +9,7 @@ from ...dsl.expressions import ExpressionSyntaxError, parse_expression, referenc
 from ..growth import build_growth_ledger
 from .world_index import build_world_index, inspect_definition, query_world_index
 from ...world.evolution.agent_roles import workflow_prompt_profile
-from .action_text import _display_number, label
+from .action_text import _display_number
 
 
 # Bookkeeping events that fill the newest-first history window without telling
@@ -212,10 +212,7 @@ class WorldViewMixin:
                 except KeyError:
                     outcome["actor_name"] = "a character"
         recent_world_events = (recent_world_changes + [item for item in all_events if item.get("actor_id") == actor_id])[:6]
-        active_count = sum(
-            1 for agent in self.entities_repo.list_agents()
-            if (agent.get("initial_state") or {}).get("status") in {"executing", "paused"}
-        )
+        active_count = self.entities_repo.active_behavior_count()
         world_properties = self.store.repositories.metadata.get("world_properties", {}) or {}
         world_summary = "; ".join(
             f"{str(key).replace('_', ' ')}={_display_number(value)}"
@@ -239,29 +236,6 @@ class WorldViewMixin:
             })
         active_story_threads = self._active_story_threads()
         prompt_protocol, platform_rules = self._prompt_sections(role)
-        behavior_catalog = []
-        for behavior in bt_defs.values():
-            if behavior.get("controller_only"):
-                continue
-            behavior_catalog.append({
-                "name": behavior.get("agent_label") or behavior.get("summary") or label(str(behavior.get("id", "behavior"))),
-                "purpose": behavior.get("description") or behavior.get("summary") or "configured behavior",
-                "success": [str(item).replace("_", " ") for item in (behavior.get("success_results") or [])[:3]],
-            })
-        action_catalog = []
-        for action in self._definitions("action_def"):
-            action_catalog.append({
-                "name": action.get("agent_label") or label(str(action.get("id", "action"))),
-                "purpose": action.get("agent_summary") or action.get("description") or "configured action",
-                "parameters": [str(key) for key in (action.get("parameters") or {}).keys()],
-                "parameter_schema": {
-                    str(key): (value if isinstance(value, dict) else {"type": str(value)})
-                    for key, value in (action.get("parameters") or {}).items()
-                },
-                "parameter_defaults": dict(action.get("parameter_defaults") or {}),
-                **({"kinds": list(action["variants"])} if action.get("variants") else {}),
-                "success": [str(item).replace("_", " ") for item in ([action.get("success", {}).get("result")] if isinstance(action.get("success"), dict) else []) if item],
-            })
         condition_fields = [
             {"condition": f'world["{str(key)}"]', "meaning": str(key).replace("_", " ")}
             for key in (self.store.repositories.metadata.get("world_properties", {}) or {})
@@ -371,8 +345,6 @@ class WorldViewMixin:
                 context={"recent_event_types": self._recent_event_types()},
                 world=world_properties,
             ),
-            "registered_behaviors": behavior_catalog[:32],
-            "registered_actions": action_catalog[:32],
             "visible_entities": visible_entities[:64],
             "condition_examples": {
                 "capability": "actor.can_<capability>",

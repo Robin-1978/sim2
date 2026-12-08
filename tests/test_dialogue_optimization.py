@@ -19,7 +19,6 @@ from sim2.world.actions.effects import EffectPipeline
 from sim2.infra.models.adapters import BeamAdapter, IcemanAdapter, LongCatAdapter, resolve_adapter
 from sim2.infra.models.gateway import _json_from_text
 from sim2.bridge.session import model_tool_result
-from sim2.bridge.intent_normalization import normalize_provider_intent
 
 
 class WaitProvider:
@@ -118,61 +117,15 @@ def test_compatible_tool_use_envelopes_are_normalized():
     )
 
 
-def test_provider_intent_wrapper_uses_visible_behavior_choice():
-    normalized = normalize_provider_intent(
-        "agent_decision",
-        {
-            "choice": "request_behavior",
-            "behavior": "Explore Greywood",
-            "target": "Greywood edge",
-        },
-    )
-    assert normalized["choice"] == "Explore Greywood"
-    assert normalized["target"] == {"name": "Greywood edge"}
-
-    detailed = normalize_provider_intent(
-        "agent_decision",
-        {
-            "choice": "request_behavior",
-            "choice_detail": {"behavior_name": "Manage Ration"},
-            "target": "粮仓",
-            "reason": "Review winter allocation.",
-        },
-    )
-    assert detailed["choice"] == "Manage Ration"
-    assert detailed["target"] == {"name": "粮仓"}
-
-    nested = normalize_provider_intent(
-        "agent_decision",
-        {
-            "choice": "request_behavior",
-            "parameters": {"choice": "Manage Ration", "target": "粮仓", "reason": "Review winter allocation.", "confidence": 0.9},
-        },
-    )
-    assert nested["choice"] == "Manage Ration"
-    assert nested["target"] == {"name": "粮仓"}
-    assert nested["reason"] == "Review winter allocation."
-    assert nested["confidence"] == 0.9
-    assert nested["parameters"] == {}
-
-
 def test_longcat_bare_function_object_is_unwrapped_at_adapter_boundary():
     adapter = resolve_adapter("openai_compatible", "https://example.test", "longcat-2.5-free")
     assert isinstance(adapter, LongCatAdapter)
     normalized = adapter.normalize_response(
-        {"request_behavior": {"choice": "Patrol Route", "target": "北门", "reason": "The watch route is the current duty."}}
+        {"request_behavior": {"choice": "Patrol Route", "target": {"name": "北门"}, "reason": "The watch route is the current duty."}}
     )
-    assert normalized["intent_type"] == "select_behavior"
+    assert normalized["intent_type"] == "request_behavior"
     assert normalized["choice"] == "Patrol Route"
-    assert normalized["target"] == "北门"
-
-
-def test_provider_target_alias_is_mapped_to_visible_name():
-    normalized = normalize_provider_intent(
-        "agent_decision",
-        {"choice": "Exchange information with another character.", "target": {"Participant": "余歌"}},
-    )
-    assert normalized["target"]["name"] == "余歌"
+    assert normalized["target"] == {"name": "北门"}
 
 
 def test_iceman_adapter_keeps_tools_but_removes_unsupported_json_mode():
@@ -704,12 +657,12 @@ def test_starter_decision_tool_policy_omits_redundant_behavior_preview(tmp_path:
         platform.close()
 
 
-def test_decision_wait_alias_is_a_valid_terminal_intent(tmp_path: Path):
+def test_configured_wait_is_a_valid_terminal_intent(tmp_path: Path):
     platform = Platform(create_instance(_config(), "decision-wait-alias", tmp_path / "runtime"))
     try:
         engine = AgentBridge(platform, WaitProvider())
         result = engine.intent_gateway.submit(
-            "god", "god", {"decision": "wait", "reason": "No new typed change is supported."},
+            "god", "god", {"intent_type": "wait", "reason": "No new typed change is supported."},
             context={}, task_type="event:security.marks_classified",
         )
         assert result["status"] == "wait"

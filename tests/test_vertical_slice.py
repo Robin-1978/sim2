@@ -342,10 +342,10 @@ def test_reflection_and_god_prompts_use_readable_outcome_names(tmp_path: Path):
         platform.close()
 
 
-def test_decision_alias_wait_ends_without_repeated_model_calls(tmp_path: Path):
+def test_explicit_wait_ends_without_repeated_model_calls(tmp_path: Path):
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     platform = Platform(create_instance(config, "wait-alias-world", tmp_path / "runtime"))
-    provider = FakeProvider({"intent": "wait", "reason": "No suitable behavior is available now."})
+    provider = FakeProvider({"intent_type": "wait", "reason": "No suitable behavior is available now."})
     try:
         turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "wait"
@@ -446,7 +446,7 @@ def test_god_definition_proposal_registers_attribute_action_and_behavior(tmp_pat
                 "duration": {"minutes": 1},
                 "costs": {"reserve": {}, "per_minute": {}},
                 "effects": [{"type": "attribute_delta", "attribute": "reputation", "delta": 1}],
-                "success": {"condition": "mark.recorded", "result": "mark_recorded"},
+                "success": {"condition": "true", "result": "mark_recorded"},
                 "failure": {"condition": "actor.incapacitated", "result": "mark_failed"},
             },
             "followup_behavior": {
@@ -1743,7 +1743,7 @@ def test_reflection_intent_is_committed_by_platform(tmp_path: Path):
     provider = SequenceProvider([
         {
             "intent_type": "record_experience",
-            "event_ref": "event:test",
+            "event": "event:test",
             "summary": "The first observation was confirmed by a nearby witness.",
             "confidence": 0.7,
         }
@@ -1762,7 +1762,7 @@ def test_reflection_cannot_record_an_experience_without_evidence(tmp_path: Path)
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     platform = Platform(create_instance(config, "reflection-evidence-world", tmp_path / "runtime"))
     provider = SequenceProvider([
-        {"intent_type": "record_experience", "event_ref": "Explore Greywood completion", "summary": "The map improved by fifteen percent and the sister route is confirmed."},
+        {"intent_type": "record_experience", "event": "Explore Greywood completion", "summary": "The map improved by fifteen percent and the sister route is confirmed."},
         {"intent_type": "wait", "reason": "No completed result is available yet."},
     ])
     try:
@@ -3974,7 +3974,7 @@ def test_god_reacts_after_event_effect_rejection(tmp_path: Path):
 def test_god_wait_is_a_valid_quality_outcome_when_no_proposal_is_supported(tmp_path: Path):
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     platform = Platform(create_instance(config, "god-wait-quality-world", tmp_path / "runtime"))
-    provider = SequenceProvider([{"intent": "wait", "reason": "No evidence-backed world change is needed."}])
+    provider = SequenceProvider([{"intent_type": "wait", "reason": "No evidence-backed world change is needed."}])
     try:
         view = platform.decision_view("god", role="god")
         turn = AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="quality")
@@ -4504,7 +4504,7 @@ def test_starter_village_end_to_end_scenario(tmp_path: Path):
         assert decision.result["status"] == "accepted"
         step_n(platform, 305)
         assert any(item["fact_key"] == "explored:greywood_edge" for item in platform.store.repositories.memory.list_knowledge_facts("lu_xingzhou"))
-        reflection_provider = SequenceProvider([{"intent_type": "record_experience", "event_ref": "exploration.completed", "summary": "The survey revealed a route boundary.", "confidence": 0.9}])
+        reflection_provider = SequenceProvider([{"intent_type": "record_experience", "event": "exploration.completed", "summary": "The survey revealed a route boundary.", "confidence": 0.9}])
         reflection = AgentBridge(platform, reflection_provider).run(role="agent_reflection", actor_id="lu_xingzhou", task_type="daily_reflection")
         assert reflection.result["status"] == "accepted"
         god_provider = SequenceProvider([{"tool_call": {"name": "propose_entity", "arguments": {"entity_type": "landmark", "name": "Survey Marker", "location": "greywood_edge"}}}])

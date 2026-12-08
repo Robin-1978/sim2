@@ -124,7 +124,7 @@ def test_attribute_configuration_is_published_after_commit(tmp_path: Path) -> No
         platform.close()
 
 
-def test_source_directory_handles_legacy_bootstrap_reports(tmp_path: Path) -> None:
+def test_source_directory_handles_missing_bootstrap_reports(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "bootstrap-source", tmp_path))
     try:
         assert Path(platform.source_directory()) == WORLD

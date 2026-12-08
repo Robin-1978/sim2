@@ -163,9 +163,12 @@ def test_blocked_behavior_is_reported_until_a_recovery_event(tmp_path: Path):
         failed_at = int(platform.store.repositories.metadata.get("world_minute", 0))
         assert failed_at > 0
         agent = platform.store.repositories.entities.get_agent("su_wu")
-        agent["initial_state"]["blocked_behaviors"] = {"get_food": {"result": "failed_test", "failed_at": failed_at}}
-        platform.store.repositories.entities.update_agent("su_wu", agent)
-        platform.store.connection.commit()
+        with platform.store.transaction():
+            failure = platform.store.repositories.events.append_event("behavior.failed", "su_wu", failed_at, {})
+            agent["initial_state"]["blocked_behaviors"] = {
+                "get_food": {"result": "failed_test", "failed_at": failed_at, "failed_event_id": failure},
+            }
+            platform.store.repositories.entities.update_agent("su_wu", agent)
 
         refs, failed = _view(platform, "su_wu")
 

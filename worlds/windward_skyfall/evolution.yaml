@@ -70,7 +70,7 @@ director:
   cadence: 1d
   window: 1d
   narrative_direction: true
-  replan_on: [skyfall.next_voyage_started, skyfall.navigation_resumed, skyfall.long_drift]
+  replan_on: [skyfall.next_voyage_started, skyfall.long_drift]
   targets: [social, place, verb, rule]
   evidence:
     social: social_activity
@@ -81,7 +81,7 @@ director:
     social: {after: 30m, for: god, task: crew_social_use}
     rule: {after: 30m, for: god, task: crew_rule_use}
   context_residents: 2
-  context_events: [skyfall.dawn_salvage, skyfall.expedition_completed, skyfall.next_voyage_started, skyfall.navigation_resumed, skyfall.long_drift, entity.created, story.beat.activated, story.beat.completed, institution.activated, world.change.rule, definition.registered, supply.shared, supply.reserved]
+  context_events: [skyfall.dawn_salvage, skyfall.expedition_completed, skyfall.next_voyage_started, skyfall.long_drift, entity.created, story.beat.activated, story.beat.completed, institution.activated, world.change.rule, definition.registered, supply.shared, supply.reserved]
   context_properties:
   - dawn_salvage
   - day
@@ -239,7 +239,7 @@ wakes:
   external: true
   purpose: 本航段已结算或外部条件改变。根据真实损失和工坊、船员及资源的现状，给当事人留下本存档里可行动的后续。
 - id: story_after_next_voyage
-  'on': [skyfall.next_voyage_started, skyfall.navigation_resumed]
+  'on': [skyfall.next_voyage_started]
   for: story
   every: 1h
   tools: [query_history, propose_story_beat, wait]

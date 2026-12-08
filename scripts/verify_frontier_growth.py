@@ -46,7 +46,7 @@ def frontier_template() -> dict:
         "id": "check_mooring", "version": 1,
         "description": "Inspect practical access to a berth and transmit what is observed.",
         "parameters": {}, "preconditions": ["actor.alive"], "duration": {"minutes": 5},
-        "costs": {"reserve": {}, "per_minute": {"charge": 0.1}, "on_success": {}, "on_failure": {}, "refund": {}},
+        "costs": {"reserve": {}, "per_minute": {"charge": 0.1}},
         "effects": [{"type": "need_delta", "need": "focus", "delta": 1}],
         "information": {
             "event_type": "mooring.inspected", "summary": "A resident inspected the mooring and filed a berthing report.",

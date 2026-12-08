@@ -125,9 +125,9 @@ def narrative_lines(context: dict[str, Any]) -> list[str]:
                     lines.append(f"        - choice: {choice['choice']}")
                     if choice.get("purpose"):
                         lines.append(f"          purpose: {line(choice['purpose'])}")
-                    options = choice.get("parameter_options") or {}
-                    if options.get("source_id"):
-                        lines.append("          research sources: " + "; ".join(str(option.get("name")) for option in options["source_id"][:8]))
+                    source = (choice.get("parameter_candidates") or {}).get("source_id", {})
+                    if options := source.get("options"):
+                        lines.append("          research sources: " + "; ".join(str(option.get("name")) for option in options[:8]))
     else:
         lines.append("    - none available; return wait instead of inventing a character name")
     lines.append("  </audience_candidates>")

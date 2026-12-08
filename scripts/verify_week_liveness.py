@@ -20,7 +20,6 @@ Scenarios; the exit code is non-zero when any verdict fails:
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import math
 import re
@@ -69,20 +68,15 @@ class ScriptedAgents:
             if not choice:
                 continue
             options_line = re.search(r"^\s+parameter_options: (.+)$", block, flags=re.MULTILINE)
-            options: dict[str, list[Any]] = {}
+            options: dict[str, list[str]] = {}
             if options_line:
-                text = options_line.group(1).strip()
-                if text.startswith("{"):
-                    options = ast.literal_eval(text)
-                else:
-                    for part in text.split("; "):
-                        name, _, values = part.partition(": ")
-                        if name and values:
-                            options[name] = [{"name": value.strip()} for value in values.split(",") if value.strip()]
+                for part in options_line.group(1).split("; "):
+                    name, _, values = part.partition(": ")
+                    if name and values:
+                        options[name] = [value for value in values.split(", ") if not value.endswith(" (blocked)")]
             parameters: dict[str, Any] = {}
             for name in re.findall(r"\b(\w+) \(required", block):
-                first = (options.get(name) or [None])[0]
-                value = first.get("name") if isinstance(first, dict) else first
+                value = next(iter(options.get(name, [])), None)
                 if not value:
                     break
                 parameters[name] = value

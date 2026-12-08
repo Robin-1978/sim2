@@ -49,7 +49,7 @@ class AgentToolExecutor:
         self.raw_intent_result: dict[str, Any] | None = None
         evolution = platform.evolution_config()
         self.allowed = set(role_tools(evolution, self.registered_role, task_type))
-        task_tools = self.evolution_contract.get("allowed_tools", self.evolution_contract.get("tools"))
+        task_tools = self.evolution_contract.get("tools")
         if isinstance(task_tools, list):
             self.allowed.intersection_update(task_tools)
 
@@ -80,9 +80,8 @@ class AgentToolExecutor:
                 self.raw_intent_result = dict(result) if TOOL_DEFINITIONS[name]["kind"] == "intent" else None
                 return result
             if TOOL_DEFINITIONS[name]["kind"] == "intent":
-                intent_type = "select_behavior" if name == "request_behavior" else name
                 result = self.gateway.submit(
-                    self.role, self.actor_id, {**args, "intent_type": intent_type},
+                    self.role, self.actor_id, {**args, "intent_type": name},
                     context=self.intent_context(), task_type=self.task_type,
                     source_event_ids=self.source_event_ids, allowed_tools=list(self.allowed), executor=self, from_tool=True,
                 )
@@ -114,7 +113,7 @@ class AgentToolExecutor:
         return public
 
     @classmethod
-    def publicize(cls, value: Any) -> Any:
+    def publicize(cls, value: Any, *, parameter_map: bool = False) -> Any:
         if isinstance(value, dict):
             internal_fields = {
                 "active_bt_instance", "active_behavior_id", "active_action_instance",
@@ -122,11 +121,12 @@ class AgentToolExecutor:
                 "active_parallel_actions", "execution_id", "action_instance_id",
             }
             return {
-                key: cls.publicize(item)
+                key: cls.publicize(item, parameter_map=key == "parameter_candidates")
                 for key, item in value.items()
-                if key not in {"id", "ref", "behavior_ref", "intent_id", "event_id"} and key not in internal_fields
-                and key != "tags"
-                and not key.endswith("_id")
+                if parameter_map or (
+                    key not in {"id", "ref", "behavior_ref", "intent_id", "event_id"} and key not in internal_fields
+                    and key != "tags" and not key.endswith("_id")
+                )
             }
         if isinstance(value, list):
             return [cls.publicize(item) for item in value]
@@ -231,9 +231,16 @@ class AgentToolExecutor:
                         "message": "Provide only the exact world behavior name or selector."}
             result = self.platform.view.inspect_definition(choice, kind="behavior", exact_only=True)
             return {**result, "scope": "world_definition"}
-        behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, self.choice_refs.get(choice_key(choice), choice))
+        behavior, error = self.platform.view.resolve_behavior_choice(
+            self.actor_id, choice, offered_ref=self.choice_refs.get(choice_key(choice)),
+        )
         if error:
             return error
         # Do not echo the internal reference in a model-facing tool result.
         public = {key: value for key, value in (behavior or {}).items() if key != "ref"}
+        public["parameter_candidates"] = {
+            name: {**spec, "options": [{key: value for key, value in option.items() if key != "value"}
+                                       for option in spec["options"]] if spec["options"] is not None else None}
+            for name, spec in public["parameter_candidates"].items()
+        }
         return {"status": "ok", "behavior": public, "target": target or {}}

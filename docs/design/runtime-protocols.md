@@ -36,11 +36,9 @@ consistent. A host power loss may lose the latest WAL commit, so operators use
 snapshots as explicit recovery points.
 
 Restore verifies the backup's SQLite integrity, world identity and required
-tables in a temporary copy, then runs the normal save migrations. The active
-connection receives that copy in a SQLite backup transaction. A successful
-restore advances the world revision even when the clock and the event log
-move backward. Audit exports use the save's instance ID, including for legacy
-events stamped with the world package ID.
+tables in a temporary copy. The active connection receives that copy in a SQLite
+backup transaction. A successful restore advances the world revision even when
+the clock and event log move backward. Events record the save's instance ID.
 
 Platform owns the transaction and calls typed storage operations. Infra owns
 SQL, backup and integrity checks. Resident state has one persisted owner in
@@ -71,8 +69,8 @@ rolls back effect writes, information and follow-up events together.
 
 The role catalog, world tool policy, task contract, and interaction type determine
 the turn's tool allow-list. Native tool calls, JSON tool calls, and direct
-intents share the submission gateway and Platform handlers. Direct JSON supports
-legacy field aliases. Resident and reflection turns stop after one accepted
+intents share the submission gateway and Platform handlers. Direct JSON uses
+the same field names as the tools. Resident and reflection turns stop after one accepted
 submission. World-level turns may submit ordered proposals within their task
 budget. Staged God contracts advance one proposal at a time.
 

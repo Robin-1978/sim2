@@ -350,15 +350,14 @@ def _contract(spec: dict[str, Any], event_types: list[str], minimum: int) -> dic
     """Compile the small author-facing fields into the internal contract."""
 
     result: dict[str, Any] = {}
-    tools = spec.get("tools", spec.get("allowed_tools"))
+    tools = spec.get("tools")
     if isinstance(tools, str):
         tools = [tools]
     if isinstance(tools, list):
-        result["allowed_tools"] = [str(item) for item in tools if str(item).strip()]
+        result["tools"] = [str(item) for item in tools if str(item).strip()]
     for source, target in (
         ("purpose", "purpose"),
-        ("result", "required_result"),
-        ("required_result", "required_result"),
+        ("result", "result"),
         ("definition_type", "required_definition_type"),
         ("assign_to", "assign_to"),
     ):
@@ -574,10 +573,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             if task_type is not None:
                 if not isinstance(task_type, str) or task_type not in (root.get("contracts") or {}) or prefixes or contract_fields.intersection(raw_spec):
                     raise ValueError(f"wake {index + 1}.task must reference one configured contract and use exact events")
-                configured = root["contracts"][task_type]
-                contract.update(configured)
-                if "tools" in configured:
-                    contract["allowed_tools"] = list(configured["tools"])
+                contract.update(root["contracts"][task_type])
             has_contract = task_type is not None or any(key in raw_spec for key in contract_fields) or count > 1 or cooldown > 0 or bool(distinct_by)
             manual_only = bool(raw_spec.get("manual_only"))
             if has_contract and exact_events:

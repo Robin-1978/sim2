@@ -1,4 +1,3 @@
-config_version: dynamic-social-probe-0.1.0
 world_id: dynamic_social_probe
 kind: probe
 name: Dynamic Social Probe

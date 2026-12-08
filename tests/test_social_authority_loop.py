@@ -766,9 +766,14 @@ def _inject_denial(platform: Platform, actor: str, minute: int, behavior: str, t
 def test_steward_must_select_one_of_multiple_pending_requests(platform: Platform, choice: str) -> None:
     open_request(platform, requester="ilya", request_id="first")
     open_request(platform, requester="tomas", request_id="second")
-    tools = AgentToolExecutor(platform, role="agent_decision", actor_id="mira")
+    tools = AgentToolExecutor(platform, role="agent_decision", actor_id="mira",
+                              visible_choices=platform.decision_view("mira")["executable_behaviors"])
     preview = tools.execute("preview_behavior", {"choice": choice})
-    assert any(text.startswith("request_id (required string)") for text in preview["behavior"]["parameters"])
+    from sim2.bridge.session import model_tool_result
+    request = model_tool_result("preview_behavior", preview)["behavior"]["parameter_candidates"]["request_id"]
+    assert request["required"] and request["type"] == "string"
+    assert {option["name"] for option in request["options"]} == {"first", "second"}
+    assert all("value" not in option for option in request["options"])
     before = state_snapshot(platform)
     result = tools.execute("request_behavior", {"choice": choice})
     assert result["failed_check"] == "ambiguous_access_request"
@@ -866,7 +871,7 @@ def test_withdrawal_probe_requires_accepted_intent_and_matching_completion(platf
 
     def turn(result):
         if direct:
-            return SimpleNamespace(transcript=[], response={"behavior_ref": "behavior:withdraw_resource"}, result=result)
+            return SimpleNamespace(transcript=[], response={"choice": choice}, result=result)
         return SimpleNamespace(transcript=[{
             "step": "tool", "name": "request_behavior", "arguments": {"choice": choice}, "result": result,
         }])

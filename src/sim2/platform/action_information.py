@@ -59,9 +59,7 @@ class ActionInformation(PlatformService):
         key = str(definition["key"])
         for name, value in parameters.items():
             key = key.replace("{" + str(name) + "}", str(value))
-        # Preserve the original key for one-stage legacy sources.  Multi-stage
-        # sources receive an independent progress record per question, so a
-        # completed stage never consumes the entire source.
+        # Multi-stage sources keep a separate progress record per question.
         if discovery and len(discoveries) > 1:
             key = f"{key}:{discovery['id']}"
         scope = str(definition.get("scope", "agent"))
@@ -165,8 +163,7 @@ class ActionInformation(PlatformService):
                     fact = str(discovery.get("fact") or f"Source {source_id} was researched.")
                     self.store.repositories.memory.merge_knowledge_fact(agent["id"], fact_key, {"fact": fact, "source_type": "research", "source_id": source_id, "behavior": action.get("id"), "confidence": 0.8, "observed_at": minute, "status": str(discovery.get("status") or "active"), "supersedes": discovery.get("supersedes", [])})
                     # A configured progress action already emitted the
-                    # completion event; without progress keep the legacy
-                    # single-attempt event contract.
+                    # completion event. A one-attempt Action publishes it here.
                     if progress is None:
                         event_id = self.events.publish("research.completed", agent["id"], minute, {"source_id": source_id, "fact": fact}, wake="story_source")
                         self.store.repositories.memory.update_research_gap(

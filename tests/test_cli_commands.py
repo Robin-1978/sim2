@@ -22,7 +22,7 @@ from sim2.api import cli
 COMMANDS = (
     "init", "validate-world", "describe-world", "world", "world-schema", "build-world", "decide", "mud", "tui",
     "simulate", "serve", "play", "status", "health", "timeline", "map", "pause", "resume", "step", "metrics",
-    "audit", "snapshot", "compact-save", "restore", "enter-player", "sync-player-template", "inject", "artwork",
+    "audit", "snapshot", "compact-save", "restore", "enter-player", "inject", "artwork",
 )
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -307,7 +307,6 @@ def test_the_parser_offers_exactly_these_commands_in_this_order(env, monkeypatch
         (("restore", "--db", "/d"), "--source"),
         (("enter-player", "--db", "/d", "--player-id", "p"), "--origin"),
         (("enter-player", "--db", "/d", "--origin", "o"), "--player-id"),
-        (("sync-player-template",), "--db"),
         (("inject", "--db", "/d"), "--event-type"),
         (("status",), "--db"),
         (("health",), "--db"),
@@ -839,43 +838,6 @@ def _package_with_template(tmp_path: Path, text: str | None = "name: Tiny\nentry
     if text is not None:
         (package / "player_template.yaml").write_text(text, encoding="utf-8")
     return package
-
-
-def test_sync_player_template_loads_the_template_of_the_given_package(env, monkeypatch, capsys, tmp_path):
-    env.platform_results["sync_player_template"] = {"status": "synced"}
-    package = _package_with_template(tmp_path)
-    result = run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db", "--config", str(package))
-    assert env.log[1] == ("platform.sync_player_template", ({"name": "Tiny", "entry": "x"},), {})
-    assert result.out == compact({"status": "synced"})
-
-
-def test_sync_player_template_treats_an_empty_template_file_as_empty(env, monkeypatch, capsys, tmp_path):
-    package = _package_with_template(tmp_path, "")
-    run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db", "--config", str(package))
-    assert env.log[1] == ("platform.sync_player_template", ({},), {})
-
-
-def test_sync_player_template_finds_the_package_the_instance_was_made_from(env, monkeypatch, capsys, tmp_path):
-    package = _package_with_template(tmp_path)
-    env.platform_results["source_directory"] = package
-    run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db")
-    assert env.log[1:3] == [
-        ("platform.source_directory", (), {}),
-        ("platform.sync_player_template", ({"name": "Tiny", "entry": "x"},), {}),
-    ]
-
-
-def test_sync_player_template_needs_a_package_when_the_instance_names_none(env, monkeypatch, capsys):
-    result = run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db")
-    assert result.exit == "sync-player-template needs --config because the instance has no bootstrap_report config_dir"
-    assert env.log == [("Platform", Path("/db")), ("platform.source_directory", (), {}), ("platform.close",)]
-
-
-def test_sync_player_template_reports_a_missing_template_file(env, monkeypatch, capsys, tmp_path):
-    package = _package_with_template(tmp_path, None)
-    result = run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db", "--config", str(package))
-    assert result.exit == f"player template not found: {package / 'player_template.yaml'}"
-    assert env.log == [("Platform", Path("/db")), ("platform.close",)]
 
 
 def test_planning_routes_both_package_paths(monkeypatch, capsys):

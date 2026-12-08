@@ -103,8 +103,7 @@ class LongCatAdapter(ModelAdapter):
         if not isinstance(response, dict) or response.get("intent_type"):
             return response
         aliases = {
-            "request_behavior": "select_behavior",
-            "select_behavior": "select_behavior",
+            "request_behavior": "request_behavior",
             "wait": "wait",
             "send_message": "send_message",
             "create_trade_offer": "create_trade_offer",

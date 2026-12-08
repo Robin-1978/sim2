@@ -182,7 +182,7 @@ class StagnationService(PlatformService):
         else:
             windows += 1
             if windows >= next_emit_at:
-                event_id = self._publish_stagnation(minute, windows, window, last_novel, active, snapshots, mode=mode)
+                event_id = self._publish_stagnation(minute, windows, window, last_novel, len(active), snapshots, mode=mode)
                 next_emit_at = windows + gap
                 gap = min(gap * 2, cap)
         next_state = {
@@ -207,20 +207,20 @@ class StagnationService(PlatformService):
         windows: int,
         window: int,
         last_novel: int,
-        active: list[dict[str, Any]],
+        active_count: int,
         snapshots: dict[str, dict[str, Any]],
         *,
         mode: str = "option",
     ) -> int:
-        names = {str(agent["id"]): str(agent.get("name") or agent["id"]) for agent in active}
         characters: list[dict[str, Any]] = []
         sentences = [f"No character gained a new executable option for {_duration_label(windows * window)} (last growth at minute {last_novel})."]
         for agent_id in sorted(snapshots)[:EVENT_CHARACTER_LIMIT]:
             snapshot = snapshots[agent_id]
             options = list(snapshot["choices"])[:EVENT_OPTION_LIMIT]
             blocked = list(snapshot["blocked"])[:EVENT_BLOCKED_LIMIT]
-            characters.append({"name": names[agent_id], "options": options, "blocked": blocked})
-            sentence = f"{names[agent_id]} can: {'; '.join(options) or 'nothing'}."
+            name = snapshot["name"]
+            characters.append({"name": name, "options": options, "blocked": blocked})
+            sentence = f"{name} can: {'; '.join(options) or 'nothing'}."
             if blocked:
                 sentence += " Blocked: " + "; ".join(
                     f"{item['choice']} (needs {', '.join(item['needs'])})" if item.get("needs") else str(item["choice"])
@@ -229,7 +229,7 @@ class StagnationService(PlatformService):
             sentences.append(sentence)
         # Characters outside the evaluated cohort and those beyond the event
         # listing limit are both left out of the evidence.
-        omitted = max(0, len(active) - min(len(snapshots), EVENT_CHARACTER_LIMIT))
+        omitted = max(0, active_count - min(len(snapshots), EVENT_CHARACTER_LIMIT))
         if omitted:
             sentences.append(f"{omitted} more character(s) omitted.")
         summary = " ".join(sentences)

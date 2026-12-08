@@ -776,7 +776,7 @@ def test_da_13_third_resource_has_independent_scope(platform: Platform) -> None:
     assert platform.store.repositories.contested.active_restriction("tomas", "fuel_reserve", "resource_withdrawal") is None
 
     entry = behavior_entry(platform, "tomas", "withdraw_resource")
-    options = {str(option["value"]): option for option in entry["parameter_options"]["resource_id"]}
+    options = {str(option["value"]): option for option in entry["parameter_candidates"]["resource_id"]["options"]}
     assert options["water_reserve"]["available"] is True
     assert options["fuel_reserve"]["available"] is True
     assert options["coolant_reserve"]["available"] is False

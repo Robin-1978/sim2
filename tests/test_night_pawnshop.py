@@ -108,7 +108,7 @@ def test_seed_case_appraises_pawns_and_sells_without_ending_the_game(tmp_path: P
         assert view["chapter"]["kind"] == "situation"
         assert not view["chapter"].get("ended")
         trade = next(action for action in view["actions"] if action["ref"] == "behavior:trade_pawnshop")
-        assert len(trade["parameter_options"]["entry_id"]) == 2
+        assert len(trade["parameter_candidates"]["entry_id"]["options"]) == 2
 
         _move(platform, "hero", "pawnshop_backroom")
         _start_and_finish(platform, "hero", "appraise_item", "seed-appraise", {"entry_id": "appraise_1"})

@@ -30,7 +30,6 @@ from ...world.reservation_amounts import cost_section_errors, reservation_errors
 from ...world.schema import attribute_field_errors
 from ...world.time import validate_day_phase_duration
 from ...world.ui_text import validate_ui_text
-from .upgrade_guards import parse_upgrade_guards
 from .artwork import decode_template_artwork
 from .catalog_validation import validate_action_catalogs
 
@@ -121,7 +120,6 @@ class _TemplateChecks:
         self.check_resources_and_objects()
         self.check_location_connectivity()
         self.check_actions()
-        self.check_instance_upgrade_guards()
         self.check_action_catalogs()
         self.check_holding_markets()
         self.check_behaviors()
@@ -815,17 +813,15 @@ class _TemplateChecks:
             self.check_art_point(stall, f"{label} stall")
             self.check_expression(stall["want"], f"{label} stall demand")
 
-    def check_expression(self, expression: Any, owner: str, *, result_contract: bool = False, action_parameters: dict[str, Any] | None = None) -> None:
+    def check_expression(self, expression: Any, owner: str, *, action_parameters: dict[str, Any] | None = None) -> None:
         errors = self.errors
         if expression is None or (isinstance(expression, str) and not expression.strip()):
             return
         if error := condition_syntax_error(expression, action_parameters=action_parameters):
             errors.append(f"{owner} has invalid expression: {error}")
             return
-        # Legacy result contracts may name domain signals such as resource.collected.
-        if not result_contract:
-            for path in self.condition_engine.unknown_paths(expression):
-                errors.append(f"{owner} uses an unsupported condition path: {path}")
+        for path in self.condition_engine.unknown_paths(expression):
+            errors.append(f"{owner} uses an unsupported condition path: {path}")
         for path in dict.fromkeys(reference_paths(parse_expression(expression))):
             for prefix, declared, kind in (
                 ("actor.state.", self.state_ids | STRUCTURAL_AGENT_STATE, "state attribute"),
@@ -910,21 +906,6 @@ class _TemplateChecks:
 
     # ------------------------------------------------------------------ actions
 
-    def check_instance_upgrade_guards(self) -> None:
-        setting = self.world.get("setting", {}) if isinstance(self.world, dict) else {}
-        if not isinstance(setting, dict) or "instance_upgrade_guards" not in setting:
-            return
-        try:
-            guards = parse_upgrade_guards(setting["instance_upgrade_guards"])
-        except ValueError as exc:
-            self.errors.append(f"instance_upgrade_guards: {exc}")
-            return
-        actions = {item["id"]: item.get("variants", {}) for item in self.collections["actions"] if "id" in item}
-        for guard in guards:
-            if (any(kind not in actions.get(action, {}) for action, kind in guard.action_kinds.items())
-                    or set(guard.resources) - self.resources or set(guard.offers) - self.behavior_ids):
-                self.errors.append(f"instance upgrade guard {guard.id} references an unknown Action kind, resource or offer")
-
     def check_actions(self) -> None:
         errors = self.errors
         for action in self.collections["actions"]:
@@ -951,7 +932,7 @@ class _TemplateChecks:
         parameters = action.get("parameters")
         for field, condition in action_conditions(action):
             self.check_expression(
-                condition, f"action {action.get('id')}.{field}", result_contract=field.endswith(".condition"),
+                condition, f"action {action.get('id')}.{field}",
                 action_parameters=parameters if isinstance(parameters, dict) else {},
             )
         self._check_action_costs(action)

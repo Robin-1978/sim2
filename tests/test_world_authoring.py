@@ -89,7 +89,7 @@ def orbital_template() -> dict:
                 "parameters": {},
                 "preconditions": ["actor.alive"],
                 "duration": {"minutes": 4},
-                "costs": {"reserve": {}, "per_minute": {"charge": 2}, "on_success": {}, "on_failure": {}, "refund": {}},
+                "costs": {"reserve": {}, "per_minute": {"charge": 2}},
                 "effects": [
                     {"type": "world_property_delta", "property": "reactor_stability", "delta": 0.1, "maximum": 1.0},
                 ],

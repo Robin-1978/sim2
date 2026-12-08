@@ -51,12 +51,10 @@ def cost_section_errors(costs: Any) -> list[str]:
         return ["costs must be an object"]
     errors = []
     for section, value in costs.items():
-        if section not in {"reserve", "per_minute", "on_success", "on_failure", "refund"}:
+        if section not in {"reserve", "per_minute"}:
             errors.append(f"costs.{section} is unknown")
         elif not isinstance(value, dict):
             errors.append(f"costs.{section} must be an object")
-        elif value and section in {"on_success", "on_failure", "refund"}:
-            errors.append(f"costs.{section} is unsupported; use reserve and completion effects; failure releases the held inputs")
     return errors
 
 

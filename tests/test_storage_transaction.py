@@ -1,14 +1,31 @@
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from sim2.infra.storage.compaction import compact_save
+from sim2.infra.storage.store import WorldStore
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
+
+
+@pytest.mark.parametrize("operation", [WorldStore, compact_save])
+def test_retired_save_format_is_rejected_before_mutation(tmp_path, operation):
+    db = tmp_path / "old.sqlite3"
+    with closing(sqlite3.connect(db)) as connection:
+        connection.execute("CREATE TABLE instance_meta (key TEXT PRIMARY KEY, value TEXT)")
+    original = db.read_bytes()
+
+    with pytest.raises(ValueError, match="Unsupported Sim2 save format 0"):
+        operation(db)
+
+    assert db.read_bytes() == original
 
 
 def test_event_and_evolution_repositories_share_platform_transaction(tmp_path: Path) -> None:

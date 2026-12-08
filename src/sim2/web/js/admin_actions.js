@@ -122,7 +122,7 @@ export async function enterPlayer() {
       await loadPlayerView();
       switchView("play-view");
       if (result.resumed) {
-        setPlayerResult(result.migrated ? `已恢复角色 ${result.name || resolvedId}，并补齐了模板能力与物资。` : `已恢复角色 ${result.name || resolvedId}。`, true);
+        setPlayerResult(`已恢复角色 ${result.name || resolvedId}。`, true);
       } else {
         setPlayerResult(`你已经以 ${result.name || resolvedId} 的身份进入世界。先看看周围，再选择下一步。`, true);
       }

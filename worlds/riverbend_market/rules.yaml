@@ -908,9 +908,6 @@ action_catalogs:
       reserve:
         iron_ore: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: smithy_stock
@@ -947,9 +944,6 @@ action_catalogs:
       reserve:
         coal: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: smithy_stock
@@ -986,9 +980,6 @@ action_catalogs:
       reserve:
         grain: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: tavern_stock
@@ -1025,9 +1016,6 @@ action_catalogs:
       reserve:
         river_fish: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: tavern_stock
@@ -1064,9 +1052,6 @@ action_catalogs:
       reserve:
         herb: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: clinic_stock
@@ -1103,9 +1088,6 @@ action_catalogs:
       reserve:
         firewood: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: inn_stock
@@ -1142,9 +1124,6 @@ action_catalogs:
       reserve:
         ale: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: inn_stock
@@ -1181,9 +1160,6 @@ action_catalogs:
       reserve:
         iron_ingot: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: market_stock
@@ -1220,9 +1196,6 @@ action_catalogs:
       reserve:
         tonic: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: market_stock
@@ -1259,9 +1232,6 @@ action_catalogs:
       reserve:
         stew: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: market_stock
@@ -1298,9 +1268,6 @@ action_catalogs:
       reserve:
         ale: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: market_stock
@@ -1336,9 +1303,6 @@ action_catalogs:
       reserve:
         coin: 10
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: pickaxe
@@ -1373,9 +1337,6 @@ action_catalogs:
       reserve:
         coin: 10
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: herb_sickle
@@ -1410,9 +1371,6 @@ action_catalogs:
       reserve:
         coin: 10
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: fishing_rod
@@ -1446,9 +1404,6 @@ action_catalogs:
       reserve:
         coin: 4
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: meal
@@ -1482,9 +1437,6 @@ action_catalogs:
       reserve:
         coin: 7
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: stew
@@ -1518,9 +1470,6 @@ action_catalogs:
       reserve:
         coin: 3
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: ale
@@ -1554,9 +1503,6 @@ action_catalogs:
       reserve:
         coin: 9
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: tonic
@@ -1589,9 +1535,6 @@ action_catalogs:
       reserve:
         coin: 6
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: inventory_add
       item: spice
@@ -1623,9 +1566,6 @@ action_catalogs:
       reserve:
         spiced_stew: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: world_resource_delta
       resource_id: tavern_stock
@@ -1665,9 +1605,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.2
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: iron_vein
@@ -1692,9 +1629,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.2
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: coal_seam
@@ -1719,9 +1653,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.2
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: herb_patch
@@ -1746,9 +1677,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.2
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: grain_field
@@ -1773,9 +1701,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.2
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: river_fish
@@ -1800,9 +1725,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.2
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: driftwood
@@ -1827,9 +1749,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.25
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: iron_vein
@@ -1859,9 +1778,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.25
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: herb_patch
@@ -1891,9 +1807,6 @@ action_catalogs:
       reserve: {}
       per_minute:
         stamina: 0.25
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: resource_withdrawal
       resource_id: river_fish
@@ -1919,9 +1832,6 @@ action_catalogs:
       reserve:
         meal: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: need_delta
       need: satiety
@@ -1941,9 +1851,6 @@ action_catalogs:
       reserve:
         ale: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: need_delta
       need: satiety
@@ -1964,9 +1871,6 @@ action_catalogs:
       reserve:
         tonic: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: attribute_delta
       attribute: integrity
@@ -1982,9 +1886,6 @@ action_catalogs:
       reserve:
         stew: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: need_delta
       need: satiety
@@ -2005,9 +1906,6 @@ action_catalogs:
       reserve:
         spiced_stew: 1
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - type: need_delta
       need: satiety

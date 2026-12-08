@@ -43,7 +43,7 @@ def test_one_research_bt_can_research_a_god_created_source(tmp_path: Path):
         view = platform.view.build_decision_view("luo_shan", role="agent_decision")
         research = next(item for item in view["executable_behaviors"] if item["ref"] == "behavior:research_boundary_stone")
         assert research["choice"] == "Research Configured Source"
-        assert [item["name"] for item in research["parameter_options"]["source_id"]] == ["后续标记记录", "褪色界碑"]
+        assert [item["name"] for item in research["parameter_candidates"]["source_id"]["options"]] == ["后续标记记录", "褪色界碑"]
         assert "The later marker is aligned with the old road." in research["target"]
 
         for index in range(2):
@@ -237,7 +237,10 @@ def test_failed_story_followup_is_blocked_and_story_is_woken(tmp_path: Path):
                             "source_event_type": "research.completed",
                         }
                     ],
-                    "emergent:blocked-followup": {"status": "active", "audience": ["luo_shan"]},
+                    "emergent:blocked-followup": {
+                        "status": "active", "audience": ["luo_shan"], "actor_id": "story",
+                        "goal_hint": goal, "followup_behaviors": ["gather_reeds"],
+                    },
                 },
             )
         with platform.store.transaction():

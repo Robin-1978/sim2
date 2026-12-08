@@ -42,8 +42,6 @@ export const $ = (id) => document.getElementById(id);
 
 export const OPERATOR_KEY = "sim2.game.operator";
 
-export const LEGACY_OPERATOR_KEY = "sim2_operator_token";
-
 export const VIEW_ALIASES = {
     play: "play-view",
     runtime: "runtime-view",
@@ -79,7 +77,7 @@ export function setOperatorState(unlocked) {
 
 export function readStoredOperatorToken() {
     try {
-      return sessionStorage.getItem(OPERATOR_KEY) || sessionStorage.getItem(LEGACY_OPERATOR_KEY);
+      return sessionStorage.getItem(OPERATOR_KEY);
     } catch (error) {
       return null;
     }
@@ -91,7 +89,6 @@ export function rememberOperatorToken(token) {
     // already valid server-side; never let a storage failure strand the dialog.
     try {
       sessionStorage.setItem(OPERATOR_KEY, token);
-      sessionStorage.setItem(LEGACY_OPERATOR_KEY, token);
     } catch (error) { /* memory-only session for this tab */ }
   }
 
@@ -99,7 +96,6 @@ export function rememberOperatorToken(token) {
 export function forgetOperatorToken() {
     try {
       sessionStorage.removeItem(OPERATOR_KEY);
-      sessionStorage.removeItem(LEGACY_OPERATOR_KEY);
     } catch (error) { /* ignore */ }
   }
 

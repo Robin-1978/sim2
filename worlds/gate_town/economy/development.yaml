@@ -163,7 +163,7 @@ development:
             world.thermal_trial_escrow == 35, world.workshop_fuel >= 1, world.thermal_cart_escrow == 0, research.new_fact_available]
           reserve: {thermal_trial_escrow: 35, workshop_fuel: 1, thermal_bench: 1}
           parameters: {source_id: string}
-          success_condition: research.new_fact_found
+          success_condition: "true"
           progress: {key: 'research:{source_id}', scope: world, amount: 1, wake: [story]}
           effects:
           - {type: world_resource_delta, resource_id: thermal_bench, delta: 1}

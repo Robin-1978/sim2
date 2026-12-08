@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.verify_agent_outcomes import DEFENSE, RELIEF, WORLDS, run_case
+from scripts.verify_agent_outcomes import CASES, DEFENSE, RELIEF, WORLDS, run_case
 from sim2.bridge.agent import AgentBridge
 from sim2.bridge.outcome_quality import evaluate_behavior_outcome
 from sim2.platform.instances.service import create_instance
@@ -12,19 +12,23 @@ from sim2.platform.runtime import Platform
 
 
 class ChoiceProvider:
-    def __init__(self, behavior_ref: str):
+    def __init__(self, platform: Platform, actor_id: str, behavior_ref: str):
+        self.platform = platform
+        self.actor_id = actor_id
         self.behavior_ref = behavior_ref
 
     def complete_json(self, *, system, context):
         assert "<executable_behaviors>" in context
-        return {"intent_type": "select_behavior", "behavior_ref": self.behavior_ref, "reason": "分配这一批应急物资。"}
+        view = self.platform.decision_view(self.actor_id)
+        choice = next(item["choice"] for item in view["executable_behaviors"] if item["ref"] == self.behavior_ref)
+        return {"choice": choice, "reason": "分配这一批应急物资。"}
 
 
 @pytest.mark.parametrize("world", ["windward_skyfall", "tidebound_commons"])
 @pytest.mark.parametrize(("relief_due", "choice"), [(False, DEFENSE), (True, RELIEF)])
 def test_outcome_scenarios_grade_committed_allocations(tmp_path: Path, world: str, relief_due: bool, choice: str):
     with closing(Platform(create_instance(WORLDS / world, "outcome", tmp_path))) as platform:
-        report = run_case(platform, world, ChoiceProvider(choice), relief_due=relief_due)
+        report = run_case(platform, world, ChoiceProvider(platform, CASES[world][0], choice), relief_due=relief_due)
         assert report["passed"], report
         assert report["outcome"]["outcome_event_id"]
 
@@ -34,7 +38,7 @@ def test_acceptance_and_unrelated_completion_cannot_pass_the_outcome_eval(tmp_pa
         with platform.store.transaction():
             platform.store.repositories.metadata.set("world_minute", 719)
         platform.step()
-        turn = AgentBridge(platform, ChoiceProvider(DEFENSE)).run(role="agent_decision", actor_id="alan")
+        turn = AgentBridge(platform, ChoiceProvider(platform, "alan", DEFENSE)).run(role="agent_decision", actor_id="alan")
         assert turn.result["status"] == "accepted", turn.result
         events = platform.store.repositories.events
         with platform.store.transaction():

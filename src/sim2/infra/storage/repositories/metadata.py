@@ -37,15 +37,9 @@ class MetadataRepository:
 
     @staticmethod
     def read_saved_metadata(db_path: Path) -> dict[str, Any]:
-        """Read the metadata of a closed save, including legacy text fields."""
+        """Read the JSON metadata of a saved instance."""
         with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-            result = {}
-            for key, value in connection.execute("SELECT key,value FROM instance_meta"):
-                try:
-                    result[key] = json.loads(value)
-                except (TypeError, ValueError):
-                    result[key] = value
-        return result
+            return {key: json.loads(value) for key, value in connection.execute("SELECT key,value FROM instance_meta")}
 
     def config_fields(self, key: Literal["rules", "setting"], *names: str) -> dict[str, Any]:
         """Read selected configuration fields from the current SQLite snapshot."""

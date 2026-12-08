@@ -275,7 +275,7 @@ def test_pa_07_intent_retry_has_one_side_effect(platform: Platform) -> None:
 
 def test_pa_08_empty_resource_rejects_without_side_effects(platform: Platform) -> None:
     with platform.store.transaction():
-        platform.resources._change_world_resource("energy_reserve", -10, actor_id="test")
+        platform.resources.adjust_stock("energy_reserve", {"delta": -10})
     assert resource_amount(platform) == 0
 
     result = submit(platform, "tomas", "take_resource", "take-empty")

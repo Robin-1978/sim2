@@ -8,9 +8,12 @@ A sim2 world has two forms:
    `sim2 init` into one independent SQLite instance.
 
 The package is initial material. After initialization, SQLite is the runtime
-source of truth. The original package and its `config_version` remain an audit
-reference; runtime evolution writes validated definitions and state only to the
+source of truth. The original package and its `content_version` identify the
+authored input. Runtime evolution writes validated definitions and state to the
 instance database.
+
+During development, initialize a fresh instance when the save format changes.
+Opening, restoring and compacting a save require the current format.
 
 Wheels include Starter Village as the `worlds.starter_village` package and the
 compact Three Lanterns Town validation world as `worlds.three_lanterns_town`. A fresh
@@ -86,10 +89,8 @@ The model reads its long-term direction, current project revision, candidate sum
 
 ## Authoring actions and behavior trees in a larger package
 
-The proposed package contract is available in the
-[world configuration architecture](design/world-package-architecture.md); the
-file layout, cast/position, contract and LLM projection migration plan is in
-[world config refactor](design/world-config-refactor-plan.md).
+The current contract covers file layout, cast, positions, contracts and model
+projections. [World configuration architecture](design/world-package-architecture.md)
 
 An Action defines one operation, its preconditions, reservations and settlement.
 A behavior tree calls Actions or other trees. For example, Gate Town's cloth
@@ -303,18 +304,8 @@ labels and player grants. The manifest includes the family under
 `content.support`. The player template can splice the generated grants with
 `{from: family.grants}`.
 
-An upgrade must target the same world as the save. A family can declare
-`upgrade_guards` in its support templates. Each guard names its settlement
-Action kinds, resource balances and offers. Changes to those terms are
-blocked while the save has matching in-flight Actions or a positive balance.
-Settle or return the old cargo before applying the changed package. After
-settlement an upgrade can remove the authored offers and revoke their grants.
-To retire a route, also remove any resident routines that reference it.
-
-`sim2 world plan BEFORE_DIR AFTER_DIR` reports changes to compiled definitions,
-including nested settings and assets. Use `sim2 world convert SOURCE DESTINATION`
-to copy a format 1 package into format 2 and validate the result. Instance creation
-and upgrades require format 2.
+`sim2 world plan BEFORE_DIR AFTER_DIR` compares compiled definitions, settings,
+and assets. Validate a format 2 package before creating a new instance with it.
 
 NPCs choose from projected executable behaviors. A shared Action can therefore
 have several labeled BT choices with different entry conditions or audiences.
@@ -612,7 +603,8 @@ and encode expiry and any outstanding obligation in world rules.
 Set `ui.chronicle_events` to the exact public event types that belong in the
 player's chronicle and return recap. Routine work remains in the observer timeline.
 The compact player stream also delivers dialogue, trades, chapters, artwork and
-updates from the player's own behavior. Omitting the list keeps the legacy feed.
+updates from the player's own behavior. Without a chronicle filter, the feed
+includes publicly visible world events.
 
 Worlds focused on a player-run project can set `ui.venture.title`, `purpose`,
 and `metrics` to give the first screen a named project and its live balances.
@@ -655,15 +647,8 @@ Do not wrap this object in a `player:` key or use `origin_choices`,
 `entry_location`, or string-only origin entries. World validation and runtime
 entry accept only the canonical form above.
 
-Existing instances snapshot their player template at creation. After changing
-`player_template.yaml`, apply the new contract explicitly:
-
-```bash
-sim2 sync-player-template --db "$DB"
-```
-
-The command reloads the package template recorded in `bootstrap_report` and
-backfills missing capabilities, inventory and behaviors for existing players.
+New instances save the current player template. Re-entering a player uses the
+origin and inventory recorded in that instance.
 
 `story.emergent_source_event_types` declares which recorded events may seed a
 fallback emergent beat when no task-bound source is supplied. A
@@ -981,7 +966,7 @@ Definition validation also rejects a reskinned Action with the same
 effect/duration/outcome shape, and a taken visible name. Names alone are not
 enough to make a new Action distinct. A Behavior that only rebinds an existing
 generic verb is a binding, not a new capability; the binding belongs in
-`agent_parameters`/`parameter_options` rather than a new tree.
+`agent_parameters`, which Platform exposes through `parameter_candidates`.
 
 ### Growth events
 
@@ -1582,7 +1567,7 @@ The ledger checks every input before taking any. Each source can fund one
 transfer. A statistic and a receipt can both read its amount. Use a numeric
 world property for a statistic and a registered resource for a receiving
 account. Failure or cancellation returns the original holds. Omit unused
-cost sections. Legacy empty `on_success`, `on_failure` and `refund` are accepted.
+cost sections.
 
 Arithmetic allows compact or spaced operators. Use a quoted index for keys
 containing operator characters, such as `world["unit/box"]` or `world["lot-2"]`.

@@ -637,40 +637,6 @@ def test_new_path_can_supply_the_workshop_instead_of_the_market(tmp_path: Path) 
         assert service.player_view("hero")["world_properties"]["relief_path_trades"] == 1
 
 
-def test_play_updates_a_known_bundled_save_and_keeps_player_and_resident_progress(tmp_path: Path) -> None:
-    from sim2.platform.instances.registry import InstanceRegistry
-
-    db = create_instance(WORLD, "old-bundled-save", tmp_path)
-    with closing(ControlService(db)) as service:
-        assert service.enter_player("hero", "builder", "旅人")["status"] == "accepted"
-        store = service.platform.store
-        with store.transaction():
-            store.repositories.metadata.set("config_version", "gate-cities-build-0.4")
-            store.repositories.metadata.set("world_minute", 1063)
-            props = service.platform._services.tick
-            props.set_world_property("shop_road", 1)
-            props.set_world_property("low_food", 6)
-            player = store.repositories.entities.get_agent("hero")
-            player["inventory"]["coin"] = 7
-            store.repositories.entities.update_agent("hero", player)
-            resident = store.repositories.entities.get_agent("porter_bai")
-            resident.update(controller="llm", controller_fallback="bt")
-            store.repositories.entities.update_agent("porter_bai", resident)
-    registry = InstanceRegistry(tmp_path)
-    result = registry.upgrade_bundled_for_play(db)
-    assert result["from"] == "gate-cities-build-0.4" and result["to"] == "gate-cities-build-0.7.3"
-    backup = Path(result["snapshot"])
-    assert registry.describe(backup)["world_minute"] == 1063
-    assert registry.describe(backup)["config_version"] == "gate-cities-build-0.4"
-    assert registry.upgrade_bundled_for_play(db) is None
-    with closing(ControlService(db)) as service:
-        view = service.player_view("hero")
-        assert view["inventory"]["coin"] == 7 and view["server_minute"] == 1063
-        assert view["goals"][0]["id"] == "relief_source"
-        resident = service.platform.store.repositories.entities.get_agent("porter_bai")
-        assert resident["controller"] == "llm" and resident["controller_fallback"] == "bt"
-
-
 def test_industries_turn_player_work_into_income_craft_and_a_new_route(tmp_path: Path) -> None:
     db = create_instance(WORLD, "sandbox-industry", tmp_path)
     with closing(ControlService(db)) as service:

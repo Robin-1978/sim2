@@ -20,7 +20,7 @@ from sim2.api.http import ControlHTTPServer
 from sim2.api.service import ControlService
 from sim2.api.v1.contracts import PlayerViewV1
 from sim2.bridge.artwork import ArtworkWorker
-from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
+from sim2.platform.instances.service import create_instance, validate_config
 from sim2.infra.models.image_backend import ArtworkConfig, ImageBackend
 from sim2.infra.storage.store import WorldStore
 from sim2.platform.artwork import ArtworkService
@@ -126,7 +126,6 @@ def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_p
         assert requests[1]["prompt"] == "Clean anime contours and two cel shadows.\nPortrait of a watchkeeper"
         assert requests[0] == requests[2]
         assert [call["size"] for call in requests] == ["1536x1024", "1024x1024", "1536x1024"]
-    upgrade_instance(package, db)
     with closing(ControlService(db)) as reloaded:
         assert reloaded.player_view("hero")["location"]["artwork"] == url
         assert reloaded.world_artwork(digest) == image
@@ -210,34 +209,6 @@ def test_world_serves_deduplicated_artwork_from_a_portable_snapshot(tmp_path: Pa
         server.shutdown()
         server.server_close()
         worker.join()
-
-
-def test_upgrade_replaces_artwork_and_preserves_world_state(tmp_path: Path) -> None:
-    package = tmp_path / "package"
-    copytree(WORLD, package)
-    db = create_instance(package, "artwork-upgrade", tmp_path / "runtime")
-    with closing(ControlService(db)) as control:
-        prior_url = control.world_info()["ui"]["cover_art"]
-        store = control.platform.store
-        with store.transaction():
-            store.repositories.metadata.set("world_minute", 1234)
-        prior_hash = store.repositories.metadata.get("config_hash")
-    path = package / ART
-    original = path.read_bytes()
-    # A WebP container may include additional chunks. Change its bytes without
-    # replacing the image fixture or changing its authored filename.
-    replacement = original[:4] + (len(original) + 2).to_bytes(4, "little") + original[8:] + b"JUNK\x02\x00\x00\x00\x00\x00"
-    path.write_bytes(replacement)
-    result = upgrade_instance(package, db)
-    assert result["config_hash"] != prior_hash
-
-    with closing(ControlService(db)) as control:
-        info = control.world_info()
-        assert info["world_minute"] == 1234
-        assert info["ui"]["cover_art"] != prior_url
-        digest = hashlib.sha256(replacement).hexdigest()
-        assert info["ui"]["cover_art"] == f"/world-art/{digest}.webp"
-        assert control.world_artwork(digest) == replacement
 
 
 def test_unsafe_or_invalid_artwork_fails_world_validation(tmp_path: Path) -> None:

@@ -3,7 +3,6 @@
 from .families import Family, bind_row
 from .manifest import yaml_sources
 from .snapshot import package_document, record_generated
-from .upgrade_guards import parse_upgrade_guards
 
 
 @package_document
@@ -12,7 +11,7 @@ def family_support(root, _name, manifest):
 
     sources = Sources.model_validate(manifest.get("content", {}))
     declared = yaml_sources(manifest, root)
-    support = {"objects": [], "resources": [], "grants": [], "result_labels": {}, "upgrade_guards": []}
+    support = {"objects": [], "resources": [], "grants": [], "result_labels": {}}
     for reference in sources.support:
         family = Family.model_validate(_read_fragment(root, reference, declared))
         if family.support is None:
@@ -28,14 +27,12 @@ def family_support(root, _name, manifest):
                             raise ValueError(f"{target} requires a nonempty identifier")
                         record_generated(root, reference, ("rows", key), target, identifier)
                         support[target].append(item)
-                support["upgrade_guards"].extend(generated["upgrade_guards"])
                 labels = generated["result_labels"]
                 if labels.keys() & support["result_labels"].keys():
                     raise ValueError("duplicate result label identifier")
                 support["result_labels"].update(labels)
             except (KeyError, ValueError) as exc:
                 raise ValueError(f"{reference} rows.{key}: {exc}") from exc
-    parse_upgrade_guards(support["upgrade_guards"])
     return support
 
 

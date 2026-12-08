@@ -12,7 +12,7 @@ from sim2.platform.definition_validation import (
     _check_resource_transfers,
 )
 from sim2.platform.runtime import Platform
-from sim2.world.definition_compiler import bind_legacy_inventory_effect, compile_definition_shape, effect_payload_error
+from sim2.world.definition_compiler import compile_definition_shape, effect_payload_error
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 REGISTRY_TABLES = ("action_def", "bt_def", "recipe_def", "intent", "event_log", "agent_state", "evolution_task", "instance_meta")
@@ -88,21 +88,12 @@ def test_unbound_bridge_toll_returns_actionable_feedback_before_registration(tmp
         platform.close()
 
 
-def test_saved_inventory_effect_binds_declared_item_and_quantity_together():
-    effect = {"type": "inventory_add", "item_id": "context.resource_id", "quantity_parameter": "fiber_quantity"}
-    declarations = {"resource_id": "string", "fiber_quantity": "integer"}
-    values = {"resource_id": "crew_fiber", "fiber_quantity": 4}
-    assert bind_legacy_inventory_effect(effect, declarations, values) == {
-        "type": "inventory_add", "item": "crew_fiber", "quantity": 4,
-    }
-    for schema, parameters in [
-        ({}, values), (declarations, {"fiber_quantity": 4}), (declarations, {"resource_id": "crew_fiber"}),
-        (declarations, {**values, "fiber_quantity": -1}), (declarations, {**values, "resource_id": "context.missing"}),
-    ]:
-        assert effect_payload_error(bind_legacy_inventory_effect(effect, schema, parameters))
+def test_inventory_effect_uses_current_parameter_fields():
+    assert effect_payload_error({"type": "inventory_add", "item_id": "context.item", "quantity_parameter": "amount"})
+    assert not effect_payload_error({"type": "inventory_add", "item": "context.item", "quantity": "context.amount"})
 
 
-@pytest.mark.parametrize("section", ["reserve", "per_minute", "on_success", "on_failure", "refund"])
+@pytest.mark.parametrize("section", ["reserve", "per_minute"])
 def test_invalid_cost_section_returns_a_retryable_rejection(tmp_path: Path, section: str) -> None:
     platform = Platform(create_instance(WORLD, "cost-shape", tmp_path))
     try:
@@ -220,8 +211,8 @@ def test_unexecutable_followup_rolls_back_the_whole_registration(tmp_path: Path)
                 "parameters": {"recipe_id": "string"},
                 "duration": {"mode": "recipe_duration"},
                 "costs": {"reserve": {"recipe_inputs": 1}},
-                "success": {"condition": "recipe.crafted", "result": "token_crafted"},
-                "failure": {"condition": "recipe.failed", "result": "craft_failed"},
+                "success": {"condition": "true", "result": "token_crafted"},
+                "failure": {"condition": "false", "result": "craft_failed"},
             },
             "followup_recipe": {
                 "name": "Token Recipe",

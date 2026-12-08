@@ -107,8 +107,6 @@ def _final_submission(turn: AgentTurn) -> tuple[str, dict[str, Any]]:
                 inferred = "propose_definition"
             elif response.get("beat") or response.get("summary") and response.get("audience"):
                 inferred = "propose_story_beat"
-            elif isinstance(response.get("intent"), str):
-                inferred = str(response["intent"])
             else:
                 inferred = "record_experience" if response.get("summary") and not response.get("intent_type") else response.get("intent_type", "intent")
             return str(inferred), response
@@ -223,7 +221,7 @@ def _select_decision(turn: AgentTurn, view: dict[str, Any], name: str, payload: 
     behaviors = view.get("executable_behaviors") or view.get("available_behaviors", [])
     refs = {item.get("ref") for item in behaviors}
     choice = payload.get("choice")
-    wait_choice = turn.result.get("status") == "wait" or name == "wait" or payload.get("intent") == "wait"
+    wait_choice = turn.result.get("status") == "wait" or name == "wait"
     platform_guarded = turn.result.get("status") == "skipped"
     interaction = name in {"send_message", "create_trade_offer", "accept_trade_offer", "counter_trade_offer", "reject_trade_offer"} or str(payload.get("intent_type") or "") in {"send_message", "create_trade_offer", "accept_trade_offer", "counter_trade_offer", "reject_trade_offer"}
     institution_intent = name in {"propose_institution", "approve_institution"} or str(payload.get("intent_type") or "") in {"propose_institution", "approve_institution"}

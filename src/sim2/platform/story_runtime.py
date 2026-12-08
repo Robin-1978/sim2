@@ -216,7 +216,7 @@ class StoryService(PlatformService):
             entry["completed_minute"] = int(minute)
             state[beat_id] = entry
             self.store.repositories.memory.update_role_memory_status(
-                str(entry.get("actor_id") or "story"), beat_id=beat_id, status=entry["status"], world_minute=minute,
+                entry["actor_id"], beat_id=beat_id, status=entry["status"], world_minute=minute,
             )
             changed = True
         if changed:
@@ -246,49 +246,25 @@ class StoryService(PlatformService):
             return
         story_root = self.store.repositories.metadata.get("story", {}) or {}
         story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
-        definitions = self.store.repositories.entities.behavior_catalog()
-        beats = {str(item.get("id")): item for item in (story_root.get("beats", []) or []) if isinstance(item, dict)}
-        beats.update({str(item.get("id")): item for item in (state.get("emergent_beats", []) or []) if isinstance(item, dict) and item.get("id")})
-
-        def matches(declaration: Any) -> bool:
-            key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
-            if not key:
-                return False
-            if str(declaration) in definitions:
-                return str(declaration) == str(behavior_id)
-            definition = definitions.get(str(behavior_id), {})
-            candidates = {str(behavior_id)} | {
-                str(definition.get(field) or "")
-                for field in ("agent_label", "summary", "description")
-            }
-            return any(key == "".join(char for char in candidate.casefold() if char.isalnum()) for candidate in candidates if candidate)
-
         changed = False
         cleared_goals: set[str] = set()
         for beat_id, entry in list(state.items()):
             if beat_id == "emergent_beats" or not isinstance(entry, dict) or entry.get("status") != "active":
                 continue
-            audience = {str(item) for item in (entry.get("audience", []) or [])}
-            if str(actor_id) not in audience:
-                continue
-            beat = beats.get(str(beat_id), {})
-            followups = entry.get("followup_behaviors", beat.get("followup_behaviors"))
-            if str(beat_id).startswith("emergent:") and not followups:
-                continue
-            if followups is not None and not any(matches(item) for item in (followups if isinstance(followups, list) else [followups])):
+            if actor_id not in entry["audience"] or behavior_id not in entry["followup_behaviors"]:
                 continue
             entry = dict(entry)
             entry.update({"status": "blocked", "blocked_minute": int(minute), "blocked_by_behavior": str(behavior_id), "blocked_result": str(result)})
             state[beat_id] = entry
             self.store.repositories.memory.update_role_memory_status(
-                str(entry.get("actor_id") or "story"),
+                entry["actor_id"],
                 beat_id=str(beat_id),
                 status="blocked",
                 world_minute=minute,
                 behavior_id=behavior_id,
             )
             changed = True
-            goal_hint = str(beat.get("goal_hint") or "").strip()
+            goal_hint = str(entry.get("goal_hint") or "").strip()
             if goal_hint:
                 cleared_goals.add(goal_hint)
             self.events.append("story.beat.blocked", actor_id, minute, {"beat_id": beat_id, "behavior_id": behavior_id, "result": result})
@@ -303,19 +279,14 @@ class StoryService(PlatformService):
     def complete_followups(
         self, actor_id: str, behavior_id: str, minute: int, behavior_event_id: int | None = None, result: str = "",
     ) -> None:
-        """Close active audience beats after a matching follow-up behavior.
-
-        Beats are one-shot narrative threads.  When a beat declares
-        ``followup_behaviors``, only those behaviors close it, so a chapter
-        stays open until its dramatically relevant action happens.  Beats
-        without a declared followup keep the legacy close-on-any-behavior
-        rule.  Either way the story catalog cannot fill with stale threads
-        and Story gets a verifiable close-out.
-        """
-
-        try:
-            state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
-        except Exception:
+        """Close a chapter when an audience member finishes its declared follow-up."""
+        state = self.store.repositories.metadata.get("story_state", {}) or {}
+        matches = [
+            (beat_id, entry) for beat_id, entry in state.items()
+            if isinstance(entry, dict) and entry.get("status") == "active"
+            and actor_id in entry["audience"] and behavior_id in entry["followup_behaviors"]
+        ]
+        if not matches:
             return
         story_root = self.store.repositories.metadata.get("story", {}) or {}
         story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
@@ -325,70 +296,26 @@ class StoryService(PlatformService):
                 package_beats.setdefault(str(item["id"]), item)
         definitions = self.store.repositories.entities.behavior_catalog()
 
-        def declared_followups(beat_id: str) -> list[str] | None:
-            beat = package_beats.get(str(beat_id))
-            raw = state[beat_id].get("followup_behaviors", (beat or {}).get("followup_behaviors"))
-            if raw is None:
-                # Emergent Story beats are open chapters.  An unrelated
-                # maintenance action must not close the chapter before its
-                # grounded goal is attempted. Configured package beats keep
-                # the historical close-on-any-behavior behavior when they do
-                # not declare a follow-up.
-                if str(beat_id).startswith("emergent:"):
-                    return None
-                return None
-            return [str(item) for item in (raw if isinstance(raw, list) else [raw])]
-
-        def behavior_matches(behavior_id: str, declaration: str) -> bool:
-            key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
-            if not key:
-                return False
-            if str(declaration) in definitions:
-                return str(declaration) == str(behavior_id)
-            candidates = {str(behavior_id)}
-            definition = definitions.get(str(behavior_id), {})
-            candidates.update(str(definition.get(field) or "") for field in ("agent_label", "summary", "description"))
-            return any(key == "".join(char for char in str(candidate).casefold() if char.isalnum()) for candidate in candidates if candidate)
-
-        changed = False
-        for beat_id, entry in list(state.items()):
-            if beat_id == "emergent_beats" or not isinstance(entry, dict):
-                continue
-            if entry.get("status") != "active":
-                continue
-            audience = [str(item) for item in (entry.get("audience", []) or [])]
-            try:
-                agent_name = str(self.store.repositories.entities.get_agent(actor_id).get("name", actor_id))
-            except KeyError:
-                agent_name = str(actor_id)
-            if str(actor_id) not in audience and agent_name not in audience:
-                continue
-            followups = declared_followups(beat_id)
-            if str(beat_id).startswith("emergent:") and followups is None:
-                continue
-            if followups and not any(behavior_matches(behavior_id, item) for item in followups):
-                continue
+        for beat_id, entry in matches:
             entry = dict(entry)
             entry["status"] = "completed"
             entry["completed_minute"] = int(minute)
             entry["completed_by_behavior"] = str(behavior_id)
             state[beat_id] = entry
             self.store.repositories.memory.update_role_memory_status(
-                str(entry.get("actor_id") or "story"),
+                entry["actor_id"],
                 beat_id=str(beat_id),
                 status="completed",
                 world_minute=minute,
                 behavior_id=behavior_id,
             )
-            changed = True
             self.events.publish("story.beat.completed", actor_id, minute, {
                 "beat_id": beat_id, "behavior_id": behavior_id,
                 "chapter_title": package_beats.get(str(beat_id), {}).get("agent_label") or entry.get("summary", ""),
                 "behavior_label": definitions.get(behavior_id, {}).get("agent_label", behavior_id),
                 "behavior_event_id": behavior_event_id, "result": result,
             }, wake="configured")
-        if changed:
-            self.store.repositories.metadata.set("story_state", state)
+        self.store.repositories.metadata.set("story_state", state)
 
     def _reject(self, submission: _Submission, failed_check: str, message: str, retryable: bool, **extra: Any) -> dict[str, Any]:
         return record_rejected_intent(
@@ -642,8 +569,19 @@ class StoryService(PlatformService):
             )
         selected = [labels[_fold(value)] for value in submission.requested_unlocks]
         beat["unlock_behavior_ids"] = list(dict.fromkeys(configured_ids + selected))
-        if submission.emergent and selected:
+        if submission.emergent:
             beat["followup_behaviors"] = selected
+        else:
+            followups = []
+            for ref in beat.get("followup_behaviors") or []:
+                behavior_id = ref if ref in submission.registered else labels.get(_fold(ref))
+                if not behavior_id:
+                    return self._reject(
+                        submission, "story_followup_choice", "A configured follow-up references an unknown behavior.", True,
+                        invalid_choices=[ref],
+                    )
+                followups.append(behavior_id)
+            beat["followup_behaviors"] = list(dict.fromkeys(followups))
         return None
 
     def _check_followups_executable(self, submission: _Submission) -> dict[str, Any] | None:

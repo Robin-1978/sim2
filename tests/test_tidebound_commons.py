@@ -343,7 +343,7 @@ def test_tidebound_evolution_is_automatic_and_keeps_generating(tmp_path: Path) -
     assert synthesis["event_types"] == ["research.progressed", "research.completed"]
     assert synthesis["minimum_events"] == 2
     assert synthesis["distinct_by"] == ["source_id", "stage_id"]
-    assert {"propose_entity", "propose_world_change", "wait"} <= set(synthesis["agent_contract"]["allowed_tools"])
+    assert {"propose_entity", "propose_world_change", "wait"} <= set(synthesis["agent_contract"]["tools"])
     assert any(
         "world.stagnation" in group["event_types"]
         for group in consumers["god"]["event_groups"]

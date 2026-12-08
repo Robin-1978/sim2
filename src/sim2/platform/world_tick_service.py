@@ -306,35 +306,9 @@ class WorldTickService(PlatformService):
             value = self.set_world_property(str(key), value)["after"]
             return {"type": effect_type, "property": str(key), "before": before, "after": value}
         if effect_type == "world_resource_delta":
-            resource_ref = definition.get("resource_id") or definition.get("resource")
-            resource_id = str(resource_ref or "")
-            resources = self.resources
-            if not resource_id or resources is None:
-                return None
-            current = resources.world_stock(resource_id)
-            if current is None:
-                return None
-            before = float(current.get("amount", 0) or 0)
-            after = before + float(definition.get("delta", definition.get("value", 0)) or 0)
-            if definition.get("minimum") is not None:
-                after = max(float(definition["minimum"]), after)
-            if definition.get("maximum") is not None:
-                after = min(float(definition["maximum"]), after)
-            caps = ((self.store.repositories.metadata.get("rules", {}) or {}).get("resource_caps", {}) or {})
-            try:
-                resource_entity = self.store.repositories.entities.get_entity(resource_id)
-            except KeyError:
-                resource_entity = {}
-            cap = caps.get(resource_id) or caps.get(str(resource_entity.get("name") or "")) or {}
-            if isinstance(cap, dict):
-                if isinstance(cap.get("min"), (int, float)):
-                    after = max(float(cap["min"]), after)
-                if isinstance(cap.get("max"), (int, float)):
-                    after = min(float(cap["max"]), after)
-            delta = after - before
-            if abs(delta) > 1e-12:
-                resources._change_world_resource(resource_id, delta, actor_id=None)
-            return {"type": effect_type, "resource_id": resource_id, "before": before, "after": after}
+            resource_id = str(definition.get("resource_id") or definition.get("resource") or "")
+            adjustment = self.resources.adjust_stock(resource_id, definition)
+            return {"type": effect_type, **adjustment} if adjustment is not None else None
         if effect_type == "entity_state_set":
             entity_id = definition.get("entity_id") or definition.get("target_entity")
             state_key = definition.get("state") or definition.get("property")

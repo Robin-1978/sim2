@@ -4,9 +4,6 @@ common_actions:
     costs:
       reserve: {}
       per_minute: {stamina: 0.1}
-      on_success: {}
-      on_failure: {}
-      refund: {}
   buy_goods:
     description: 按商品报价购买并交货
     duration: {minutes: 4}

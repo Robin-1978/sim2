@@ -125,7 +125,6 @@ class SchedulingService(PlatformService):
     def pending_interaction_ids(self, *, after: int = 0, limit: int = 100) -> list[int]:
         with self.store.read_transaction():
             events = self.store.repositories.events
-            events.migrate_interaction_consumption()
             return [row["event_id"] for row in events.pending_interactions(after=after, limit=limit)]
 
     def interaction_turn(self, event_id: int) -> InteractionTurn | None:

@@ -592,7 +592,7 @@ inn:
             event: town.inn_craft_learned
             summary: 唐真和东家用过试烧料后，把保温工艺和实耗记进旧站。
             data: {location_id: old_workshop, paid: 35, fuel: 1}
-          success_condition: research.new_fact_found
+          success_condition: "true"
           progress:
             key: research:{source_id}
             scope: world
@@ -704,9 +704,6 @@ inn_services:
       costs:
         reserve: {inn_day_tea: 2}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: hot_tea, quantity: 2}
     - id: unpack_market_tea
@@ -716,9 +713,6 @@ inn_services:
       costs:
         reserve: {hot_tea: 2}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_day_tea, delta: 2}
     - id: open_day
@@ -729,9 +723,6 @@ inn_services:
       costs:
         reserve: {coin: 10, inn_water: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_cash, delta: 10}
       - {type: world_resource_delta, resource_id: inn_day_water, delta: 1}
@@ -751,9 +742,6 @@ inn_services:
       costs:
         reserve: {}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_property_set, property: inn_day_open, value: 1}
       - type: public_event
@@ -767,9 +755,6 @@ inn_services:
       costs:
         reserve: {}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_property_set, property: inn_day_open, value: 0}
       - type: public_event
@@ -783,9 +768,6 @@ inn_services:
       costs:
         reserve: {water: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_day_water, delta: 1}
     - id: buy_day_water
@@ -795,9 +777,6 @@ inn_services:
       costs:
         reserve: {coin: 10, inn_water: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_cash, delta: 10}
       - {type: world_resource_delta, resource_id: inn_day_water, delta: 1}
@@ -808,9 +787,6 @@ inn_services:
       costs:
         reserve: {meal: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_day_meals, delta: 1}
       - {type: world_property_set, property: inn_day_meals_enabled, value: 1}
@@ -821,9 +797,6 @@ inn_services:
       costs:
         reserve: {fuel: 1, water: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_day_tea, delta: 1}
       - type: public_event
@@ -837,9 +810,6 @@ inn_services:
       costs:
         reserve: {fuel: 1, water: 2}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: inn_day_tea, delta: 2}
       - type: public_event
@@ -854,9 +824,6 @@ inn_services:
       costs:
         reserve: {board: 2}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: inn_bench, quantity: 1}
       - type: public_event
@@ -870,9 +837,6 @@ inn_services:
       costs:
         reserve: {board: 2, repair_kit: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: inn_locker, quantity: 1}
       - type: public_event
@@ -886,9 +850,6 @@ inn_services:
       costs:
         reserve: {board: 1, cloth: 1, repair_kit: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: inn_washstand, quantity: 1}
       - type: public_event
@@ -902,9 +863,6 @@ inn_services:
       costs:
         reserve: {board: 1, cloth: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: inn_lantern, quantity: 1}
       - type: public_event
@@ -918,9 +876,6 @@ inn_services:
       costs:
         reserve: {board: 1, cloth: 1, repair_kit: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: thermal_urn, quantity: 1}
       - type: public_event
@@ -934,9 +889,6 @@ inn_services:
       costs:
         reserve: {coin: 20, workshop_boards: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: world_resource_delta, resource_id: workshop_cash, delta: 20}
       - {type: inventory_add, item: board, quantity: 1}
@@ -947,9 +899,6 @@ inn_services:
       costs:
         reserve: {fuel: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: board, quantity: 2}
       - type: public_event
@@ -964,9 +913,6 @@ inn_services:
       costs:
         reserve: {thermal_urn: 1, kitchen_cash: 230, thermal_order_slot: 1}
         per_minute: {}
-        on_success: {}
-        on_failure: {}
-        refund: {}
       effects:
       - {type: inventory_add, item: coin, quantity: 230}
       - {type: world_resource_delta, resource_id: thermal_order_slot, delta: 1}
@@ -1002,9 +948,6 @@ inn_furnishings:
     costs:
       reserve: {holding_inn_cash: 30, inn_bench_offer: 1}
       per_minute: {}
-      on_success: {}
-      on_failure: {}
-      refund: {}
     effects:
     - {type: world_resource_delta, resource_id: workshop_cash, delta: 30}
     - {type: inventory_add, item: inn_bench, quantity: 1}

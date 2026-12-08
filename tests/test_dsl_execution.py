@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import copy
 from contextlib import closing
 from pathlib import Path
 from shutil import copytree
@@ -10,7 +9,7 @@ from typing import Any
 import pytest
 import yaml
 
-from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config, world_package_template
+from sim2.platform.instances.service import create_instance, validate_config, world_package_template
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.world.definition_compiler import compile_definition_shape
@@ -161,14 +160,13 @@ def test_action_projection_and_commit_use_the_same_calendar_fields(tmp_path: Pat
         assert platform.store.repositories.metadata.get("world_properties")["kite_rep"] == pytest.approx(0.35)
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_upgrade_pins_pending_actions_and_behavior_outcome(tmp_path: Path, legacy: bool) -> None:
+def test_admitted_action_and_behavior_survive_replacing_current_definitions(tmp_path: Path) -> None:
     package = tmp_path / "world"
     copytree(WORLD, package)
     actions = read_rows(package, "actions")
     next_action = {
         "id": "record_rescue_ledger", "verb": "work", "executor": "effect_pipeline", "duration": {"minutes": 1},
-        "costs": {"reserve": {}, "per_minute": {}, "on_success": {}, "on_failure": {}, "refund": {}},
+        "costs": {"reserve": {}, "per_minute": {}},
         "effects": [{"type": "world_property_set", "property": "foundry_rep", "value": 0.2}],
         "success": {"condition": "actor.alive", "result": "ledger_recorded"},
         "failure": {"condition": "actor.incapacitated", "result": "failed"},
@@ -185,26 +183,15 @@ def test_upgrade_pins_pending_actions_and_behavior_outcome(tmp_path: Path, legac
     with closing(Platform(db)) as platform:
         execution_id = start_rescue(platform)
         platform.step()
-        if legacy:
-            with platform.store.transaction() as connection:
-                data = json.loads(connection.execute("SELECT data_json FROM bt_instance WHERE execution_id=?", (execution_id,)).fetchone()["data_json"])
-                pinned = copy.deepcopy(platform.store.repositories.activity.execution_plan(data))
-                data.update(pinned)
-                data.pop("plan_snapshot_digest")
-                data.pop("behavior_snapshot")
-                data.pop("recipe_snapshots")
-                for action in data["actions"]:
-                    action.pop("definition_snapshot")
-                connection.execute("UPDATE bt_instance SET data_json=? WHERE execution_id=?", (json.dumps(data), execution_id))
 
     next_action["effects"][0]["value"] = 0.8
     rescue["outcome_effects"][0]["value"] = 0.9
     rescue["outcome_events"][0]["event_type"] = "rescue.ledger_v2"
-    write_rows(package, "actions", actions)
-    write_rows(package, "behavior_trees", behaviors)
-    upgrade_instance(package, db)
-
     with closing(Platform(db)) as platform:
+        with platform.store.transaction():
+            entities = platform.store.repositories.entities
+            entities.put_definition("action_def", next_action["id"], next_action)
+            entities.put_definition("bt_def", rescue["id"], rescue)
         for _ in range(6):
             platform.step()
         repository = platform.store.repositories
@@ -215,7 +202,7 @@ def test_upgrade_pins_pending_actions_and_behavior_outcome(tmp_path: Path, legac
         assert "rescue.ledger_v2" not in counts
 
 
-def test_in_progress_craft_uses_the_admitted_recipe_after_upgrade(tmp_path: Path) -> None:
+def test_in_progress_craft_uses_the_admitted_recipe_after_replacement(tmp_path: Path) -> None:
     package = tmp_path / "world"
     copytree(WORLD, package)
     recipes = read_rows(package, "recipes")
@@ -236,10 +223,9 @@ def test_in_progress_craft_uses_the_admitted_recipe_after_upgrade(tmp_path: Path
         platform.step()
         assert repository.get_agent("hero")["inventory"].get("rope", 0) == before
     rope["outputs"][0]["quantity"] = 7
-    write_rows(package, "recipes", recipes)
-    upgrade_instance(package, db)
-
     with closing(Platform(db)) as platform:
+        with platform.store.transaction():
+            platform.store.repositories.entities.put_definition("recipe_def", rope["id"], rope)
         platform.step()
         actor = platform.store.repositories.entities.get_agent("hero")
         assert actor["inventory"]["rope"] == before + 1
@@ -528,30 +514,6 @@ def test_selector_branch_still_requires_authorization_metadata(tmp_path: Path) -
 
 
 
-def test_upgrade_replaces_package_rules_and_keeps_runtime_rules(tmp_path):
-    package = tmp_path / "rules"
-    copytree(WORLD.parent / "aster_relay", package)
-    path = package / "rules.yaml"
-    rules = yaml.safe_load(path.read_text())
-    original, = rules["world_rules"]
-    rules["world_rules"].append({**original, "id": "retired_review"})
-    path.write_text(yaml.safe_dump(rules, allow_unicode=True))
-    db = create_instance(package, "upgrade", tmp_path)
-    with closing(Platform(db)) as platform, platform.store.transaction():
-        saved = platform.store.repositories.metadata.rules()
-        saved["world_rules"].append({**original, "id": "local_review"})
-        platform.store.repositories.metadata.set("rules", saved)
-    rules["world_rules"] = [{**original, "condition": "world.relay_stability >= 0.90"},
-                            {**original, "id": "new_review"}]
-    path.write_text(yaml.safe_dump(rules, allow_unicode=True))
-    for _ in range(2):
-        upgrade_instance(package, db)
-        with closing(Platform(db)) as platform:
-            result = platform.store.repositories.metadata.rules()["world_rules"]
-            assert [row["id"] for row in result] == [original["id"], "new_review", "local_review"]
-            assert result[0]["condition"] == "world.relay_stability >= 0.90"
-
-
 def test_limited_recipe_reserves_output_across_resume_and_releases_on_cancel(tmp_path):
     db = create_instance(WORLD.parent / "starter_village", "two-smiths", tmp_path)
     def forge(platform, actor):
@@ -699,7 +661,8 @@ def test_invalid_intermediate_price_cannot_reserve_even_one_item(tmp_path: Path)
         assert repo.metadata.world_properties()["choir_rep"] != 0.5
 
 
-def test_unsupported_cost_phases_rejected_in_world_and_god_proposal(tmp_path):
+@pytest.mark.parametrize("retired_cost", [{}, {"wood": 1}])
+def test_unsupported_cost_phases_rejected_in_world_and_god_proposal(tmp_path, retired_cost):
     package = tmp_path / "package"
     copytree(WORLD, package)
     rows = read_rows(package, "actions")
@@ -709,7 +672,7 @@ def test_unsupported_cost_phases_rejected_in_world_and_god_proposal(tmp_path):
     assert validate_config(package)["valid"]
     with closing(Platform(create_instance(package, "cost-phases", tmp_path))) as platform:
         for phase in ("on_success", "on_failure", "refund"):
-            action["costs"] = {phase: {"wood": 1}}
+            action["costs"] = {phase: retired_cost}
             write_rows(package, "actions", rows)
             assert any(f"costs.{phase}" in e for e in validate_config(package)["errors"])
             result = platform.submit_definition_proposal("god", {

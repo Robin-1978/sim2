@@ -18,7 +18,7 @@ from uuid import uuid4
 from ..world.behavior.plan import compile_behavior_plan, wait_minutes
 from ..world.action_variants import bind_action_kind
 from ..world.bindings import iter_behavior_effects
-from ..world.definition_compiler import compile_definition_shape, condition_syntax_error, definition_slug
+from ..world.definition_compiler import action_conditions, compile_definition_shape, condition_syntax_error, definition_slug
 from ..world.time import validate_day_phase_duration
 from ..world.verbs import generic_parameter_target, infer_action_verb, infer_behavior_verb, normalize_verb, specific_capability_target
 
@@ -475,6 +475,12 @@ class DefinitionValidationMixin:
         self._check_action_fields(definition, errors)
         self._check_protected_economy(definition, errors)
         _check_dynamic_inventory_parameters(definition, errors)
+        for field, expression in action_conditions(definition):
+            if not condition_syntax_error(expression, action_parameters=definition.get("parameters") or {}):
+                errors.extend(
+                    f"action.{field} uses an unsupported condition path: {path}"
+                    for path in self.rules.conditions.unknown_paths(expression)
+                )
         _check_resource_transfers(definition, errors)
         _check_world_resource_deltas(definition, errors)
         self._check_contested_resource_effects(definition, errors)

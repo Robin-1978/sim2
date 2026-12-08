@@ -54,16 +54,19 @@ class ResourceLedger(ResourceAvailability):
             },
         )
 
-    def adjust_stock(self, agent: dict, resource_id: str, effect: dict) -> str | None:
+    def adjust_stock(
+        self, resource_id: str, effect: dict[str, Any], *, agent: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
         # Public work may deliberately move a shared stock (for
         # example, a daily rationing decision).  This is distinct from
         # ``resource_transfer``: no carried item is reserved because
         # the world, not one inventory, is the source or sink.
         delta = float(effect.get("delta", effect.get("value", 0)) or 0)
         current = self.world_stock(resource_id) if resource_id else None
-        if not resource_id or current is None:
-            return "world_resource_delta target must be an existing world resource"
-        target_amount = float(current.get("amount", 0) or 0) + delta
+        if current is None:
+            return None
+        before = float(current.get("amount", 0) or 0)
+        target_amount = before + delta
         if isinstance(effect.get("minimum"), (int, float)):
             target_amount = max(float(effect["minimum"]), target_amount)
         if isinstance(effect.get("maximum"), (int, float)):
@@ -79,12 +82,11 @@ class ResourceLedger(ResourceAvailability):
                 target_amount = max(float(cap["min"]), target_amount)
             if isinstance(cap.get("max"), (int, float)):
                 target_amount = min(float(cap["max"]), target_amount)
-        self.change_for_behavior(
-            agent,
-            resource_id,
-            target_amount - float(current.get("amount", 0) or 0),
-        )
-        return None
+        if agent is not None:
+            self.change_for_behavior(agent, resource_id, target_amount - before)
+        elif abs(target_amount - before) > 1e-12:
+            self._change_world_resource(resource_id, target_amount - before)
+        return {"resource_id": resource_id, "before": before, "after": target_amount}
 
     def withdraw(self, agent: dict, resource_id: str, effect: dict, minute: int) -> tuple[dict | None, str | None]:
         """Settle a withdrawal that was admitted earlier in the activity lifecycle."""

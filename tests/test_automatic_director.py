@@ -319,14 +319,14 @@ def test_llm_director_advances_after_the_cell_grows(tmp_path: Path) -> None:
         platform.close()
 
 
-def test_rule_evaluator_honors_commit_order_deadline_and_legacy_completion(tmp_path: Path) -> None:
+def test_rule_evaluator_honors_commit_order_and_deadline(tmp_path: Path) -> None:
     platform = _platform(tmp_path, "rule-evaluation-window")
     try:
         repo = platform.store.repositories
         with platform.store.transaction():
             def complete(minute):
                 return repo.events.append_event("behavior.completed", "mei_lan", minute, {
-                    "behavior_id": "inspect_cistern", "outcome": {"rule_followups": [{"rule": "Cistern audit"}]},
+                    "behavior_id": "inspect_cistern", "outcome": {"rule_followups": [{"rule_id": "cistern_check", "rule": "Cistern audit"}]},
                 })
 
             complete(0)
@@ -347,8 +347,7 @@ def test_rule_evaluator_honors_commit_order_deadline_and_legacy_completion(tmp_p
         assert evaluated["observed"]["window"] == {"from_minute": 0, "to_minute": 1}
 
         with platform.store.transaction():
-            # A legacy completion after the proposal in the same world minute is valid.
-            repo.evolution.put_world_proposal("legacy", "intent", "god", "rule", "pending_evaluation", 0, 1,
+            repo.evolution.put_world_proposal("same-minute", "intent", "god", "rule", "pending_evaluation", 0, 1,
                 evaluated["expected"], {"event_id": new["event_id"], "effect": new["effect"]})
             in_window = complete(0)
             platform.proposal_evaluator.evaluate_due(5)

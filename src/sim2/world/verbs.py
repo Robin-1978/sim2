@@ -3,7 +3,7 @@
 A behavior tree is a procedure, not a target.  ``Take Water`` and ``Take
 Coolant`` are the same ``transfer_resource`` capability with different
 bindings.  These helpers give definitions a stable ``verb`` family, infer one
-for legacy definitions, and identify an Action whose target is a parameter
+from configured Actions, and identify an Action whose target is a parameter
 (``context.resource_id``) rather than a literal entity.
 """
 

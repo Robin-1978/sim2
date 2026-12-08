@@ -104,6 +104,9 @@ def model_tool_result(tool_name: str, result: dict[str, Any], *, state_attribute
             return str(value)
         if key in {"last_outcome", "outcome_history", "transcript", "prompt_history", "data_json"}:
             return "[details omitted]"
+        if key == "parameter_candidates":
+            # The map keys are input names, including names such as request_id.
+            return {str(name): compact(spec, depth=1) for name, spec in list(value.items())[:8]}
         drop = {"id", "intent_id", "execution_id", "event_id", "entity_id", "action_instance_id", "active_bt_instance", "active_action_instance"}
         output: dict[str, Any] = {}
         for child_key, child_value in value.items():

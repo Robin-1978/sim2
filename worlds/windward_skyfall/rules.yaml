@@ -780,15 +780,6 @@ minute_effects:
   event_type: skyfall.next_voyage_started
   event_data: {outcome: forced_landing}
   event_summary: 船员迫降后把散架的船体固定在岩架上。部分补给落进云海，临时固定的船体需要尽快修补。
-- id: voyage_after_old_deadline
-  scope: world
-  every_minutes: 1
-  condition: world.voyage_phase == 1 and world.ending_trigger == 5
-  effects:
-  - {type: world_property_set, property: ending_trigger, value: 0}
-  - {type: world_property_set, property: long_drift_seen, value: 1}
-  event_type: skyfall.navigation_resumed
-  event_summary: 高处的云层露出缺口，船员重新开始寻找穿过高环门的机会。
 - id: voyage_later_forced_landing
   scope: world
   every_minutes: 1

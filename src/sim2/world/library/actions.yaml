@@ -6,7 +6,7 @@ defaults:
   interaction_policy: allow
   preconditions: [actor.alive]
   duration: {minutes: 1}
-  costs: {reserve: {}, per_minute: {}, on_success: {}, on_failure: {}, refund: {}}
+  costs: {reserve: {}, per_minute: {}}
   effects: []
   failure: {condition: actor.incapacitated, result: interrupted}
 kind_defaults:

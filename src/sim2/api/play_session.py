@@ -142,7 +142,7 @@ def _stop_server(pid: int, commands: tuple[str, ...], description: str,
 
 
 def _stop_old_listener(host: str, port: int) -> bool:
-    """Replace a sim2 listener on the requested port, including a legacy serve process."""
+    """Replace a sim2 listener on the requested port."""
     if not _can_find_play_servers():
         return False
     pid = _listener_pid(host, port)

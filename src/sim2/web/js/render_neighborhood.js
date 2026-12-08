@@ -41,7 +41,7 @@ function stationControls(station, plot, view, opened) {
       if (reason) details.append(el("p", "hint", spec.label + " · " + reason));
       continue;
     }
-    const options = action.parameter_options?.entry_id;
+    const options = action.parameter_candidates?.entry_id?.options;
     if (options) {
       for (const option of options) {
         details.append(actionButton({ ...action, parameters: {entry_id: option.value} }, option.name));

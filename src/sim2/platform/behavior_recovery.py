@@ -35,10 +35,4 @@ def failure_block_recovered(store: Any, block: dict[str, Any] | None) -> bool:
     failed_at = int(timestamp) if timestamp is not None else -1
     if failed_at < 0:
         return True
-    event_id = block.get("failed_event_id")
-    revision = block.get("failed_world_revision")
-    return store.repositories.events.has_event_since(
-        failure_recovery_events(store), failed_at,
-        event_id=int(event_id) if event_id is not None else None,
-        revision=int(revision) if event_id is None and revision is not None else None,
-    )
+    return store.repositories.events.has_event_after(failure_recovery_events(store), int(block["failed_event_id"]))

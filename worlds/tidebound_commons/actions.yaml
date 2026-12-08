@@ -26,8 +26,8 @@ actions:
     per_minute: {stamina: 0.18}
   effects:
   - {type: inventory_add, item: context.resource_tag, quantity: 2}
-  success: {condition: resource.collected, result: resource_collected}
-  failure: {condition: resource.empty or actor.incapacitated, result: gathering_failed}
+  success: {condition: "true", result: resource_collected}
+  failure: {condition: actor.incapacitated, result: gathering_failed}
   interrupt_policy: pause
 - id: research_source
   verb: research
@@ -44,8 +44,8 @@ actions:
     scope: world
     amount: 1
     wake: [story]
-  success: {condition: research.new_fact_found, result: research_completed}
-  failure: {condition: source.destroyed, result: failed}
+  success: {condition: "true", result: research_completed}
+  failure: {condition: "false", result: failed}
   interrupt_policy: pause
 - id: inspect_object
   verb: inspect
@@ -59,7 +59,7 @@ actions:
   - {type: world_property_delta, property: maintenance_evidence, delta: 1, maximum: 3}
   - {type: need_delta, need: purpose, delta: 0.2}
   success: {condition: actor.alive, result: inspection_completed}
-  failure: {condition: location.locked, result: denied}
+  failure: {condition: "false", result: denied}
   information:
     event_type: gate.inspected
     summary: 潮门完成了检查，维护状况被记录在公社账目里。
@@ -78,8 +78,8 @@ actions:
   costs:
     reserve: {recipe_inputs: 1}
     per_minute: {stamina: 0.16}
-  success: {condition: outputs.created, result: recipe_completed}
-  failure: {condition: inputs.lost or station.damaged, result: crafting_failed}
+  success: {condition: "true", result: recipe_completed}
+  failure: {condition: "false", result: crafting_failed}
   interrupt_policy: pause
 - id: repair_tide_gate
   verb: repair
@@ -127,7 +127,7 @@ actions:
     per_minute: {stamina: 0.2}
   effects:
   - {type: need_delta, need: purpose, delta: 0.5}
-  success: {condition: area.survey_complete, result: exploration_completed}
+  success: {condition: "true", result: exploration_completed}
   failure: {condition: actor.incapacitated, result: failed}
   interrupt_policy: pause
 - id: communicate
@@ -138,8 +138,8 @@ actions:
   duration: {minutes: 15}
   effects:
   - {type: need_delta, need: belonging, delta: 0.2}
-  success: {condition: dialogue.completed, result: dialogue_recorded}
-  failure: {condition: target.refused, result: conversation_refused}
+  success: {condition: "true", result: dialogue_recorded}
+  failure: {condition: "false", result: conversation_refused}
   information:
     event_type: dialogue.recorded
     summary: 两位居民围绕公社的现状交换了一条有依据的消息。

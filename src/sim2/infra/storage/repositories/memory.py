@@ -82,7 +82,7 @@ class MemoryRepository:
             except (TypeError, ValueError):
                 continue
             if (not isinstance(data, dict) or str(data.get("beat_id") or "") != beat_id
-                    or data.get("status", "active") != "active"):
+                    or data.get("status") != "active"):
                 continue
             data["status"] = status
             data["closed_minute"] = int(world_minute)

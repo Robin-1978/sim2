@@ -88,6 +88,8 @@ new status instead.
 | G-28 | Platform services issued SQLite commands, shared forwarding repositories, and mixed activity progression with consequences | Storage calls and transaction ownership were visible throughout Platform. One activity module progressed work and settled its effects, research and dialogue | Give SQL and backups to Infra, use the store transaction directly, and assign Action effects and information to explicit collaborators | A source audit forbids raw Platform connections. Service, rollback, snapshot, disclosure and action settlement regressions pass | FIXED / VERIFIED |
 | G-29 | Rule aliases, Web transport, draft validation and growth probes had duplicate implementations | Separate clients repeated JSON handling and retry logic. The same draft was validated twice before compiling it for smoke execution | Share the rule compiler, HTTP transport and probe helpers. Validate the draft once on the smoke path, then compile the package normally | Executable Web retry checks, draft validation counts, authoring and package regressions pass | FIXED / VERIFIED |
 | G-30 | Non-model Platform ticks exceeded the 200 ms P95 target for 1,000 residents | A five-sample baseline reached 395.4 ms. It repeatedly decoded profiles and rewrote resident state in two tables | Read narrow tick and goal projections, reuse effect conditions, and persist resident state in one place | Projection parity and public event regressions pass. The standard five-sample benchmark reached 196.865 ms P95 | FIXED / VERIFIED |
+| G-31 | Retired package, save and model fields still had converters, aliases or duplicate projections | The same inputs could be represented as multiple manifest versions, upgrade operations, reply aliases or parallel parameter fields | Use the current development format for source, saves, task grants, authored Action costs and model responses | Fourteen packages round-trip. Regression checks reject retired schema fields and cover current save restore, player re-entry, Action settlement and Agent submissions | FIXED / VERIFIED |
+| G-32 | Narrow tick projections removed names from stagnation reports, and tool redaction dropped declared parameter names ending in `_id` | The reviewer received actor IDs in place of names. The resident could not read the `request_id` field in an approval preview | Take the display name from the authorized decision view. Preserve declared parameter names and show offered labels in the preview | Cohort names and review prompt regressions pass. Multi-request previews expose both visible receipts and a required `request_id` | FIXED / VERIFIED |
 
 ### 5.1 Status summary
 
@@ -1945,3 +1947,17 @@ HTTP、SSE、CLI 与 TUI 通过 Platform 读取玩家、观察者、进度和实
 159 项复验覆盖了两种回滚、跨连接读取、浏览器等待任务、快照、配图、角色配置和活动回执。共享连接的读事务结束曾打断另一线程游标。改用独立读连接后，并发 HTTP 用例通过。千人基准预热三次，正式采样五次，P95 为 196.865 毫秒，无角色步进失败。
 
 真实《改道》短档的便桥回执 107 触发编年回执 112。探针将议局周期缩短到第 54 分钟，Director 建立 `plan:54:place` 并引用便桥回执。真实远程居民通过 `request_behavior` 提交 `communicate`，流程和参数质量检查全部通过。
+
+### 2026-12-08 开发期契约收敛 G-31 至 G-32
+
+世界包使用格式 2 和 `content_version`。移除源包转换、旧存档升级与补发、临时 Action 成本段、旧模型回复别名、浏览器旧会话键和早期帆空镇终局补丁。当前格式继续从执行快照恢复在途工作、从持久状态恢复玩家。删去过时的世界包迁移方案、两份静态行为矩阵和三灯镇重复模板。
+
+角色任务统一使用 `tools` 与 `result`。正常事件回合验证了来源回执可以收紧模型工具授权。Web、行为预览、纯 BT 和提示词使用同一套参数候选。行为预览保留授权参数名和可见选项。定时规则和 Action 共享库存结算。23 项收尾定向回归覆盖配置角色、模型候选和授权、停滞报告、WorldBuilder 与 HTTP。浏览器继续游戏、集市与回访路径 4 项通过，14 个内置世界包往返验证通过。
+
+确定性一周推进到第 10,080 分钟，完成 1,178 次行为，退化标记、拒绝回合和模型错误均为零。真实模型通过居民参数检查，《改道》的编年再次消费便桥回执 107 并生成回执 112，Director 在探针设置的第 54 分钟引用同一便桥回执。
+
+SQLite 读取、恢复和压缩在写入前检查存档格式。旧文件保持原字节，恢复失败后活动实例保留原状态。217 项定向回归通过，覆盖兼容清理后的存档、HTTP 路由、CLI 和 Agent 协议。
+
+37 项架构与打包回归通过，包含独立 Agent、独立 Platform 和 14 个世界包往返。真实演化探针运行三轮。结构角色创建可运行的补库行为，居民完成该行为后储备从 0 增至 1，后续两轮继续完成居民行为。审计状态为 `passed`，未记录退化标记。
+
+启用存档格式检查后的完整一周复验同样完成 1,178 次行为，退化标记、模型错误和拒绝回合均为零。千人步进预热三次，正式采样五次，P95 为 196.925 毫秒。

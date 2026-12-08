@@ -7,7 +7,6 @@ from ...dsl.evaluation import UNKNOWN as _UNKNOWN, evaluate_tree
 from ...dsl.expressions import (
     Expression,
     ExpressionSyntaxError,
-    ReferenceExpression,
     parse_expression,
     reference_paths,
 )
@@ -53,19 +52,8 @@ class ConditionEngine:
     def evaluate_known(
         self, expression: str, *, agent: dict[str, Any], target: dict[str, Any] | None = None,
         world: dict[str, Any] | None = None, context: dict[str, Any] | None = None,
-        allow_outcome_label: bool = False,
     ) -> bool | None:
-        """Evaluate a predicate when it is part of the declarative language.
-
-        Action result fields historically contain both machine predicates
-        (for example ``actor.state.energy >= 80``) and human result labels
-        (for example ``dialogue.completed``).  The normal evaluator must keep
-        unknown labels false for entry checks.  Completion checks need a
-        tri-state result so a label can remain an outcome contract without
-        being mistaken for a failed machine predicate.  ``None`` means the
-        expression is not machine-evaluable with the available projection.
-        For an Action outcome, a standalone legacy label can still succeed.
-        """
+        """Evaluate a predicate and report unrecognized paths as an unknown result."""
 
         expression = str(expression or "").strip()
         if not expression:
@@ -76,7 +64,7 @@ class ConditionEngine:
         except (ExpressionSyntaxError, TypeError, ValueError):
             return False
         if value is _UNKNOWN:
-            return isinstance(tree, ReferenceExpression) if allow_outcome_label else None
+            return None
         return bool(value)
 
     def unknown_paths(self, expression: str) -> list[str]:
@@ -320,12 +308,7 @@ class ConditionEngine:
         if path == "institution.allocation_possible":
             return bool(context.get("institution.allocation_possible", False))
         if path == "resource.available":
-            # A bound stock predicate must fail closed.  Unbound legacy
-            # behaviors use this as "some resource is available" and keep
-            # their historical default until they declare a binding.
-            if "resource.available" in context:
-                return bool(context.get("resource.available"))
-            return True
+            return bool(context.get("resource.available"))
         if path in {"location.safe", "destination.safe_or_defensible", "target.available", "patient.in_clinic", "resource.here", "inputs.available", "recipe.available", "medicine.available", "communication.channel_open", "location.reachable"}:
             if path == "location.safe":
                 location = context.get("current_location", {})

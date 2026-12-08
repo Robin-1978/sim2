@@ -60,7 +60,7 @@ def withdrawal_evidence(platform: Platform, turn: Any, delegation: dict[str, Any
     response = getattr(turn, "response", {}) or {}
     receipt = getattr(turn, "result", {}) or {}
     ref = "behavior:withdraw_resource"
-    direct_choice = response.get("behavior_ref") == ref or choice_key(response.get("choice") or "") == choice_key(choice)
+    direct_choice = choice_key(response.get("choice") or "") == choice_key(choice)
     results = [step.get("result") or {} for step in matching_calls]
     if direct_choice or receipt.get("behavior_ref") == ref:
         results.append(receipt)

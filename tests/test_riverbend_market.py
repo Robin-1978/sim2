@@ -390,7 +390,7 @@ def test_craft_actions_are_visible_when_inputs_are_available(tmp_path: Path) -> 
             platform.store.repositories.entities.put_agent("hero", agent, "阿岚")
         view = service.player_view("hero")
         craft = next(action for action in view["actions"] if action["ref"] == "behavior:craft")
-        assert "iron_ingot" in {option["value"] for option in craft["parameter_options"]["recipe_id"]}
+        assert "iron_ingot" in {option["value"] for option in craft["parameter_candidates"]["recipe_id"]["options"]}
 
         with platform.store.transaction():
             agent = platform.store.repositories.entities.get_agent("hero")
@@ -398,7 +398,7 @@ def test_craft_actions_are_visible_when_inputs_are_available(tmp_path: Path) -> 
             platform.store.repositories.entities.put_agent("hero", agent, "阿岚")
         view = service.player_view("hero")
         craft = next(action for action in view["actions"] if action["ref"] == "behavior:craft")
-        assert "tonic" in {option["value"] for option in craft["parameter_options"]["recipe_id"]}
+        assert "tonic" in {option["value"] for option in craft["parameter_candidates"]["recipe_id"]["options"]}
     finally:
         service.close()
 
@@ -505,7 +505,7 @@ def test_depleted_resource_is_not_offered_as_a_gather_choice(tmp_path: Path) -> 
 
         view = service.player_view("hero")
         gather = next(action for action in view["actions"] if action["ref"] == "behavior:gather")
-        choices = {option["value"] for option in gather["parameter_options"]["entry_id"]}
+        choices = {option["value"] for option in gather["parameter_candidates"]["entry_id"]["options"]}
 
         assert "gather_iron_ore" not in choices
         assert "gather_coal" in choices
@@ -568,7 +568,7 @@ def test_travel_options_exclude_the_current_location(tmp_path: Path) -> None:
     try:
         view = platform.decision_view("ashi")
         travel = next(item for item in view["executable_behaviors"] if item["ref"] == "behavior:travel")
-        options = travel["parameter_options"]["location_id"]
+        options = travel["parameter_candidates"]["location_id"]["options"]
         assert {"name", "value"} <= set(options[0])
         assert "north_mine" not in {option["value"] for option in options}
     finally:
@@ -690,44 +690,3 @@ def test_tool_offers_refuse_a_duplicate_when_one_is_already_carried() -> None:
     offers = {entry["id"]: entry for entry in rules["action_catalogs"]["trade_offers"]}
     for offer_id, item in (("buy_pickaxe", "pickaxe"), ("buy_herb_sickle", "herb_sickle"), ("buy_fishing_rod", "fishing_rod")):
         assert f"actor.inventory.{item} < 1" in offers[offer_id]["requires"]
-
-
-def test_upgrade_instance_adds_new_config_without_resetting_world_state(tmp_path: Path) -> None:
-    from sim2.platform.instances.service import upgrade_instance
-
-    db_path = create_instance(WORLD, "riverbend-upgrade", tmp_path / "runtime")
-    platform = Platform(db_path)
-    try:
-        assert platform.enter_player("hero", "miner", name="阿岚")["status"] == "accepted"
-        with platform.store.transaction():
-            properties = dict(platform.store.repositories.metadata.get("world_properties") or {})
-            properties["days_to_fair"] = 3
-            platform.store.repositories.metadata.set("world_properties", properties)
-            platform.store.connection.execute("DELETE FROM recipe_def WHERE id='spiced_stew'")
-            rules = dict(platform.store.repositories.metadata.get("rules") or {})
-            rules.pop("item_uses", None)
-            rules["world_rules"] = [{"id": "emergent_rule", "description": "runtime rule"}]
-            platform.store.repositories.metadata.set("rules", rules)
-            agent = platform.store.repositories.entities.get_agent("hero")
-            agent["inventory"]["spice"] = 2
-            platform.store.repositories.entities.put_agent("hero", agent, "阿岚")
-        minute_before = int(platform.store.repositories.metadata.get("world_minute", 0))
-    finally:
-        platform.close()
-
-    result = upgrade_instance(WORLD, db_path)
-    assert result["status"] == "ok"
-    platform = Platform(db_path)
-    try:
-        recipes = {item["id"] for item in platform.store.repositories.entities.get_definitions("recipe_def")}
-        assert "spiced_stew" in recipes
-        rules = platform.store.repositories.metadata.get("rules") or {}
-        assert "item_uses" in rules
-        assert rules["world_rules"][0]["id"] == "emergent_rule"
-        properties = platform.store.repositories.metadata.get("world_properties") or {}
-        assert properties["days_to_fair"] == 3
-        assert int(platform.store.repositories.metadata.get("world_minute", 0)) == minute_before
-        agent = platform.store.repositories.entities.get_agent("hero")
-        assert agent["inventory"]["spice"] == 2
-    finally:
-        platform.close()

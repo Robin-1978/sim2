@@ -7,7 +7,7 @@ from shutil import copytree
 import yaml
 
 from sim2.api.service import ControlService
-from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
+from sim2.platform.instances.service import create_instance, validate_config
 from sim2.platform.residents import background_parameters
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
@@ -186,22 +186,3 @@ def test_bt_residents_record_conversations_without_model_replies_or_reflections(
         assert report.reflections == 0
         assert not any(task["task_id"] == "explicit-worker-reflection" for task in platform.ready_evolution_tasks())
         assert store.connection.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == 0
-
-
-def test_world_upgrade_can_set_and_clear_the_resident_routine(tmp_path: Path) -> None:
-    db = create_instance(WINDWARD, "bt-routine-upgrade", tmp_path / "runtime")
-    package = tmp_path / "world"
-    copytree(WINDWARD, package)
-    path = package / "agents.yaml"
-    data = yaml.safe_load(path.read_text())
-    porter = data["agents"][0]
-    porter["routine_bt_id"] = "rest_at_camp"
-    write_yaml(path, data)
-    upgrade_instance(package, db)
-    with closing(Platform(db)) as platform:
-        assert platform.store.repositories.entities.get_agent("alan")["routine_bt_id"] == "rest_at_camp"
-    porter["routine_bt_id"] = None
-    write_yaml(path, data)
-    upgrade_instance(package, db)
-    with closing(Platform(db)) as platform:
-        assert platform.store.repositories.entities.get_agent("alan")["routine_bt_id"] is None

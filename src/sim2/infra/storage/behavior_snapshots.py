@@ -42,20 +42,14 @@ def pack_execution(connection: sqlite3.Connection, metadata: dict[str, Any]) -> 
 
 
 def resolve_execution_plan(connection: sqlite3.Connection, metadata: dict[str, Any]) -> dict[str, Any]:
-    """Read an immutable plan, including inline plans created by older builds."""
+    """Read the saved plan for a Behavior instance."""
     digest = metadata.get(PLAN_REFERENCE)
     if not digest:
-        return metadata
+        return {}
     row = connection.execute("SELECT compressed_json FROM bt_plan_snapshot WHERE digest=?", (digest,)).fetchone()
     if row is None:
         raise ValueError(f"Missing behavior plan snapshot {digest}")
     return _decompress(row[0])
-
-
-def is_pinned_plan(plan: dict[str, Any]) -> bool:
-    return all(key in plan for key in PLAN_FIELDS) and all(
-        not step.get("action_id") or "definition_snapshot" in step for step in plan.get("actions") or ()
-    )
 
 
 def pack_action_execution(connection: sqlite3.Connection, metadata: dict[str, Any]) -> str:
@@ -74,7 +68,7 @@ def pack_action_execution(connection: sqlite3.Connection, metadata: dict[str, An
 def resolve_action_definition(connection: sqlite3.Connection, metadata: dict[str, Any]) -> dict[str, Any]:
     digest = metadata.get(ACTION_DEFINITION_REFERENCE)
     if not digest:
-        return metadata.get("definition_snapshot") or {}
+        return {}
     row = connection.execute(
         "SELECT compressed_json FROM action_definition_snapshot WHERE digest=?", (digest,),
     ).fetchone()

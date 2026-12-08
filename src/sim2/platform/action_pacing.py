@@ -24,7 +24,7 @@ def _social_milestone(
     """Identify a pure social reward by the world property and the named counterpart."""
     properties, relations = set(), set()
     costs = action.get("costs") or {}
-    if action.get("progress_effects") or any(costs.get(key) for key in ("reserve", "per_minute", "on_success")):
+    if action.get("progress_effects") or any(costs.get(key) for key in ("reserve", "per_minute")):
         return None
     for effect in action.get("effects") or []:
         kind = effect.get("type") or effect.get("op")

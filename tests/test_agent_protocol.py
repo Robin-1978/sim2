@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from sim2.bridge.intent_normalization import normalize_provider_intent
 from sim2.infra.models.protocol import ProviderProtocol, readable_model_response
 from sim2.bridge.intent_gateway import _message_sentences
 
@@ -45,15 +44,6 @@ def test_readable_response_decodes_arguments_without_mutating_wire_response() ->
     readable = readable_model_response(raw)
     assert readable["tool_call"]["function"]["arguments"] == {"reason": "保持原样"}
     assert raw["tool_call"]["function"]["arguments"] == '{"reason":"保持原样"}'
-
-
-def test_provider_intent_normalization_keeps_visible_choice() -> None:
-    result = normalize_provider_intent(
-        "agent_decision",
-        {"choice": "request_behavior", "parameters": {"choice": "去安全区域休息", "confidence": 0.8}},
-    )
-    assert result["choice"] == "去安全区域休息"
-    assert result["confidence"] == 0.8
 
 
 def test_message_sentence_split_does_not_reject_decimal_or_chinese_two_sentence_reply() -> None:
@@ -123,10 +113,12 @@ def test_explicit_wait_status_respects_role_and_task_tool_permissions(tmp_path):
     from sim2.platform.runtime import Platform
     from worlds import world_path
 
-    response = {"status": "wait", "reason": "已有履约路径，等待实际交割。"}
+    response = {"intent_type": "wait", "reason": "已有履约路径，等待实际交割。"}
     with closing(Platform(create_instance(world_path("three_lanterns_town"), "wait", tmp_path))) as platform:
         gateway = AgentIntentGateway(platform)
-        assert gateway.submit("god", "god", response, allowed_tools=["wait"]) == response
+        assert gateway.submit("god", "god", response, allowed_tools=["wait"]) == {"status": "wait", "reason": response["reason"]}
         assert gateway.submit("god", "god", response, allowed_tools=["propose_definition"])["failed_check"] == "task_tool"
-    mixed = {**response, "definition_type": "action"}
-    assert normalize_provider_intent("god", mixed) == mixed
+        old = {"intent_type": "select_behavior", "behavior_ref": "behavior:inspect_cistern"}
+        assert gateway.submit("agent_decision", "mei_lan", old)["failed_check"] == "intent_type"
+        old["intent_type"] = "request_behavior"
+        assert gateway.submit("agent_decision", "mei_lan", old)["failed_check"] == "tool_arguments"

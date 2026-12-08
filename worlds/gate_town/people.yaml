@@ -724,7 +724,6 @@ positions:
   inn_supply_duty:
     location: south_inn
     members: [host_hefeng]
-    legacy_member: host_hefeng
     capabilities: [inn_supply_duty]
     offers: [visit_empty_counter, take_counter_meals, review_supper_supply, pledge_counter_meals, change_supper_supplier, restock_inn]
     routine: inn_supply_duty

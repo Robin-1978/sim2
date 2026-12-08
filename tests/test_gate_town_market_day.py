@@ -249,7 +249,7 @@ def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
             if self.calls or f"<self>\n  name: {host_name}\n" not in context:
                 return {"intent_type": "wait", "reason": "等待下一次供货。"}
             self.calls += 1
-            return {"intent_type": "select_behavior", "behavior_ref": "behavior:change_supper_supplier",
+            return {"choice": store.repositories.entities.behavior_definition("change_supper_supplier")["agent_label"],
                     "reason": "两次没买到饭，到河滩拿现货。"}
 
     buyer = Buyer()

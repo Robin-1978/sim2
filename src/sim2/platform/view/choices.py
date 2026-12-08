@@ -75,9 +75,9 @@ class ChoiceMixin:
             options.add(ref)
             structure.add(ref)
             choices.append(str(item.get("choice") or ref))
-            for parameter, entries in (item.get("parameter_options") or {}).items():
-                for entry in entries or []:
-                    name = str((entry or {}).get("name") or "").strip()
+            for parameter, spec in item["parameter_candidates"].items():
+                for entry in spec["options"] or []:
+                    name = str(entry.get("name") or "").strip()
                     if name:
                         options.add(f"{ref}|{parameter}={name}")
         self_view = view.get("self") if isinstance(view.get("self"), dict) else {}
@@ -103,15 +103,16 @@ class ChoiceMixin:
                 "choice": str(definition.get("agent_label") or definition.get("summary") or label(behavior_id)),
                 "needs": [str(text)[:120] for text in (diagnostic.get("failed") or [])][:3],
             })
-        return {"options": sorted(options), "structure": sorted(structure), "choices": choices, "blocked": blocked}
+        return {"name": self_view.get("name") or agent_id, "options": sorted(options),
+                "structure": sorted(structure), "choices": choices, "blocked": blocked}
 
-    def resolve_behavior_choice(self, agent_id: str, choice: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    def resolve_behavior_choice(
+        self, agent_id: str, choice: Any, *, offered_ref: str | None = None,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
         """Resolve a visible choice to an internal behavior only in Platform.
 
         Matching is exact after case/spacing/punctuation normalization.  No
         fuzzy matching is used because a wrong behavior can have side effects.
-        ``behavior:<id>`` is accepted only as a private compatibility path for
-        old integrations; it is never advertised in the model context.
         """
 
         value = str(choice or "").strip()
@@ -122,8 +123,8 @@ class ChoiceMixin:
             item for item in (view.get("blocked_behaviors", []) or [])
             if item.get("attemptable", False)
         ]
-        if value.startswith("behavior:"):
-            matches = [item for item in behaviors if item.get("ref") == value]
+        if offered_ref:
+            matches = [item for item in behaviors if item.get("ref") == offered_ref]
         else:
             key = choice_key(value)
             matches = [item for item in behaviors if choice_key(item.get("choice") or item.get("name")) == key]

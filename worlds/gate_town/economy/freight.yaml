@@ -810,11 +810,6 @@ freight_routes:
       limits: {min: 0, max: '${escrow_limit}'}
       project: true
     grants: ['carry_${key}', 'carry_${key}_resume', 'carry_${key}_return']
-    upgrade_guards:
-    - id: 'carry_${key}'
-      action_kinds: {freight_load: '${key}', freight_receive: '${key}', freight_return: '${key}'}
-      resources: ['carry_${key}_escrow']
-      offers: ['carry_${key}', 'carry_${key}_resume', 'carry_${key}_return']
     result_labels:
       'carry_${key}_load': '${label} · 预留一笔运单'
       'carry_${key}_receive': '${label} · 入仓结清'
