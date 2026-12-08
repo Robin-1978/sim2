@@ -206,8 +206,7 @@ def test_bootstrap_and_agent_intent(tmp_path: Path):
     platform = Platform(db_path)
     provider = FakeProvider(
         {
-            "actor_id": "lu_xingzhou",
-            "behavior_ref": "behavior:explore_greywood",
+            "choice": "Explore Greywood",
             "target": {},
             "parameters": {},
             "reason": "The area is not fully mapped.",
@@ -1053,7 +1052,7 @@ def test_simulation_report_counts_behavior_events_beyond_recent_event_window(tmp
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     db_path = create_instance(config, "report-world", tmp_path / "runtime")
     platform = Platform(db_path)
-    provider = FakeProvider({"behavior_ref": "behavior:rest_and_recover", "reason": "Recover readiness.", "confidence": 0.8})
+    provider = FakeProvider({"choice": "Recover energy at the current safe location.", "reason": "Recover readiness.", "confidence": 0.8})
     try:
         report = SimulationRunner(platform, {"agent_decision": provider}).run(1)
         assert report.selected_behaviors
@@ -1602,7 +1601,7 @@ def test_agent_view_contract_and_native_react_messages(tmp_path: Path):
     platform = Platform(db_path)
     provider = MessageProvider([
         {"tool_calls": [{"id": "call-1", "type": "function", "function": {"name": "observe_nearby", "arguments": "{\"question\":\"What is here?\"}"}}]},
-        {"behavior_ref": "behavior:explore_greywood", "target": {}, "parameters": {}, "reason": "The goal requires mapping.", "confidence": 0.8},
+        {"choice": "Explore Greywood", "target": {}, "parameters": {}, "reason": "The goal requires mapping.", "confidence": 0.8},
     ])
     try:
         view = platform.decision_view("lu_xingzhou")
@@ -1628,7 +1627,7 @@ def test_native_multiple_tool_calls_receive_one_result_each(tmp_path: Path):
             {"id": "call-a", "type": "function", "function": {"name": "observe_nearby", "arguments": "{\"question\":\"Who is here?\"}"}},
             {"id": "call-b", "type": "function", "function": {"name": "query_known_fact", "arguments": "{\"query\":\"village\"}"}},
         ]},
-        {"behavior_ref": "behavior:explore_greywood", "reason": "The exploration goal requires this behavior.", "confidence": 0.8},
+        {"choice": "Explore Greywood", "reason": "The exploration goal requires this behavior.", "confidence": 0.8},
     ])
     try:
         turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
@@ -1661,7 +1660,7 @@ def test_decision_quality_checks_grounding_against_drive_and_goal(tmp_path: Path
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     db_path = create_instance(config, "quality-world", tmp_path / "runtime")
     platform = Platform(db_path)
-    provider = SequenceProvider([{"behavior_ref": "behavior:explore_greywood", "reason": "Exploration capability and the map goal support this behavior.", "confidence": 0.9}])
+    provider = SequenceProvider([{"choice": "Explore Greywood", "reason": "Exploration capability and the map goal support this behavior.", "confidence": 0.9}])
     try:
         view = platform.decision_view("lu_xingzhou")
         turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
@@ -1679,7 +1678,7 @@ def test_react_session_reads_tool_result_before_selecting_behavior(tmp_path: Pat
     provider = SequenceProvider([
         {"tool_call": {"name": "observe_nearby", "arguments": {"question": "Who is nearby?"}}},
         {
-            "behavior_ref": "behavior:explore_greywood",
+            "choice": "Explore Greywood",
             "target": {},
             "parameters": {},
             "reason": "The local view confirms exploration is useful.",
@@ -1704,7 +1703,7 @@ def test_metrics_report_prompt_prefix_reuse_and_provider_cache_evidence(tmp_path
     platform = Platform(db_path)
     provider = SequenceProvider([
         {"tool_call": {"name": "observe_nearby", "arguments": {"question": "Who is nearby?"}}},
-        {"behavior_ref": "behavior:explore_greywood", "reason": "The goal requires exploration.", "confidence": 0.8},
+        {"choice": "Explore Greywood", "reason": "The goal requires exploration.", "confidence": 0.8},
     ])
     try:
         assert AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou").result["status"] == "accepted"
@@ -1723,14 +1722,14 @@ def test_react_session_retries_after_platform_rejection(tmp_path: Path):
     db_path = create_instance(config, "retry-world", tmp_path / "runtime")
     platform = Platform(db_path)
     provider = SequenceProvider([
-        {"behavior_ref": "behavior:manage_ration", "reason": "Not available to this character."},
-        {"behavior_ref": "behavior:explore_greywood", "reason": "Use an offered behavior."},
+        {"choice": "Manage Ration", "reason": "Try to manage the granary's ration."},
+        {"choice": "Explore Greywood", "reason": "Use an offered behavior."},
     ])
     try:
         turn = AgentBridge(platform, provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert turn.result["status"] == "accepted"
         assert turn.iterations == 2
-        assert "not available" in provider.calls[1]["context"].lower()
+        assert "behavior_choice" in provider.calls[1]["context"]
     finally:
         platform.close()
 
@@ -2365,8 +2364,8 @@ def test_decision_session_does_not_call_llm_while_behavior_is_active(tmp_path: P
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     db_path = create_instance(config, "active-world", tmp_path / "runtime")
     platform = Platform(db_path)
-    first = SequenceProvider([{"behavior_ref": "behavior:explore_greywood"}])
-    second = SequenceProvider([{"behavior_ref": "behavior:patrol_route"}])
+    first = SequenceProvider([{"choice": "Explore Greywood"}])
+    second = SequenceProvider([{"choice": "Patrol Route"}])
     try:
         accepted = AgentBridge(platform, first).run(role="agent_decision", actor_id="lu_xingzhou")
         skipped = AgentBridge(platform, second).run(role="agent_decision", actor_id="lu_xingzhou")
@@ -4499,7 +4498,7 @@ def test_starter_village_end_to_end_scenario(tmp_path: Path):
     platform = Platform(db_path)
     try:
         assert platform.enter_player("player_courier", "courier")["status"] == "accepted"
-        decision_provider = SequenceProvider([{"behavior_ref": "behavior:explore_greywood", "reason": "Map the unknown area.", "confidence": 0.9}])
+        decision_provider = SequenceProvider([{"choice": "Explore Greywood", "reason": "Map the unknown area.", "confidence": 0.9}])
         decision = AgentBridge(platform, decision_provider).run(role="agent_decision", actor_id="lu_xingzhou")
         assert decision.result["status"] == "accepted"
         step_n(platform, 305)

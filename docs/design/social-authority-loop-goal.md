@@ -90,6 +90,7 @@ new status instead.
 | G-30 | Non-model Platform ticks exceeded the 200 ms P95 target for 1,000 residents | A five-sample baseline reached 395.4 ms. It repeatedly decoded profiles and rewrote resident state in two tables | Read narrow tick and goal projections, reuse effect conditions, and persist resident state in one place | Projection parity and public event regressions pass. The standard five-sample benchmark reached 196.865 ms P95 | FIXED / VERIFIED |
 | G-31 | Retired package, save and model fields still had converters, aliases or duplicate projections | The same inputs could be represented as multiple manifest versions, upgrade operations, reply aliases or parallel parameter fields | Use the current development format for source, saves, task grants, authored Action costs and model responses | Fourteen packages round-trip. Regression checks reject retired schema fields and cover current save restore, player re-entry, Action settlement and Agent submissions | FIXED / VERIFIED |
 | G-32 | Narrow tick projections removed names from stagnation reports, and tool redaction dropped declared parameter names ending in `_id` | The reviewer received actor IDs in place of names. The resident could not read the `request_id` field in an approval preview | Take the display name from the authorized decision view. Preserve declared parameter names and show offered labels in the preview | Cohort names and review prompt regressions pass. Multi-request previews expose both visible receipts and a required `request_id` | FIXED / VERIFIED |
+| G-33 | Compatibility cleanup exposed two stale world bindings and cancellation left definition snapshots attached to terminal Action rows | Starter Village hid gathering even after the source refilled. Riverbend Story referred to retired behavior labels. Cancelled work retained an Action definition reference | Let the gathering Action's reservation check the selected stock, use registered follow-up IDs, and retain only execution parameters on cancellation | Depletion and regeneration, visible location binding, story evidence, pause and cancellation regressions all pass | FIXED / VERIFIED |
 
 ### 5.1 Status summary
 
@@ -1961,3 +1962,7 @@ SQLite 读取、恢复和压缩在写入前检查存档格式。旧文件保持�
 37 项架构与打包回归通过，包含独立 Agent、独立 Platform 和 14 个世界包往返。真实演化探针运行三轮。结构角色创建可运行的补库行为，居民完成该行为后储备从 0 增至 1，后续两轮继续完成居民行为。审计状态为 `passed`，未记录退化标记。
 
 启用存档格式检查后的完整一周复验同样完成 1,178 次行为，退化标记、模型错误和拒绝回合均为零。千人步进预热三次，正式采样五次，P95 为 196.925 毫秒。
+
+### 2026-12-08 整体验收发现的世界绑定和取消回执 G-33
+
+雾溪村采集由 Action 的资源预留统一校验，采空和再生会改变行为可选性。河湾镇的采药与深采章节按当前行为 ID 结算。硬取消收回预留，并和正常完成一样只在已结束的 Action 行保留执行参数，暂停仍可用快照恢复。首轮全量执行了 2,259 项，2,232 项通过。退役的帆空镇旧档测试已移除，另外 26 项失败在当前提交契约上重新执行并全部通过。

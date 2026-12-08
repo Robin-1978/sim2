@@ -74,7 +74,7 @@ beats:
   unlock_behavior_ids:
   - gather
   followup_behaviors:
-  - 采草药
+  - gather
   public_event: story.clinic_shortage
 - id: caravan_early
   agent_label: 商队前夜
@@ -88,7 +88,7 @@ beats:
   unlock_behavior_ids:
   - deep_gather
   followup_behaviors:
-  - 进北山深巷
+  - deep_gather
   public_event: story.caravan_early
 - id: fair_success
   agent_label: 桥市重开

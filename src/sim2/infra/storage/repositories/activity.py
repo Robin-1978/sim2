@@ -142,8 +142,9 @@ class ActivityRepository:
 
     def set_action_status(self, action_id: str, status: str, minute: int, *, unfinished: bool = False) -> None:
         remaining = " AND remaining_minutes>0" if unfinished else ""
+        data = "" if status in ("running", "paused") else ",data_json=json_object('parameters',json_extract(data_json,'$.parameters'))"
         self.store.connection.execute(
-            "UPDATE action_instance SET status=?,updated_minute=? WHERE action_instance_id=?" + remaining,
+            f"UPDATE action_instance SET status=?,updated_minute=?{data} WHERE action_instance_id=?{remaining}",
             (status, minute, action_id),
         )
 

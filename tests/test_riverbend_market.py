@@ -269,6 +269,7 @@ def test_story_beats_are_evidence_scoped_and_assign_executable_work(tmp_path: Pa
         state = platform.store.repositories.metadata.get("story_state") or {}
         assert state["clinic_shortage"]["status"] == "active"
         assert state["clinic_shortage"]["audience"] == ["baizhi"]
+        assert state["clinic_shortage"]["followup_behaviors"] == ["gather"]
         assert platform.store.repositories.entities.get_agent("baizhi")["story_goals"]
 
         unrelated = platform.submit_story_beat(

@@ -503,7 +503,7 @@ behavior_trees:
     parameters: {target_id: context.target_id, topic: context.topic, message: context.message}
 - id: gather_resource
   scope: personal
-  entry_conditions: [actor.can_gather, resource.available]
+  entry_conditions: [actor.can_gather]
   estimated_minutes: 180
   interrupt_policy: pause
   goal_tags: [resources, production, survival]
