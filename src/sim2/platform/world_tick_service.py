@@ -20,6 +20,9 @@ from .services import PlatformService
 class WorldTickService(PlatformService):
     """One-minute effects, signals and activity progression."""
 
+    def world_minute(self) -> int:
+        return self.store.repositories.metadata.world_minute()
+
     def _apply_minute_effects(self, minute: int, *, agents: list[dict[str, Any]] | None = None) -> None:
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         minute_event_state = dict(self.store.repositories.metadata.get("minute_effect_event_state", {}) or {})
@@ -537,7 +540,6 @@ class WorldTickService(PlatformService):
             start = int(snapshot["world_minute"])
             minute = start + 1
             agents = self.store.repositories.entities.list_agents()
-            agent_ids = {str(agent["id"]) for agent in agents}
             self._context.services["story"].expire_story_beats(minute)
             self._recover_incapacitated(minute, agents)
             self._apply_minute_effects(minute, agents=agents)
@@ -554,7 +556,7 @@ class WorldTickService(PlatformService):
                     failed.append(agent["id"])
             self.store.repositories.metadata.set("world_minute", minute)
             self._context.services["events"].append("world_minute.advanced", None, minute, {"minute": minute})
-            self._context.services["evolution"].emit_world_rule_signals(minute, agent_ids=agent_ids)
+            self._context.services["evolution"].emit_world_rule_signals(minute)
             self._emit_resource_safety_signals(minute)
             self.proposal_evaluator.evaluate_due(minute)
             self._context.services["evolution"].emit_evolution_triggers(minute)

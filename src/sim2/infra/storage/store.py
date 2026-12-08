@@ -7,7 +7,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -395,6 +395,7 @@ class WorldStore:
         # Platform still serializes writes through ``transaction``.
         self.connection = sqlite3.connect(self.db_path, check_same_thread=False)
         self._write_lock = threading.RLock()
+        self._after_commit: list[Callable[[], None]] = []
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA journal_mode = WAL")
@@ -470,11 +471,13 @@ class WorldStore:
                 if not savepoint:
                     yield self.connection
                     return
+                callbacks = len(self._after_commit)
                 self.connection.execute("SAVEPOINT world_operation")
                 try:
                     yield self.connection
                 except BaseException:
                     self.connection.execute("ROLLBACK TO world_operation")
+                    del self._after_commit[callbacks:]
                     raise
                 finally:
                     self.connection.execute("RELEASE world_operation")
@@ -485,19 +488,30 @@ class WorldStore:
                 self.repositories.metadata.set("world_revision", next_revision)
                 yield self.connection
                 self.connection.commit()
-                self._commits_since_checkpoint += 1
-                if self._commits_since_checkpoint >= self._checkpoint_interval:
-                    if self._checkpoint_thread is None or not self._checkpoint_thread.is_alive():
-                        self._checkpoint_thread = threading.Thread(
-                            target=self._checkpoint_passive,
-                            name=f"sim2-checkpoint-{self.db_path.stem}",
-                            daemon=True,
-                        )
-                        self._checkpoint_thread.start()
-                        self._commits_since_checkpoint = 0
-            except Exception:
+            except BaseException:
                 self.connection.rollback()
+                self._after_commit.clear()
                 raise
+            callbacks, self._after_commit = self._after_commit, []
+            for callback in callbacks:
+                callback()
+            self._commits_since_checkpoint += 1
+            if self._commits_since_checkpoint >= self._checkpoint_interval:
+                if self._checkpoint_thread is None or not self._checkpoint_thread.is_alive():
+                    self._checkpoint_thread = threading.Thread(
+                        target=self._checkpoint_passive,
+                        name=f"sim2-checkpoint-{self.db_path.stem}",
+                        daemon=True,
+                    )
+                    self._checkpoint_thread.start()
+                    self._commits_since_checkpoint = 0
+
+    def after_commit(self, callback: Callable[[], None]) -> None:
+        """Publish an in-memory change only once its database transaction commits."""
+
+        if not self.connection.in_transaction:
+            raise RuntimeError("after_commit requires an open world transaction")
+        self._after_commit.append(callback)
 
     @contextmanager
     def read_transaction(self) -> Iterator[sqlite3.Connection]:

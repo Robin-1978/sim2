@@ -10,6 +10,10 @@ from .action_text import choice_key, label
 class ChoiceMixin:
     """Methods of ``AgentViewCompiler`` for this concern; they use the attributes its constructor creates."""
 
+    def registered_behavior_labels(self, identifiers: list[str]) -> list[str]:
+        catalog = self.entities_repo.behavior_catalog().entries
+        return [catalog[key].get("agent_label") or label(key) for key in identifiers if key in catalog]
+
     @staticmethod
     def _assign_choices(behaviors: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Give the current view short, human-readable, collision-free choices.

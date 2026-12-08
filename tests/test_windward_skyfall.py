@@ -1075,22 +1075,29 @@ def test_unused_rule_wakes_god_then_closes_on_its_resident_followup(tmp_path):
     service = ControlService(create_instance(WORLD, "untried-rule", tmp_path))
     platform = service.platform
     try:
-        _at_minute(platform, 30)
+        repo = platform.store.repositories
+        policy = repo.metadata.get("evolution")["director"]
+        review_minute = policy["cadence_minutes"]
+        _at_minute(platform, review_minute)
         provider = _ScenarioProvider([{"target_cell": "rule", "reason": "Watch provisions"}])
-        plan = run_director_turn(platform, provider, 30)
+        plan = run_director_turn(platform, provider, review_minute)
+        assert plan and plan["status"] == "active"
         created = platform.submit_world_change("god", {"change_type": "rule", "summary": "记录营地休整",
             "rule": {"id": "camp_watch", "condition": "actor.alive", "effect": {"type": "policy"},
                      "behavior_ids": ["rest_at_camp"]}})
         assert created["status"] == "accepted"
-        _at_minute(platform, 60)
-        assert platform.plan_structure(60)["status"] == "active"
-        tasks = platform.store.repositories.evolution.ready_evolution_tasks()
-        assert any(t["task_type"] == "crew_rule_use" and t["source_event_id"] == created["event_id"] for t in tasks)
+        due = review_minute + policy["followups"]["rule"]["after_minutes"]
+        _at_minute(platform, due - 2)
+        platform.step()
+        assert not any(t["task_type"] == "crew_rule_use" for t in platform.ready_evolution_tasks())
+        platform.step()
+        assert repo.metadata.get("season_plan")["status"] == "active"
+        task, = [t for t in platform.ready_evolution_tasks() if t["task_type"] == "crew_rule_use"]
+        assert (task["due_minute"], task["role"], task["source_event_id"]) == (due, "god", created["event_id"])
         _do(platform, "rest_at_camp", "camp-followup", actor="alan")
-        platform.plan_structure(330)
-        closed = platform.store.repositories.metadata.get("season_plan_history")[plan["plan_id"]]
+        closed = repo.metadata.get("season_plan_history")[plan["plan_id"]]
         assert closed["status"] == "completed"
-        event, = platform.store.repositories.events.events_by_ids([closed["outcome_event_id"]])
+        event, = repo.events.events_by_ids([closed["outcome_event_id"]])
         assert (event["event_type"], event["actor_id"], event["rule_id"]) == ("world.rule.followed", "alan", "camp_watch")
     finally:
         service.close()

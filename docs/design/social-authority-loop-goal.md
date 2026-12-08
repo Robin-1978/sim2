@@ -72,15 +72,20 @@ new status instead.
 | G-12 | Generated public events could retain unresolved `context.*` text, and the diverted-river probe could miss model-chosen receipt event names or accept cumulative delivery facts as one batch | A preliminary 720-minute remote run persisted cumulative totals and unit price instead of the latest batch, while later God output used `actor.name`, recursive `context.args.*`, and a new `river.delivery.receipt_registered` event name | Resolve Action, Behavior and nested public-event parameters through one semantic path; reject missing or cyclic values; store latest batch units/payment as world facts; identify generated receipts by generated Action IDs plus delivery fields; require structural registration and use after the second claim source | Focused binding and probe regressions; 780-minute remote run on `deepseek-v4.1-flash`: flags `[]`, ledger 950, 8 claims opened / 7 resolved / 1 expired, 3 generated Action+Behavior pairs, 6 generated Behavior executions, 6 matching `4 / 28` receipts including both `actor.name` and a model-named event | FIXED / VERIFIED |
 | G-13 | Completed trades were written but absent from redacted observer telemetry because participant ids made the generic public-event predicate reject them | The clean baseline `c149a3b` failed `test_dialogue_trade_negotiation_and_observer_text_view`; the trade completed and the observer timeline omitted `trade.completed` | Add a separate observer projection that includes completed trades only when they are public, then keep the existing API field whitelist so participant ids and trade terms are not returned | Observer includes `trade.completed` with no `recipient_id` or `offerer_id`; privacy receipt tests remain green | FIXED / VERIFIED (2 focused + 138 related tests) |
 | G-14 | The bootstrap task regression asserted a task id that no longer matches the compiled role/task cadence namespace | The clean baseline `c149a3b` failed `test_town_bootstrap_creates_reflection_and_god_review_tasks` with `KeyError: god_local`, while the configured recurring task is compiled as `cadence:god:god_local` | Update the stale bootstrap assertion to verify the current stable cadence id and task type | A fresh town instance creates `cadence:god:god_local`, with role `god` and task type `god_local` | FIXED / VERIFIED (focused + 138 related tests) |
+| G-15 | Registered role identity was lost at Bridge submission and resolved differently between wake validation, dispatch and saved configuration | Native and JSON reproduced false accepts and rejects at `56ea051`. Compile-time aliases followed declaration order while saved metadata used sorted keys | Keep the registered role in the intent and audit, resolve rule consumers consistently, and require an explicit default in new packages with shared profiles. Keep saved compiled subscriptions and legacy runtime fallback | Real native/JSON tools and direct submissions agree, cross-role signals dispatch to the expected actor, peers may receive tasks, and duplicate/cycle checks use canonical identities | FIXED / VERIFIED (focused role submission, identity and dispatch regressions) |
+| G-16 | Failed structure checkpoints could expose rolled-back rules, late model responses could mutate expired plans, and recovery could replay a committed stageless effect | Failure injection, plan expiry while the provider runs, and a restart between proposal and task completion reproduced the defects | Platform claims identify a task attempt. Structural proposal and checkpoint commit together, and rule compiler state changes after commit | Continue on the same Platform after a rollback, reject expired output, and resume an accepted proposal from the original receipt | FIXED / VERIFIED (transaction, stale claim, and restart regressions) |
+| G-17 | Pure BT and Web parsed display text, and generic option lists omitted authorized receipt choices | Free-form message input and two simultaneously pending approvals establish the distinct cases | Project typed parameters once for BT, Web and resident prompts. Include currently legal receipt choices and preserve visible legacy fields | Typed defaults, manual inputs and authorized choices remain usable, including through a real resident model | FIXED / VERIFIED (focused Platform and Web regressions, remote resident chose and submitted `communicate`) |
+| G-18 | Bridge held scheduler and audit writes, and the normal-entry probe conflated event wakes, periodic planning and structure growth | Bridge owned interaction confirmation, backoff records and audit. A real bridge receipt queues the chronicle before the scheduled Director review | Platform holds durable scheduling, audit and authorized catalog projections. Exercise the real bridge receipt, period review and a separate structural growth run | Independent Agent and Platform checks, normal entry reports distinguish schedule and source evidence, and structural receipts demonstrate real use | FIXED / VERIFIED (focused boundary checks, remote opening and 780-minute growth probes) |
+| G-19 | Bridge read Platform repositories and decided world-side eligibility for resident and evolution work | Context, interaction, scheduler and reporting paths accessed SQLite-backed state directly. Group contracts were selected by group name across all roles | Expose task inputs and authorized evidence through the owning Platform services. Keep Bridge responsible for provider coordination. Resolve group contracts by recipient role | Bridge works through public operations, Agent and Platform run in independent processes, and the full-suite, benchmark and remote results are verified | FIXED / VERIFIED (2,279 cases covered, six pre-fix failures passed in the 373-case rerun) |
+| G-20 | The new-plan cadence delayed follow-ups for active plans past their expiry | Windward Skyfall started a real rule plan at minute 1440. The rule was registered, no follow-up was queued at minute 1470, and the plan expired at 2880 | Evaluate configured follow-up evidence during Platform ticks. Keep model planning on the authored cadence | After the 30-minute wait, `crew_rule_use` is due with the exact rule receipt, and a later resident action closes the active plan | FIXED / VERIFIED (40 targeted director and architecture tests) |
 
 ### 5.1 Status summary
 
 | Status | Count | IDs |
 | --- | --- | --- |
-| Fixed / verified | 14 | G-01, G-02, G-03, G-04, G-05, G-06, G-07, G-08, G-09, G-10, G-11, G-12, G-13, G-14 |
-| Open / partial / in progress | 0 | none |
+| Fixed / verified | 20 | G-01 through G-20 |
 
-All tracked issues are closed. The evidence is:
+G-15 through G-20 have verified fixes. Earlier baseline evidence follows.
 
 - **G-01** 3/3 fresh legal chains.
 - **G-06** broad runs with at most two rejected calls, and a final optimized
@@ -106,7 +111,7 @@ The local role values and the separate Director configuration are recorded in
 
 ## 6. Work order
 
-All tracked issues are fixed or verified. Remaining documented limitations:
+The configured role fixes and their verification are described in [configured-agent-roles.md](configured-agent-roles.md). Remaining documented limitations:
 
 1. Free-form one-shot broad prompts are still not reliable; the supported paths
    are the contract-driven stage sequence and a bounded generic contract with
@@ -1549,7 +1554,7 @@ Linux 上有 `ss` 和 pidfd 时，默认启动会检查同用户的旧 `sim2 pla
 
 ### 《河谷诸城 · 雾境猎人》0.5.3 盐阶第一趟
 
-首张近路登记后，Director 按本镇的现金、路线、猎物、图样和货架现状决定是否从镇库托管七金。补给和取样共用这份预算，冒险者与居民竞争同一份承接权。居民领取任务后扣实际行粮，地图显示在途标记和到达班次，走完行程才搬粮或用既有战斗规则取样。超时走委托退款。策划记录了两个分支的成本、取舍、失败接续、人物反馈和发布验收。[《盐阶第一趟》细案](../specs/RIVER-CITIES/frontier.md#二十盐阶第一趟)
+首张近路登记后，Director 按本镇的现金、路线、猎物、图样和货架现状决定是否从镇库托管七金。补给和取样共用这份预算，冒险者与居民竞争同一份承接权。居民领取任务后扣实际行粮，地图显示在途标记和到达班次，走完行程才搬粮或用既有战斗规则取样。超时走委托退款。策划记录了两个分支的成本、取舍、失败接续、人物反馈和发布验收。《盐阶第一趟》细案可从 Git 提取。`git show 56ea051:docs/specs/RIVER-CITIES/frontier.md`
 
 盐阶新档开单时食铺只有两份干粮。现可从镇库按现货买剩余数量，或用既有配方自己制作。盐阶到场后移交两份到公共路棚，实际验收前现场无棚，验收后场景出现路棚并显示真实库存。居民后来可以取用；玩家每趟可取一份。另一路从战利品获得本地图样需要的材料，实物交到工坊，个人一次性减免工钱。样例中壳片进库，一块留作换装，破壳杖在闭壳相位回响实打三伤。柳岑与石槐根据谁交过货、实际余粮和本人减免给出后续对话。Story 串接有来源 ID 的立项、承接、出发及交割。
 
@@ -1839,3 +1844,58 @@ Agent 的感知、记忆、上下文和提示并入 Agent 包。Platform 持有�
 同一能力下两个结构角色的定向测试核对了 provider 实际收到的角色协议与世界规则。视图根据注册角色查找策略，缺省值按提示配置档选择。回归复核了结构协议中的里程碑、实体登记和定义登记提示。
 
 交互式 Shell 远程复验中，独立 Agent 两轮调用内存工具并返回通过 Schema 的 JSON，独立进程未加载 World、Platform 或 Bridge。配置角色 freight 审查两轮完成历史读取和提交，第二轮复用了上一轮输入前缀，供应商实报 640 个缓存 token，结果引用正确原始回执。《改道》远程短档从新实例真实便桥回执 107 唤醒编年和议局，两者均接受，议局计划保留来源与注册角色审计身份。同类角色、提示结构与分层复验 52 项通过。ReAct 请求预算、对话和结构提案复验 105 项通过。CLI、运行时边界、模型配额和 Action 定位复验 124 项通过，另有 2 项 Web 定向通过。Web、世界包、对话、BT 与争议资源的并行复验共 198 项通过。通过全库测试收集、源编译检查与《改道》验包。
+
+### 2026-12-08 配置角色文档复审与提交身份缺口 G-15
+
+复审 [`configured-agent-roles.md`](configured-agent-roles.md) 时，用同一能力 `structure` 下的 `north_builder` 与 `south_builder` 在代码基线 `56ea051` 上复现了第 1 阶段描述的缺口。注册角色经 Bridge 提交时，`AgentIntentGateway.submit` 把 `IntentCall.role` 换成 workflow key，`_propose_world_change` 再把它作为 `origin_role` 传给 Platform。原生函数和 JSON 两条路径因此对“唤醒自己”漏判，对“唤醒默认角色的别名”误判。直接提交 Platform 时来源正确，但唤醒目标里的别名不被解析，`north_builder` 唤醒 `structure` 被接受。信号循环检测同样按原始字符串比较，规则 A 唤醒 `north_builder`、链式规则 B 唤醒别名 `structure` 时不报 `rule_signal_cycle`。唤醒无法解析的目标（`no_such_role`）当前被接受。
+
+同一次复现还查出默认角色在两个阶段的来源不一致：同为 `structure` 的 `zulu_builder`、`alpha_builder` 按此顺序声明时，`wakes[].for: structure` 在编译期绑定到 `zulu_builder`，元数据按 `sort_keys` 落库后，运行期把别名解析为 `alpha_builder`。设计文档记录了“同一能力有多个角色时必须显式指定默认角色”的决策，并列出对 `diverted_river` 和 `tests/test_agent_capabilities.py` 的影响。同一轮复审还核对并更正了文档中第 2、3 阶段的起点描述（互动确认与去重已在存储层、Bridge 工具读取中已走 Platform 服务的部分、必填参数与默认值的关系）。
+
+本次只登记问题和回归，没有改动实现。`tests/test_role_identity_submission.py` 共 16 项：8 项通过，覆盖正确的提交路径组合和按角色 ID 书写的循环检测；8 项标记为 `xfail(strict=True)`，其中 5 项对应上面的错误组合，另外 3 项是别名循环、无法解析的唤醒目标和显式默认角色三种计划中的行为。用 `--runxfail` 逐项运行，失败原因都是预期的断言差异或 `DID NOT RAISE`。修复后这些用例会变为 XPASS 并使套件失败，届时随修复移除标记，再把 G-15 改为 FIXED。
+
+
+### 2026-12-08 配置角色、结构结算与候选投影修复
+
+G-15 的原生函数与 JSON 已通过实际 AgentBridge 流程验证。直接提交保留可信角色检查，实际规则派工验证了显示名与人物 ID、同能力角色互唤、别名自唤醒和循环检测。成功回执引用真实模型调用。新包要求同一能力的多个角色有明确默认，旧档保留已编译订阅与原运行时的字典序回退。《改道》已补默认角色，验包通过，45 个报价的语义字段完整。
+
+G-16 验收覆盖检查点失败后继续推进同一个 Platform、等待模型时计划过期、重启时恢复已经接受的无阶段任务，以及旧领取凭证不能完成重新领取的任务。结构提案、阶段状态与回执由 Platform 在一个提交操作中处理。编译器在事务提交后替换。模型调用、互动确认、调度游标与复盘证据的写入都归 Platform。
+
+G-17 的回归验证了必填自由输入与两笔待审批的合法选择。Web 和纯 BT 使用结构化候选，模型提示以同一份参数事实渲染。交互 Shell 运行 `verify_agent_models.py --provider remote --skip-local --resident-parameters`。DeepSeek 一轮通过原生工具提交费兰的 `communicate`，输入提供 `message` 与 `topic`，Platform 接受，提示命中结构化必填参数检查。供应商实报输入 4,208 token，缓存 0。
+
+G-18 的《改道》短档使用真实便桥回执 107 触发编年，产生回执 112。按缩短的第 54 分钟调度窗口，真实议局创建 `plan:54:place`，引用同一回执。两个注册角色均有响应审计，缓存实报 0。独立 Agent、Platform、交互、重启、候选与 Web 选测共 109 项通过。另有 59 项角色身份、阶段恢复与便桥定向复验通过。
+
+G-18 的《改道》长档通过 `verify_diverted_river_evolution.py --provider remote --minutes 780` 验证，退出状态为 0，`flags: []`。世界开启 8 次急送，完成 6 次并有 2 次到期。第 561 分钟的急送回执 1034 唤醒营造，登记 Action 和 Behavior 的回执为 1037、1038。阮川于第 722 分钟完成生成行为，行为回执 1348，交付回执 1346。交付回执的 4 份和 28 实付款与最近一笔原始交付相同。编年激活 2 次，账本总额 950，议局复查周期保留 1440 分钟。DeepSeek 共 219 次响应，缓存 434,816 / 800,273 个输入 token。独立营造探针另用急送回执 488 验证了 Action 与 Behavior 的实登，两次登记回执为 500、501。
+
+后续复验覆盖了包编译与存档重开时的默认角色、角色重绑后的旧规则、无显式角色参数的提交授权、领取任务的来源回执，以及使用自定义角色 ID 的计划复核、居民与服务作用域、叙事结果和配图候选。相关定向套件 54 项通过。独立进程拦截其他业务模块的导入，Agent 通过原生函数和 JSON 两条多轮路径，Platform 在第 31 分钟独立结算了一次查验。CLI 从新档第 0 分钟推进到第 1 分钟。真实便桥和居民远程探针在角色身份收口后再次通过。
+
+最终运行时、角色提交、Web 与分层定向复验 82 项通过，验包、规划和世界变更复验 116 项通过。柜台 Web 使用统一参数契约传递当前余额与库存上限，真实浏览器检查了超额输入、柜台结算和结算后的库存更新。柜台、对话表单及纯 BT 复验共 7 项通过。
+
+四个并行分组共覆盖 329 项，首轮 326 项通过。两项对话回归的断言改为验证 SQLite 中的消费确认，并用重新打开的存档确认原消息只处理一次。对话、运行时及存档恢复套件 79 项复验通过。门下小镇的主议题恢复展示已公开的初始证据，私有回执仍不可见。增长计划的两个居民采用条件、议题投影和城镇观察共 3 项复验通过，另一次带私有回执的投影复验通过。
+
+### 2026-12-08 Agent、Bridge 与 Platform 的读取边界收口 G-19
+
+Platform 的角色、项目和视图服务生成经授权的回合证据。同名事件组从接收任务的注册角色取契约。居民服务选择纯 BT 例程或候选行为，演化服务核对任务是否过期及居民是否能执行，调度服务把互动读成带角色和来源的回合。Bridge 使用类型化的回合和回执，保留 provider 选择、重试和模型输出适配。架构断言禁止 Agent 和 Bridge 引入 SQLite 或仓储，并禁止 Bridge 读取 Platform 的存储对象和私有服务。
+
+首轮收口专项 65 项通过，新增同名事件组和分层检查后复跑 14 项通过。子进程拦截跨层导入，Agent 的内存工具回合和 Platform 的纯 BT 结算均通过。千人五次步进 P95 为 410.579 毫秒。真实居民探针通过 `communicate` 提交 `message` 和 `topic`。真实便桥回执 107 触发编年 112，议局在探针配置的第 54 分钟生成 `plan:54:place` 并引用同一回执。
+
+演化调度、角色闭环、世界配图和行为回执共 104 项定向回归通过。Python 源码编译、Web 行为和持有物脚本语法检查及 `git diff --check` 通过。
+
+`verify_diverted_river_evolution.py --provider remote --minutes 780` 在 DeepSeek `deepseek-v4.1-flash` 上运行完成。首档在第 1 分钟遇到供应商连接超时，冷却后重建实例复验，退出状态为 0，`flags: []`。8 次急送全部完成。营造角色在第 206、403 分钟各登记一组 Action 和 Behavior。阮川完成 4 次生成行为，对应回执 675、818、949、1115，均为 4 份、实付 28，匹配各自的原始交付批次。编年激活和完成各 2 次，账本总额 950。议局的生产周期保持 1440 分钟，实际模型结算由前述短档覆盖。225 次模型响应无失败，供应商报告缓存 470,656 / 839,778 个输入 token。
+
+`run_long_simulation.py --minutes 10080` 在初始村庄从第 0 分钟运行到第 10,080 分钟，1,176 次行为完成，`degeneration_flags: []`，退出状态为 0。
+
+首轮四进程检查在机械盘临时目录记录了多条浏览器失败。入口恢复、对话提交、店铺回访、回顾卡片和门下小镇的另外四条玩家路径在 NVMe 临时目录单独复验均通过。店铺回访的图片断言改为等待场景图加载完成，390 和 1366 像素宽度复验均通过。
+
+原基线的事件工具预检用例只填写旧角色名。复验确认预检曾从 `prompt_profile` 判断能力。预检现使用已解析的结构工作流，并覆盖角色 ID 改名及提示模板交叉配置。工具校验、对话、角色身份和运行边界的四组定向回归共 98 项通过。分层和运行边界专项另 22 项通过，14 个内置世界包均通过校验。
+
+首轮全量覆盖 2,279 项，2,264 项通过。除前述浏览器、帆空镇和工具预检用例，另外五项覆盖规则触发时间、具名居民唤醒、创世目标作用域、叙事失败唤醒和缺失对话参与者。原基线确认后三项使用旧断言。规则时间用例改由已注册的叙事角色接收信号，自唤醒仍由独立回归拦截。具名居民与 ID 现在统一走 `resident_turn`，保留具名唤醒进入决策回合的行为，并复验自定义角色绑定。五项失败连同角色身份和工具预检复验共 34 项通过。
+
+最终唤醒处理复跑九个完整测试文件，覆盖纵向运行、世界提案、角色、研究、创世、玩家入场、事件、工具预检和表达式，四进程分别通过 208、52、50、63 项，共 373 项。
+
+NVMe 上的四进程全量复验覆盖 2,279 项。该轮在最后两处修复前启动，2,273 项通过。六项失败均在随后 373 项复验中通过。帆空镇规则复核和此前失败的八项浏览器用例在 NVMe 全量复验中通过。最终模块评审记录了 API、配图、Platform 内部服务、World 数据访问和 WorldBuilder 的边界。 [模块评审](configured-agent-roles.md#2026-12-08-模块评审)
+
+### 2026-12-08 按登记回执派发已开始计划的复核 G-20
+
+原基线 `56ea051` 的帆空镇用例在第 30 分钟请求创建计划，未达到正式配置的第 1440 分钟。改用正式周期后，规则计划在第 1440 分钟建立，规则登记成功，第 1470 分钟仍未派发复核，第 2880 分钟直接过期。Platform 将配置的复核时点纳入活跃计划检查。用正常 `Platform.step()` 验证第 1469 分钟未派发，第 1470 分钟为 `god` 创建 `crew_rule_use`，来源是规则登记回执。居民完成营地休整后，`world.rule.followed` 回执结算计划。帆空镇规则复核、通用议局和架构定向回归共 40 项通过。
+
+修复后重跑千人五次步进，P95 为 395.806 毫秒。真实便桥短档复验的便桥回执 107、编年回执 112 和 `plan:54:place` 保持同一证据链。

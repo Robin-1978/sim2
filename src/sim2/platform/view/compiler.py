@@ -27,6 +27,7 @@ from .decision_projection import DecisionProjectionMixin
 from ...world.agent_policies import default_platform_rules, role_protocol
 from .progress_view import ProgressViewMixin
 from .story_view import StoryViewMixin
+from .task_view import TaskViewMixin
 from ...world.evolution.agent_roles import (
     role_tools,
     workflow_key,
@@ -49,6 +50,7 @@ class AgentViewCompiler(
     DecisionProjectionMixin,
     VisibleTextMixin,
     StoryViewMixin,
+    TaskViewMixin,
     WorldViewMixin,
 ):
     """Build a small, role-scoped context instead of exposing database rows."""
@@ -117,7 +119,7 @@ class AgentViewCompiler(
         return world_time_view(self.store, minute)
 
     def _prompt_sections(self, role: str) -> tuple[list[str], list[str]]:
-        prompt = self.memory_repo.get_prompt("agent", {}) or {}
+        prompt = self.agent_prompt()
         prompt = prompt.get("agent_prompt", prompt) if isinstance(prompt, dict) else {}
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         configured_role, _ = workflow_profile(evolution, role)
@@ -275,7 +277,7 @@ class AgentViewCompiler(
             for event in self.events_repo.recent_access_denials(agent_id, minute)
         ]
         for bt_id in frame.catalog_ids:
-            entry = self._compile_behavior(frame, bt_id, has_access_denial=bool(denial_memories))
+            entry = self._compile_behavior(frame, bt_id, denial_memories=denial_memories)
             if entry is None:
                 continue
             if entry.get("eligibility", {}).get("available", True):

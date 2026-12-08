@@ -13,7 +13,7 @@ from typing import Any
 
 from ...dsl.expressions import parse_expression, reference_paths
 from ..growth_evidence import validate_evidence
-from .agent_roles import normalize_agent_roles, role_enabled, role_has_workflow, workflow_instance, workflow_key, workflow_profile
+from .agent_roles import execution_mode, normalize_agent_roles, role_enabled, role_has_workflow, validate_workflow_defaults, workflow_instance, workflow_profile
 from .observation import validate_observation_stage
 
 
@@ -246,9 +246,8 @@ def _director(value: Any) -> dict[str, Any]:
     compiled_followups = {}
     for cell, review in followups.items():
         if (not isinstance(review, dict) or set(review) - {"after", "for", "task", "max_reviews", "observe_after_first_use"}
-                or review.get("for") not in ("god", "story") or not isinstance(review.get("task"), str)
-                or not review["task"].strip()):
-            raise ValueError("director.followups requires a role (god or story) and a task contract")
+                or any(not isinstance(review.get(key), str) or not review[key].strip() for key in ("for", "task"))):
+            raise ValueError("director.followups requires a role and a task contract")
         delay = duration_minutes(review.get("after", 0))
         if delay >= window:
             raise ValueError("director.followups.after must be shorter than the plan window")
@@ -259,7 +258,7 @@ def _director(value: Any) -> dict[str, Any]:
         if not 0 <= observation <= window:
             raise ValueError("director.followups.observe_after_first_use must fit the plan window")
         compiled_followups[cell] = {
-            "after_minutes": delay, "role": review["for"], "task": review["task"], "max_reviews": reviews,
+            "after_minutes": delay, "role": review["for"].strip(), "task": review["task"].strip(), "max_reviews": reviews,
             **({"observe_after_first_use": observation} if observation else {}),
         }
     behavior_action = value.get("behavior_action")
@@ -424,10 +423,16 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
         role = root["director"].get("role")
         if role is not None and not role_has_workflow(root, role, "planning"):
             raise ValueError("director.role must name a configured planning role")
+    validate_workflow_defaults(root)
+    if "director" in root:
         for followup in root["director"].get("followups", {}).values():
+            role, profile = workflow_profile(root, followup["role"])
+            if profile.get("profile") not in {"structure", "narrative"}:
+                raise ValueError("director.followups requires a configured structure or narrative role")
             contract = (root.get("contracts") or {}).get(followup["task"]) if isinstance(root.get("contracts"), dict) else None
             if not isinstance(contract, dict) or not contract.get("tools") or not contract.get("result"):
                 raise ValueError("director followup must name a contract with tools and result")
+            followup["role"] = role
         if binding := root["director"].get("growth_task"):
             role = workflow_instance(root, binding["role"])
             _, profile = workflow_profile(root, role)
@@ -545,7 +550,7 @@ def normalize_evolution_config(value: dict[str, Any] | None) -> dict[str, Any]:
             if not event_types:
                 raise ValueError(f"wake {index + 1} is missing on")
             consumer = dict(consumers.get(role) or {})
-            if workflow_key(root, role) in {"agent_decision", "agent_reflection"}:
+            if execution_mode(root, role) == "actor":
                 consumer["actor_scoped"] = True
             direct = list(consumer.get("direct_event_types") or [])
             groups = list(consumer.get("event_groups") or [])

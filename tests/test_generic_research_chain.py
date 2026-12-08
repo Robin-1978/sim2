@@ -252,7 +252,7 @@ def test_failed_story_followup_is_blocked_and_story_is_woken(tmp_path: Path):
             "SELECT role,task_type,status FROM evolution_task WHERE task_id=?",
             (f"story:event:{source_event_id}",),
         ).fetchone()
-        assert task is not None and task["role"] == "story" and task["task_type"] == "story:behavior.failed"
+        assert task is not None and task["role"] == "story" and task["task_type"] == "narrative:behavior.failed"
     finally:
         platform.close()
 

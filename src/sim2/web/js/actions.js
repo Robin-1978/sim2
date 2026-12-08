@@ -579,9 +579,10 @@ export function syncTaskProgress(task) {
 
 export async function beginAction(action, button) {
     if (state.busy) return;
-    let parameters = action.parameters && !Array.isArray(action.parameters) ? { ...action.parameters } : {};
+    const prefilled = action.parameters && !Array.isArray(action.parameters);
+    let parameters = prefilled ? { ...action.parameters } : {};
     let target = action.target && typeof action.target === "object" ? action.target : {};
-    if (action.target_required || (Array.isArray(action.parameters) && action.parameters.length)) {
+    if (action.target_required || (!prefilled && Object.keys(action.parameter_candidates || {}).length > 0)) {
       const choice = await viewEffects.openActionDialog(action);
       if (!choice) return;
       parameters = { ...parameters, ...(choice.parameters || {}) };

@@ -221,6 +221,7 @@ def test_world_trigger_dispatches_the_named_task_to_its_configured_role(open_wor
                                      "objective": "Wait until surveyors publish results.",
                                      "task_runtime": {"inspect_capacity": {"max_iterations": 1}}}
         roles["god"]["task_runtime"]["inspect_capacity"] = {}
+        roles["god"]["default"] = True
         metadata.set("evolution", normalize_evolution_config({"agent_roles": roles, "triggers": [
             {"id": "district_survey", "when": "true", "invoke": ["district_builder/inspect_capacity"]},
         ]}))

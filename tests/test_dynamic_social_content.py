@@ -19,7 +19,7 @@ from agent_role_fixtures import DirectorChoice
 
 from sim2.bridge.director import run_director_turn
 from sim2.bridge.agent import AgentBridge
-from sim2.bridge.structural_contract import StructuralContract
+from sim2.platform.structural_tasks import StructuralTask
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
@@ -1027,14 +1027,13 @@ def test_structural_content_requires_a_definition_after_its_source_receipt(platf
         task_id, "god", "god", "god_structural", 1, 0, status="ready",
         data={"source_event_id": source},
     )
-    contract = StructuralContract(platform)
-    session = SimpleNamespace(evolution_task_id=task_id, context={"evolution_trigger": {}})
     required = {"definition_types_since_source": ["action"]}
-    assert contract._required_content_missing(session, required) == ["definition since source: action"]
+    task = StructuralTask("god", "god_structural", {}, {}, task_id=task_id)
+    assert platform.structural_missing_content(task, required) == ["definition since source: action"]
 
     result = platform.submit_definition_proposal("god", copy.deepcopy(FILL))
     assert result["status"] == "accepted", result
-    assert contract._required_content_missing(session, required) == []
+    assert platform.structural_missing_content(task, required) == []
 
 
 def test_structural_progress_finishes_when_the_required_pack_is_complete(platform: Platform) -> None:

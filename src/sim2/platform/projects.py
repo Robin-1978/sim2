@@ -7,7 +7,7 @@ from typing import Any
 from .view.action_text import choice_key
 from ..world.behavior.controllers import controller_mode
 from ..world.evolution.agent_roles import project_profiles, role_tools, workflow_instance, workflow_profile
-from ..world.evolution.observation import matches_receipt_window, observable_scalar, receipt_matches
+from ..world.evolution.observation import matches_receipt_window, observable_scalar, receipt_matches, receipt_value
 from ..world.evolution.project import BEHAVIOR_RECEIPT, PROJECT_TOOL, project_milestones, public_receipt
 from .services import PlatformService
 
@@ -57,6 +57,27 @@ class ProjectService(PlatformService):
                            if item["key"] != (project or {}).get("key")],
             "milestones": repo.milestones(key, owner),
         }
+
+    def review_view(self, role: str, task_type: str, task_id: str) -> dict | None:
+        with self.store.read_transaction():
+            repo = self.store.repositories
+            _, profile, _ = self._profile(role)
+            planning = profile.get("planning") or {}
+            task = repo.evolution.get_task(task_id)
+            if (planning.get("review_task") != task_type or not task or task["status"] != "claimed"
+                    or (task["role"], task["task_type"]) != (role, task_type)):
+                return None
+            rows = repo.events.events_by_ids([task["source_event_id"]])
+            source = rows[0] if rows else {}
+            event_type = source.get("event_type", "")
+            brief = self.view_for(role, role) or {}
+            brief["world_language"] = repo.metadata.config_fields("setting", "locale").get("locale", "en")
+            if public_receipt(event_type, source):
+                brief["source"] = {"type": event_type, **{
+                    key: value for key in planning["receipts"].get(event_type, [])
+                    if observable_scalar(value := receipt_value(source, key))
+                }}
+            return brief
 
     @staticmethod
     def _summary(project: dict, minute: int, profile: dict) -> dict:

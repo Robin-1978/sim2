@@ -12,7 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from ..world.actions.conditions import ConditionEngine
-from ..world.evolution.agent_roles import role_has_workflow
+from ..world.evolution.agent_roles import actor_workflow, execution_mode, role_has_workflow, role_tools
 from .world_change_validation import WorldChangeSubmission
 
 
@@ -54,13 +54,44 @@ class WorldChangesRuntimeMixin:
             normalized["wake"] = [wake] if isinstance(wake, str) else list(wake)
         return {**proposal, "rule": normalized}
 
-    def submit_world_change(self, actor_id: str, proposal: dict[str, Any], *, origin_role: str | None = None) -> dict[str, Any]:
+    def submit_world_change(
+        self, actor_id: str, proposal: dict[str, Any], *, origin_role: str | None = None,
+        task_type: str = "", model_call_id: int | None = None,
+    ) -> dict[str, Any]:
         proposal = self._normalize_rule_proposal(proposal)
-        submission = WorldChangeSubmission(str(uuid4()), actor_id, proposal, origin_role)
-        rejection = self._validate_world_change(submission)
-        if rejection is not None:
-            return rejection
-        return self._commit_world_change(submission)
+        submission = WorldChangeSubmission(str(uuid4()), actor_id, proposal, origin_role, model_call_id=model_call_id)
+        with self.store.transaction():
+            submission.role_id = self._world_change_role(actor_id, origin_role)
+            rejection = self._validate_world_change(submission)
+            if rejection is not None:
+                return rejection
+            if (origin_role is not None or submission.role_id is not None) and (
+                not submission.role_id or "propose_world_change" not in role_tools(
+                    self.store.repositories.metadata.get("evolution", {}) or {}, submission.role_id, task_type,
+                )
+            ):
+                return self._reject(submission, "This actor and task do not hold the proposing role.", "world_change_origin")
+            return self._commit_world_change(submission)
+
+    def _world_change_role(self, actor_id: str, origin_role: str | None) -> str | None:
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        roles = evolution.get("evolution", evolution).get("agent_roles", {})
+        if origin_role is None and actor_id in roles and execution_mode(evolution, actor_id) == "service":
+            return actor_id
+        if origin_role is not None:
+            if origin_role not in roles:
+                return None
+            if execution_mode(evolution, origin_role) == "service":
+                return origin_role if actor_id == origin_role else None
+        try:
+            actor = self.store.repositories.entities.get_agent(actor_id)
+        except KeyError:
+            return None
+        if origin_role is None:
+            role = actor_workflow(evolution, actor, "resident_turn")
+            return role if role in roles else None
+        workflow = "resident_review" if role_has_workflow(evolution, origin_role, "reflection") else "resident_turn"
+        return origin_role if actor_workflow(evolution, actor, workflow) == origin_role else None
 
     def _commit_world_change(self, submission: WorldChangeSubmission) -> dict[str, Any]:
         proposal = submission.proposal
@@ -69,7 +100,9 @@ class WorldChangesRuntimeMixin:
         evaluation_window = max(1, min(int(proposal.get("evaluation_window_minutes", 1440) or 1440), 43200))
         evaluation_due_minute = world_minute + evaluation_window
         with self.store.transaction():
-            self.store.repositories.evolution.create_intent(intent_id, submission.actor_id, "propose_world_change", proposal, world_minute)
+            self.store.repositories.evolution.create_intent(
+                intent_id, submission.actor_id, "propose_world_change", {**proposal, **submission.provenance()}, world_minute,
+            )
             try:
                 effect = self._apply_change(submission)
             except _ChangeRejected as rejected:
@@ -92,7 +125,7 @@ class WorldChangesRuntimeMixin:
         change_type = submission.change_type
         proposal = submission.proposal
         if change_type == "rule":
-            return self._apply_rule(proposal)
+            return self._apply_rule(submission)
         if change_type == "route":
             return self._apply_route(proposal)
         if change_type == "relationship":
@@ -103,15 +136,25 @@ class WorldChangesRuntimeMixin:
             return self._context.services["tick"].set_world_property(str(proposal["property"]), proposal.get("value"))
         return {"event_recorded": True, "state_changed": False}
 
-    def _apply_rule(self, proposal: dict[str, Any]) -> dict[str, Any]:
+    def _apply_rule(self, submission: WorldChangeSubmission) -> dict[str, Any]:
+        proposal = submission.proposal
         rules = dict(self.store.repositories.metadata.get("rules", {}) or {})
         world_rules = list(rules.get("world_rules", []))
-        normalized = self._normalize_rule_proposal({"change_type": "rule", "rule": proposal["rule"]})
-        world_rules.append(dict(normalized["rule"]))
+        rule = dict(proposal["rule"])
+        rule.pop("registered_origin", None)
+        if submission.role_id:
+            rule["registered_origin"] = [submission.role_id, submission.actor_id]
+        world_rules.append(rule)
         rules["world_rules"] = world_rules
         self.store.repositories.metadata.set("rules", rules)
-        self._context.set_dependency("conditions", ConditionEngine(rules))
-        self._context.set_dependency("rule_compiler", self._context.services["api"].new_rule_compiler())
+        conditions = ConditionEngine(rules)
+        compiler = self._context.services["api"].new_rule_compiler(conditions)
+
+        def refresh_rules() -> None:
+            self._context.set_dependency("conditions", conditions)
+            self._context.set_dependency("rule_compiler", compiler)
+
+        self.store.after_commit(refresh_rules)
         return {"rule_added": dict(proposal["rule"]), "rule_count": len(world_rules)}
 
     def _apply_route(self, proposal: dict[str, Any]) -> dict[str, Any]:
@@ -221,6 +264,7 @@ class WorldChangesRuntimeMixin:
         intent_id = submission.intent_id
         actor_id = submission.actor_id
         event_data = {
+            **submission.provenance(),
             "intent_id": intent_id,
             "change_type": change_type,
             "summary": str(proposal.get("summary", "")),
@@ -237,7 +281,7 @@ class WorldChangesRuntimeMixin:
             event_data["relationship_created"] = submission.relationship_created
         event_data["expected_state"] = expected
         event_id = self._context.services["events"].publish(f"world.change.{change_type}", actor_id, world_minute, event_data, wake="configured")
-        self.store.repositories.evolution.put_world_proposal(intent_id, intent_id, actor_id, change_type, "pending_evaluation", world_minute, evaluation_due_minute, {"effects": event_data["expected_effects"], "summary": event_data["summary"], "state": expected}, {"event_id": event_id, "effect": effect})
+        self.store.repositories.evolution.put_world_proposal(intent_id, intent_id, actor_id, change_type, "pending_evaluation", world_minute, evaluation_due_minute, {"effects": event_data["expected_effects"], "summary": event_data["summary"], "state": expected}, {"event_id": event_id, "effect": effect, **submission.provenance()})
         if role_has_workflow(
             self.store.repositories.metadata.get("evolution", {}) or {},
             actor_id,

@@ -243,9 +243,18 @@ def test_gate_town_projects_director_plan_and_story_chapters(tmp_path) -> None:
         direction = next(row for row in watch["directions"] if row["id"] == plan["plan_id"])
         assert direction["objective"] == "决定公仓短缺时先供应谁。"
         assert direction["linked_evidence_ids"] == [source_id]
+        assert watch["direction"]["evidence"] == "水庭召集居民核算公仓。"
         chapter = next(row for row in watch["story_chapters"] if row["event_id"] == story_id)
         assert chapter["direction_id"] == plan["plan_id"]
         assert chapter["evidence"][0]["id"] == source_id
+        with platform.store.transaction():
+            restricted_id = repo.events.append_event("town.review", "town_steward", 11, {
+                "visibility": "private", "summary": "账目正在私下复核。",
+            })
+            repo.metadata.set("season_plan", {**plan, "first_use_event_id": restricted_id})
+        primary = service.player_view("hero")["city_watch"]["direction"]
+        assert primary["linked_evidence_ids"] == [source_id]
+        assert primary["evidence"] == "水庭召集居民核算公仓。"
 
 def test_gate_town_repeats_harvest_until_the_field_is_empty(tmp_path, browser):
     database = create_instance(WORLDS / "gate_town", "town-repeat-harvest", tmp_path)
@@ -1185,7 +1194,10 @@ def test_shopkeeper_returns_from_the_fair_and_sets_a_real_supper_table(tmp_path,
             panel.get_by_role("button", name="回灯下饭铺").click()
             pw.expect(page.locator("#scene-title")).to_have_text("灯下饭铺", timeout=35000)
             pw.expect(page.locator("#scene-world-cover img")).to_be_visible()
-            assert page.locator("#scene-world-cover img").evaluate("img => img.complete && img.naturalWidth > 0")
+            page.wait_for_function("""() => {
+                const img = document.querySelector('#scene-world-cover img');
+                return img?.complete && img.naturalWidth > 0;
+            }""")
             before_art = page.locator("#scene-world-cover img").get_attribute("src")
             page.locator("#scene-art").get_by_role("button", name="门边的店簿").click()
             panel.get_by_role("button", name="摆共食桌", exact=False).click()
@@ -1654,7 +1666,8 @@ def test_player_dialogue_ignores_late_failure_and_target_only_action_can_submit(
             assert page.evaluate("window.targetChoice") == {"target": {"name": "resident"}, "parameters": {}}
             page.evaluate("""async () => {
                 window.messageChoice = (await import('/js/render_actions.js')).openActionDialog({
-                    name: '留言', parameters: ['message (string, required): 留言']
+                    name: '留言', parameters: ['不可解析的显示说明'],
+                    parameter_candidates: {message: {type: 'string', required: true, options: null, description: '留言'}}
                 });
             }""")
             message = page.get_by_role("dialog").get_by_role("textbox")
@@ -1664,6 +1677,20 @@ def test_player_dialogue_ignores_late_failure_and_target_only_action_can_submit(
             message.fill("明天见")
             page.get_by_role("button", name="开始行动").click()
             assert page.evaluate("window.messageChoice")["parameters"] == {"message": "明天见"}
+            page.evaluate("""async () => {
+                window.availableChoice = (await import('/js/render_actions.js')).openActionDialog({
+                    name: '选可用回执', parameter_candidates: {
+                        request_id: {type: 'string', required: true, options: [
+                            {value: 'blocked', name: '已关闭的回执', available: false},
+                            {value: 'pending', name: '待审回执'},
+                        ]},
+                        amount: {type: 'integer', required: true, default: 0, options: null, minimum: 0},
+                    },
+                });
+            }""")
+            pw.expect(page.get_by_role("dialog").locator("option")).to_have_count(1)
+            page.get_by_role("button", name="开始行动").click()
+            assert page.evaluate("window.availableChoice")["parameters"] == {"request_id": "pending", "amount": 0}
         finally:
             page.close()
 

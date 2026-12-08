@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, TYPE_CHECKING
 
-from ..platform.memory.reflection import recent_reflection_events
 from ..platform.view.action_text import choice_key
-from ..platform.view.configured_role import project_source
 from ..platform.view.tool_registry import TOOL_DEFINITIONS, validate_tool_arguments
-from ..world.evolution.agent_roles import ROLE_HISTORY_TOOL, role_task, role_tools, world_read_tools
-from ..world.index import inspect_definition, query_world_index
+from ..world.evolution.agent_roles import ROLE_HISTORY_TOOL, role_tools, world_read_tools
 from .intent_gateway import AgentIntentGateway
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -50,8 +47,7 @@ class AgentToolExecutor:
         self.commit_intent = commit_intent
         self.model_call_id: int | None = None
         self.raw_intent_result: dict[str, Any] | None = None
-        evolution = platform.store.repositories.metadata.get("evolution", {}) or {}
-        self.configured_task = role_task(evolution, self.registered_role, task_type)
+        evolution = platform.evolution_config()
         self.allowed = set(role_tools(evolution, self.registered_role, task_type))
         task_tools = self.evolution_contract.get("allowed_tools", self.evolution_contract.get("tools"))
         if isinstance(task_tools, list):
@@ -63,7 +59,7 @@ class AgentToolExecutor:
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         self.raw_intent_result = None
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         if name not in self.allowed or name not in role_tools(evolution, self.registered_role, self.task_type):
             return {"status": "rejected", "tool": name, "message": "This tool is not allowed for this role."}
         if name not in TOOL_DEFINITIONS:
@@ -105,8 +101,7 @@ class AgentToolExecutor:
         result.setdefault("tool", name)
         public = result if name == ROLE_HISTORY_TOOL else self.publicize(result)
         if name == "propose_entity" and result.get("registered_intents"):
-            entries = self.platform.store.repositories.entities.behavior_catalog().entries
-            public["registered_intents"] = [entries[key]["agent_label"] for key in result["registered_intents"]]
+            public["registered_intents"] = self.platform.view.registered_behavior_labels(result["registered_intents"])
         # The model must not see implementation identifiers, but the
         # scheduler still needs a stable signal that a zero-minute interaction
         # committed successfully so it can apply the configured cooldown.
@@ -137,36 +132,22 @@ class AgentToolExecutor:
             return [cls.publicize(item) for item in value]
         return value
 
-    def _agent(self) -> dict[str, Any]:
-        return self.platform.store.repositories.entities.get_agent(self.actor_id)
-
     def _read_role_history(self) -> dict[str, Any]:
-        source = (self.context or {}).get("role_brief", {}).get("source")
-        if not source or not self.configured_task:
-            return {"status": "rejected", "failed_check": "role_source", "message": "No verified triggering receipt."}
-        events = self.platform.store.repositories.events.recent_events_by_types(
-            [source["event_type"]], before_event_id=source["event_id"],
-            limit=self.configured_task["history_limit"], public_only=True,
+        context = self.context or {}
+        source = (context.get("role_brief") or {}).get("source") or {}
+        return self.platform.configured_role_history(
+            self.registered_role, self.task_type, context.get("role_task_id"), source.get("event_id"),
         )
-        fields = self.configured_task["inputs"]["source"]
-        return {"status": "ok", "receipts": [item for event in events if (item := project_source(event, fields)) is not None]}
 
     def _has_world_scope(self, name: str) -> bool:
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         return name in world_read_tools(evolution, self.registered_role)
 
     def _observe_nearby(self, question: str = "") -> dict[str, Any]:
         return self.platform.perception.observe_nearby(self.actor_id, question)
 
-    def _resolve_entity(self, value: str) -> tuple[str | None, dict[str, Any] | None]:
-        resolved = self.platform.targets.canonical_id(value)
-        if resolved:
-            return resolved, None
-        return None, {"status": "rejected", "failed_check": "entity_name", "retryable": True, "message": "Choose an exact visible or known entity name."}
-
     def _inspect_entity(self, entity: str, question: str = "") -> dict[str, Any]:
-        entity_id, error = self._resolve_entity(entity)
-        return error or self.platform.perception.inspect_entity(self.actor_id, str(entity_id), question, global_scope=self._has_world_scope("inspect_entity"))
+        return self.platform.perception.inspect_entity(self.actor_id, entity, question, global_scope=self._has_world_scope("inspect_entity"))
 
     def _listen(self, question: str = "", limit: int = 5) -> dict[str, Any]:
         return self.platform.perception.listen(self.actor_id, question, limit)
@@ -180,18 +161,14 @@ class AgentToolExecutor:
             **(self.context or {}),
         }
         if self.context is None and self.role == "agent_reflection":
-            events = self.platform.store.repositories.events
-            context.update(
-                recent_outcomes=events.recent_outcomes_for_actor(self.actor_id, limit=1),
-                memories=self.platform.store.repositories.memory.list_memories(self.actor_id, limit=1),
-                recent_actions=recent_reflection_events(self.platform.store, self.actor_id),
-            )
+            context.update(self.platform.memory.reflection_inputs(self.actor_id))
         return context
 
     def _trade_result_with_choice(self, result: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(result, dict) or not result.get("offer_id"):
             return result
-        offer_view = next((item for item in self.platform.view._trade_offer_view(self.actor_id) if item.get("offer_id") == result.get("offer_id")), None)
+        offer_id = result["offer_id"]
+        offer_view, _ = self.platform.view.resolve_trade_offer_choice(self.actor_id, offer_id, offer_id=offer_id)
         public = dict(result)
         if offer_view:
             public["offer"] = offer_view.get("choice")
@@ -199,8 +176,7 @@ class AgentToolExecutor:
         return public
 
     def _read_public_record(self, record: str, question: str = "") -> dict[str, Any]:
-        entity_id, error = self._resolve_entity(record)
-        return error or self.platform.perception.read_public_record(self.actor_id, str(entity_id), question, global_scope=self._has_world_scope("read_public_record"))
+        return self.platform.perception.read_public_record(self.actor_id, record, question, global_scope=self._has_world_scope("read_public_record"))
 
     def _query_known_fact(self, query: str = "", limit: int = 8) -> dict[str, Any]:
         return self.platform.perception.query_known_fact(self.actor_id, query, limit)
@@ -235,91 +211,25 @@ class AgentToolExecutor:
         )
 
     def _query_world_index(self, cell: str = "", query: str = "", limit: int = 12, offset: int = 0) -> dict[str, Any]:
-        return query_world_index(self.platform.store, cell=cell, query=query, limit=limit, offset=offset)
+        return self.platform.view.query_world_index(cell=cell, query=query, limit=limit, offset=offset)
 
     def _inspect_definition(self, name: str, kind: str = "any", variant: str = "", variant_offset: int = 0) -> dict[str, Any]:
-        return inspect_definition(self.platform.store, name=name, kind=kind, variant=variant, variant_offset=variant_offset)
+        return self.platform.view.inspect_definition(name, kind=kind, variant=variant, variant_offset=variant_offset)
 
     def _recall_memory(self, question: str = "", limit: int = 8, scope: str = "all") -> dict[str, Any]:
         return self.platform.memory.recall(self.actor_id, question, limit, scope=scope)
 
     def _query_behavior_catalog(self, query: str = "", limit: int = 8, offset: int = 0) -> dict[str, Any]:
-        """Search public behavior choices, with offered choices first."""
-
-        limit = max(1, min(int(limit or 8), 12))
-        entities = self.platform.store.repositories.entities
-        try:
-            agent = entities.get_agent(self.actor_id)
-        except KeyError:
-            agent = {}
-        offered = set(str(item) for item in (agent.get("initial_bt_ids") or []))
-        offered.update(str(item) for item in (agent.get("unlocked_bt_ids") or []))
-        rules = self.platform.store.repositories.metadata.get("rules", {}) or {}
-        offered.update(str(item) for item in (rules.get("fallback_behavior_ids") or []))
-        prompt_limit = (rules.get("decision_policy") or {}).get("prompt_behavior_limit")
-        compact = type(prompt_limit) is int and prompt_limit > 0
-        if compact:
-            limit = min(limit, prompt_limit)
-        action_defs = {} if compact else {str(item.get("id")): item for item in entities.get_definitions("action_def")}
-        terms = [term for term in str(query or "").casefold().split() if term]
-        matches = []
-        catalog = entities.behavior_catalog()
-        offered = set(catalog.granted_ids(offered))
-        choices = self.choices_by_ref or {}
-        if self.choices_by_ref is None and agent:
-            view = self.platform.view.build_decision_view(self.actor_id)
-            choices = self._choices_by_ref([
-                *view["executable_behaviors"],
-                *(item for item in view["blocked_behaviors"] if item.get("attemptable")),
-            ])
-        for definition in (catalog.entries.values() if compact else catalog.values()):
-            if compact and definition.get("bt") and definition.get("id") not in offered:
-                continue
-            if definition.get("controller_only"):
-                continue
-            ref = f"behavior:{definition.get('id')}"
-            label = choices.get(ref) or str(definition.get("agent_label") or definition.get("name") or definition.get("id") or "")
-            authored = " ".join(str(definition.get(key) or "") for key in ("agent_label", "name", "summary", "description"))
-            haystack = f"{label} {authored}".casefold()
-            if terms and not all(term in haystack for term in terms):
-                continue
-            steps = []
-            for node in ([] if compact else definition.get("nodes") or []):
-                if not isinstance(node, dict):
-                    continue
-                kind = str(node.get("type") or "")
-                if kind == "action":
-                    action_id = str(node.get("action_id") or "")
-                    steps.append(str((action_defs.get(action_id) or {}).get("agent_label") or action_id.replace("_", " ")))
-                elif kind in {"behavior", "sequence", "selector", "parallel", "condition", "wait"}:
-                    steps.append(kind)
-            matches.append({
-                "choice": label,
-                "summary": str(definition.get("summary") or definition.get("description") or "")[:160],
-                **({} if compact else {
-                    "entry_conditions": [str(item) for item in (definition.get("entry_conditions") or [])][:6],
-                    "steps": steps[:6],
-                }),
-                "offered": str(definition.get("id")) in offered,
-                "selectable": ref in choices,
-            })
-        matches.sort(key=lambda item: (not item["offered"], item["choice"].casefold()))
-        end = offset + limit
-        return {
-            "status": "ok",
-            "query": str(query or ""),
-            "offset": offset,
-            "matched": len(matches),
-            "behaviors": matches[offset:end],
-            "next_offset": end if end < len(matches) else None,
-        }
+        return self.platform.view.query_behavior_catalog(
+            self.actor_id, query, limit, offset, choices_by_ref=self.choices_by_ref,
+        )
 
     def _preview_behavior(self, choice: str, target: dict[str, Any] | None = None) -> dict[str, Any]:
         if self._has_world_scope("preview_behavior"):
             if target is not None:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True,
                         "message": "Provide only the exact world behavior name or selector."}
-            result = inspect_definition(self.platform.store, name=choice, kind="behavior", exact_only=True)
+            result = self.platform.view.inspect_definition(choice, kind="behavior", exact_only=True)
             return {**result, "scope": "world_definition"}
         behavior, error = self.platform.view.resolve_behavior_choice(self.actor_id, self.choice_refs.get(choice_key(choice), choice))
         if error:

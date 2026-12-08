@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import os
 import math
+from collections.abc import Callable
 from typing import Any, TYPE_CHECKING
 
 from .similarity import ExperienceSimilarity
+from .reflection import daily_reflection_evidence, recent_reflection_events
 
 if TYPE_CHECKING:  # pragma: no cover
     from ...infra.storage.store import WorldStore
@@ -12,6 +14,28 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class MemoryService:
     """Small role-scoped memory projection; writes remain Platform Intents."""
+
+    def daily_reflection_evidence(self, actor_id: str) -> tuple[str, int, bool]:
+        return daily_reflection_evidence(self.store, actor_id)
+
+    def reflection_inputs(self, actor_id: str) -> dict[str, Any]:
+        with self.store.read_transaction():
+            repo = self.store.repositories
+            return {
+                "recent_outcomes": repo.events.recent_outcomes_for_actor(actor_id, limit=1),
+                "memories": repo.memory.list_memories(actor_id, limit=1),
+                "recent_actions": recent_reflection_events(self.store, actor_id),
+            }
+
+    def commit_reflection(
+        self, key: str, receipt: int, submit: Callable[[], dict[str, Any]],
+    ) -> dict[str, Any]:
+        with self.store.transaction():
+            result = submit()
+            if result.get("status") in {"accepted", "wait"}:
+                metadata = self.store.repositories.metadata
+                metadata.set(key, max(receipt, metadata.get(key, 0)))
+            return result
 
     def __init__(self, store: "WorldStore", similarity: ExperienceSimilarity | None = None):
         self.store = store

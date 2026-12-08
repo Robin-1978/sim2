@@ -286,6 +286,7 @@ def authorization_for_behavior(
     action_context: dict[str, Any] = {"target": spec.get("target"), "scope": spec.get("scope"), "decision": decision}
     repo = store.repositories.authorization
     required_selection = None
+    selection_options: dict[str, list[str]] = {}
 
     if mode == REQUEST_DECISION:
         request_id = request_id or values.get("request_id")
@@ -299,15 +300,17 @@ def authorization_for_behavior(
                 status="pending", requester_id=actor_id, target_ids=stewarded, limit=1,
             ) if not candidates else []
             request = next(iter(candidates or own_requests), None)
-            if preview and (decision or "approve") == "approve":
-                request = next(
-                    (item for item in candidates if not repo.active_delegation(item["requester"], item["target"], item["scope"])),
-                    request,
-                )
-            if not preview:
+            if preview:
+                legal = candidates
+                if (decision or "approve") == "approve":
+                    legal = [item for item in candidates
+                             if not repo.active_delegation(item["requester"], item["target"], item["scope"])]
+                request = next(iter(legal), request)
+                selection_options["request_id"] = [str(item["request_id"]) for item in legal]
+                if len(candidates) > 1:
+                    required_selection = "request_id"
+            else:
                 action_context["request_choices"] = candidates
-            elif len(candidates) > 1:
-                required_selection = "request_id"
         action_context["request"] = request
         # A model may name the requester or target with its visible name.
         # Compare canonical identifiers so a valid approval is not rejected
@@ -336,10 +339,12 @@ def authorization_for_behavior(
             candidates = repo.list_delegations(status="active", target_ids=stewarded, limit=6)
             owned = repo.list_delegations(status="active", source_id=actor_id, limit=1) if not candidates else []
             delegation = next(iter(candidates or owned), None)
-            if not preview:
+            if preview:
+                selection_options["delegation_id"] = [str(item["delegation_id"]) for item in candidates]
+                if len(candidates) > 1:
+                    required_selection = "delegation_id"
+            else:
                 action_context["delegation_choices"] = candidates
-            elif len(candidates) > 1:
-                required_selection = "delegation_id"
         action_context["delegation"] = delegation
     elif mode == VIOLATION_REVIEW:
         violation_id = str(values.get("violation_id") or "").strip()
@@ -350,15 +355,12 @@ def authorization_for_behavior(
             # the first reviewable violation for this steward so the behavior
             # is visible as executable; submission still binds and checks the
             # explicit id.
-            violation = next(
-                (
-                    item for item in store.repositories.contested.list_violations(
-                        statuses=("observed", "sanctioned"), limit=200,
-                    )
-                    if str(item.get("target") or "") in stewarded
-                ),
-                None,
-            )
+            candidates = [item for item in store.repositories.contested.list_violations(
+                statuses=("observed", "sanctioned"), limit=200,
+            ) if str(item.get("target") or "") in stewarded]
+            violation = next(iter(candidates), None)
+            if preview:
+                selection_options["violation_id"] = [str(item["violation_id"]) for item in candidates[:8]]
         action_context["violation"] = violation
         action_context["decision"] = str(values.get("decision") or "sanction")
 
@@ -389,4 +391,6 @@ def authorization_for_behavior(
     result["gated"] = True
     if required_selection:
         result["required_selection"] = required_selection
+    if selection_options:
+        result["selection_options"] = selection_options
     return result

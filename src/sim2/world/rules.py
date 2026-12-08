@@ -11,6 +11,7 @@ the configured behavior that follows the signal owns that mutation.
 import re
 from collections import Counter
 from difflib import get_close_matches
+from collections.abc import Callable
 from typing import Any, Protocol
 
 
@@ -171,7 +172,10 @@ class RuleCompiler:
                 return False, f"Declared condition fields are absent from the rule condition: {', '.join(missing)}."
         return True, ""
 
-    def signal_conflict(self, rule: dict[str, Any], existing_rules: list[dict[str, Any]] | None = None) -> tuple[str, str] | None:
+    def signal_conflict(
+        self, rule: dict[str, Any], existing_rules: list[dict[str, Any]],
+        resolve_consumer: Callable[[str], tuple[str, str] | None],
+    ) -> tuple[str, str] | None:
         """Find generic signal duplication or same-role signal chaining.
 
         A signal rule is a notification boundary, not a stream processor.  If
@@ -188,7 +192,7 @@ class RuleCompiler:
             return None
         event_paths = set(self._event_paths(compiled["condition"]))
         selectors = {self._normal(item) for item in (compiled["behavior_ids"] + compiled["behavior_names"] + compiled["action_names"]) if self._normal(item)}
-        wake = {self._normal(item) for item in compiled["wake"] if self._normal(item)}
+        wake = {target for item in compiled["wake"] if (target := resolve_consumer(item)) is not None}
         effect_name = self._normal(compiled["effect"].get("name") or compiled["effect"].get("event") or compiled["effect"].get("type"))
         for raw in existing_rules or []:
             if not isinstance(raw, dict):
@@ -199,7 +203,7 @@ class RuleCompiler:
                 continue
             other_paths = set(self._event_paths(other["condition"]))
             other_selectors = {self._normal(item) for item in (other["behavior_ids"] + other["behavior_names"] + other["action_names"]) if self._normal(item)}
-            other_wake = {self._normal(item) for item in other["wake"] if self._normal(item)}
+            other_wake = {target for item in other["wake"] if (target := resolve_consumer(item)) is not None}
             other_effect_name = self._normal(other["effect"].get("name") or other["effect"].get("event") or other["effect"].get("type"))
             if event_paths and event_paths & other_paths and selectors == other_selectors and wake == other_wake and effect_name == other_effect_name:
                 return "duplicate", str(other.get("name") or raw.get("id") or "existing signal")
@@ -382,5 +386,6 @@ class RuleCompiler:
                 continue
             stable_id = str(raw.get("id") or raw.get("name") or rule["name"])
             event_type = rule["event_type"] or f"world.rule.{stable_id}"
-            result.append({"id": stable_id, "name": rule["name"], "event_type": event_type, "wake": rule["wake"], "effect": rule["effect"], "condition": rule["condition"], "description": rule["description"]})
+            result.append({"id": stable_id, "name": rule["name"], "event_type": event_type, "wake": rule["wake"], "effect": rule["effect"], "condition": rule["condition"], "description": rule["description"],
+                           "registered_origin": raw.get("registered_origin")})
         return result

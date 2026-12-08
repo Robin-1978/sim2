@@ -8,6 +8,7 @@ import yaml
 
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
+from sim2.platform.residents import background_parameters
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.bridge.simulation.runner import SimulationRunner, run_simulation
@@ -18,6 +19,19 @@ WINDWARD = Path(__file__).parents[1] / "worlds" / "windward_skyfall"
 
 def write_yaml(path: Path, data: dict) -> None:
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def test_background_controller_respects_defaults_and_uses_only_legal_choices() -> None:
+    parameters = {
+        "quantity": {"required": True, "default": 0, "options": []},
+        "resource_id": {"required": True, "options": [
+            {"value": "reserved", "available": False}, {"value": "public_stock"},
+        ]},
+    }
+    choice = {"parameters": ["locally rendered text"], "parameter_candidates": parameters}
+    assert background_parameters(choice) == {"resource_id": "public_stock"}
+    parameters["message"] = {"required": True, "options": None}
+    assert background_parameters(choice) is None
 
 
 def test_scheduled_routine_projects_the_catalog_when_a_rule_governs_the_root(tmp_path: Path, monkeypatch) -> None:

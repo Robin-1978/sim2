@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .event_wakes import EventWakeScheduler
-from ..world.evolution.agent_roles import execution_mode, role_enabled, workflow_key, workflow_role
+from ..world.evolution.agent_roles import execution_mode, role_enabled, wake_consumers, workflow_key, workflow_role
 from ..world.visibility import visible_evidence
 
 
@@ -46,9 +46,10 @@ class WakeService:
         *,
         task_type: str | None = None,
         explicit: bool = False,
+        target: tuple[str, str] | None = None,
     ) -> str | None:
         evidence = self._validate_event(event_id, event_type)
-        role, resolved_actor = self._resolve_consumer(str(consumer), actor_id)
+        role, resolved_actor = target or self._resolve_consumer(str(consumer), actor_id)
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         evolution = evolution.get("evolution", evolution) if isinstance(evolution, dict) else {}
         if not role_enabled(evolution, role):
@@ -70,7 +71,8 @@ class WakeService:
         if not explicit and str(event_type) in manual_events:
             return None
         if resident and (
-            (explicit and (str(consumer) != role or str(task_type).startswith("behavior_assigned:")))
+            target is not None
+            or (explicit and (str(consumer) != role or str(task_type).startswith("behavior_assigned:")))
             or not policy
         ):
             task_id = f"{role}:event:{int(event_id)}:{resolved_actor}"
@@ -96,6 +98,7 @@ class WakeService:
             str(event_type),
             resolved_actor,
             int(minute),
+            actor_role=resident,
             task_type=task_type,
             explicit=explicit,
             policy_consumer=policy_name,
@@ -116,17 +119,16 @@ class WakeService:
     def followups(self, configured: dict[str, Any], event_id: int, event_type: str, actor_id: str | None, minute: int) -> None:
         """Publish explicitly declared event consumers from a definition."""
 
-        for consumer in configured.get("wake", configured.get("wake_roles", [])) or []:
-            if str(consumer).strip():
-                self.queue(
-                    str(consumer),
-                    event_id,
-                    event_type,
-                    actor_id,
-                    minute,
-                    task_type=f"event:{event_type}",
-                    explicit=True,
-                )
+        for consumer in wake_consumers(configured):
+            self.queue(
+                consumer,
+                event_id,
+                event_type,
+                actor_id,
+                minute,
+                task_type=f"event:{event_type}",
+                explicit=True,
+            )
 
     def story_source(self, event_id: int, event_type: str, actor_id: str | None, minute: int) -> str | None:
         """Create the configured narrative barrier for a validated source event."""

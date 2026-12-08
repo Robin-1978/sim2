@@ -268,10 +268,10 @@ def test_rule_gates_stop_at_the_first_failed_check(platform: Platform) -> None:
 def test_accepted_rule_is_registered_and_guards_against_repeats(platform: Platform) -> None:
     count = len(platform.rule_compiler.all_rules())
 
-    accepted = platform.submit_world_change("god", rule_change("fever_signal"), origin_role="story")
-    repeated_signal = platform.submit_world_change("god", rule_change("fever_signal_again"))
-    repeated_id = platform.submit_world_change("god", rule_change("fever_signal", condition="event.recent.clinic.other == true"))
-    chained = platform.submit_world_change("god", rule_change("chained", condition="event.recent.world.rule.fever_signal == true", effect="policy.chain", behavior_names=[]))
+    accepted = platform.submit_world_change("operator", rule_change("fever_signal"))
+    repeated_signal = platform.submit_world_change("operator", rule_change("fever_signal_again"))
+    repeated_id = platform.submit_world_change("operator", rule_change("fever_signal", condition="event.recent.clinic.other == true"))
+    chained = platform.submit_world_change("operator", rule_change("chained", condition="event.recent.world.rule.fever_signal == true", effect="policy.chain", behavior_names=[]))
 
     assert accepted["effect"]["rule_count"] == count + 1
     assert any(item["id"] == "fever_signal" for item in platform.rule_compiler.all_rules())

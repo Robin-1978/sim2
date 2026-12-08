@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from uuid import uuid4
 
 from ....world.behavior.controllers import controller_mode
 from ....world.evolution.agent_roles import actor_workflow, role_enabled, workflow_instance
@@ -89,11 +90,12 @@ class EvolutionRepository:
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         row = self.store.connection.execute(
-            "SELECT role, task_type, status, data_json FROM evolution_task WHERE task_id=?", (task_id,),
+            "SELECT role, actor_id, task_type, due_minute, status, data_json FROM evolution_task WHERE task_id=?", (task_id,),
         ).fetchone()
         if row is None:
             return None
-        return {**json.loads(row["data_json"]), "role": row["role"], "task_type": row["task_type"], "status": row["status"]}
+        return {**json.loads(row["data_json"]), "role": row["role"], "actor_id": row["actor_id"],
+                "task_type": row["task_type"], "due_minute": row["due_minute"], "status": row["status"]}
 
     def mark_evolution_task_ready(self, task_id: str) -> None:
         self.store.connection.execute("UPDATE evolution_task SET status='ready' WHERE task_id=? AND status='scheduled'", (task_id,))
@@ -107,8 +109,14 @@ class EvolutionRepository:
         row = self.store.connection.execute("SELECT task_id,role,actor_id,task_type,due_minute,cadence_minutes,status,data_json FROM evolution_task WHERE task_id=?", (task_id,)).fetchone()
         if row is None or row["status"] not in {"scheduled", "ready"} or row["due_minute"] > world_minute:
             return None
-        self.store.connection.execute("UPDATE evolution_task SET status='claimed' WHERE task_id=?", (task_id,))
-        return {"task_id": row["task_id"], "role": row["role"], "actor_id": row["actor_id"], "task_type": row["task_type"], "due_minute": row["due_minute"], "cadence_minutes": row["cadence_minutes"], **json.loads(row["data_json"])}
+        data = json.loads(row["data_json"])
+        if row["cadence_minutes"] and "occurrence" not in data:
+            data["occurrence"] = uuid4().hex
+        self.store.connection.execute(
+            "UPDATE evolution_task SET status='claimed',data_json=? WHERE task_id=?", (json_dumps(data), task_id),
+        )
+        return {**data, "task_id": row["task_id"], "role": row["role"], "actor_id": row["actor_id"],
+                "task_type": row["task_type"], "due_minute": row["due_minute"], "cadence_minutes": row["cadence_minutes"]}
 
     def recover_claimed_evolution_tasks(self, world_minute: int) -> list[str]:
         """Return tasks left claimed by a process that stopped unexpectedly.
@@ -166,6 +174,7 @@ class EvolutionRepository:
             data = {}
         data.pop("retry_count", None)
         data.pop("last_retry_reason", None)
+        data.pop("occurrence", None)
         if int(row["cadence_minutes"]) <= 0:
             self.store.connection.execute(
                 "UPDATE evolution_task SET status='completed',data_json=? WHERE task_id=?",

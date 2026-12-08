@@ -141,7 +141,7 @@ flowchart LR
 | 事务与状态 | 保留在 `sim2.platform` 和 `sim2.persistence`，初始化一次消费编译结果 |
 | 工作台 | 使用已有 YAML 文件草稿、编译、试玩、导出和发布接口，增加来源跳转、语义 diff 与查看展开定义 |
 
-[现有 Action 与 BT 契约](semantic-offers.md) · [表达式与执行快照](dsl-and-ast.md) · [定义编译器](../../src/sim2/world/definition_compiler.py)
+[现有 Action 与 BT 契约](../specs/SEMANTIC-OFFERS/design.md) · [表达式与执行快照](dsl-and-ast.md) · [定义编译器](../../src/sim2/world/definition_compiler.py)
 
 ## 工作台和验收
 

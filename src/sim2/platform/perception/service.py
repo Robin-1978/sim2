@@ -5,6 +5,7 @@ from functools import cache
 from itertools import islice
 from typing import Any, TYPE_CHECKING
 
+from ...world.actions.targets import TargetResolver
 from ...world.evolution.agent_roles import public_role_source
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -16,6 +17,12 @@ class PerceptionService:
 
     def __init__(self, store: "WorldStore"):
         self.store = store
+        self.targets = TargetResolver(store)
+
+    @staticmethod
+    def _unknown_entity() -> dict[str, Any]:
+        return {"status": "rejected", "failed_check": "entity_name", "retryable": True,
+                "message": "Choose an exact visible or known entity name."}
 
     def _policy(self, entity_type: str, *, global_scope: bool = False) -> dict[str, Any]:
         """Return the declarative projection policy for one entity type.
@@ -136,7 +143,10 @@ class PerceptionService:
         }
 
     def inspect_entity(self, agent_id: str, entity_id: str, question: str = "", *, global_scope: bool = False) -> dict[str, Any]:
-        entity = self.store.repositories.entities.get_entity(entity_id)
+        entity = self.targets.named_entity(entity_id)
+        if entity is None:
+            return self._unknown_entity()
+        entity_id = entity["id"]
         visibility = "global" if global_scope else "known"
         include_state = bool(global_scope)
         if not global_scope:
@@ -179,7 +189,9 @@ class PerceptionService:
         }
 
     def read_public_record(self, agent_id: str, entity_id: str, question: str = "", *, global_scope: bool = False) -> dict[str, Any]:
-        entity = self.store.repositories.entities.get_entity(entity_id)
+        entity = self.targets.named_entity(entity_id)
+        if entity is None:
+            return self._unknown_entity()
         if not global_scope and not entity.get("public", False):
             return {"status": "rejected", "failed_check": "publicity", "retryable": True, "message": "This record is not public."}
         record = self._project_entity(entity, include_state=True, global_scope=global_scope)

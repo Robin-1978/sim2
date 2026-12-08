@@ -1,6 +1,6 @@
 # Architecture Convergence Plan
 
-The current package layout and the December 7 refactor are documented in [Current and refactored architecture](configured-agent-roles.md).
+This document records the November 2026 convergence plan and its verification history. [Current architecture and module review](configured-agent-roles.md)
 
 ## Purpose
 

@@ -1050,16 +1050,16 @@ export function openActionDialog(action) {
       fields.append(label);
     }
 
-    let missingChoice = false;
-    for (const spec of Array.isArray(action.parameters) ? action.parameters : []) {
-      const match = String(spec).match(/^(\w+)\s*\(([^)]+)\):\s*(.*)$/);
-      if (!match) continue;
-      const [, name, kind, description] = match;
-      if (Array.isArray(action.parameter_options?.[name])) {
-        const options = action.parameter_options[name];
+    let missingChoice = "";
+    for (const [name, spec] of Object.entries(action.parameter_candidates || {})) {
+      const { type: kind, description, required } = spec;
+      if (Array.isArray(spec.options)) {
+        const options = spec.options.filter(option => option.available !== false);
         if (!options.length) {
-          missingChoice = true;
-          fields.append(el("p", "hint", "当前地点没有可用选项。"));
+          if (spec.blocked_reason) {
+            missingChoice = "当前地点没有可用选项。";
+            fields.append(el("p", "hint", missingChoice));
+          }
           continue;
         }
         const parameterLabels = { location_id: "目的地", entry_id: "选择", recipe_id: "配方", item_id: "物品", source_id: "研究来源" };
@@ -1067,37 +1067,41 @@ export function openActionDialog(action) {
         const select = document.createElement("select");
         select.dataset.param = name;
         for (const option of options) {
-          const value = option.value || option.name || "";
-          select.append(new Option(option.name || value || "选项", value));
+          const value = option.value ?? option.name ?? "";
+          select.append(new Option(option.name || String(value) || "选项", value));
+        }
+        select.required = required;
+        if (spec.default != null && Array.from(select.options).some(option => option.value === String(spec.default))) {
+          select.value = String(spec.default);
         }
         label.append(select);
         fields.append(label);
         continue;
       }
-      if (kind.includes("integer") || kind.includes("number")) {
-        const schema = action.numeric_parameters?.[name] || {};
+      if (kind === "integer" || kind === "number") {
         const label = el("label", "", description || name);
         const input = document.createElement("input");
         input.type = "number";
-        input.step = kind.includes("integer") ? "1" : "any";
+        input.step = kind === "integer" ? "1" : "any";
         input.dataset.param = name;
-        input.required = kind.includes("required");
-        if (schema.minimum != null) input.min = schema.minimum;
-        if (schema.maximum != null) input.max = schema.maximum;
-        if (schema.default != null) input.value = schema.default;
+        input.required = required;
+        if (spec.minimum != null) input.min = spec.minimum;
+        if (spec.maximum != null) input.max = spec.maximum;
+        if (spec.default != null) input.value = spec.default;
         label.append(input);
         fields.append(label);
         continue;
       }
-      if (kind.includes("string") || name === "message" || name === "topic") {
+      if (kind === "string" || name === "message" || name === "topic") {
         const fieldLabels = { message: "消息", topic: "话题", shop_name: "店名" };
         const label = el("label", "", fieldLabels[name] || description || name);
         const input = name === "message" ? document.createElement("textarea") : document.createElement("input");
         input.dataset.param = name;
-        input.required = kind.includes("required");
+        input.required = required;
         input.rows = 3;
-        if (name === "topic") input.value = "近况";
-        if (name === "shop_name") input.maxLength = 24;
+        if (spec.default != null) input.value = spec.default;
+        else if (name === "topic") input.value = "近况";
+        if ((spec.max_length ?? spec.maxLength) != null) input.maxLength = spec.max_length ?? spec.maxLength;
         input.placeholder = description || "";
         label.append(input);
         fields.append(label);
@@ -1111,7 +1115,7 @@ export function openActionDialog(action) {
     form.onsubmit = (event) => {
       event.preventDefault();
       if (missingChoice) {
-        toast("当前地点没有可用选项。", "error");
+        toast(missingChoice, "error");
         return;
       }
       const targetId = $("action-target")?.value || "";

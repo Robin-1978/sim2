@@ -46,7 +46,8 @@ def test_all_default_portraits_are_individually_served():
     assert web_asset("/portrait-36.webp") is None
 
 
-def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("creator", ["god", "amenity_builder"])
+def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_path: Path, monkeypatch, creator: str):
     package = WORLD.parent / "starter_village"
     db = create_instance(package, "generated-art", tmp_path / "runtime")
     clock = SimpleNamespace(now=1000.0)
@@ -78,12 +79,17 @@ def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_p
 
     with closing(ControlService(db)) as control, closing(WorldStore(db)) as worker_store, httpx.Client(transport=httpx.MockTransport(render)) as client:
         platform = control.platform
+        if creator != "god":
+            with platform.store.transaction():
+                evolution = platform.evolution_config()
+                evolution["agent_roles"][creator] = evolution["agent_roles"].pop("god")
+                platform.store.repositories.metadata.set("evolution", evolution)
         assert platform.enter_player("hero", "courier", name="林晚")["status"] == "accepted"
-        place = platform.submit_entity_proposal("god", {"entity_type": "location", "name": "Basalt Lookout",
+        place = platform.submit_entity_proposal(creator, {"entity_type": "location", "name": "Basalt Lookout",
             "description": "An open basalt cliff above the river.",
             "state": {"public": True, "safe": True, "routes": ["river_bridge"]}})
         assert place["status"] == "accepted", place
-        resident = platform.submit_entity_proposal("god", {"entity_type": "agent", "name": "Aster Watchkeeper",
+        resident = platform.submit_entity_proposal(creator, {"entity_type": "agent", "name": "Aster Watchkeeper",
             "location_id": place["entity_id"], "state": {"role": "watchkeeper", "ultimate_goal": "A private goal.",
             "initial_bt_ids": ["travel"]}})
         assert resident["status"] == "accepted", resident

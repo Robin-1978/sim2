@@ -220,32 +220,15 @@ def test_budget_exhausted_structural_retry_fits_the_plan_window(tmp_path: Path) 
         with platform.store.transaction():
             platform.store.repositories.metadata.set("world_minute", 5)
         runner = SimulationRunner(platform, {})
-        plan = {
-            "plan_id": "plan:test:place",
-            "target_cell": "place",
-            "baseline": 0,
-            "created_minute": 0,
-            "expires_minute": 15,
-            "status": "active",
-        }
-        task = {"task_type": "god_structural", "data": {"season_plan": plan}}
-        assert runner._evolution_retry_delay(task, {"failed_check": "budget_exhausted"}) == 1
-        assert runner._evolution_retry_delay({"task_type": "god_structural"}, {"failed_check": "budget_exhausted"}) == 1440
-
-        tight = {**plan, "expires_minute": 7}
-        capped = runner._evolution_retry_delay(
-            {"task_type": "god_structural", "retry_count": 3, "data": {"season_plan": tight}},
-            {"failed_check": "budget_exhausted"},
-        )
-        assert capped == 1
+        assert runner._evolution_retry_delay("budget_exhausted", 0, 15) == 1
+        assert runner._evolution_retry_delay("budget_exhausted", 0, None) == 1440
+        assert runner._evolution_retry_delay("budget_exhausted", 3, 7) == 1
         # Windward's saved plan had 2 minutes left after 11 exhausted sessions.
         # The configured 30-minute interval gives the Director time to replace it.
         runner.director_cadence_minutes = 30
-        repeated = {"retry_count": 11, "data": {"season_plan": tight}}
-        assert runner._evolution_retry_delay(repeated, {"failed_check": "budget_exhausted"}) == 30
-        assert runner._evolution_retry_delay({"data": {"season_plan": tight}}, {"failed_check": "budget_exhausted"}) == 1
-        semantic = runner._evolution_retry_delay(task, {"failed_check": "tool_arguments"})
-        assert semantic == 5
+        assert runner._evolution_retry_delay("budget_exhausted", 11, 7) == 30
+        assert runner._evolution_retry_delay("budget_exhausted", 0, 7) == 1
+        assert runner._evolution_retry_delay("tool_arguments", 0, 15) == 5
     finally:
         platform.close()
 

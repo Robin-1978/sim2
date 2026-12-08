@@ -486,7 +486,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                         "description": {"type": "string", "description": "One sentence."},
                         "condition": {"type": "string", "description": "Machine condition, e.g. world[\"water quality\"] < 0.5 or event.recent.facility.inspected == true."},
                         "effect": {"description": "{type: signal|deny|behavior_constraint, ...}. Only a typed effect enforces; prose does not."},
-                        "wake": {"type": "array", "items": {"type": "string"}, "description": "Optional roles to wake: god or story."},
+                        "wake": {"type": "array", "items": {"type": "string"}, "description": "Optional configured roles or visible residents to wake."},
                         "behavior_names": {"type": "array", "items": {"type": "string"}, "description": "Visible behavior names; behavior_constraint blocks every listed behavior."},
                         "action_names": {"type": "array", "items": {"type": "string"}, "description": "Visible Action names blocked by a deny effect."},
                     },

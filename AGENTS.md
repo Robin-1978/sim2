@@ -11,7 +11,7 @@ remote-provider probe.
 ## Project Structure
 
 - `src/sim2/` contains the Python package. Keep the independent model/ReAct runtime in `agents/` and the world clock, state changes, and authorized read views in `platform/`.
-- Keep integration in `bridge/`, including role context assembly and prompt rendering, tool-to-intent mapping, model audit, and scheduling across Agent and Platform. Keep persistence in `infra/storage/` and provider transport in `infra/models/`.
+- Keep prompt assembly, tool-to-intent mapping, and model turn orchestration in `bridge/`. Use Platform's public operations and authorized views from Bridge. Platform owns world evidence, resident controllers, durable scheduling, model audit, and structural checkpoints. Keep repositories in `infra/storage/` and provider transport in `infra/models/`.
 - Keep package loading and instance creation in `platform/instances/`. Keep reusable world definitions, behavior/action evaluation and evolution contracts in `world/`, expression parsing and evaluation in `dsl/`, and concrete characters, goals and effects in each world package.
 - `worlds/starter_village/` is an importable configuration package, not hard-coded game logic. Add new worlds as sibling configuration packages.
 - `tests/` contains vertical and integration coverage. `scripts/` contains benchmarks, model checks, and long-run verification. Design and world guides live under `docs/`.

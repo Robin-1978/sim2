@@ -22,11 +22,14 @@ from ...world.evolution.agent_roles import growth_task, planning_role, role_tool
 from ...world.evolution.observation import observation_receipts
 
 from ...world.growth import build_growth_ledger, growth_count, growth_outcome_event
-from ...world.growth_evidence import match_growth_evidence
+from ...world.growth_evidence import GrowthEvidence, match_growth_evidence
 
 
 class DirectorPlanningMixin:
     """Select and advance the world's next structural growth target."""
+
+    def current_plan_id(self) -> str | None:
+        return (self.store.repositories.metadata.get("season_plan", {}) or {}).get("plan_id")
 
     def _counts(self, config: dict[str, Any]) -> dict[str, int]:
         store = self._dependency("store")
@@ -62,6 +65,36 @@ class DirectorPlanningMixin:
             return newest[0]["event_id"]
         return None
 
+    def _plan_followup(self, config: dict, plan: dict) -> dict | None:
+        review = (config.get("followups") or {}).get(plan.get("target_cell")) or plan.get("followup")
+        if not review:
+            return None
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        role, profile = workflow_profile(evolution, review["role"])
+        if profile.get("profile") in {"structure", "narrative"}:
+            return {**review, "role": role}
+        return None
+
+    @staticmethod
+    def _use_review_due(plan: dict, review: dict, evidence: GrowthEvidence, minute: int) -> bool:
+        reviews = plan.get("use_review_count", int("use_review_minute" in plan))
+        return (evidence.registration is not None and reviews < review.get("max_reviews", 1)
+                and minute >= plan.get("use_review_minute", evidence.registered_minute) + review["after_minutes"])
+
+    @staticmethod
+    def _first_use_window_due(plan: dict, review: dict, evidence: GrowthEvidence) -> bool:
+        return bool(review.get("observe_after_first_use") and evidence.first_use and not plan.get("first_use_event_id"))
+
+    def _followup_due(self, config: dict, plan: dict, minute: int) -> bool:
+        if plan.get("observe") or not plan.get("evidence"):
+            return False
+        review = self._plan_followup(config, plan)
+        if review is None:
+            return False
+        evidence = match_growth_evidence(self.store, plan, plan["evidence"])
+        return (evidence.outcome is not None or self._first_use_window_due(plan, review, evidence)
+                or self._use_review_due(plan, review, evidence, minute))
+
     def _advance_plan(self, minute: int, config: dict[str, Any], counts: dict[str, int]) -> dict[str, Any] | None:
         store = self._dependency("store")
         metadata = store.repositories.metadata
@@ -92,9 +125,8 @@ class DirectorPlanningMixin:
                 outcome_event = evidence.outcome
             else:
                 outcome_event = growth_outcome_event(store, plan) if growth else None
-            review = (config.get("followups") or {}).get(target) or plan.get("followup")
-            if (review and evidence and evidence.first_use and not outcome_event and not plan.get("first_use_event_id")
-                    and review.get("observe_after_first_use")):
+            review = self._plan_followup(config, plan)
+            if review and evidence and not outcome_event and self._first_use_window_due(plan, review, evidence):
                 plan["first_use_event_id"] = evidence.first_use
                 plan["expires_minute"] = max(plan["expires_minute"], evidence.first_use_minute + review["observe_after_first_use"])
                 metadata.set("season_plan", plan)
@@ -126,9 +158,8 @@ class DirectorPlanningMixin:
                 elif growth:
                     plan["closure_reason"] = "registered content has no verified use"
             else:
-                reviews = plan.get("use_review_count", int("use_review_minute" in plan))
-                if (review and evidence and evidence.registration and reviews < review.get("max_reviews", 1)
-                        and minute >= plan.get("use_review_minute", evidence.registered_minute) + review["after_minutes"]):
+                if review and evidence and self._use_review_due(plan, review, evidence, minute):
+                    reviews = plan.get("use_review_count", int("use_review_minute" in plan))
                     plan["use_review_minute"] = minute
                     plan["use_review_count"] = reviews + 1
                     plan["use_review_subject"] = evidence.subject
@@ -609,12 +640,12 @@ class DirectorPlanningMixin:
         return config
 
     def tick(self, minute: int) -> dict[str, Any] | None:
-        """Evaluate the plan at a cadence boundary; return the active plan."""
+        """Advance an active plan at a review boundary or on follow-up evidence."""
 
         config = self._config()
         if config is None or minute <= 0:
             return None
         plan = self._dependency("store").repositories.metadata.get("season_plan", {}) or {}
-        if plan.get("status") == "active" and self._plan_due(minute, config):
+        if plan.get("status") == "active" and (self._plan_due(minute, config) or self._followup_due(config, plan, minute)):
             return self._advance_plan(minute, config, self._counts(config))
         return None

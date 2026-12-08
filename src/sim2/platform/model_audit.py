@@ -2,20 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, TYPE_CHECKING
+from typing import Any
 
-if TYPE_CHECKING:
-    from ..platform.runtime import Platform
-
+from .services import PlatformService
 
 
-class AgentAudit:
-    """Persist bounded, redacted LLM call telemetry outside AgentBridge."""
+class ModelAuditService(PlatformService):
+    """Persist bounded model call telemetry independently of intent settlement."""
 
-    def __init__(self, platform: Platform) -> None:
-        self.platform = platform
-
-    def record(
+    def record_model_call(
         self,
         actor_id: str,
         role: str,
@@ -37,7 +32,7 @@ class AgentAudit:
                 static_prefix = context.split("<world_state>", 1)[0]
             dynamic_text = context[len(static_prefix):]
             prefix_hash = hashlib.sha256(static_prefix.encode("utf-8")).hexdigest()
-            return self.platform.store.repositories.llm.append_llm_call(
+            return self.store.repositories.llm.append_llm_call(
                 actor_id,
                 role,
                 task_type,

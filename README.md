@@ -213,8 +213,10 @@ The planned multi-region expansion is described in [Large World Expansion Plan](
 
 ## Development
 
+Start with the module ownership and runtime boundaries. [Current architecture](docs/design/configured-agent-roles.md) · [Runtime protocols](docs/design/runtime-protocols.md) · [World package contract](docs/design/world-package-architecture.md) · [Verification ledger](docs/design/social-authority-loop-goal.md)
+
 ```bash
-python -m pytest -q
+python scripts/test_parallel.py --workers 4
 python -m compileall -q src scripts
 python scripts/benchmark_platform.py --agents 1000 --runs 5
 python scripts/run_long_simulation.py --minutes 10080

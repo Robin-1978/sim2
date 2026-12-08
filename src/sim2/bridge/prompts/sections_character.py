@@ -346,6 +346,15 @@ def executable_behavior_lines(context: dict[str, Any]) -> list[str]:
             if compact and label not in compact_fields:
                 continue
             value = behavior.get(label)
+            candidates = behavior.get("parameter_candidates")
+            if candidates is not None and label == "parameters":
+                value = [
+                    f"{name} ({'required' if spec['required'] else 'optional'} {spec['type']}): {spec['description']}"
+                    + (f" [default: {spec['default']}]" if spec.get("default") is not None else "")
+                    for name, spec in candidates.items()
+                ]
+            if candidates is not None and label == "parameter_options":
+                value = {name: spec["options"] for name, spec in candidates.items() if spec.get("options")}
             if value:
                 if label == "parameter_options" and isinstance(value, dict):
                     rendered_options = []

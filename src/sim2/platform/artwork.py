@@ -5,15 +5,18 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import httpx
 
 from .instances.artwork import artwork_digest, validate_webp
-from ..world.evolution.agent_roles import workflow_role
-from ..infra.models.gateway import LLMProvider
-from ..infra.models.image_backend import ImageBackend
-from ..infra.storage.store import WorldStore
+from ..world.evolution.agent_roles import workflow_actor_ids, workflow_role
+
+if TYPE_CHECKING:
+    from ..infra.models.gateway import LLMProvider
+    from ..infra.models.image_backend import ImageBackend
+    from ..infra.storage.store import WorldStore
 
 
 _ENTITY_TYPES = {"scene": "location", "portrait": "agent"}
@@ -32,11 +35,13 @@ class ArtworkWorker:
     def process_next(self) -> str:
         artwork = self.store.repositories.artwork
         metadata = self.store.repositories.metadata
-        if workflow_role(metadata.get("evolution", {}) or {}, "narrative") is None:
+        evolution = metadata.get("evolution", {}) or {}
+        creators = tuple(sorted(workflow_actor_ids(evolution, "structure")))
+        if not creators or workflow_role(evolution, "narrative") is None:
             return "idle"
         now = time.time()
         entity_types = tuple(_ENTITY_TYPES[kind] for kind in self.images.config.sizes)
-        candidate = artwork.candidate(now, _MAX_ATTEMPTS, entity_types)
+        candidate = artwork.candidate(now, _MAX_ATTEMPTS, entity_types, creators)
         if candidate is None:
             return "idle"
         subject = candidate["id"]

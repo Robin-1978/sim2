@@ -1,5 +1,6 @@
-from pathlib import Path
 import json
+from contextlib import closing
+from pathlib import Path
 
 from sim2.agents.session import AgentTurn
 from sim2.bridge.agent import AgentBridge
@@ -992,29 +993,29 @@ def test_pending_interaction_blocks_tick_and_resumes_from_persisted_event(tmp_pa
         assert provider.calls
         assert "<incoming_interaction>" in provider.calls[0]["context"]
         assert platform.store.repositories.metadata.get("world_minute") == 1
-        state = platform.store.repositories.metadata.get("runtime_scheduler_state")
-        assert sent["event_id"] in state["interaction_events_seen"]
+        claimed = platform.store.connection.execute(
+            "SELECT claimed_minute FROM interaction_claim WHERE event_id=?", (sent["event_id"],),
+        ).fetchone()
+        assert claimed is not None and claimed["claimed_minute"] == 0
     finally:
         platform.close()
 
 
 def test_interaction_dispatch_cursor_survives_runner_restart(tmp_path: Path):
-    platform = Platform(create_instance(_config(), "dialogue-resume", tmp_path / "runtime"))
+    db = create_instance(_config(), "dialogue-resume", tmp_path / "runtime")
     provider = WaitProvider()
-    try:
+    with closing(Platform(db)) as platform:
         sent = platform.submit_dialogue("fei_lan", "yu_ge", "route", "The western road is open before dusk.")
         assert sent["status"] == "accepted"
         first = SimulationRunner(platform, {"agent_decision": provider})
         first._run_instant_interactions(SimulationReport(0, 0))
         assert len(provider.calls) == 1
 
+    with closing(Platform(db)) as platform:
         resumed = SimulationRunner(platform, {"agent_decision": provider})
         resumed._run_instant_interactions(SimulationReport(0, 0))
         assert len(provider.calls) == 1
-        state = platform.store.repositories.metadata.get("runtime_scheduler_state")
-        assert sent["event_id"] in state["interaction_events_seen"]
-    finally:
-        platform.close()
+        assert sent["event_id"] not in platform.scheduling.pending_interaction_ids()
 
 
 def test_wait_decisions_back_off_and_configured_event_wakes_one_agent(tmp_path: Path):
@@ -1039,7 +1040,7 @@ def test_wait_decisions_back_off_and_configured_event_wakes_one_agent(tmp_path: 
         before = len(provider.calls)
         runner.run(1)
         assert len(provider.calls) == before + 1
-        assert runner._wait_streak.get("fei_lan") == 1
+        assert runner.decision_schedule.wait_streak.get("fei_lan") == 1
     finally:
         platform.close()
 
@@ -1054,16 +1055,16 @@ def test_assigned_definition_event_wakes_character_by_visible_name(tmp_path: Pat
             platform.store.repositories.metadata.set("rules", rules)
         runner = SimulationRunner(platform, {"agent_decision": WaitProvider()})
         minute = int(platform.store.repositories.metadata.get("world_minute", 0))
-        runner._decision_not_before["mei_lan"] = minute + 360
-        runner._wait_streak["mei_lan"] = 3
+        runner.decision_schedule.decision_not_before["mei_lan"] = minute + 360
+        runner.decision_schedule.wait_streak["mei_lan"] = 3
         with platform.store.transaction():
             platform.store.repositories.events.append_event(
                 "definition.registered", "god", minute,
                 {"definition_type": "behavior", "name": "Assigned Review", "assigned_to": ["梅岚"]},
             )
         runner._refresh_decision_wakes(minute)
-        assert runner._decision_not_before["mei_lan"] <= minute
-        assert "mei_lan" not in runner._wait_streak
+        assert runner.decision_schedule.decision_not_before["mei_lan"] <= minute
+        assert "mei_lan" not in runner.decision_schedule.wait_streak
     finally:
         platform.close()
 

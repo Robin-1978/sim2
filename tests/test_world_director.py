@@ -224,7 +224,7 @@ def test_active_season_plan_is_visible_to_god_and_story(tmp_path: Path) -> None:
         platform.close()
 
 
-@pytest.mark.parametrize("reviewer", [None, "story", "god"])
+@pytest.mark.parametrize("reviewer", [None, "story", "god", "town_chronicler"])
 def test_world_package_owns_growth_evidence_and_optional_followup(tmp_path, reviewer) -> None:
     package = tmp_path / "town"
     copytree(WORLD, package)
@@ -233,7 +233,10 @@ def test_world_package_owns_growth_evidence_and_optional_followup(tmp_path, revi
                         "when": "event.entity_type == 'faction'"}],
         "used": [{"event": "audit.signed", "key": ["council"], "when": "event.certified and event.quantity >= 2"}],
     }]}}
-    config = {"agent_roles": agent_roles("director", "god", *([reviewer] if reviewer else [])), "director": director}
+    roles = agent_roles("director", "god")
+    if reviewer not in {None, "god"}:
+        roles[reviewer] = agent_roles("story")["story"]
+    config = {"agent_roles": roles, "director": director}
     if reviewer:
         director["followups"] = {"social": {"after": "3m", "for": reviewer, "task": "cistern_review"}}
         config["contracts"] = {"cistern_review": {"tools": ["wait"], "result": "Read the signed cistern report."}}
@@ -267,7 +270,7 @@ def test_world_package_owns_growth_evidence_and_optional_followup(tmp_path, revi
         tasks = [t for t in platform.ready_evolution_tasks() if t["task_type"] == "cistern_review"]
         if reviewer:
             task, = tasks
-            assert (task["role"], task["due_minute"], task["source_event_id"]) == (reviewer, 4, new["event_id"])
+            assert (task["role"], task["actor_id"], task["due_minute"], task["source_event_id"]) == (reviewer, reviewer, 4, new["event_id"])
             assert task["season_plan"]["use_review_subject"] == "Cistern council"
             class WaitForUse:
                 def complete_json(self, **kwargs):

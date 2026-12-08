@@ -40,11 +40,11 @@ def test_acceptance_and_unrelated_completion_cannot_pass_the_outcome_eval(tmp_pa
         with platform.store.transaction():
             events.append_event("behavior.completed", "alan", 720, {"execution_id": "some-other-execution"})
         options = {"actor_id": "alan", "deadline_minute": 970, "resource_deltas": {"emergency_copper_cache": -3}}
-        pending = evaluate_behavior_outcome(turn, events, **options)
+        pending = evaluate_behavior_outcome(turn, platform.behavior_outcome_evidence, **options)
         assert not pending["passed"] and pending["grade"] == "outcome_pending"
-        assert evaluate_behavior_outcome(turn, events, observed_minute=970, **options)["grade"] == "deadline_missed"
+        assert evaluate_behavior_outcome(turn, platform.behavior_outcome_evidence, observed_minute=970, **options)["grade"] == "deadline_missed"
         platform.interrupt_behavior("alan", "Allocation cancelled before completion.", hard=True)
-        cancelled = evaluate_behavior_outcome(turn, events, **options)
+        cancelled = evaluate_behavior_outcome(turn, platform.behavior_outcome_evidence, **options)
         assert not cancelled["passed"] and cancelled["grade"] == "outcome_mismatch"
         assert not cancelled["checks"]["behavior_completed"]
         assert not cancelled["checks"]["resource_deltas_match"]

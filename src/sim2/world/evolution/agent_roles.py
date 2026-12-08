@@ -74,6 +74,7 @@ _ROLE_COMMON = {
 }
 _WORKFLOW_FIELDS = {
     "profile": {"enum": list(AGENT_PROFILES)}, "tools": _TOOL_LIST,
+    "default": {"type": "boolean"},
     "view": {"enum": list(WORKFLOW_VIEWS_VALUES)},
     "prompt_profile": {"enum": list(WORKFLOW_PROMPT_PROFILE_VALUES)},
     "prompt_sections": {
@@ -135,11 +136,34 @@ def configured_roles(evolution: dict[str, Any]) -> dict[str, Any]:
 
 def workflow_roles(evolution: dict[str, Any]) -> dict[str, str]:
     defaults: dict[str, str] = {}
-    for name, entry in _declarations(evolution).items():
+    explicit: dict[str, str] = {}
+    declarations = _declarations(evolution)
+    for name, entry in sorted(declarations.items()):
         if key := AGENT_PROFILES.get(entry.get("profile")):
             if name == key or key not in defaults:
                 defaults[key] = name
-    return defaults
+            if entry.get("default") is True:
+                explicit[key] = name
+    director_role = (evolution.get("evolution", evolution).get("director") or {}).get("role")
+    if isinstance(director_role, str) and declarations.get(director_role, {}).get("profile") == "planning":
+        explicit["planning"] = director_role
+    return {**defaults, **explicit}
+
+
+def validate_workflow_defaults(evolution: dict[str, Any]) -> None:
+    """Require a single declared default for each shared capability in new packages."""
+
+    declarations = _declarations(evolution)
+    director_role = (evolution.get("director") or {}).get("role")
+    for profile in AGENT_PROFILES:
+        roles = [name for name, entry in declarations.items() if entry.get("profile") == profile]
+        if len(roles) < 2:
+            continue
+        selected = {name for name in roles if declarations[name].get("default") is True}
+        if profile == "planning" and director_role in roles:
+            selected.add(director_role)
+        if len(selected) != 1:
+            raise ValueError(f"agent_roles: profile {profile} requires exactly one default role among {', '.join(sorted(roles))}")
 
 
 def workflow_role(evolution: dict[str, Any], workflow: str) -> str | None:
@@ -173,6 +197,19 @@ def role_has_workflow(evolution: dict[str, Any], role: str, workflow: str) -> bo
 
     profile = PROFILE_ALIASES.get(workflow, workflow)
     return profile in AGENT_PROFILES and _declarations(evolution).get(role, {}).get("profile") == profile
+
+
+def wake_consumers(declaration: dict[str, Any]) -> tuple[str, ...]:
+    wake = declaration.get("wake", declaration.get("wake_roles"))
+    if isinstance(wake, str):
+        wake = [wake]
+    if not isinstance(wake, (list, tuple)):
+        return ()
+    return tuple(consumer.strip() for consumer in wake if isinstance(consumer, str) and consumer.strip())
+
+
+def has_narrative_wake(evolution: dict[str, Any], consumers: tuple[str, ...]) -> bool:
+    return any(role_has_workflow(evolution, workflow_instance(evolution, consumer), "narrative") for consumer in consumers)
 
 
 def workflow_instance(evolution: dict[str, Any], name: str) -> str:
@@ -406,6 +443,8 @@ def normalize_agent_roles(value: Any) -> dict[str, Any]:
                 raise ValueError(f"{path}.planning.review_task conflicts with an event task")
         if "profile" in definition:
             _object(definition, path, _ROLE_COMMON.keys() | _WORKFLOW_FIELDS.keys(), {"objective", "profile", "tools"})
+            if "default" in definition and type(definition["default"]) is not bool:
+                raise ValueError(f"{path}.default must be a boolean")
             agent_profile = definition["profile"]
             if not isinstance(agent_profile, str) or agent_profile not in AGENT_PROFILES:
                 raise ValueError(f"{path}.profile must name a registered profile")

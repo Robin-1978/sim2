@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from ..infra.storage.store import WorldStore
 from ..infra.storage.uow import UnitOfWork
 from ..world.schema import AttributeSchema
 from .behavior_service import BehaviorExecutionService
+from .model_quota import model_request, model_request_available, model_requests_remaining
 from .services import PlatformContext, build_platform_services
 from .snapshot_service import SnapshotService
 from .wake_service import WakeService
@@ -95,23 +97,46 @@ class Platform:
         self.export_audit = api.export_audit
         self.snapshot = api.snapshot
         self.restore_snapshot = api.restore_snapshot
-        self.submit_configured_role = self._services["configured_roles"].submit
+        configured_roles = self._services["configured_roles"]
+        self.configured_role_inputs = configured_roles.task_inputs
+        self.configured_role_history = configured_roles.history
+        self.submit_configured_role = configured_roles.submit
         projects = self._services["projects"]
         self.project_view = projects.view_for
+        self.project_review_view = projects.review_view
         self.submit_project = projects.submit
         self.public_projects = projects.public_projects
         self.submit_behavior = self._services["intent"].submit_behavior
         self.interrupt_behavior = self._services["execution"].interrupt_behavior
         self.resume_behavior = self._services["execution"].resume_behavior
         self.step = self._services["tick"].step
+        self.world_minute = self._services["tick"].world_minute
         evolution = self._services["evolution"]
         self.ready_evolution_tasks = evolution.ready_evolution_tasks
+        self.ready_evolution_task_ids = evolution.ready_evolution_task_ids
+        self.prepare_evolution_turn = evolution.prepare_evolution_turn
         self.claim_evolution_task = evolution.claim_evolution_task
+        self.evolution_claim = evolution.evolution_claim
+        self.evolution_config = evolution.evolution_config
+        self.evolution_contract_view = evolution.evolution_contract_view
+        self.evolution_task_identity = evolution.evolution_task_identity
+        self.commit_evolution_intent = evolution.commit_evolution_intent
+        self.behavior_outcome_evidence = self._services["events"].behavior_outcome_evidence
         self.recover_claimed_evolution_tasks = evolution.recover_claimed_evolution_tasks
         self.complete_evolution_task = evolution.complete_evolution_task
         self.retry_evolution_task = evolution.retry_evolution_task
+        self.structural_progress = self._services["structural_tasks"].structural_progress
+        self.commit_structural_intent = self._services["structural_tasks"].commit_structural_intent
+        self.structural_missing_content = self._services["structural_tasks"].missing_content
+        self.record_model_call = self._services["model_audit"].record_model_call
+        self.model_request = partial(model_request, self.store)
+        self.model_request_available = partial(model_request_available, self.store)
+        self.model_requests_remaining = partial(model_requests_remaining, self.store)
+        self.scheduling = self._services["scheduling"]
+        self.residents = self._services["residents"]
         self.review_direction = self._services["director"].review_direction
         self.plan_structure = self._services["director"].tick
+        self.current_plan_id = self._services["director"].current_plan_id
         learning = self._services["learning"]
         self.submit_experience = learning.submit_experience
         self.submit_capability_update = learning.submit_capability_update

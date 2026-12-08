@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from math import isclose
 from typing import Any
 
-from ..infra.storage.repositories.events import EventsRepository
 from ..agents.session import AgentTurn
 
 
 def evaluate_behavior_outcome(
-    turn: AgentTurn, events: EventsRepository, *, actor_id: str, deadline_minute: int,
+    turn: AgentTurn, read_evidence: Callable[[str, str], tuple[dict | None, list[dict]]], *, actor_id: str, deadline_minute: int,
     resource_deltas: dict[str, float] | None = None, observed_minute: int | None = None,
 ) -> dict[str, Any]:
     """Read causal evidence after advancing Platform through the scenario horizon."""
@@ -18,7 +18,7 @@ def evaluate_behavior_outcome(
     execution_id = turn.result.get("execution_id")
     if turn.result.get("status") != "accepted" or not execution_id:
         return {"passed": False, "grade": "no_behavior_admitted", "submission_status": turn.result.get("status")}
-    terminal, changes = events.behavior_outcome_evidence(actor_id, execution_id)
+    terminal, changes = read_evidence(actor_id, execution_id)
     if terminal is None:
         grade = "deadline_missed" if observed_minute is not None and observed_minute >= deadline_minute else "outcome_pending"
         return {"passed": False, "grade": grade, "execution_id": execution_id}

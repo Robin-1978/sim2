@@ -79,7 +79,7 @@ def screen_tool_call(
             "message": "This event task already includes its validated evidence. Use one listed submission tool or return wait.",
         }
     if (
-        session.context.get("prompt_profile") == "structure"
+        session.role == "structure"
         and is_triggered_task(session.task_type, session.context)
         and tool_name == "propose_world_change"
         and arguments.get("change_type") == "event"

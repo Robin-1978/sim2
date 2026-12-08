@@ -26,8 +26,9 @@ class ArtworkRepository:
         row = self.store.connection.execute("SELECT digest FROM generated_artwork WHERE subject_id=?", (subject_id,)).fetchone()
         return row["digest"] if row else None
 
-    def candidate(self, now: float, max_attempts: int, entity_types: tuple[str, ...]) -> sqlite3.Row | None:
-        placeholders = ", ".join("?" for _ in entity_types)
+    def candidate(self, now: float, max_attempts: int, entity_types: tuple[str, ...], creator_ids: tuple[str, ...]) -> sqlite3.Row | None:
+        types = ", ".join("?" for _ in entity_types)
+        creators = ", ".join("?" for _ in creator_ids)
         return self.store.connection.execute(f"""
             WITH occupied_places AS (
                 SELECT json_extract(data_json, '$.initial_state.location_id') AS id
@@ -42,13 +43,13 @@ class ArtworkRepository:
             JOIN entity AS site ON site.id = CASE WHEN subject.entity_type = 'location' THEN subject.id
                 ELSE json_extract(resident.data_json, '$.initial_state.location_id') END
             LEFT JOIN generated_artwork AS job ON job.subject_id = subject.id
-            WHERE event.event_type = 'entity.created' AND event.actor_id = 'god'
-                AND subject.entity_type IN ({placeholders}) AND site.entity_type = 'location'
+            WHERE event.event_type = 'entity.created' AND event.actor_id IN ({creators})
+                AND subject.entity_type IN ({types}) AND site.entity_type = 'location'
                 AND json_type(site.data_json, '$.public') = 'true' AND site.id IN (SELECT id FROM occupied_places)
                 AND COALESCE(json_extract(resident.data_json, '$.role'), '') <> 'player'
                 AND job.digest IS NULL AND COALESCE(job.available_at, 0) <= ? AND COALESCE(job.attempts, 0) < ?
             ORDER BY event.event_id LIMIT 1
-        """, (*entity_types, now, max_attempts)).fetchone()
+        """, (*creator_ids, *entity_types, now, max_attempts)).fetchone()
 
     def claim(self, subject_id: str, source_event_id: int, token: str, now: float, lease_until: float, max_attempts: int) -> sqlite3.Row | None:
         conn = self.store.connection

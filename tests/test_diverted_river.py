@@ -193,6 +193,41 @@ def test_bridge_can_still_settle_exactly_at_the_deadline(river):
     assert player["inventory"]["coin"] == 140
 
 
+def test_bridge_receipt_wakes_chronicle_and_grounds_the_next_director_review(river):
+    perform(river, "first_bridge")
+    platform = river.platform
+    repo = platform.store.repositories
+    bridge, = repo.events.recent_events_by_types(["river.bridge.commissioned"])
+    source_id = bridge["event_id"]
+
+    class Chronicle:
+        def complete_json(self, **kwargs):
+            return {"intent_type": "propose_story_beat", "beat": "便桥通过验收", "summary": "便桥经过验收，通路已经开放。",
+                    "audience": ["归乡人"]}
+
+    class Director:
+        def complete_json(self, **kwargs):
+            return {"target_cell": "place", "gap_id": "light_bridge_traffic", "source_event_id": source_id,
+                    "reason": "便桥验收已经完成，观察陆运是否实际使用便桥。", "objective": "核对便桥通行与陆运收粮",
+                    "player_choice": "走便桥查看路线，或等待西市陆运收粮"}
+
+    first = run_simulation(platform, 1, providers={"river_chronicle": Chronicle(), "river_director": Director()})
+    assert first.story_sessions == 1
+    assert first.director_plans == 0
+    beat, = repo.events.recent_events_by_types(["story.beat.activated"])
+    assert (beat["actor_id"], beat["source_event_id"]) == ("river_chronicle", source_id)
+
+    with platform.store.transaction():
+        evolution = repo.metadata.get("evolution")
+        evolution["director"]["cadence_minutes"] = repo.metadata.world_minute() + 1
+        repo.metadata.set("evolution", evolution)
+    second = run_simulation(platform, 1, providers={"river_director": Director()})
+    assert second.director_plans == 1
+    plan = repo.metadata.get("season_plan")
+    assert (plan["role"], plan["mainline"]["source_event_id"]) == ("river_director", source_id)
+    assert plan["observe"] and not any(task["role"] == "river_buildout" for task in platform.ready_evolution_tasks())
+
+
 @pytest.mark.parametrize(
     ("sign", "buy", "deadline", "cash", "escrow"),
     [

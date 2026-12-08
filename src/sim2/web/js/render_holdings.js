@@ -55,7 +55,8 @@ export function actionList(specs, view, active, useSpec = false) {
         if (action) button.addEventListener("click", () => {
             const choice = limit === null ? action : {
                 ...action,
-                numeric_parameters: {...action.numeric_parameters, quantity: {
+                parameter_candidates: {...action.parameter_candidates, quantity: {
+                    type: "integer", options: null, ...action.parameter_candidates?.quantity,
                     minimum: 1, maximum: limit, default: 1,
                 }},
             };

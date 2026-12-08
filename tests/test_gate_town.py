@@ -625,15 +625,17 @@ def test_manual_world_runs_offline_until_a_provider_is_selected(town):
 
 
 def test_signal_cannot_stand_in_for_a_generated_enforceable_rule(town):
-    result = town.platform.submit_world_change("god", {
+    proposal = {
         "change_type": "rule", "summary": "Reserve the opening advance.",
         "scope": "meal advance", "rule": {
             "id": "fake_money_rule", "condition": "world.first_food == 1",
             "effect": {"type": "signal", "event": "town_rule.unfunded"},
         },
-    }, origin_role="god")
-    assert result["status"] == "rejected"
-    assert result["failed_check"] == "rule_effect_unenforced"
+    }
+    for origin in ("god", None):
+        result = town.platform.submit_world_change("god", proposal, origin_role=origin)
+        assert result["status"] == "rejected"
+        assert result["failed_check"] == "rule_effect_unenforced"
     balance = town.platform.submit_world_change("town_steward", {
         "change_type": "world_property", "summary": "Put money into the town ledger.",
         "scope": "town ledger", "property": "public_cash", "value": 10000,

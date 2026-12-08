@@ -97,7 +97,12 @@ class WorldProposalEvaluator:
             if outcome_event_id is not None:
                 observed["outcome_event_id"] = outcome_event_id
             status = "observed" if matched else "no_observed_effect"
-            result = {"status": status, "proposal_id": proposal["proposal_id"], "expected": proposal.get("expected", {}), "observed": observed}
+            origin = {key: proposal["result"][key] for key in ("event_id", "role_id", "model_call_id")
+                      if key in proposal["result"]}
+            if "event_id" in origin:
+                origin["source_event_id"] = origin.pop("event_id")
+            result = {"status": status, "proposal_id": proposal["proposal_id"], "expected": proposal.get("expected", {}),
+                      "observed": observed, **origin}
             self.store.repositories.evolution.update_world_proposal(proposal["proposal_id"], status, observed, result, int(minute))
             event_id = self.store.repositories.events.append_event("world.proposal.evaluated", proposal.get("actor_id"), int(minute), result)
             actor_id = str(proposal.get("actor_id") or "")

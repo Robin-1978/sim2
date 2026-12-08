@@ -10,7 +10,7 @@ from uuid import uuid4
 from ..infra.storage.store import WorldStore
 from ..world.player_template import PlayerTemplateError, parse_player_template
 from ..world.time import world_time_view
-from ..world.evolution.agent_roles import actor_workflow, role_enabled, workflow_instance
+from ..world.evolution.agent_roles import actor_workflow, execution_mode, role_enabled, workflow_instance
 from .map_view import build_map_view
 from .timeline import build_timeline
 from ..world.rules import RuleCompiler
@@ -23,8 +23,8 @@ from .services import PlatformService
 class RuntimeApiService(PlatformService):
     """Public runtime API and shared rule/consumer resolution."""
 
-    def new_rule_compiler(self) -> RuleCompiler:
-        return self._rule_compiler_for(self.store, self.conditions)
+    def new_rule_compiler(self, conditions: ConditionEngine | None = None) -> RuleCompiler:
+        return self._rule_compiler_for(self.store, conditions if conditions is not None else self.conditions)
 
     @staticmethod
     def _rule_compiler_for(store: WorldStore, conditions: ConditionEngine) -> RuleCompiler:
@@ -72,6 +72,24 @@ class RuntimeApiService(PlatformService):
                 actor = self.store.repositories.entities.get_agent(canonical)
                 return actor_workflow(evolution, actor, "resident_turn"), canonical
         return value, actor_id
+
+    def resolve_rule_consumer(self, consumer: str) -> tuple[str, str] | None:
+        """Resolve a world signal to the identity that can actually run it."""
+
+        value = str(consumer).strip()
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
+        if role_enabled(evolution, value):
+            role = workflow_instance(evolution, value)
+            return (role, role) if execution_mode(evolution, role) == "service" else None
+        actor_id = self.targets.canonical_id(value)
+        if not actor_id:
+            return None
+        try:
+            actor = self.store.repositories.entities.get_agent(actor_id)
+        except KeyError:
+            return None
+        role = actor_workflow(evolution, actor, "resident_turn")
+        return (role, actor_id) if role_enabled(evolution, role) else None
 
     def status(self) -> dict[str, Any]:
         return {

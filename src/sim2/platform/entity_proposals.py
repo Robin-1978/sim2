@@ -37,6 +37,12 @@ class EntityProposalRuntimeMixin:
     """Commit declarative entity proposals."""
 
     def submit_entity_proposal(self, actor_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
+        if proposal.get("location") and not proposal.get("location_id"):
+            proposal = dict(proposal)
+            proposal["location_id"] = self.targets.canonical_id(proposal.pop("location"))
+            if not proposal["location_id"]:
+                return {"status": "rejected", "failed_check": "location_name", "retryable": True,
+                        "message": "Choose an exact visible location name."}
         submission = self._open_entity_submission(actor_id, proposal)
         self._collect_entity_errors(submission)
         if submission.errors:

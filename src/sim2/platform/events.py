@@ -17,6 +17,10 @@ class EventService(PlatformService):
     publication rules have one place to evolve.
     """
 
+    def behavior_outcome_evidence(self, actor_id: str, execution_id: str) -> tuple[dict | None, list[dict]]:
+        with self.store.read_transaction():
+            return self.store.repositories.events.behavior_outcome_evidence(actor_id, execution_id)
+
     def append(
         self,
         event_type: str,

@@ -326,8 +326,6 @@ def test_structural_stagnation_ignores_a_new_research_source_and_accepts_a_new_p
 
 
 def test_cadence_contract_is_attached_to_god_structural(tmp_path: Path) -> None:
-    from sim2.bridge.runtime_policy import configured_evolution_trigger
-
     platform = _town(tmp_path, "cadence-contract")
     try:
         with platform.store.transaction():
@@ -342,9 +340,9 @@ def test_cadence_contract_is_attached_to_god_structural(tmp_path: Path) -> None:
                     },
                 },
             }))
-        contract = configured_evolution_trigger(platform, "god_structural")
-        assert contract and contract["contract"] is True
-        assert contract["agent_contract"]["required_definition_type"] == "action"
+        contract = platform.evolution_contract_view("god", "god_structural")
+        assert contract["condition"] == "configured cadence contract"
+        assert contract["required_definition_type"] == "action"
         provider = WaitProvider()
         AgentBridge(platform, provider).run(role="god", actor_id="god", task_type="god_structural")
         prompt = provider.calls[0]["context"]
@@ -1378,7 +1376,7 @@ def test_roles_with_one_workflow_have_independent_scheduler_limits(tmp_path: Pat
     try:
         roles = {
             name: {"profile": "structure", "objective": f"Review {name} evidence.", "tools": ["wait"],
-                   "dispatch": {"max_per_pass": limit}}
+                   "dispatch": {"max_per_pass": limit}, "default": name == "field_survey"}
             for name, limit in (("field_survey", 1), ("route_review", 2))
         }
         config = normalize_evolution_config({"agent_roles": roles})

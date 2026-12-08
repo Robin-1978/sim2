@@ -38,7 +38,8 @@ def _evolution_trigger_lines(context: dict[str, Any]) -> list[str]:
         if trigger.get("minimum_evidence") is not None:
             lines.append(f"  minimum matching events: {trigger.get('minimum_evidence')}; observed: {trigger.get('observed_evidence', 'unknown')}")
         if trigger.get("require_story_outcome"):
-            lines.append("  required handoff: an Action followup_behavior must include one outcome_events entry with wake ['story'] so Story receives the real completed result.")
+            wake = f"wake {plain([trigger['narrative_role']])}" if trigger.get("narrative_role") else "wake for a configured narrative role"
+            lines.append(f"  required handoff: an Action followup_behavior must include one outcome_events entry with {wake}, tied to the completed result.")
         # The submission format of a research source is shown to wakes that
         # review research evidence. Matching the wording of the required
         # result instead pulled every wake that merely listed a research

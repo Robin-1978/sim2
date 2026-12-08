@@ -113,7 +113,7 @@ class BehaviorViewMixin:
             recent_event_types=self._recent_event_types(), interaction_context=self._interaction_context(agent, participants),
         )
 
-    def _compile_behavior(self, frame: DecisionFrame, bt_id: Any, *, has_access_denial: bool) -> dict[str, Any] | None:
+    def _compile_behavior(self, frame: DecisionFrame, bt_id: Any, *, denial_memories: list[dict[str, Any]]) -> dict[str, Any] | None:
         """Return the executable view of one catalog behavior, or record why it is not."""
 
         bt = frame.bt_defs.get(bt_id)
@@ -165,7 +165,7 @@ class BehaviorViewMixin:
                     rule_compiler=self.rule_compiler,
                     decision=str(bt.get("authorization_decision") or "") or None,
                 )
-        if decision.get("available") and bt.get("authorization_operation") == "open_access_request" and not has_access_denial:
+        if decision.get("available") and bt.get("authorization_operation") == "open_access_request" and not denial_memories:
             decision = {
                 **decision, "available": False, "gated": True,
                 "reasons": [{"type": ACCESS_DENIAL_REQUIRED, "attemptable": False,
@@ -180,14 +180,19 @@ class BehaviorViewMixin:
             "authorization": decision.get("authorization"),
         }
         required_selection = decision.get("required_selection")
+        receipt_options = dict(decision.get("selection_options") or {})
         if bt.get("authorization_operation") == "open_access_request":
             required_selection = "based_on_event" if "based_on_event" in (bt.get("agent_parameters") or {}) else "denial_event"
-        if required_selection:
-            entry["parameters"] = [
-                text.replace("(optional string)", "(required string)", 1)
-                if text.startswith(f"{required_selection} (") else text
-                for text in entry["parameters"]
-            ]
+            receipt_options[required_selection] = [str(receipt["event_id"]) for receipt in denial_memories]
+        for key, values in receipt_options.items():
+            guidance.parameter_options[key] = [{"name": value, "value": value} for value in values]
+        parameter_candidates = self._parameter_candidates(bt, guidance.parameter_options, required_selection)
+        entry["parameter_candidates"] = parameter_candidates
+        entry["parameter_options"] = {name: options for name, options in guidance.parameter_options.items() if options}
+        entry["parameters"] = [
+            f"{name} ({'required' if spec['required'] else 'optional'} {spec['type']}): {spec['description']}"
+            for name, spec in parameter_candidates.items()
+        ]
         risk = self._contested_risk(frame, bt)
         if risk:
             entry["risk"] = risk
@@ -197,6 +202,24 @@ class BehaviorViewMixin:
             entry["blocked_reason"] = reasons[0].get("message") if reasons else "Authorization is not available."
             entry["blocked_code"] = reasons[0].get("type") if reasons else None
         return entry
+
+    @staticmethod
+    def _parameter_candidates(bt: dict[str, Any], choices: dict[str, list], required_selection: str | None) -> dict[str, dict]:
+        defaults = bt.get("parameter_defaults") or {}
+        candidates = {}
+        for name, raw in (bt.get("agent_parameters") or {}).items():
+            spec = dict(raw) if isinstance(raw, dict) else {"type": str(raw)}
+            required = bool(spec.get("required") or name == required_selection)
+            options = choices.get(name)
+            default = defaults.get(name)
+            candidates[name] = {
+                **spec, "type": spec.get("type", "value"), "description": spec.get("description", "configured input"),
+                "required": required, "options": options, **({"default": default} if name in defaults else {}),
+                **({"blocked_reason": "No available option for this parameter."}
+                   if required and default is None and options is not None
+                   and not any(option.get("available", True) for option in options) else {}),
+            }
+        return candidates
 
     def _behavior_gates(self, frame: DecisionFrame, bt_id: Any, bt: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
         """Blocked, entry-condition, rule-denial and cooldown checks; None records a diagnostic."""
@@ -660,7 +683,7 @@ class BehaviorViewMixin:
         target_options = [{"id": str(item.get("id", "")), "name": str(item.get("name", item.get("id", "participant")))} for item in participants[:8]]
         parameter_options: dict[str, list[dict[str, Any]]] = {}
         source_parameter = (bt.get("agent_parameters", {}) or {}).get("source_id")
-        if source_parameter is not None and research_sources:
+        if source_parameter is not None:
             parameter_options["source_id"] = [
                 {
                     "name": str(item.get("name") or item.get("id")),
@@ -677,11 +700,12 @@ class BehaviorViewMixin:
                 }
                 for item in research_sources[:12]
             ]
-            target_text = "Choose one configured research source: " + "; ".join(
-                f"{item['name']} ({item['remaining_stages']} stage(s) remaining at {item['location']})"
-                + (f" — {item['question'][:120]}" if item.get("question") else "")
-                for item in parameter_options["source_id"]
-            )
+            if research_sources:
+                target_text = "Choose one configured research source: " + "; ".join(
+                    f"{item['name']} ({item['remaining_stages']} stage(s) remaining at {item['location']})"
+                    + (f" — {item['question'][:120]}" if item.get("question") else "")
+                    for item in parameter_options["source_id"]
+                )
         params = bt.get("agent_parameters") or {}
         entry_keys = {"entry_id", "entry"}
         if entry_keys & set(params):
@@ -719,9 +743,9 @@ class BehaviorViewMixin:
                     "value": str(entry.get("id") or ""),
                     "location": entry_location(entry),
                 })
+            for key in entry_keys & set(params):
+                parameter_options[key] = options[:24]
             if options:
-                for key in entry_keys & set(params):
-                    parameter_options[key] = options[:24]
                 target_text = "Choose one visible action: " + "; ".join(item["name"] for item in options[:8])
             else:
                 target_text = "No configured action is currently available here."
@@ -757,9 +781,9 @@ class BehaviorViewMixin:
                     "name": f"{label}（{trade}，{recipe.get('duration_minutes', 0)} 分钟）" if trade else label,
                     "value": str(recipe.get("id") or ""),
                 })
+            for key in recipe_keys & set(params):
+                parameter_options[key] = recipe_options[:24]
             if recipe_options:
-                for key in recipe_keys & set(params):
-                    parameter_options[key] = recipe_options[:24]
                 target_text = "Choose one visible recipe: " + "; ".join(item["name"] for item in recipe_options[:8])
             else:
                 target_text = "No recipe is currently craftable at this station."
@@ -782,10 +806,10 @@ class BehaviorViewMixin:
                         "quantity": quantity if isinstance(quantity, (int, float)) else 0,
                         "location": self._entity_name(location) if location else "",
                     })
+            resources.sort(key=lambda item: (-float(item["quantity"] or 0), item["name"]))
+            for key in resource_keys & set(params):
+                parameter_options[key] = resources[:12]
             if resources:
-                resources.sort(key=lambda item: (-float(item["quantity"] or 0), item["name"]))
-                for key in resource_keys & set(params):
-                    parameter_options[key] = resources[:12]
                 target_text = "Choose a visible resource: " + "; ".join(
                     f"{item['name']} ({item['quantity']:g}{' at ' + item['location'] if item['location'] else ''})"
                     for item in resources[:6]
@@ -805,18 +829,18 @@ class BehaviorViewMixin:
                 name = self._entity_name(location_id)
                 if name:
                     locations.append({"name": name, "value": str(location_id)})
+            for key in location_keys & set(params):
+                parameter_options[key] = locations[:8]
             if locations:
-                for key in location_keys & set(params):
-                    parameter_options[key] = locations[:8]
                 target_text = "Choose a reachable destination: " + ", ".join(item["name"] for item in locations[:6])
         item_keys = {"item_id", "item", "consumable"}
         if item_keys & set(params):
             items = []
             for item_id, quantity in (frame.agent.get("inventory") or {}).items():
                 items.append({"name": self._entity_name(item_id), "quantity": quantity})
+            for key in item_keys & set(params):
+                parameter_options[key] = items[:8]
             if items:
-                for key in item_keys & set(params):
-                    parameter_options[key] = items[:8]
                 target_text = "Choose a carried item: " + ", ".join(
                     f"{item['name']} ({item['quantity']})" for item in items[:6]
                 )
@@ -1036,11 +1060,6 @@ class BehaviorViewMixin:
             "target": target_text,
             "target_required": target_required,
             "target_options": target_options if target_required else [],
-            "parameters": [
-                f"{name} ({'required' if spec.get('required', False) else 'optional'} {spec.get('type', 'value')}): {spec.get('description', 'configured input')}"
-                for name, raw_spec in (bt.get("agent_parameters", {}) or {}).items()
-                for spec in [raw_spec if isinstance(raw_spec, dict) else {"type": str(raw_spec)}]
-            ],
             "steps": steps[:5],
             "time": f"{minutes} minutes",
             "parameter_options": parameter_options,
@@ -1103,6 +1122,80 @@ class BehaviorViewMixin:
                 if isinstance(value, str) and value.startswith("context.") and value.removeprefix("context.") in target_context_names:
                     keys.add(str(key))
         return keys
+
+    def query_behavior_catalog(
+        self, actor_id: str, query: str = "", limit: int = 8, offset: int = 0, *,
+        choices_by_ref: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Search public behavior choices, with offered choices first."""
+
+        limit = max(1, min(int(limit or 8), 12))
+        entities = self.store.repositories.entities
+        try:
+            agent = entities.get_agent(actor_id)
+        except KeyError:
+            agent = {}
+        offered = set(str(item) for item in (agent.get("initial_bt_ids") or []))
+        offered.update(str(item) for item in (agent.get("unlocked_bt_ids") or []))
+        rules = self.store.repositories.metadata.get("rules", {}) or {}
+        offered.update(str(item) for item in (rules.get("fallback_behavior_ids") or []))
+        prompt_limit = (rules.get("decision_policy") or {}).get("prompt_behavior_limit")
+        compact = type(prompt_limit) is int and prompt_limit > 0
+        if compact:
+            limit = min(limit, prompt_limit)
+        action_defs = {} if compact else {str(item.get("id")): item for item in entities.get_definitions("action_def")}
+        terms = [term for term in str(query or "").casefold().split() if term]
+        matches = []
+        catalog = entities.behavior_catalog()
+        offered = set(catalog.granted_ids(offered))
+        choices = choices_by_ref or {}
+        if choices_by_ref is None and agent:
+            view = self.build_decision_view(actor_id)
+            choices = {item["ref"]: item["choice"] for item in (
+                *view["executable_behaviors"],
+                *(item for item in view["blocked_behaviors"] if item.get("attemptable")),
+            ) if item.get("choice") and item.get("ref")}
+        for definition in (catalog.entries.values() if compact else catalog.values()):
+            if compact and definition.get("bt") and definition.get("id") not in offered:
+                continue
+            if definition.get("controller_only"):
+                continue
+            ref = f"behavior:{definition.get('id')}"
+            label = choices.get(ref) or str(definition.get("agent_label") or definition.get("name") or definition.get("id") or "")
+            authored = " ".join(str(definition.get(key) or "") for key in ("agent_label", "name", "summary", "description"))
+            haystack = f"{label} {authored}".casefold()
+            if terms and not all(term in haystack for term in terms):
+                continue
+            steps = []
+            for node in ([] if compact else definition.get("nodes") or []):
+                if not isinstance(node, dict):
+                    continue
+                kind = str(node.get("type") or "")
+                if kind == "action":
+                    action_id = str(node.get("action_id") or "")
+                    steps.append(str((action_defs.get(action_id) or {}).get("agent_label") or action_id.replace("_", " ")))
+                elif kind in {"behavior", "sequence", "selector", "parallel", "condition", "wait"}:
+                    steps.append(kind)
+            matches.append({
+                "choice": label,
+                "summary": str(definition.get("summary") or definition.get("description") or "")[:160],
+                **({} if compact else {
+                    "entry_conditions": [str(item) for item in (definition.get("entry_conditions") or [])][:6],
+                    "steps": steps[:6],
+                }),
+                "offered": str(definition.get("id")) in offered,
+                "selectable": ref in choices,
+            })
+        matches.sort(key=lambda item: (not item["offered"], item["choice"].casefold()))
+        end = offset + limit
+        return {
+            "status": "ok",
+            "query": str(query or ""),
+            "offset": offset,
+            "matched": len(matches),
+            "behaviors": matches[offset:end],
+            "next_offset": end if end < len(matches) else None,
+        }
 
     def _iter_behavior_actions(self, behavior_id: str, *, seen: set[str] | None = None):
         """Yield configured Action nodes from any BT control-flow shape."""

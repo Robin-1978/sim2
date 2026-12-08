@@ -84,13 +84,15 @@ def test_read_signature_ignores_wording_and_questions():
 def test_event_review_cannot_rerecord_its_triggering_event():
     narration = {"change_type": "event", "summary": "It happened."}
     typed = {"change_type": "event", "property": "supply", "summary": "Supply changed."}
+    structure = {"role": "structure", "context": {"registered_role": "river_buildout", "prompt_profile": "narrative"}}
 
-    god_event = make_session(role="god", task_type="event:review")
-    assert screen(god_event, "propose_world_change", narration)["failed_check"] == "event_already_recorded"
-    assert screen(god_event, "propose_world_change", typed) is None
-    assert screen(make_session(role="god", task_type="trigger:food_crisis"), "propose_world_change", narration)["failed_check"] == "event_already_recorded"
-    assert screen(make_session(role="god", task_type="world_review"), "propose_world_change", narration) is None
-    assert screen(make_session(role="story", task_type="event:review"), "propose_world_change", narration) is None
+    event_review = make_session(**structure, task_type="event:review")
+    assert screen(event_review, "propose_world_change", narration)["failed_check"] == "event_already_recorded"
+    assert screen(event_review, "propose_world_change", typed) is None
+    assert screen(make_session(**structure, task_type="trigger:food_crisis"), "propose_world_change", narration)["failed_check"] == "event_already_recorded"
+    assert screen(make_session(**structure, task_type="world_review"), "propose_world_change", narration) is None
+    narrative = make_session(role="narrative", context={"prompt_profile": "structure"}, task_type="event:review")
+    assert screen(narrative, "propose_world_change", narration) is None
 
 
 def test_finish_defaults_to_the_last_readable_response():

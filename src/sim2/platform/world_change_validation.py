@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from ..world.rules import RuleCompiler
+
 WORLD_CHANGE_TYPES = frozenset({"world_property", "rule", "relationship", "route", "faction", "event"})
 PROPERTY_CHANGE_TYPES = frozenset({"world_property", "event"})
 OBJECT_PAYLOAD_TYPES = frozenset({"rule", "relationship", "faction"})
@@ -30,8 +32,16 @@ class WorldChangeSubmission:
     actor_id: str
     proposal: dict[str, Any]
     origin_role: str | None
+    role_id: str | None = None
+    model_call_id: int | None = None
     change_type: str = ""
     relationship_created: bool = False
+
+    def provenance(self) -> dict[str, Any]:
+        return {
+            **({"role_id": self.role_id} if self.role_id else {}),
+            **({"model_call_id": self.model_call_id} if self.model_call_id is not None else {}),
+        }
 
 
 def _coerce_property_value(before_value: Any, value: Any, property_name: str) -> tuple[Any, str | None]:
@@ -85,7 +95,10 @@ class WorldChangeValidationMixin:
         if failed_check is not None:
             result["failed_check"] = failed_check
         result["retryable"] = True
-        return self._context.services["intent"].reject_intent(submission.intent_id, submission.actor_id, "propose_world_change", submission.proposal, result)
+        return self._context.services["intent"].reject_intent(
+            submission.intent_id, submission.actor_id, "propose_world_change",
+            {**submission.proposal, **submission.provenance()}, result,
+        )
 
     @staticmethod
     def _changes_property(submission: WorldChangeSubmission) -> bool:
@@ -111,7 +124,7 @@ class WorldChangeValidationMixin:
         proposal = submission.proposal
         current_properties = self.store.repositories.metadata.get("world_properties", {}) or {}
         submission.proposal = proposal = {**proposal, "property": self._canonical_world_property(str(proposal["property"]), current_properties)}
-        operator = submission.actor_id == "operator" and submission.origin_role is None
+        operator = submission.actor_id == "operator" and submission.origin_role is None and submission.role_id is None
         currency = (self.store.repositories.metadata.get("rules", {}) or {}).get("currency", {}) or {}
         if str(proposal["property"]) in (currency.get("accounts") or []):
             # The account-specific settlement gate below runs after the generic
@@ -145,15 +158,15 @@ class WorldChangeValidationMixin:
         # Definitions accepted since the last rule may include new behaviors.
         # Validate against the current registry instead of the bootstrap
         # compiler snapshot, otherwise a valid rule names an unpublished BT.
-        self._context.set_dependency("rule_compiler", self._context.services["api"].new_rule_compiler())
+        compiler = self._context.services["api"].new_rule_compiler()
         proposal = submission.proposal
-        valid, message = self.rule_compiler.validate(dict(proposal["rule"]))
+        valid, message = compiler.validate(dict(proposal["rule"]))
         if not valid:
             return self._reject(submission, message, "rule_schema")
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         permitted = rules.get("generated_rule_effects") or []
-        if submission.origin_role is not None and permitted:
-            effect_type = self.rule_compiler.compile(proposal["rule"])["effect"]["type"]
+        if submission.role_id is not None and permitted:
+            effect_type = compiler.compile(proposal["rule"])["effect"]["type"]
             if effect_type not in permitted:
                 return self._reject(
                     submission,
@@ -161,27 +174,27 @@ class WorldChangeValidationMixin:
                     + ". Use a linked executable action and behavior for budget or inventory commitments.",
                     "rule_effect_unenforced",
                 )
-        conditions_valid, conditions_message = self.rule_compiler.validate_declared_conditions(
+        conditions_valid, conditions_message = compiler.validate_declared_conditions(
             dict(proposal["rule"]), list(proposal.get("conditions") or [])
         )
         if not conditions_valid:
             return self._reject(submission, conditions_message, "rule_condition_semantics")
-        declared_valid, declared_message = self.rule_compiler.validate_declared_effects(
+        declared_valid, declared_message = compiler.validate_declared_effects(
             dict(proposal["rule"]),
             list(proposal.get("effects") or []) + list(proposal.get("expected_effects") or []),
         )
         if not declared_valid:
             return self._reject(submission, declared_message, "rule_effect_semantics")
-        authorization_rejection = self._check_authorization_rule(submission)
+        authorization_rejection = self._check_authorization_rule(submission, compiler)
         if authorization_rejection is not None:
             return authorization_rejection
-        return self._check_rule_signals(submission)
+        return self._check_rule_signals(submission, compiler)
 
-    def _check_authorization_rule(self, submission: WorldChangeSubmission) -> dict[str, Any] | None:
+    def _check_authorization_rule(self, submission: WorldChangeSubmission, compiler: RuleCompiler) -> dict[str, Any] | None:
         """An authorization rule must bind an existing resource and the right operation."""
 
         rule = dict(submission.proposal["rule"])
-        compiled = self.rule_compiler.compile(rule)
+        compiled = compiler.compile(rule)
         effect = compiled.get("effect") or {}
         if str(effect.get("type") or "").casefold() != "authorization":
             return None
@@ -220,20 +233,25 @@ class WorldChangeValidationMixin:
                 return self._reject(submission, "A violation_review authorization rule must govern a review_violation behavior.", "rule_behavior")
         return None
 
-    def _check_rule_signals(self, submission: WorldChangeSubmission) -> dict[str, Any] | None:
+    def _check_rule_signals(self, submission: WorldChangeSubmission, compiler: RuleCompiler) -> dict[str, Any] | None:
         """A signal rule must not wake its proposer, chain into another signal or repeat a registered rule."""
 
         rule = submission.proposal["rule"]
-        compiled_rule = self.rule_compiler.compile(dict(rule))
-        wake_roles = {str(item).strip() for item in (compiled_rule.get("wake") or []) if str(item).strip()}
-        if submission.origin_role and str(submission.origin_role) in wake_roles:
+        resolve = self._context.services["api"].resolve_rule_consumer
+        wake = set()
+        for consumer in compiler.compile(rule)["wake"]:
+            target = resolve(consumer)
+            if target is None:
+                return self._reject(submission, f"World signal has no runnable consumer: {consumer}.", "rule_wake_target")
+            wake.add(target)
+        if (submission.role_id, submission.actor_id) in wake:
             return self._reject(
                 submission,
                 "A dynamic signal cannot wake the same role that proposed it. Use a different consumer, an executable follow-up, or wait for new evidence.",
                 "rule_self_wake",
             )
         existing_rules = (self.store.repositories.metadata.get("rules", {}) or {}).get("world_rules", []) or []
-        signal_conflict = self.rule_compiler.signal_conflict(dict(rule), existing_rules)
+        signal_conflict = compiler.signal_conflict(rule, existing_rules, resolve)
         if signal_conflict:
             conflict_type, conflict_name = signal_conflict
             if conflict_type == "cycle":

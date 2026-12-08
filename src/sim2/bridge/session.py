@@ -8,6 +8,7 @@ from typing import Any, TYPE_CHECKING
 from ..agents.session import AgentSession
 
 if TYPE_CHECKING:
+    from ..platform.structural_tasks import StructuralProgress, StructuralTask
     from .tool_executor import AgentToolExecutor
 
 # State every character has regardless of the world's attribute schema.
@@ -58,6 +59,8 @@ class ReactSession(AgentSession):
     completion: str = "single"
     allow_multiple_submissions: bool = False
     stage_index: int = 0
+    structural_task: StructuralTask | None = None
+    structural_progress: StructuralProgress | None = None
     repeated: dict[str, int] = field(default_factory=dict)
     read_signatures: set[str] = field(default_factory=set)
     tool_calls_used: int = 0

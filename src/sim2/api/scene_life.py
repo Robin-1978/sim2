@@ -347,6 +347,11 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
                                   "source": (event.get("decision") or {}).get("source")})
     direction_labels = config.get("direction") or {}
     directions = _public_plan_directions(repo, player["id"], visible_locations, direction_labels)
+    direction = next(iter(directions), None)
+    if direction is not None:
+        direction = {**direction, "evidence": direction["evidence"] or direction["origin"]}
+    else:
+        direction = _public_direction(repo, player["id"], visible_locations, direction_labels)
     return {
         "decisions": decisions, "role_receipts": _role_receipts(repo, player["id"]),
         "signals": signals[:4], "milestones": list(reversed(milestones)),
@@ -354,7 +359,7 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
         "report": {"summary": str(report.get("summary") or "")[:180]} if report else None,
         "directions": directions,
         "story_chapters": _public_story_chapters(repo, player["id"], visible_locations),
-        "direction": next(iter(directions), None) or _public_direction(repo, player["id"], visible_locations, config.get("direction") or {}),
+        "direction": direction,
     }
 
 
@@ -419,10 +424,13 @@ def _public_plan_directions(repo: Any, player_id: str, locations: dict,
             mainline.get("source_event_id"), plan.get("first_use_event_id"), plan.get("outcome_event_id")
         ) if isinstance(item, int)]
         events = {event["event_id"]: event for event in repo.events.events_by_ids(evidence_ids)}
-        visible = [events[key] for key in evidence_ids if key in events
-                   and ((events[key].get("audience") or []).count(player_id) or
-                        (events[key].get("audience") or []).count("player") or
-                        not events[key].get("audience"))]
+        visible = []
+        for event_id in evidence_ids:
+            event = events.get(event_id)
+            if event and event.get("visibility") in {None, "public"}:
+                audience = event.get("audience") or []
+                if not audience or player_id in audience or "player" in audience:
+                    visible.append(event)
         latest = visible[-1] if visible else {}
         status = str(plan.get("status") or "active")
         stage = labels.get(status) if labels else None

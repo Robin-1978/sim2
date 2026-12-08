@@ -17,6 +17,7 @@ from ..world.bindings import context_parameter_name
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from ..world.context import action_condition_context, calendar_context, configured_context_values, conflict_context
 from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
+from ..world.evolution.agent_roles import has_narrative_wake, wake_consumers
 from ..world.execution_recipes import execution_recipe, pin_execution_recipe
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 from ..world.stock_location import stock_location_error
@@ -1361,7 +1362,8 @@ class ActivityRuntimeMixin:
                 event_data["summary"] = str(information["summary"])
             if information.get("trend") is True:
                 event_data["trend"] = True
-            if "story" in {str(item) for item in (information.get("wake") or [])}:
+            consumers = wake_consumers(information)
+            if consumers and has_narrative_wake(self.store.repositories.metadata.get("evolution", {}) or {}, consumers):
                 event_data["story_source"] = True
             event_id = self._context.services["events"].publish(str(configured_event), agent["id"], minute, event_data, wake=information)
             result.setdefault("event_id", event_id)
@@ -1562,7 +1564,8 @@ class ActivityRuntimeMixin:
                     payload["summary"] = str(configured["summary"])
                 if configured.get("trend") is True:
                     payload["trend"] = True
-                if "story" in {str(item) for item in (configured.get("wake") or [])}:
+                consumers = wake_consumers(configured)
+                if consumers and has_narrative_wake(self.store.repositories.metadata.get("evolution", {}) or {}, consumers):
                     payload["story_source"] = True
                 payload["execution_id"] = execution_id
                 duplicate_event_id = None

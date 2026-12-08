@@ -12,7 +12,7 @@ from ..world.actions.conditions import ConditionEngine
 from ..world.actions.effects import EffectPipeline
 from ..world.bindings import iter_behavior_effects
 from ..world.authorization import ACCESS_DENIAL_REQUIRED
-from ..world.evolution.agent_roles import role_has_workflow
+from ..world.evolution.agent_roles import has_narrative_wake, role_has_workflow, wake_consumers, workflow_role
 from ..world.schema import AttributeSchema
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 from .definition_validation import DEFINITION_TABLES
@@ -209,7 +209,7 @@ class DefinitionRuntimeMixin:
         if plan.errors:
             return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {"status": "rejected", "message": "Definition proposal failed validation.", "failed_check": "definition_schema", "errors": plan.errors, "retryable": True})
         if contract:
-            error = self._definition_contract_error(plan, contract, proposal)
+            error = self._definition_contract_error(plan, contract)
             if error:
                 return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {
                     "status": "rejected", "failed_check": "evolution_contract", "retryable": True, **error,
@@ -264,7 +264,7 @@ class DefinitionRuntimeMixin:
             self._refresh_attribute_dependencies()
         return result
 
-    def _definition_contract_error(self, plan: DefinitionPlan, contract: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any] | None:
+    def _definition_contract_error(self, plan: DefinitionPlan, contract: dict[str, Any]) -> dict[str, Any] | None:
         required_type = str(contract.get("required_definition_type") or "").strip().casefold()
         if required_type and plan.definition_type != required_type:
             return {"message": f"This evolution task requires a {required_type} definition; choose that definition_type or wait."}
@@ -282,12 +282,13 @@ class DefinitionRuntimeMixin:
         if errors or (expected - supplied) or (constraints and supplied != expected):
             return {"message": "Assign the behavior to the configured audience.", "required_assign_to": [name for _, name in audience] or required}
         if contract.get("require_story_outcome") and plan.definition_type == "action":
-            followup = (proposal.get("followup_behavior") or {}).get("definition")
+            evolution = self.store.repositories.metadata.get("evolution", {}) or {}
             if not any(
-                isinstance(event, dict) and "story" in (event.get("wake") or [])
-                for event in ((followup or {}).get("outcome_events") or [])
+                has_narrative_wake(evolution, wake_consumers(event))
+                for event in ((plan.followup_definition or {}).get("outcome_events") or [])
             ):
-                return {"message": "This evolution task requires an outcome_events entry with wake ['story'] on its bound behavior."}
+                return {"message": "The bound behavior needs an outcome_events entry that wakes a configured narrative role.",
+                        "narrative_role": workflow_role(evolution, "narrative")}
         if constraints:
             if error := self._constrained_behavior_error(plan, constraints):
                 return error

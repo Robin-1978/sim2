@@ -11,7 +11,7 @@ from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance, describe_config, validate_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.bridge.simulation.runner import SimulationReport, SimulationRunner, run_simulation
+from sim2.bridge.simulation.runner import run_simulation
 
 WORLD = Path(__file__).parents[1] / "worlds" / "riverbend_market"
 
@@ -581,7 +581,7 @@ def test_background_miner_chooses_configured_work_over_travel(tmp_path: Path) ->
     try:
         agent = platform.store.repositories.entities.get_agent("ashi")
         assert agent["bt_priority"][0] == "gather"
-        assert SimulationRunner(platform, {})._run_bt_only_decision(agent, SimulationReport(0, 0), 0)
+        assert platform.residents.start_background_behavior("ashi")["status"] == "accepted"
 
         updated = platform.store.repositories.entities.get_agent("ashi")
         state = updated["initial_state"]
@@ -600,8 +600,7 @@ def test_background_miner_without_priority_does_not_default_to_travel(tmp_path: 
             agent.pop("bt_priority")
             platform.store.repositories.entities.put_agent("ashi", agent, agent.get("name") or "阿石")
 
-        agent = platform.store.repositories.entities.get_agent("ashi")
-        assert SimulationRunner(platform, {})._run_bt_only_decision(agent, SimulationReport(0, 0), 0)
+        assert platform.residents.start_background_behavior("ashi")["status"] == "accepted"
 
         updated = platform.store.repositories.entities.get_agent("ashi")
         state = updated["initial_state"]

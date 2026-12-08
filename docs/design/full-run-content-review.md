@@ -35,10 +35,8 @@ still has several gaps that the structural checks cannot detect.
 6. Suppress duplicate God narrative events using a configured event key/window
    and include evolution task IDs in the observer timeline.
 
-The complete evidence is in
-[`real-agent-audit-1440-full-timeline.md`](../../artifacts/real-agent-audit-1440-full-timeline.md)
-and the strict structural/database audit is in
-[`real-agent-audit-1440-final-complete-review.json`](../../artifacts/real-agent-audit-1440-final-complete-review.json).
+The historical run produced `real-agent-audit-1440-full-timeline.md` and
+`real-agent-audit-1440-final-complete-review.json` in the local `artifacts/` directory.
 
 ## Changes made after this review
 
@@ -81,8 +79,7 @@ Story evidence claims are now checked against configured source events and
 follow-up behavior records. Memory claims carry the resolved source event;
 `observed`, `confirmed`, and `failed` submissions without a recorded source
 are rejected, while `promised` and `inferred` remain explicitly weaker. The
-remaining semantic acceptance step is the real-provider audit described in
-the development plan.
+remaining semantic acceptance step is the real-provider audit. [Audit instructions](../operations/real-model-evolution-check.md)
 
 ## First post-fix run findings
 

@@ -421,7 +421,8 @@ def test_dialogue_resolves_names_and_reports_missing_participant(tmp_path: Path)
 
         god = platform.submit_dialogue("god", "mara", "general", "Hi")
         assert god["status"] == "rejected"
-        assert "inject_event" in god["message"]
+        assert god["failed_check"] == "participant"
+        assert god["missing"] == "god"
 
         bad_trade = platform.create_trade_offer("player_one", "nobody_xyz", {"bread": 1}, {"water": 1})
         assert bad_trade["status"] == "rejected"

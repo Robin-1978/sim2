@@ -15,7 +15,7 @@
 原始命令时，从游戏内“设置 → 开发工具”打开运营台。
 
 Web/API 的版本化契约、统一 SSE 和可恢复长任务设计见
-[web-api-v1-refactor.md](web-api-v1-refactor.md)。
+[Web API v1](../specs/WEB-API-V1/design.md)。
 
 ## 总体结构
 

@@ -1,6 +1,7 @@
 agent_roles:
   river_operator:
     profile: decision
+    default: true
     objective: 依据人物配置和自己到手的库存、工期与工位安排生产或运输；先预览花费；现金、货权和地点须按已结算凭据认定。
     tools:
     - observe_nearby

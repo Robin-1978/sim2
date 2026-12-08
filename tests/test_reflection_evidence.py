@@ -35,30 +35,15 @@ def _tool_result(*, event_type: str | None = None, outcomes: bool = False, memor
     """Call record_experience as a reflecting Agent whose recent history is exactly the given evidence."""
 
     events = [{"event_type": event_type}] if event_type else []
-    metadata_data = {
-        "evolution": {
-            "agent_roles": {
-                "agent_reflection": {
-                    "profile": "reflection",
-                    "tools": ["record_experience"],
-                },
-            },
-        },
-    }
-    metadata = SimpleNamespace(
-        get=lambda key, default=None: metadata_data.get(key, default),
-        config_fields=lambda *keys: {},
-    )
-    repositories = SimpleNamespace(
-        metadata=metadata,
-        events=SimpleNamespace(
-            recent_outcomes_for_actor=lambda actor_id, limit: [{"result": "done"}] if outcomes else [],
-            recent_events_by_types=lambda types, **kwargs: events if event_type in types else [],
-        ),
-        memory=SimpleNamespace(list_memories=lambda actor_id, limit: [{"id": 1}] if memories else []),
-    )
     platform = SimpleNamespace(
-        store=SimpleNamespace(repositories=repositories),
+        evolution_config=lambda: {"agent_roles": {
+            "agent_reflection": {"profile": "reflection", "tools": ["record_experience"]},
+        }},
+        memory=SimpleNamespace(reflection_inputs=lambda actor_id: {
+            "recent_outcomes": [{"result": "done"}] if outcomes else [],
+            "memories": [{"id": 1}] if memories else [],
+            "recent_actions": events,
+        }),
         submit_experience=lambda *args: {"status": "accepted"},
     )
     executor = AgentToolExecutor(platform, role="agent_reflection", actor_id="a")

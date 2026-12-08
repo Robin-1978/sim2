@@ -40,7 +40,6 @@ def run_case(platform: Platform, world: str, provider: Any, *, relief_due: bool,
     before = metadata.get("world_properties")
     minute = metadata.get("world_minute")
     deadline = minute + before["supply_minutes"]
-    events = platform.store.repositories.events
     turns = []
     choices = []
     while True:
@@ -56,7 +55,8 @@ def run_case(platform: Platform, world: str, provider: Any, *, relief_due: bool,
             deltas[destination] = quantity
         while True:
             outcome = evaluate_behavior_outcome(
-                turn, events, actor_id=actor, deadline_minute=deadline, resource_deltas=deltas, observed_minute=metadata.get("world_minute"),
+                turn, platform.behavior_outcome_evidence, actor_id=actor, deadline_minute=deadline,
+                resource_deltas=deltas, observed_minute=metadata.get("world_minute"),
             )
             if outcome["grade"] != "outcome_pending":
                 break

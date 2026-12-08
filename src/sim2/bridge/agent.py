@@ -5,35 +5,24 @@ import json
 from typing import Any, Callable, TYPE_CHECKING
 
 from ..platform.view.validator import validate_agent_view
-from ..platform.view.configured_role import compile_role_evidence
 from ..platform.view.tool_registry import TOOL_DEFINITIONS, describe_tools, model_tool_schemas
-from ..world.evolution.agent_roles import AGENT_PROFILES, configured_roles, role_task_id, role_task_tools, role_task_runtime, role_tools, workflow_key, workflow_profile
+from ..world.evolution.agent_roles import AGENT_PROFILES, role_task_runtime, role_tools, workflow_key, workflow_profile
 from ..world.evolution.agent_roles import (
     workflow_context_chars,
-    workflow_actor_ids,
     workflow_instance,
     workflow_prompt_profile,
     workflow_prompt_sections,
     workflow_view,
     world_read_tools,
 )
-from ..world.evolution.story import select_story_source
-from ..platform.model_quota import model_request, model_requests_remaining
 from .prompts.renderer import default_context_chars, render_context_with_metrics
-from ..world.lifecycle import BUSY_STATUSES, is_inactive
-from ..world.visibility import visible_evidence
-from .runtime_policy import (
-    configured_evolution_group, configured_evolution_trigger, interaction_tools, role_policy,
-)
+from .runtime_policy import interaction_tools, role_policy
 from ..world.agent_policies import objective_contract, objective_instructions, task_text
 from .intent_gateway import AgentIntentGateway
-from .audit import AgentAudit
 from ..infra.models.protocol import ProviderReply
 from .structural_contract import StructuralContract
-from ..platform.memory.reflection import daily_reflection_evidence
 from ..world.evolution.model_task import ModelTask
-from ..world.evolution.observation import observable_scalar, receipt_value
-from ..world.evolution.project import PROJECT_TOOL, public_receipt
+from ..world.evolution.project import PROJECT_TOOL
 from ..agents.engine import AgentEngine, AgentPrompt, SessionDriver, ToolCall
 from ..agents.session import AgentTurn
 from .session import ReactSession, TaskContext, model_tool_result
@@ -67,7 +56,6 @@ class AgentBridge:
         # compiler for every session discards the in-process query embedding
         # cache and repeats BGE inference for identical goal/location views.
         self.view = platform.view
-        self.audit = AgentAudit(platform)
         self.engine = AgentEngine(provider)
         self.structural = StructuralContract(platform)
         self.intent_gateway = AgentIntentGateway(platform, model_selected=True)
@@ -84,9 +72,9 @@ class AgentBridge:
         commit_intent: Callable[[Callable[[], dict[str, Any]]], dict[str, Any]] | None = None,
         evolution_task_id: str | None = None,
         evolution_trigger_id: str | None = None,
+        claim_token: str | None = None,
     ) -> AgentTurn:
-        repo = self.platform.store.repositories
-        evolution = repo.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         registered = workflow_instance(evolution, role)
         role = workflow_key(evolution, role)
         name, profile = workflow_profile(evolution, registered)
@@ -94,23 +82,32 @@ class AgentBridge:
             if role in AGENT_PROFILES.values():
                 return _closed_turn(role, task_type, "guard", {"status": "skipped", "reason": "role_disabled"})
             raise ValueError(f"unknown agent role: {registered}")
+        claim = self.platform.evolution_claim(evolution_task_id) if evolution_task_id else {}
+        if evolution_task_id and (not claim or (claim_token is not None and claim.get("claim_token") != claim_token)):
+            return _closed_turn(role, task_type, "guard", {"status": "rejected", "failed_check": "stale_evolution_task"})
+        if claim and (registered, actor_id, task_type) != (claim["execution_role"], claim["execution_actor_id"], claim["task_type"]):
+            return _closed_turn(role, task_type, "guard", {"status": "rejected", "failed_check": "evolution_claim_identity"})
+        if claim:
+            source_events = [item for item in (claim.get("source_events") or []) if isinstance(item, dict)]
+            source_event_id = claim.get("source_event_id")
+            if source_event_id is None and source_events:
+                source_event_id = source_events[-1].get("event_id")
+            evolution_trigger_id = claim.get("trigger_id")
         if (profile.get("planning") or {}).get("review_task") == task_type:
-            return self._review_project(registered, task_type, profile, evolution_task_id)
-        declared = configured_roles(evolution).get(registered)
+            return self._review_project(registered, task_type, evolution_task_id, claim)
         skipped = self._skip_unavailable_character(role, actor_id, task_type)
         if skipped is not None:
             return skipped
-        review_key = None
         if role == "agent_reflection" and task_type == "daily_reflection":
-            repo = self.platform.store.repositories
-            review_key, receipt, fresh = daily_reflection_evidence(self.platform.store, actor_id)
+            review_key, receipt, fresh = self.platform.memory.daily_reflection_evidence(actor_id)
             if not fresh:
                 return _closed_turn(role, task_type, "guard", {"status": "wait", "reason": "No new personal outcome since reflection."})
-        if declared is not None:
-            compiled, problem = self._compile_configured_role(registered, task_type, declared, evolution_task_id, source_event_id)
+            commit_intent = lambda submit: self.platform.memory.commit_reflection(review_key, receipt, submit)
+        if "tasks" in profile:
+            compiled, problem = self._compile_configured_role(registered, task_type, evolution_task_id, source_event_id)
             if compiled is None:
                 result = {"status": "skipped", "failed_check": "role_input", **problem}
-                self.audit.record(actor_id, registered, task_type, 0, "", result, "role_input")
+                self.platform.record_model_call(actor_id, registered, task_type, 0, "", result, "role_input")
                 return _closed_turn(role, task_type, "guard", result)
         else:
             compiled = self._compile_task_context(
@@ -134,44 +131,31 @@ class AgentBridge:
         unprepared = self._reflection_without_evidence(role, task_type, compiled.context)
         if unprepared is not None:
             return unprepared
-        session = self._start_session(role, actor_id, task_type, compiled, commit_intent, evolution_task_id)
-        if self.structural.resume_completed(session):
-            return session.finish({"status": "accepted", "task_status": "completed"}, iterations=0)
+        session = self._start_session(role, actor_id, task_type, compiled, commit_intent, evolution_task_id, claim=claim)
+        if session.structural_progress and (receipt := session.structural_progress.receipt):
+            return session.finish(receipt, iterations=0)
         if compiled.session_tools == []:
             return _closed_turn(role, task_type, "guard", {"status": "skipped", "reason": "no_granted_tools"})
-        turn = self._run_session(session)
-        if review_key and turn.result.get("status") in {"accepted", "wait"}:
-            with self.platform.store.transaction():
-                repo.metadata.set(review_key, max(receipt, repo.metadata.get(review_key, 0)))
-        return turn
+        return self._run_session(session)
 
-    def _review_project(self, role: str, task_type: str, profile: dict, task_id: str | None) -> AgentTurn:
-        repo = self.platform.store.repositories
-        claimed = repo.evolution.get_task(task_id or "")
-        if not claimed or claimed.get("status") != "claimed" or (claimed["role"], claimed["task_type"]) != (role, task_type):
+    def _review_project(self, role: str, task_type: str, task_id: str | None, claim: dict[str, Any]) -> AgentTurn:
+        brief = self.platform.project_review_view(role, task_type, task_id) if task_id else None
+        if brief is None:
             return _closed_turn(role, task_type, "guard", {"status": "skipped", "reason": "task_not_claimed"})
-        rows = repo.events.events_by_ids([claimed["source_event_id"]])
-        source = rows[0] if rows else {}
-        event = source.get("event_type", "")
-        brief = self.platform.project_view(role, role) or {}
-        brief["world_language"] = (repo.metadata.get("setting", {}) or {}).get("locale", "en")
-        if public_receipt(event, source):
-            brief["source"] = {"type": event, **{
-                key: value for key in profile["planning"]["receipts"].get(event, [])
-                if observable_scalar(value := receipt_value(source, key))
-            }}
 
         return self.run_prepared(ModelTask(
             role, task_type,
             "Review the role's direction and projects. Consider importance to the direction, urgency and feasibility. Keep useful commitments. "
             "Use the world's language. Choose observable receipts for outstanding steps. Return wait when the current project needs no change.",
-            brief, PROJECT_TOOL, {}, lambda data: self.platform.submit_project(role, role, task_type, data),
+            brief, PROJECT_TOOL, {}, lambda data: self.platform.commit_evolution_intent(
+                task_id, claim["claim_token"], lambda: self.platform.submit_project(role, role, task_type, data),
+            ),
         ))
 
     def run_prepared(self, task: ModelTask) -> AgentTurn:
         """Run a world service's prepared evidence and operations through ReAct."""
 
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         grants = role_tools(evolution, task.role, task.task_type)
         if task.submit_tool not in grants:
             return _closed_turn(task.role, task.task_type, "guard", {"status": "skipped", "reason": "no_granted_tools"})
@@ -201,7 +185,7 @@ class AgentBridge:
         return self._run_session(session)
 
     def _run_session(self, session: ReactSession) -> AgentTurn:
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         limits = role_task_runtime(evolution, session.executor.registered_role, session.task_type)
         contract = session.context.get("evolution_trigger") or {}
         iteration_limit = self.max_iterations
@@ -228,48 +212,35 @@ class AgentBridge:
             handle_failure=lambda iteration, prompt, metrics, error, check:
                 self._failed_turn(session, iteration, prompt, metrics, error, check),
             handle_exhausted=lambda iteration: self._exhausted_turn(session, iteration),
-            request_scope=lambda: model_request(self.platform.store, session.role, session.task_type),
+            request_scope=lambda: self.platform.model_request(session.role, session.task_type),
         ))
 
     def _compile_configured_role(
-        self, role: str, task_type: str, declared: dict[str, Any], task_id: str | None, source_id: int | None,
+        self, role: str, task_type: str, task_id: str | None, source_id: int | None,
     ) -> tuple[TaskContext | None, dict[str, Any]]:
-        task = declared["tasks"].get(task_type)
-        repo = self.platform.store.repositories
-        if task is None or type(source_id) is not int or task_id != role_task_id(role, task_type, source_id):
-            return None, {"reason": "task_source_unavailable"}
-        with self.platform.store.read_transaction():
-            row = repo.evolution.get_task(task_id)
-            if (not row or row.get("status") != "claimed"
-                    or (row["role"], row["task_type"], row.get("source_event_id")) != (role, task_type, source_id)):
-                return None, {"reason": "task_not_claimed"}
-            evidence, problem = compile_role_evidence(repo, task, source_id)
-        if problem:
-            return None, {"reason": problem, **{key: value for key, value in evidence.items() if key == "missing_world_fields"}}
-        tools = role_task_tools(task)
+        inputs, problem = self.platform.configured_role_inputs(role, task_type, task_id, source_id)
+        if inputs is None:
+            return None, problem
+        brief, tools = inputs["brief"], inputs["tools"]
         context = {
             "role": role, "role_task_id": task_id,
-            "role_instructions": declared.get("instructions", ""),
-            "role_brief": {"role": role, "role_objective": declared["objective"], "task": task_type,
-                           "task_objective": task["objective"], "completion": task["completion"], **evidence},
-            "world_time": {"minute": evidence["world_minute"]},
+            "role_instructions": inputs["instructions"],
+            "role_brief": brief,
+            "world_time": {"minute": brief["world_minute"]},
             "tools": describe_tools(tools),
         }
-        return TaskContext(context, [], [source_id], None, None, tools), {}
+        return TaskContext(context, [], [brief["source"]["event_id"]], None, None, tools), {}
 
     def _skip_unavailable_character(self, role: str, actor_id: str, task_type: str) -> AgentTurn | None:
         """Skip the decision turn of a character that is busy or incapacitated; Platform advances it."""
 
         if role != "agent_decision" or str(task_type).startswith("instant:"):
             return None
-        try:
-            state = self.platform.store.repositories.entities.get_agent(actor_id).get("initial_state", {})
-        except KeyError:
-            state = {}
-        if state.get("status") in BUSY_STATUSES:
+        blocked = self.platform.residents.decision_blocker(actor_id)
+        if blocked == "active_behavior":
             result = {"status": "skipped", "reason": "active_behavior", "message": "Platform is already executing a behavior; wait for completion or an interrupt."}
             return _closed_turn(role, task_type, "skipped", result)
-        if is_inactive(state):
+        if blocked == "incapacitated":
             result = {"status": "skipped", "reason": "incapacitated", "message": "The character is unconscious or dead and cannot act."}
             return _closed_turn(role, task_type, "skipped", result)
         return None
@@ -287,49 +258,30 @@ class AgentBridge:
     ) -> TaskContext:
         """Build the AgentView for one task: trigger contract, validated evidence and tool allow-list."""
 
-        state_attributes = self.platform.attribute_schema.state_ids()
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
-        _, profile = workflow_profile(evolution, registered)
-        with self.platform.store.read_transaction():
-            if profile.get("source_policy") == "eligible_story_event" and source_event_id is None:
-                if source_events:
-                    source_event_id = max(
-                        (int(item.get("event_id") or 0) for item in source_events if isinstance(item, dict)),
-                        default=0,
-                    )
-                else:
-                    store = self.platform.store
-                    story = store.repositories.metadata.get("story", {}) or {}
-                    ignored = workflow_actor_ids(evolution, "planning", "structure", "narrative")
-                    source = select_story_source(
-                        store.repositories.events.recent_events(limit=80, public_only=True),
-                        story.get("story", story),
-                        ignored_actor_ids=ignored,
-                    )
-                    if source:
-                        source_event_id = source["event_id"]
-            if role == "agent_decision" and interaction_tools(task_type) is not None:
-                context = self.view.build_interaction_view(actor_id, interaction or {}, trade="trade" in task_type)
-            else:
-                planning = (profile.get("planning") or {}).get("scope") == "actor"
-                context = self.view.build_decision_view(actor_id, role=registered, source_event_id=source_event_id,
-                                                        include_diagnostics=planning)
+        evolution = self.platform.evolution_config()
+        event_ids = [int(item.get("event_id", 0) or 0) for item in source_events or [] if isinstance(item, dict)]
+        instant = role == "agent_decision" and interaction_tools(task_type) is not None
+        inputs = self.view.task_inputs(actor_id, registered, source_event_id=source_event_id,
+                                       source_event_ids=[value for value in event_ids if value > 0],
+                                       interaction=(interaction or {}) if instant else None, trade="trade" in task_type)
+        context = inputs.view
         context["role"] = role
         grants = role_tools(evolution, registered, task_type)
         if registered != role:
             context["tools"] = describe_tools(grants, world_reads=world_read_tools(evolution, registered))
-        repo = self.platform.store.repositories
-        source_rows = repo.events.events_by_ids([source_event_id]) if source_event_id is not None else []
-        evidence_policy = profile.get("evidence", {})
-        notices = evidence_policy.get("chapter_notices", False)
-        source = (visible_evidence(source_rows[0], actor_id, chapter_notice=notices) or {}) if source_rows else {}
-        trigger_contract = self._attach_evolution_trigger(context, task_type, evolution_trigger_id, source)
-        event_ids = self._attach_triggering_evidence(context, actor_id, source_event_id, source_events, evidence_policy)
-        if profile.get("source_policy") == "eligible_story_event" and source_event_id is not None:
-            event_ids = [source_event_id] if source else []
+        trigger_contract = self.platform.evolution_contract_view(
+            registered, task_type, trigger_id=evolution_trigger_id, source_event_type=inputs.source_event_type,
+        )
+        if trigger_contract is not None:
+            context["evolution_trigger"] = trigger_contract
+            if trigger_contract.get("stages"):
+                context["prompt_protocol"] = [
+                    "Follow the current stage instruction and submit exactly one proposal for it.",
+                    "Use exact visible names; a new Action needs followup_behavior in the same call.",
+                    "Use listed read tools for missing facts. When none are listed, submit with the facts already collected.",
+                ]
         if interaction:
             context["interaction"] = dict(interaction)
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
         interaction_allowlist, session_tools = self._select_session_tools(
             context, task_type, trigger_contract, grants,
         )
@@ -340,110 +292,7 @@ class AgentBridge:
         view_errors = validate_agent_view(context, role=role)
         if view_errors:
             raise ValueError("invalid AgentView: " + "; ".join(view_errors))
-        return TaskContext(context, state_attributes, event_ids, trigger_contract, interaction_allowlist, session_tools)
-
-    def _attach_evolution_trigger(
-        self, context: dict[str, Any], task_type: str, trigger_id: str | None = None,
-        source: dict[str, Any] | None = None,
-    ) -> Any:
-        """Add the configured trigger or evidence-group contract to the view; return the contract."""
-
-        trigger_config = configured_evolution_trigger(self.platform, task_type)
-        group_contract = configured_evolution_group(self.platform, task_type)
-        trigger_contract = ((trigger_config or {}).get("agent_contract") if isinstance(trigger_config, dict) else None) or group_contract
-        trigger = configured_evolution_trigger(self.platform, f"trigger:{trigger_id}") if trigger_id else None
-        if trigger:
-            trigger_config = trigger
-            trigger_contract = {**(trigger.get("agent_contract") or {}), **(trigger_contract or {})}
-        if isinstance(trigger_contract, dict):
-            overrides = trigger_contract.get("event_overrides") or {}
-            trigger_contract = {
-                **{key: value for key, value in trigger_contract.items() if key != "event_overrides"},
-                **overrides.get((source or {}).get("event_type"), {}),
-            }
-            context["evolution_trigger"] = {
-                "id": str((trigger_config or {}).get("id") or (task_type if group_contract else "")),
-                "condition": str(
-                    (trigger_config or {}).get("when")
-                    or ("configured cadence contract" if (trigger_config or {}).get("contract") else "configured evidence group")
-                ),
-                **dict(trigger_contract),
-                **({"triggered": True} if trigger else {}),
-            }
-            if trigger_contract.get("evidence_sources"):
-                context["evolution_trigger"]["observed_evidence"] = self.platform.count_verified_evidence(trigger_contract.get("evidence_sources"))
-            if isinstance(trigger_contract.get("stages"), list) and trigger_contract.get("stages"):
-                # The stage text already carries the exact proposal shape and
-                # the role policy is in the system message.  A ten-bullet
-                # free-form protocol would repeat it on every stage.
-                context["prompt_protocol"] = [
-                    "Follow the current stage instruction and submit exactly one proposal for it.",
-                    "Use exact visible names; a new Action needs followup_behavior in the same call.",
-                    "Use listed read tools for missing facts. When none are listed, submit with the facts already collected.",
-                ]
-        return trigger_contract
-
-    def _attach_triggering_evidence(
-        self,
-        context: dict[str, Any],
-        actor_id: str,
-        source_event_id: int | None,
-        source_events: list[dict[str, Any]] | None,
-        policy: dict[str, Any],
-    ) -> list[int]:
-        """Show the validated source events once as evidence; return their ids."""
-
-        event_refs = list(source_events or [])
-        if source_event_id is not None and not any(
-            int(item.get("event_id", -1) or -1) == int(source_event_id)
-            for item in event_refs if isinstance(item, dict)
-        ):
-            event_refs.append({"event_id": int(source_event_id)})
-        event_ids = [
-            int(item.get("event_id", 0) or 0)
-            for item in event_refs
-            if isinstance(item, dict) and int(item.get("event_id", 0) or 0) > 0
-        ]
-        if event_ids:
-            rows = self.platform.store.repositories.events.events_by_ids(event_ids)
-            chapter_notice = policy.get("chapter_notices", False)
-            verified_events = [event for row in rows if (event := visible_evidence(row, actor_id, chapter_notice=chapter_notice))]
-            event_ids = [event["event_id"] for event in verified_events]
-            context["triggering_evidence"] = []
-            evidence_limit = policy.get("trigger_limit", 16)
-            if "recent_history" in context:
-                # The validated trigger is shown once as evidence; repeating
-                # it in the history would spend prompt budget on the same text.
-                shown = {int(item.get("event_id", 0) or 0) for item in verified_events[-evidence_limit:]}
-                context["recent_history"] = [
-                    item for item in context["recent_history"] if int(item.get("event_id", 0) or 0) not in shown
-                ]
-            for item in verified_events[-evidence_limit:]:
-                evidence = {
-                    "event_type": item.get("event_type"),
-                    "world_minute": item.get("world_minute"),
-                    "actor": self._visible_actor_name(item.get("actor_id")),
-                    "summary": item.get("summary") or item.get("result") or item.get("fact") or "validated event recorded",
-                }
-                if item.get("source_id"):
-                    evidence["research_source"] = self._visible_entity_name(item.get("source_id"))
-                if item.get("stage_id"):
-                    evidence["research_stage"] = item.get("stage_id")
-                if (policy.get("relationship_receipts") and item.get("relationship_created")
-                        and item.get("event_type") in {"world.change.relationship", "relationship.changed"}):
-                    relation = (item.get("effect") or {}).get("relationship") or {}
-                    source = relation.get("from") or item.get("actor_id")
-                    target = relation.get("to") or item.get("target_id")
-                    kind = relation.get("type") or item.get("relation")
-                    if source and target and kind:
-                        evidence["registered_relationship"] = {
-                            "from": self._visible_entity_name(source), "to": self._visible_entity_name(target),
-                            "type": kind, "strength": relation.get("relation_strength", item.get("relation_strength")),
-                        }
-                context["triggering_evidence"].append(evidence)
-            if verified_events:
-                context["last_platform_result"] = verified_events[-1]
-        return event_ids
+        return TaskContext(context, inputs.state_attributes, inputs.event_ids, trigger_contract, interaction_allowlist, session_tools)
 
     def _select_session_tools(
         self,
@@ -484,10 +333,8 @@ class AgentBridge:
     def _context_limits(self, role: str) -> tuple[int, int | None]:
         """Resolve a role's character and token budget from world configuration."""
 
-        rules = self.platform.store.repositories.metadata.get("rules", {}) or {}
-        limits = rules.get("context_limits") if isinstance(rules, dict) else {}
-        limits = limits if isinstance(limits, dict) else {}
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        limits = self.view.agent_context_limits()
+        evolution = self.platform.evolution_config()
         name, _ = workflow_profile(evolution, role)
         default_chars = int(limits.get("default_chars") or workflow_context_chars(
             evolution, name, default_context_chars(workflow_prompt_profile(evolution, role)),
@@ -507,9 +354,10 @@ class AgentBridge:
         evolution_task_id: str | None = None,
         *,
         prepared: tuple[str, str] | None = None,
+        claim: dict[str, Any] | None = None,
     ) -> ReactSession:
         context = compiled.context
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         registered = context.get("registered_role", role)
         profile_name, role_profile = workflow_profile(evolution, registered)
         runtime = role_task_runtime(evolution, registered, task_type)
@@ -529,7 +377,7 @@ class AgentBridge:
             task = ('Choose one listed option using the verified briefing. Submit it with submit_role_result, '
                     'or return JSON with intent_type "submit_role_result", choice and source_event_id.')
         else:
-            prompt = self.platform.store.repositories.memory.get_prompt("agent", {}) or {}
+            prompt = self.view.agent_prompt()
             objective = objective_contract(
                 prompt, prompt_role, task_type, completion=completion, profile=profile_name,
             )
@@ -621,15 +469,19 @@ class AgentBridge:
             completion=completion,
             allow_multiple_submissions=bool(role_profile.get("allow_multiple_submissions")) and not prepared,
         )
-        self.structural.restore(session)
-        if self.structural.stages(session):
+        self.structural.restore(session, claim or {})
+        if session.structural_task is not None:
             executor.commit_intent = lambda submit: self.structural.commit_proposal(session, submit)
+        elif claim is not None and evolution_task_id:
+            executor.commit_intent = lambda submit: self.platform.commit_evolution_intent(
+                evolution_task_id, claim["claim_token"], (lambda: commit_intent(submit)) if commit_intent else submit,
+            )
         return session
 
     def _prepare_prompt(self, session: ReactSession) -> AgentPrompt:
         tools = session.context["tools"]
         remaining_tools = session.max_tool_calls - session.tool_calls_used
-        final_request = model_requests_remaining(self.platform.store, session.role, session.task_type) == 1
+        final_request = self.platform.model_requests_remaining(session.role, session.task_type) == 1
         if final_request or remaining_tools <= 1 or session.read_tool_calls >= session.read_budget:
             tools = [tool for tool in tools if TOOL_DEFINITIONS[tool["name"]]["kind"] != "read"]
         call_tools = [tool["name"] for tool in tools]
@@ -651,7 +503,7 @@ class AgentBridge:
             task += f"\n  Structural stage {session.stage_index + 1}/{len(stages)}: {stage.get('instruction') or ''}"
         registered = session.executor.registered_role
         max_chars, max_tokens = self._context_limits(registered)
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         max_chars = role_task_runtime(evolution, registered, session.task_type).get("max_context_chars", max_chars)
 
         def render(limit: int) -> tuple[str, dict[str, Any]]:
@@ -670,7 +522,7 @@ class AgentBridge:
         self, session: ReactSession, iteration: int, prompt: str, response: dict[str, Any],
         usage: dict[str, Any], metrics: dict[str, Any],
     ) -> None:
-        session.executor.model_call_id = self.audit.record(
+        session.executor.model_call_id = self.platform.record_model_call(
             session.actor_id, session.executor.registered_role, session.task_type, iteration, prompt,
             response, "response", usage=usage, context_metrics=metrics,
         )
@@ -685,14 +537,14 @@ class AgentBridge:
             session.context["last_platform_result"] = result
             session.transcript.append({"step": "llm_error", "error": str(error)})
             session.context.setdefault("interaction_history", []).append({"kind": "llm_error", "error": str(error)})
-            self.audit.record(
+            self.platform.record_model_call(
                 session.actor_id, session.executor.registered_role, session.task_type, iteration, prompt,
                 {"error": str(error)}, "llm_error", usage=dict(getattr(error, "usage", {}) or {}), context_metrics=metrics,
             )
         else:
             result["retryable"] = True
             session.transcript.append({"step": "guard", "result": result})
-            self.audit.record(
+            self.platform.record_model_call(
                 session.actor_id, session.executor.registered_role, session.task_type, iteration, prompt,
                 result, check, context_metrics=metrics,
             )
@@ -705,7 +557,7 @@ class AgentBridge:
         accepted_result, intent_results, exchanges = self._execute_calls(session, calls)
         append_tool_results(session.messages, reply.payload, exchanges, assistant_context=reply.assistant_context)
         model_result = exchanges[-1][2]
-        if accepted_result is None and model_result.get("failed_check") == "stale_role_evidence":
+        if accepted_result is None and model_result.get("failed_check") in {"stale_role_evidence", "stale_evolution_task"}:
             return session.finish(model_result, iterations=iteration)
         # Keep the stable system prompt and initial snapshot, plus a
         # bounded tail of the current ReAct exchange.  Without this
@@ -860,7 +712,7 @@ class AgentBridge:
         ])
         session.context["last_platform_result"] = model_result
         session.last_result = result
-        if result.get("failed_check") == "stale_role_evidence":
+        if result.get("failed_check") in {"stale_role_evidence", "stale_evolution_task"}:
             return session.finish(result, iterations=iteration)
         if result.get("status") == "accepted":
             session.accepted_proposals += 1
@@ -887,22 +739,6 @@ class AgentBridge:
                     last_result["last_failed_check"] = result["failed_check"]
                     break
         return session.finish(self.structural.unfinished(session, last_result), iterations=int(iteration_limit or self.max_iterations))
-
-    def _visible_actor_name(self, actor_id: Any) -> str:
-        if not actor_id:
-            return "the world"
-        try:
-            return str(self.platform.store.repositories.entities.get_entity(str(actor_id)).get("name") or actor_id)
-        except KeyError:
-            return str(actor_id)
-
-    def _visible_entity_name(self, entity_id: Any) -> str | None:
-        if not entity_id:
-            return None
-        try:
-            return str(self.platform.store.repositories.entities.get_entity(str(entity_id)).get("name") or entity_id)
-        except KeyError:
-            return str(entity_id)
 
     @staticmethod
     def _compact_interaction_context(context: dict[str, Any], task_type: str) -> None:

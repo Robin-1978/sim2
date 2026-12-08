@@ -9,23 +9,29 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 SRC = Path(__file__).parents[1] / "src" / "sim2"
 # ``services["intent"]._reject_intent(...)``: a private method of another service.
 CROSS_SERVICE_PRIVATE_CALL = re.compile(r"""\[\s*["'][a-z_]+["']\s*\]\._[a-z]""")
 
 
-def _target_package(path: Path, node: ast.ImportFrom) -> str | None:
-    """The top-level ``sim2`` package an import statement reaches, if any."""
+def _module_names(path: Path, node: ast.Import | ast.ImportFrom) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [item.name for item in node.names]
+    parts = ["sim2", *path.relative_to(SRC).parent.parts]
+    prefix = parts[: len(parts) - node.level + 1] if node.level else []
+    parent = [*prefix, *((node.module or "").split(".") if node.module else [])]
+    return [".".join([*parent, item.name]) for item in node.names]
 
-    if node.level == 0:
-        parts = (node.module or "").split(".")
-        return parts[1] if parts[0] == "sim2" and len(parts) > 1 else None
-    here = path.relative_to(SRC).parent.parts
-    base = here[: len(here) - (node.level - 1)]
-    parts = [*base, *((node.module or "").split(".") if node.module else [])]
-    return parts[0] if parts else None
+
+def _package(name: str) -> str | None:
+    parts = name.split(".")
+    return parts[1] if len(parts) > 1 and parts[0] == "sim2" else None
 
 
 def _package_edges() -> dict[str, set[str]]:
@@ -40,11 +46,12 @@ def _package_edges() -> dict[str, set[str]]:
             if isinstance(node, ast.If) and "TYPE_CHECKING" not in ast.dump(node.test):
                 nodes = list(node.body) + list(node.orelse)
             for statement in nodes:
-                if not isinstance(statement, ast.ImportFrom):
+                if not isinstance(statement, (ast.Import, ast.ImportFrom)):
                     continue
-                target = _target_package(path, statement)
-                if target and target != source and (SRC / target).is_dir():
-                    edges.setdefault(source, set()).add(target)
+                for name in _module_names(path, statement):
+                    target = _package(name)
+                    if target and target != source and (SRC / target).is_dir():
+                        edges.setdefault(source, set()).add(target)
     return edges
 
 
@@ -90,22 +97,23 @@ def test_module_level_imports_between_packages_are_acyclic():
 
 def test_world_configuration_package_depends_on_nothing_above_the_dsl():
     for path in (SRC / "world").rglob("*.py"):
-        for node in _runtime_imports(path):
-            target = _target_package(path, node)
+        for node, name in _runtime_imports(path):
+            target = _package(name)
             assert not target or not (SRC / target).is_dir() or target in {"world", "dsl"}, (path, node.lineno)
 
 
 def test_platform_has_no_agent_or_application_dependencies():
     for path in (SRC / "platform").rglob("*.py"):
-        for node in _runtime_imports(path):
-            assert _target_package(path, node) not in {"agents", "bridge", "api"}, (path, node.lineno)
+        for node, name in _runtime_imports(path):
+            assert _package(name) not in {"agents", "bridge", "api"}, (path, node.lineno)
 
 
 def test_agent_has_no_simulation_dependencies():
     for path in (SRC / "agents").rglob("*.py"):
-        for node in _runtime_imports(path):
-            target = _target_package(path, node)
+        for node, name in _runtime_imports(path):
+            target = _package(name)
             assert not target or not (SRC / target).is_dir() or target in {"agents", "infra"}, (path, node.lineno)
+            assert name != "sqlite3" and not name.startswith(("sqlite3.", "sim2.infra.storage")), (path, node.lineno)
 
 
 def _runtime_imports(path: Path):
@@ -113,7 +121,8 @@ def _runtime_imports(path: Path):
     typing_only = {node for block in ast.walk(tree) if isinstance(block, ast.If)
                    and isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING"
                    for statement in block.body for node in ast.walk(statement)}
-    return (node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node not in typing_only)
+    return ((node, name) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) and node not in typing_only
+            for name in _module_names(path, node))
 
 
 def test_platform_services_call_each_other_through_public_methods():
@@ -124,3 +133,62 @@ def test_platform_services_call_each_other_through_public_methods():
         if CROSS_SERVICE_PRIVATE_CALL.search(line)
     ]
     assert offenders == []
+
+
+def test_bridge_uses_public_platform_operations():
+    storage_details = {"store", "repositories", "uow", "connection", "transaction", "read_transaction", "_services",
+                       "targets", "conditions", "attribute_schema", "rule_compiler"}
+    for path in (SRC / "bridge").rglob("*.py"):
+        for node, name in _runtime_imports(path):
+            assert name != "sqlite3" and not name.startswith(("sqlite3.", "sim2.infra.storage")), (path, node.lineno)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute):
+                assert node.attr not in storage_details, (path, node.lineno)
+                if isinstance(node.value, ast.Attribute) and node.value.attr in {"view", "perception", "memory", "scheduling", "residents"}:
+                    assert not node.attr.startswith("_"), (path, node.lineno)
+
+
+@pytest.mark.parametrize("module", ["agents", "platform"])
+def test_runtime_works_in_a_process_without_the_other_module(tmp_path: Path, module: str):
+    check = """
+from importlib.abc import MetaPathFinder
+from pathlib import Path
+from contextlib import closing
+import sys
+
+module, world, runtime = sys.argv[1:]
+blocked = ('sim2.bridge', 'sim2.api') + (
+    ('sim2.platform', 'sim2.world', 'sim2.infra.storage') if module == 'agents'
+    else ('sim2.agents', 'sim2.infra.models.gateway')
+)
+
+class BlockImports(MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if any(fullname == name or fullname.startswith(name + '.') for name in blocked):
+            raise ImportError(fullname)
+
+sys.meta_path.insert(0, BlockImports())
+if module == 'agents':
+    from sim2.agents import AgentEngine, AgentTask, AgentTool
+    class Provider:
+        def complete_json(self, *, system, context):
+            return {'amount': 12} if 'Tool results:' in context else {'tool': 'read_amount'}
+
+    tool = AgentTool('read_amount', 'Read an amount.', {'type': 'object'}, lambda args: {'amount': 12})
+    result = AgentEngine(Provider()).run(AgentTask('Read the value.', 'Read it.', (tool,), {'type': 'object'}))
+    assert result.result == {'status': 'accepted', 'output': {'amount': 12}}
+else:
+    from sim2.platform.instances.service import create_instance
+    from sim2.platform.runtime import Platform
+    with closing(Platform(create_instance(Path(world), 'standalone', Path(runtime)))) as platform:
+        result = platform.residents.start_background_behavior('ashi')
+        assert result['status'] == 'accepted', result
+        for _ in range(result['remaining_minutes'] + 1):
+            platform.step()
+        event, _ = platform.behavior_outcome_evidence('ashi', result['execution_id'])
+        assert event['event_type'] == 'behavior.completed', event
+"""
+    world = SRC.parents[1] / "worlds" / "riverbend_market"
+    run = subprocess.run([sys.executable, "-c", check, module, str(world), str(tmp_path)],
+                         capture_output=True, text=True, timeout=40)
+    assert run.returncode == 0, run.stderr

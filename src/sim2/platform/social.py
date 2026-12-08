@@ -706,7 +706,8 @@ class SocialRuntimeMixin:
             },
         }
 
-    def submit_dialogue(self, speaker_id: str, listener_id: str, topic: str, message: str, *, offline: bool = False) -> dict[str, Any]:
+    def submit_dialogue(self, speaker_id: str, listener_id: str, topic: str, message: str, *, offline: bool = False,
+                        reply_to: str | None = None) -> dict[str, Any]:
         """Record a direct, permission-checked text exchange."""
 
         intent_id = str(uuid4())
@@ -715,6 +716,9 @@ class SocialRuntimeMixin:
         raw_listener = str(raw_listener).strip()
         speaker = self._canonical_agent_id(raw_speaker)
         listener = self._canonical_agent_id(raw_listener)
+        if reply_to and listener != reply_to:
+            return {"status": "rejected", "failed_check": "interaction_recipient", "retryable": True,
+                    "message": "Reply to the sender shown in the incoming interaction."}
         topic = str(topic).strip()
         message = str(message).strip()
         if not speaker or not listener or not topic or not message or speaker == listener:

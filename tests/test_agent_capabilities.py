@@ -102,7 +102,7 @@ def test_two_roles_can_offer_the_same_capability_with_different_ids() -> None:
     config = normalize_evolution_config({
         "agent_roles": {
             "north_builder": {
-                "profile": "structure", "objective": "Build in the north.",
+                "profile": "structure", "default": True, "objective": "Build in the north.",
                 "tools": ["wait"],
             },
             "south_builder": {
@@ -157,7 +157,7 @@ def test_model_receives_the_registered_roles_protocol_and_rules(tmp_path) -> Non
     with closing(Platform(create_instance(world, "role-prompt-selection", tmp_path))) as platform:
         repo = platform.store.repositories
         config = normalize_evolution_config({"agent_roles": {
-            "north_builder": {"profile": "structure", "objective": "Survey the north.", "tools": ["wait"]},
+            "north_builder": {"profile": "structure", "default": True, "objective": "Survey the north.", "tools": ["wait"]},
             "south_builder": {"profile": "structure", "objective": "Survey the south.", "tools": ["wait"]},
         }})
         with platform.store.transaction():

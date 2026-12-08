@@ -7,7 +7,7 @@ from typing import Any
 from ...world.actions.institutions import describe_institution_terms
 from ...dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
 from ...world.growth import build_growth_ledger
-from ...world.index import build_world_index
+from ...world.index import build_world_index, inspect_definition, query_world_index
 from ...world.evolution.agent_roles import workflow_prompt_profile
 from .action_text import _display_number, label
 
@@ -40,6 +40,16 @@ def _eligibility_fields(behavior: dict, properties: dict) -> dict:
 
 class WorldViewMixin:
     """Methods of ``AgentViewCompiler`` for this concern; they use the attributes its constructor creates."""
+
+    def query_world_index(self, *, cell: str, query: str, limit: int, offset: int) -> dict[str, Any]:
+        with self.store.read_transaction():
+            return query_world_index(self.store, cell=cell, query=query, limit=limit, offset=offset)
+
+    def inspect_definition(self, name: str, *, kind: str = "any", variant: str = "", variant_offset: int = 0,
+                           exact_only: bool = False) -> dict[str, Any]:
+        with self.store.read_transaction():
+            return inspect_definition(self.store, name=name, kind=kind, variant=variant, variant_offset=variant_offset,
+                                      exact_only=exact_only)
 
     def _recent_history_view(self, limit: int = 16, *, event_types: list[str] | None = None) -> list[dict[str, Any]]:
         """Return a compact, visible-name projection of recent world facts."""

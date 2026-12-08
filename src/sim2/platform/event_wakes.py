@@ -117,6 +117,7 @@ class EventWakeScheduler:
         actor_id: str | None,
         minute: int,
         *,
+        actor_role: bool,
         task_type: str | None = None,
         explicit: bool = False,
         policy_consumer: str | None = None,
@@ -126,13 +127,12 @@ class EventWakeScheduler:
             return None
         policy_name = policy_consumer or consumer
         policy = self._policy(policy_name)
-        resident = consumer in {"agent_decision", "agent_reflection"}
-        actor_scoped = bool(policy.get("actor_scoped", resident and policy_name == consumer))
+        actor_scoped = bool(policy.get("actor_scoped", actor_role and policy_name == consumer))
         if actor_scoped and not str(actor_id or "").strip():
             return None
         evidence_actor = str(actor_id) if actor_scoped else None
-        task_actor = str(actor_id) if resident or actor_scoped else consumer
-        scope = f":{task_actor}" if resident or actor_scoped else ""
+        task_actor = str(actor_id) if actor_role or actor_scoped else consumer
+        scope = f":{task_actor}" if actor_role or actor_scoped else ""
         group_scope = scope if policy_name == consumer else f"{scope}:{policy_name}"
         configured_groups = [
             item for item in (policy.get("event_groups") or [])

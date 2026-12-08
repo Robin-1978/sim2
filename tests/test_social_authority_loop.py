@@ -839,6 +839,22 @@ def test_authority_view_and_admission_filter_before_limits(platform: Platform) -
     assert submit(platform, "mira", "approve_withdrawal", "approve-relevant")["status"] == "accepted"
 
 
+def test_structured_approval_candidates_track_pending_requests(platform: Platform) -> None:
+    from sim2.platform.residents import background_parameters
+
+    open_request(platform, request_id="first", requester="tomas")
+    open_request(platform, request_id="second", requester="ilya")
+    view = platform.decision_view("mira")
+    approval = next(row for row in view["executable_behaviors"] if row["ref"] == "behavior:approve_withdrawal")
+    selection = approval["parameter_candidates"]["request_id"]
+    assert selection["required"]
+    assert {choice["value"] for choice in selection["options"]} == {"first", "second"}
+    assert submit(platform, "mira", "approve_withdrawal", "missing-selection")["failed_check"] == "ambiguous_access_request"
+    parameters = background_parameters(approval)
+    assert parameters["request_id"] in {"first", "second"}
+    assert submit(platform, "mira", "approve_withdrawal", "typed-selection", parameters)["status"] == "accepted"
+
+
 @pytest.mark.parametrize("direct", [False, True])
 def test_withdrawal_probe_requires_accepted_intent_and_matching_completion(platform: Platform, direct: bool) -> None:
     from scripts.verify_social_authority import withdrawal_evidence

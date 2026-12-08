@@ -13,7 +13,7 @@ import yaml
 from ...world.action_variants import bind_action_kind
 from ...world.behavior.bindings import departure_conditions, expand_behavior_binding
 from ...world.evolution.config import normalize_evolution_config
-from ...world.evolution.agent_roles import agent_roles_schema, result_event_type, role_task_id, role_wake_targets, workflow_key
+from ...world.evolution.agent_roles import agent_roles_schema, result_event_type, role_task_id, role_wake_targets, wake_consumers, workflow_instance
 from ...infra.storage.repositories.metadata import MetadataRepository
 from ...infra.storage.store import WorldStore
 from ...world.player_template import PlayerTemplateError, parse_player_template
@@ -837,10 +837,7 @@ def _validate_event_wake_references(
     def add(source: str, definition: Any, *, default_event: str = "", task_type: str = "") -> None:
         if not isinstance(definition, dict):
             return
-        wake = definition.get("wake", definition.get("wake_roles", [])) or []
-        if isinstance(wake, str):
-            wake = [wake]
-        roles = [workflow_key(root, str(item)) for item in wake if str(item)]
+        roles = [workflow_instance(root, item) for item in wake_consumers(definition)]
         event_type = str(definition.get("event_type") or default_event).strip()
         if not event_type:
             if roles:
@@ -878,10 +875,6 @@ def _validate_event_wake_references(
             task_type=f"rule:{rule_id}",
         )
 
-    produced_by_role: dict[str, set[str]] = {}
-    for _, event_type, roles, _ in producers:
-        for role in roles:
-            produced_by_role.setdefault(role, set()).add(event_type)
     # Events are published by Platform once and then routed through each
     # consumer's own policy. A behavior does not need to name every consumer
     # in its local ``wake`` list merely to make the event a valid producer for

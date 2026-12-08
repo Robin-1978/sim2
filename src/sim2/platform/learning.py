@@ -4,6 +4,7 @@ from typing import Any
 from uuid import uuid4
 
 from .memory.receipts import OUTCOME_STATES, receipt_fields, receipt_summary
+from .view.action_text import choice_key
 from ..world.visibility import can_cite_event
 
 
@@ -378,6 +379,18 @@ class LearningRuntimeMixin:
         intent_id = str(uuid4())
         action_ids = list(proposal.get("action_ids") or [])
         action_defs = {x["id"]: x for x in self.store.repositories.entities.get_definitions("action_def")}
+        if not action_ids and proposal.get("actions"):
+            actions = proposal["actions"]
+            for name in actions:
+                key = choice_key(name)
+                matches = [identifier for identifier, action in action_defs.items()
+                           if key in {choice_key(identifier), choice_key(action.get("description"))}]
+                if len(matches) != 1:
+                    return {"status": "rejected", "failed_check": "action_name", "retryable": True,
+                            "message": "Use exact names from the registered action list.", "unknown_actions": actions}
+                action_ids.append(matches[0])
+            proposal = {**proposal, "action_ids": action_ids}
+            del proposal["actions"]
         errors: list[str] = []
         if not proposal.get("goal"):
             errors.append("goal is required")

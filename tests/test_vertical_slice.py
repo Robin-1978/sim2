@@ -932,13 +932,13 @@ def test_empty_behavior_catalog_uses_phase_aware_backoff_and_event_wake(tmp_path
         assert report.decisions == 1
         assert len(provider.calls) == 1
         current = int(platform.store.repositories.metadata.get("world_minute"))
-        assert runner._decision_not_before["fei_lan"] == current + 360
+        assert runner.decision_schedule.decision_not_before["fei_lan"] == current + 360
 
         with platform.store.transaction():
             platform.store.repositories.events.append_event("need.satiety_low", "fei_lan", current, {"summary": "A configured need crossed its alert boundary."})
         runner._refresh_decision_wakes(current)
-        assert runner._decision_not_before["fei_lan"] <= current
-        assert "fei_lan" not in runner._wait_streak
+        assert runner.decision_schedule.decision_not_before["fei_lan"] <= current
+        assert "fei_lan" not in runner.decision_schedule.wait_streak
     finally:
         platform.close()
 
@@ -1976,6 +1976,8 @@ def test_multiple_visible_participants_require_explicit_target(tmp_path: Path):
         view = platform.decision_view("fei_lan")
         communicate = next(item for item in view["executable_behaviors"] if item["ref"] == "behavior:communicate")
         assert communicate["target_required"] is True
+        message = communicate["parameter_candidates"]["message"]
+        assert message["required"] and message["options"] is None and "blocked_reason" not in message
         assert "Choose one participant explicitly" in communicate["target"]
         rejected = platform.submit_behavior(BehaviorIntent(
             "fei_lan", "behavior:communicate", {},
@@ -1985,6 +1987,11 @@ def test_multiple_visible_participants_require_explicit_target(tmp_path: Path):
         assert rejected["status"] == "rejected"
         assert rejected["failed_check"] == "target_required"
         assert set(rejected["available_targets"]) == {"余歌", "林泊"}
+        assert platform.submit_behavior(BehaviorIntent(
+            "fei_lan", "behavior:communicate", {"name": "林泊"},
+            {"topic": "route news", "message": "What verified route news can you share?"},
+            "Exchange information.", 0.8, "explicit-message",
+        ))["status"] == "accepted"
     finally:
         platform.close()
 
@@ -2647,15 +2654,27 @@ def test_invalid_reference_fails_before_sqlite_creation(tmp_path: Path):
     assert not (tmp_path / "runtime" / "instances" / "invalid" / "world.sqlite3").exists()
 
 
-def test_world_validation_rejects_unregistered_grouped_consumer_event(tmp_path: Path):
+@pytest.mark.parametrize("consumer", ["god", "pact_reviewer"])
+def test_world_validation_rejects_unregistered_grouped_consumer_event(tmp_path: Path, consumer: str):
     source = Path(__file__).parents[1] / "worlds" / "starter_village"
     copied = tmp_path / "invalid-event-wake-world"
     copytree(source, copied)
+    if consumer != "god":
+        evolution_file = copied / "evolution.yaml"
+        config = yaml.safe_load(evolution_file.read_text())
+        roles = config["agent_roles"]
+        roles[consumer] = roles.pop("god")
+        for wake in config["wakes"]:
+            if wake["for"] == "god":
+                wake["for"] = consumer
+        evolution_file.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        prompt_file = copied / "prompts" / "agent.yaml"
+        prompt_file.write_text(prompt_file.read_text().replace("    god:", f"    {consumer}:"), encoding="utf-8")
     action_file = copied / "actions.yaml"
     action_file.write_text(
         action_file.read_text(encoding="utf-8").replace(
-            "event_type: pact.stability.improved",
-            "event_type: pact.stability_improved",
+            "event_type: pact.stability.improved\n    wake: [god]",
+            f"event_type: pact.stability_improved\n    wake: [{consumer}]",
             1,
         ),
         encoding="utf-8",
@@ -2666,6 +2685,7 @@ def test_world_validation_rejects_unregistered_grouped_consumer_event(tmp_path: 
     assert report["valid"] is False
     assert any(
         "stabilize_pact" in error
+        and f"wakes {consumer}" in error
         and "pact.stability_improved" in error
         and "unregistered event" in error
         for error in report["errors"]
@@ -4157,10 +4177,10 @@ def test_recent_event_rule_uses_only_events_reached_by_world_time(tmp_path: Path
                 "condition": "event.recent.clinic.fever_reported == true",
                 "effect": "clinic.triage_alert",
                 "behavior_names": ["Heal Target"],
-                "wake": ["god"],
+                "wake": ["story"],
             },
         })
-        assert result["status"] == "accepted"
+        assert result["status"] == "accepted", result
         assert not any(item["event_type"] == "world.rule.fever_event_signal" for item in platform.store.repositories.events.recent_events(limit=30))
         step_n(platform, 11)
         assert not any(item["event_type"] == "world.rule.fever_event_signal" for item in platform.store.repositories.events.recent_events(limit=100))

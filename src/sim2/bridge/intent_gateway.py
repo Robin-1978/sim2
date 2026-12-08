@@ -10,7 +10,7 @@ from ..world.evolution.agent_roles import ROLE_RESULT_TOOL, role_tools, workflow
 from ..world.evolution.project import PROJECT_TOOL
 from ..world.intents.models import BehaviorIntent
 from .intent_normalization import normalize_provider_intent
-from ..platform.memory.reflection import MEANINGFUL_REFLECTION_EVENTS, recent_reflection_events
+from ..platform.memory.reflection import MEANINGFUL_REFLECTION_EVENTS
 from .runtime_policy import interaction_tools, is_triggered_task
 
 if TYPE_CHECKING:
@@ -53,15 +53,12 @@ def _message_sentences(text: str) -> list[str]:
     return [part for part in re.split(r"(?<=[。！？])|(?<=[.!?])(?=\s|$)", text) if part.strip()]
 
 
-def _fold(value: Any) -> str:
-    return "".join(char for char in str(value).casefold() if char.isalnum())
-
-
 @dataclass(frozen=True)
 class IntentCall:
     """One normalized final intent, ready for a Platform submission."""
 
     role: str
+    registered_role: str
     actor_id: str
     data: dict[str, Any]
     context: dict[str, Any] | None
@@ -170,7 +167,7 @@ class AgentIntentGateway:
         if not isinstance(response, dict):
             return {"status": "rejected", "failed_check": "intent_schema", "retryable": True, "message": "Intent must be an object."}
         data = response["intent"] if isinstance(response.get("intent"), dict) else response
-        evolution = self.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.platform.evolution_config()
         registered = (context or {}).get("registered_role", role)
         grants = role_tools(evolution, registered, task_type)
         role = workflow_key(evolution, registered)
@@ -201,12 +198,15 @@ class AgentIntentGateway:
             if errors:
                 return {"status": "rejected", "failed_check": "tool_arguments", "retryable": True, "message": "; ".join(errors)}
         if intent_type == "wait":
-            return {"status": "wait", "reason": str(data.get("reason") or data.get("message") or "No suitable behavior now.")}
+            result = {"status": "wait", "reason": str(data.get("reason") or data.get("message") or "No suitable behavior now.")}
+            if executor is not None and executor.commit_intent is not None:
+                return executor.commit_intent(lambda: result)
+            return result
         handler = self._handlers.get(intent_type)
         try:
             if handler is not None:
                 model_call_id = executor.model_call_id if self.model_selected and executor is not None else None
-                call = IntentCall(role, actor_id, data, context, task_type, source_event_ids, model_call_id)
+                call = IntentCall(role, registered, actor_id, data, context, task_type, source_event_ids, model_call_id)
                 if executor is not None and executor.commit_intent is not None:
                     return executor.commit_intent(lambda: handler(call))
                 return handler(call)
@@ -352,20 +352,6 @@ class AgentIntentGateway:
 
         return normalize_provider_intent(role, data)
 
-    def resolve_action_names(self, actions: Any) -> list[str]:
-        definitions = self.platform.store.repositories.entities.get_definitions("action_def")
-        resolved: list[str] = []
-        for value in list(actions or []):
-            key = _fold(value)
-            matches = [
-                str(item["id"])
-                for item in definitions
-                if key in {_fold(item.get("id", "")), _fold(item.get("description", ""))}
-            ]
-            if len(matches) == 1:
-                resolved.append(matches[0])
-        return resolved
-
     # ------------------------------------------------- Platform submissions
 
     @staticmethod
@@ -399,9 +385,6 @@ class AgentIntentGateway:
         data = call.data
         recipient = str(data.get("recipient") or data.get("target_id") or "")
         sender = ((call.context or {}).get("interaction") or {}).get("sender_id")
-        if call.task_type.startswith("instant:") and sender and self.platform.targets.canonical_id(recipient) != sender:
-            return {"status": "rejected", "failed_check": "interaction_recipient", "retryable": True,
-                    "message": "Reply to the sender shown in the incoming interaction."}
         message = str(data.get("message") or "")
         if len(message) > 240 or len(_message_sentences(message)) > 2:
             return {"status": "rejected", "failed_check": "message_too_long", "retryable": True,
@@ -411,6 +394,7 @@ class AgentIntentGateway:
             recipient,
             str(data.get("topic") or "general"),
             message,
+            reply_to=sender if call.task_type.startswith("instant:") else None,
         )
 
     def _create_trade_offer(self, call: IntentCall) -> dict[str, Any]:
@@ -454,11 +438,7 @@ class AgentIntentGateway:
 
     def _record_experience(self, call: IntentCall) -> dict[str, Any]:
         if call.role == "agent_reflection" and not self.reflection_has_evidence(
-            call.context if call.context is not None else {
-                "recent_outcomes": self.platform.store.repositories.events.recent_outcomes_for_actor(call.actor_id, limit=1),
-                "memories": self.platform.store.repositories.memory.list_memories(call.actor_id, limit=1),
-                "recent_actions": recent_reflection_events(self.platform.store, call.actor_id),
-            }
+            call.context if call.context is not None else self.platform.memory.reflection_inputs(call.actor_id)
         ):
             return {
                 "status": "rejected",
@@ -552,12 +532,6 @@ class AgentIntentGateway:
 
     def _propose_behavior(self, call: IntentCall) -> dict[str, Any]:
         proposal = self._proposal(call)
-        if not proposal.get("action_ids") and proposal.get("actions"):
-            actions = proposal.pop("actions")
-            proposal["action_ids"] = self.resolve_action_names(actions)
-            if len(proposal["action_ids"]) != len(actions):
-                return {"status": "rejected", "failed_check": "action_name", "retryable": True,
-                        "message": "Use exact names from the registered action list.", "unknown_actions": actions}
         proposal["summary"] = proposal.get("summary") or proposal.get("goal")
         proposal["behavior_id"] = ""
         proposal["agent_label"] = str(proposal.pop("name", "") or "")
@@ -566,16 +540,6 @@ class AgentIntentGateway:
     def _propose_entity(self, call: IntentCall) -> dict[str, Any]:
         proposal = self._proposal(call)
         proposal["entity_id"] = ""
-        if proposal.get("location") and not proposal.get("location_id"):
-            location = proposal.pop("location")
-            proposal["location_id"] = self.platform.targets.canonical_id(location)
-            if not proposal["location_id"]:
-                return {
-                    "status": "rejected",
-                    "failed_check": "location_name",
-                    "retryable": True,
-                    "message": "Choose an exact visible location name.",
-                }
         return self.platform.submit_entity_proposal(call.actor_id, proposal)
 
     def _propose_definition(self, call: IntentCall) -> dict[str, Any]:
@@ -605,7 +569,10 @@ class AgentIntentGateway:
             }
         if not proposal.get("expected_effects") and proposal.get("effects"):
             proposal["expected_effects"] = proposal["effects"]
-        return self.platform.submit_world_change(call.actor_id, proposal, origin_role=call.role)
+        return self.platform.submit_world_change(
+            call.actor_id, proposal, origin_role=call.registered_role, task_type=call.task_type,
+            model_call_id=call.model_call_id,
+        )
 
     def _propose_story_beat(self, call: IntentCall) -> dict[str, Any]:
         return self.platform.submit_story_beat(

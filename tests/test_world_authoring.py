@@ -225,6 +225,7 @@ def test_residents_can_run_different_configured_instances_of_the_same_workflow(t
     repair, watch = template["agents"][0], deepcopy(template["agents"][0])
     watch.update(id="unit_eight", name="Unit Eight", agent_roles={"resident_turn": "reserve_watch"})
     template["agents"].append(watch)
+    template["evolution"]["agent_roles"]["agent_decision"]["default"] = True
     template["evolution"]["agent_roles"]["reserve_watch"] = {
         "profile": "decision", "objective": "Monitor the reserve and conserve charge.", "tools": ["wait"],
     }
@@ -256,7 +257,7 @@ def test_world_pack_objective_changes_task_prompt_without_changing_permissions(t
         "tasks": {"agent_decision": {"agent_plan_selection": objective}},
     }}}}
     assert validate_world_template(template)["valid"]
-    assert objective_contract(template["prompts"]["agent"], "story", "agent_plan_selection")["objective"] != objective["objective"]
+    assert objective_contract(template["prompts"]["agent"], "narrative", "agent_plan_selection", profile="story")["objective"] != objective["objective"]
     package = write_world_package_from_template(template, tmp_path / "orbital-package")
     platform = Platform(create_instance(package, "orbital-instance", tmp_path / "runtime"))
     try:

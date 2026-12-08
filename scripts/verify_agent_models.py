@@ -36,7 +36,10 @@ def discover_local_model(base_url: str) -> str | None:
     return None
 
 
-def run_session(platform: Platform, provider: OpenAICompatibleProvider, role: str, actor_id: str) -> dict[str, Any]:
+def run_session(
+    platform: Platform, provider: OpenAICompatibleProvider, role: str, actor_id: str, *,
+    verify_parameters: bool = False,
+) -> dict[str, Any]:
     engine = AgentBridge(platform, provider)
     view = platform.decision_view(actor_id, role=role)
     turn = engine.run(role=role, actor_id=actor_id, task_type="integration_verification")
@@ -47,10 +50,9 @@ def run_session(platform: Platform, provider: OpenAICompatibleProvider, role: st
         "steps": [step.get("step") for step in turn.transcript],
         "errors": [str(step.get("error", ""))[:300] for step in turn.transcript if step.get("step") == "llm_error"],
         "tool_calls": [
-            {"name": step.get("name"), "arguments": step.get("arguments"), "status": step.get("result", {}).get("status"), "failed_check": step.get("result", {}).get("failed_check")}
+            {"name": step.get("name"), "status": step.get("result", {}).get("status"), "failed_check": step.get("result", {}).get("failed_check")}
             for step in turn.transcript if step.get("step") == "tool"
         ],
-        "final_response": turn.response,
         "status": turn.result.get("status"),
         "failed_check": turn.result.get("failed_check"),
         "behavior_ref": turn.result.get("behavior_ref"),
@@ -59,6 +61,12 @@ def run_session(platform: Platform, provider: OpenAICompatibleProvider, role: st
     result["quality"] = quality["passed"]
     result["quality_grade"] = quality["grade"]
     result["quality_checks"] = quality["checks"]
+    if verify_parameters:
+        typed = any(row.get("parameter_candidates", {}).get("message", {}).get("required")
+                    for row in view.get("executable_behaviors", []))
+        rendered = any("message (required string)" in prompt for prompt in turn.prompt_history)
+        result["parameter_candidate_in_prompt"] = typed and rendered
+        result["quality"] = result["quality"] and result["parameter_candidate_in_prompt"]
     result["provider_status"] = _provider_status(turn.result)
     if result["provider_status"]:
         result["quality_grade"] = f"provider_{result['provider_status']}"
@@ -85,6 +93,7 @@ def main() -> int:
     parser.add_argument("--skip-local", action="store_true")
     parser.add_argument("--remote-model", default=None)
     parser.add_argument("--provider", default="remote", help="Configured provider name for the real-model check.")
+    parser.add_argument("--resident-parameters", action="store_true", help="Probe resident behavior parameters on the real provider.")
     args = parser.parse_args()
     config = LLMConfig.load()
     router = LLMRouter(config)
@@ -108,10 +117,10 @@ def main() -> int:
                 if remote.api_key_env and not __import__("os").environ.get(remote.api_key_env):
                     reports.append({"provider": "remote", "model": remote.model, "status": "blocked", "reason": "configured API key environment variable is not available to this process", "quality": False})
                 else:
-                    remote_provider = router.new_provider_for_name(
-                        args.provider, model=args.remote_model, role="god"
-                    )
-                    reports.append({"provider": args.provider, "model": args.remote_model or remote.model, **run_session(platform, remote_provider, "god", "god")})
+                    role, actor = ("agent_decision", "fei_lan") if args.resident_parameters else ("god", "god")
+                    remote_provider = router.new_provider_for_name(args.provider, model=args.remote_model, role=role)
+                    reports.append({"provider": args.provider, "model": args.remote_model or remote.model,
+                                    **run_session(platform, remote_provider, role, actor, verify_parameters=args.resident_parameters)})
         finally:
             platform.close()
     return report_results(reports)
