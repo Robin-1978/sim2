@@ -176,7 +176,7 @@ class EntityProposalValidationMixin:
         if isinstance(raw_behaviors, str):
             raw_behaviors = [raw_behaviors]
         for value in raw_behaviors:
-            behavior_id, matches = self._context.services["definitions"].resolve_registered_definition("bt_def", value)
+            behavior_id, matches = self.definitions.resolve_registered_definition("bt_def", value)
             if not behavior_id:
                 errors.append(f"unknown or ambiguous initial behavior: {value}; matches={matches}")
             elif behavior_id not in initial_bt_ids:
@@ -185,7 +185,7 @@ class EntityProposalValidationMixin:
             errors.append("agent.state.initial_bt_ids must include at least one existing behavior")
         routine = state.get("routine_bt_id")
         if isinstance(routine, str) and routine.strip():
-            resolved_routine, _ = self._context.services["definitions"].resolve_registered_definition("bt_def", routine)
+            resolved_routine, _ = self.definitions.resolve_registered_definition("bt_def", routine)
             if resolved_routine:
                 state["routine_bt_id"] = resolved_routine
         if error := routine_error({**state, "initial_bt_ids": initial_bt_ids}):
@@ -419,7 +419,7 @@ class EntityProposalValidationMixin:
         if submission.has_research and not proposed_state.get("research_assignees"):
             errors.append("a dynamic research source must declare at least one research_assignee")
         if submission.has_research:
-            duplicate_research = self._context.services["definitions"].research_duplicate(proposed_state, proposal.get("description"), proposal.get("location_id") or proposed_state.get("location_id"))
+            duplicate_research = self.definitions.research_duplicate(proposed_state, proposal.get("description"), proposal.get("location_id") or proposed_state.get("location_id"))
             if duplicate_research:
                 errors.append(
                     f"research source repeats existing evidence ({duplicate_research['name']}): {duplicate_research['reason']}; "
@@ -427,7 +427,7 @@ class EntityProposalValidationMixin:
                 )
 
     def _check_research_assignees(self, submission: EntitySubmission) -> None:
-        research_assignees, assignee_errors = self._context.services["definitions"].resolve_research_assignees(self._proposed_state(submission.proposal))
+        research_assignees, assignee_errors = self.definitions.resolve_research_assignees(self._proposed_state(submission.proposal))
         submission.research_assignees = research_assignees
         submission.errors.extend(assignee_errors)
 

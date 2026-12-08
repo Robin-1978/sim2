@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
 
-from ..world.context import calendar_context, configured_context_values
+from typing import TYPE_CHECKING, Any
+
+from .context import entity_for_context, calendar_context, configured_context_values
 from ..world.bindings import resolve_binding
 from ..world.lifecycle import (
     BUSY_STATUSES,
@@ -13,12 +15,38 @@ from ..world.lifecycle import (
     recovery_rule,
 )
 from ..world.market import market_quote
-from ..world.properties import clamp_world_property, world_property_key
-from .services import PlatformService
+from ..world.resources import entity_quantity
+from .properties import set_world_property, world_property_key
+from .service import PlatformService
 
 
+if TYPE_CHECKING:
+    from .events import EventService
+    from .evolution_service import EvolutionService
+    from .projects import ProjectService
+    from .proposal_evaluation import WorldProposalEvaluator
+    from .resources import ResourceLedger
+    from .rule_runtime import RuntimeRules
+    from .activity import ActivityService
+    from .director.planning import DirectorService
+    from .stagnation import StagnationService
+    from .story_runtime import StoryService
+
+
+@dataclass(eq=False, repr=False)
 class WorldTickService(PlatformService):
     """One-minute effects, signals and activity progression."""
+
+    activity: ActivityService
+    director: DirectorService
+    events: EventService
+    evolution: EvolutionService
+    projects: ProjectService
+    proposal_evaluator: WorldProposalEvaluator
+    resources: ResourceLedger
+    rules: RuntimeRules
+    stagnation: StagnationService
+    story: StoryService
 
     def world_minute(self) -> int:
         return self.store.repositories.metadata.world_minute()
@@ -53,7 +81,7 @@ class WorldTickService(PlatformService):
             payload = {name: value for name, value in entity.items() if name not in {"id", "entity_type", "name"}}
             self.store.repositories.entities.put_entity(entity["id"], entity["entity_type"], entity["name"], payload)
             self.store.repositories.entities.sync_world_property_from_resource(entity["id"], after)
-            self._context.services["events"].append("resource.regenerated", None, minute, {"resource_id": entity["id"], "amount": after - before, "total": after})
+            self.events.append("resource.regenerated", None, minute, {"resource_id": entity["id"], "amount": after - before, "total": after})
         due_effects = [
             effect
             for effect in (rules.get("minute_effects", []) or [])
@@ -62,8 +90,8 @@ class WorldTickService(PlatformService):
         agent_effects = [effect for effect in due_effects if effect.get("scope") == "agent"]
         if agent_effects:
             changed_agents: list[dict[str, Any]] = []
-            vital = self.attribute_schema.vital_attribute()
-            vital_minimum = self.attribute_schema.minimum(vital) if vital else 0
+            vital = self.rules.attribute_schema.vital_attribute()
+            vital_minimum = self.rules.attribute_schema.minimum(vital) if vital else 0
             for agent in agents if agents is not None else self.store.repositories.entities.list_agents():
                 agent_changed = False
                 for effect in agent_effects:
@@ -73,13 +101,13 @@ class WorldTickService(PlatformService):
                     condition = str(effect.get("condition") or "").strip()
                     if condition == "action.none" and state.get("status") in BUSY_STATUSES:
                         continue
-                    if condition and condition != "action.none" and not self.conditions.evaluate(
+                    if condition and condition != "action.none" and not self.rules.conditions.evaluate(
                         condition,
                         agent=agent,
                         target={},
                         context={
                             **tick_context,
-                            "current_location": self._context.services["execution"].entity_for_context(state.get("location_id")),
+                            "current_location": entity_for_context(self.store, state.get("location_id")),
                         },
                         world=world_properties,
                     ):
@@ -104,7 +132,7 @@ class WorldTickService(PlatformService):
                         # An unconscious character is never progressed again, so the
                         # behavior in flight fails now (its Actions declare
                         # ``actor.incapacitated`` as a failure condition).
-                        self._context.services["activity"].abort_active_behavior(agent, "incapacitated", minute)
+                        self.activity.abort_active_behavior(agent, "incapacitated", minute)
                         state = dict(agent.get("initial_state") or {})
                         state["status"] = UNCONSCIOUS
                         state[INCAPACITATED_SINCE_KEY] = minute
@@ -113,7 +141,7 @@ class WorldTickService(PlatformService):
                             conditions.append(INCAPACITATED_CONDITION)
                         state["conditions"] = conditions
                         agent["initial_state"] = state
-                        self._context.services["events"].append("agent.incapacitated", agent["id"], minute, {"reason": effect.get("id", "minute_effect")})
+                        self.events.append("agent.incapacitated", agent["id"], minute, {"reason": effect.get("id", "minute_effect")})
                 if agent_changed:
                     changed_agents.append(agent)
             self.store.repositories.entities.update_agents_bulk(changed_agents)
@@ -123,7 +151,7 @@ class WorldTickService(PlatformService):
             if scope == "world":
                 properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
                 condition = str(effect.get("condition") or "").strip()
-                if condition and not self.conditions.evaluate(
+                if condition and not self.rules.conditions.evaluate(
                     condition,
                     agent={},
                     target={},
@@ -157,7 +185,7 @@ class WorldTickService(PlatformService):
                     elif changes:
                         payload["effects"] = changes
                     payload["rule_id"] = str(effect.get("id") or "")
-                    self._context.services["events"].publish(event_type, None, minute, payload, wake="configured")
+                    self.events.publish(event_type, None, minute, payload, wake="configured")
             elif scope == "relationship":
                 definition = effect.get("effect", {}) or {}
                 relation_delta = float(definition.get("relation_strength", definition.get("delta", 0)))
@@ -199,7 +227,7 @@ class WorldTickService(PlatformService):
             if price == previous:
                 continue
             self.set_world_property(key, price)
-            self._context.services["events"].append("market.quote_changed", None, minute, {
+            self.events.append("market.quote_changed", None, minute, {
                 "property": key, "before": previous, "after": price,
                 "available": available, "inbound": sum(pending), "expected_demand": expected,
             })
@@ -236,10 +264,10 @@ class WorldTickService(PlatformService):
         if effect_type == "world_resource_delta":
             resource_ref = definition.get("resource_id") or definition.get("resource")
             resource_id = str(resource_ref or "")
-            resources = self._dependency("resources")
+            resources = self.resources
             if not resource_id or resources is None:
                 return None
-            current = resources._world_resource(resource_id)
+            current = resources.world_stock(resource_id)
             if current is None:
                 return None
             before = float(current.get("amount", 0) or 0)
@@ -281,7 +309,7 @@ class WorldTickService(PlatformService):
                 entity["id"], entity["entity_type"], entity["name"],
                 {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}},
             )
-            self._context.services["events"].append(
+            self.events.append(
                 "entity.state_changed", None, minute,
                 {"entity_id": entity["id"], "state": str(state_key), "before": before, "after": after, "source": "world_minute_effect"},
             )
@@ -297,11 +325,11 @@ class WorldTickService(PlatformService):
         """
 
         rule = recovery_rule(self.store.repositories.metadata.get("rules", {}) or {})
-        vital = self.attribute_schema.vital_attribute()
+        vital = self.rules.attribute_schema.vital_attribute()
         if rule is None or not vital:
             return
-        minimum = self.attribute_schema.minimum(vital)
-        maximum = self.attribute_schema.maximum(vital)
+        minimum = self.rules.attribute_schema.minimum(vital)
+        maximum = self.rules.attribute_schema.maximum(vital)
         changed: list[dict[str, Any]] = []
         for agent in agents:
             if (agent.get("initial_state") or {}).get("status") != UNCONSCIOUS:
@@ -316,7 +344,7 @@ class WorldTickService(PlatformService):
             elapsed = minute - int(since)
             if elapsed < rule.after_minutes:
                 continue
-            self._context.services["activity"].abort_active_behavior(agent, "incapacitated", minute)
+            self.activity.abort_active_behavior(agent, "incapacitated", minute)
             state = dict(agent.get("initial_state") or {})
             restored = rule.restored_vital(minimum, maximum, float(state.get(vital) or minimum))
             state[vital] = restored
@@ -325,7 +353,7 @@ class WorldTickService(PlatformService):
             state.pop(INCAPACITATED_SINCE_KEY, None)
             agent["initial_state"] = state
             changed.append(agent)
-            self._context.services["events"].append(
+            self.events.append(
                 "agent.recovered", agent["id"], minute,
                 {"after_minutes": elapsed, "attribute": vital, "value": restored},
             )
@@ -355,7 +383,7 @@ class WorldTickService(PlatformService):
                 entity = self.store.repositories.entities.get_entity(resource_id)
             except KeyError:
                 continue
-            quantity = self._context.services["execution"].entity_quantity(entity)
+            quantity = entity_quantity(entity)
             floor = float(raw.get("minimum_reserve", raw.get("reserve_floor", 0)) or 0)
             active = quantity <= floor
             previous_state = state.get(resource_id, False)
@@ -372,7 +400,7 @@ class WorldTickService(PlatformService):
             )
             if should_emit:
                 event_type = str(raw.get("event_type") or "resource.safety_low")
-                self._context.services["events"].publish(event_type, None, minute, {
+                self.events.publish(event_type, None, minute, {
                     "resource_id": resource_id,
                     "resource_name": entity.get("name", resource_id),
                     "quantity": quantity,
@@ -389,7 +417,7 @@ class WorldTickService(PlatformService):
             self.store.repositories.metadata.set("resource_safety_signal_state", state)
 
     def _apply_simple_effect(self, agent: dict[str, Any], effect: dict[str, Any]) -> None:
-        self.effects.apply(agent, effect)
+        self.rules.effects.apply(agent, effect)
 
     def _emit_minute_effect_events(
         self,
@@ -416,7 +444,7 @@ class WorldTickService(PlatformService):
             if isinstance(item, dict)
         )
         location = (
-            self._context.services["execution"].entity_for_context((agent.get("initial_state") or {}).get("location_id"))
+            entity_for_context(self.store, (agent.get("initial_state") or {}).get("location_id"))
             if "location." in conditions or "current_location" in conditions
             else {}
         )
@@ -435,7 +463,7 @@ class WorldTickService(PlatformService):
             condition = str(item.get("condition") or rule.get("condition") or "").strip()
             if not event_type or not condition:
                 continue
-            active = bool(self.conditions.evaluate(condition, agent=agent, target={}, context=context, world=world))
+            active = bool(self.rules.conditions.evaluate(condition, agent=agent, target={}, context=context, world=world))
             state_key = f"{agent.get('id')}:{rule.get('id', index)}:{item.get('id', index)}"
             previous = bool(event_state.get(state_key, False))
             edge = str(item.get("edge", "each")).strip().lower()
@@ -463,7 +491,7 @@ class WorldTickService(PlatformService):
                     payload["summary"] = str(item["summary"])
                 if item.get("trend") is True:
                     payload["trend"] = True
-                self._context.services["events"].append(event_type, agent["id"], minute, payload)
+                self.events.append(event_type, agent["id"], minute, payload)
             if previous != active or state_key not in event_state:
                 event_state[state_key] = active
                 changed_state = True
@@ -473,54 +501,7 @@ class WorldTickService(PlatformService):
         return world_property_key(self.store, ref)
 
     def set_world_property(self, key: str, value: Any) -> dict[str, Any]:
-        """Update one world property and its shared-resource projection atomically.
-
-        A resource may also be exposed as a world property, for example
-        ``village_food``.  The resource ledger remains the world quantity, while
-        the property is the prompt/condition projection.  Updating only one side
-        makes triggers, Agent context and God proposals disagree.
-        """
-
-        properties = dict(self.store.repositories.metadata.get("world_properties", {}) or {})
-        before = properties.get(str(key))
-        labels = (self.store.repositories.metadata.get("rules", {}) or {}).get("world_property_labels", {})
-        value = clamp_world_property(labels.get(key), value)
-        properties[str(key)] = value
-        self.store.repositories.metadata.set("world_properties", properties)
-        projection = self._sync_world_resource_projection(str(key), value)
-        effect = {"world_property": str(key), "before": before, "after": value}
-        if projection:
-            effect["resource_projection"] = projection
-        return effect
-
-    def _sync_world_resource_projection(self, key: str, value: Any) -> dict[str, Any] | None:
-        """Keep a numeric shared resource equal to its world-property view."""
-
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            return None
-        try:
-            entity = self.store.repositories.entities.get_entity(str(key))
-        except KeyError:
-            return None
-        if entity.get("entity_type") != "resource":
-            return None
-        state = dict(entity.get("initial_state") or {})
-        before = entity.get("amount", state.get("quantity", state.get("amount")))
-        if not isinstance(before, (int, float)):
-            return None
-        if "amount" in entity:
-            entity["amount"] = value
-        else:
-            state_key = "quantity" if "quantity" in state else "amount"
-            state[state_key] = value
-            entity["initial_state"] = state
-        self.store.repositories.entities.put_entity(
-            entity["id"],
-            entity["entity_type"],
-            entity["name"],
-            {name: item for name, item in entity.items() if name not in {"id", "entity_type", "name"}},
-        )
-        return {"entity_id": entity["id"], "before": before, "after": value}
+        return set_world_property(self.store, key, value)
 
     def step(self) -> dict[str, Any]:
         """Commit exactly one world-minute tick."""
@@ -540,14 +521,14 @@ class WorldTickService(PlatformService):
             start = int(snapshot["world_minute"])
             minute = start + 1
             agents = self.store.repositories.entities.list_agents()
-            self._context.services["story"].expire_story_beats(minute)
+            self.story.expire_story_beats(minute)
             self._recover_incapacitated(minute, agents)
             self._apply_minute_effects(minute, agents=agents)
             for agent in agents:
                 before = agent.get("initial_state", {}).get("active_bt_instance")
                 if not before:
                     continue
-                self._context.services["activity"].progress_agent(agent, minute)
+                self.activity.progress_agent(agent, minute)
                 after = self.store.repositories.entities.get_agent(agent["id"]).get("initial_state", {})
                 result = after.get("last_platform_result") or {}
                 if result.get("status") == "completed" and result.get("behavior_ref"):
@@ -555,15 +536,15 @@ class WorldTickService(PlatformService):
                 if result.get("status") == "failed" and result.get("behavior_ref"):
                     failed.append(agent["id"])
             self.store.repositories.metadata.set("world_minute", minute)
-            self._context.services["events"].append("world_minute.advanced", None, minute, {"minute": minute})
-            self._context.services["evolution"].emit_world_rule_signals(minute)
+            self.events.append("world_minute.advanced", None, minute, {"minute": minute})
+            self.evolution.emit_world_rule_signals(minute)
             self._emit_resource_safety_signals(minute)
             self.proposal_evaluator.evaluate_due(minute)
-            self._context.services["evolution"].emit_evolution_triggers(minute)
-            self._context.services["stagnation"].emit_stagnation_signal(minute, agents=agents)
-            self._context.services["director"].tick(minute)
-            self._context.services["projects"].expire(minute)
-            self._context.services["evolution"].emit_due_evolution_tasks(minute)
+            self.evolution.emit_evolution_triggers(minute)
+            self.stagnation.emit_stagnation_signal(minute, agents=agents)
+            self.director.tick(minute)
+            self.projects.expire(minute)
+            self.evolution.emit_due_evolution_tasks(minute)
         return {
             "status": "advanced",
             "from_minute": start,

@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import json
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from ..world.actions.institutions import describe_institution_terms, entity_quantity
+from .intent_receipts import record_rejected_intent
+from ..world.actions.institutions import describe_institution_terms
+from ..world.resources import entity_quantity
 from ..world.behavior.controllers import controller_mode
 from ..world.evolution.agent_roles import role_has_workflow
-from ..world.lifecycle import is_inactive
+from ..world.lifecycle import can_interact
 from .resident_conversations import conversation_line
+from .service import PlatformService
 
 _ALLOCATION_FIELDS = frozenset({"minimum_per_subject", "contribution_share", "category"})
 _LEDGER_FIELDS = frozenset({"period", "selectors"})
@@ -95,8 +100,42 @@ def institution_term_errors(policy: Any = None, ledger: Any = None) -> list[str]
     return errors
 
 
-class SocialRuntimeMixin:
-    """Institution, dialogue and atomic trade transactions."""
+if TYPE_CHECKING:
+    from .events import EventService
+    from .rule_runtime import RuntimeRules
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
+class SocialService(PlatformService):
+    """Dialogue, trade and institution service."""
+
+    events: EventService
+    rules: RuntimeRules
+    targets: TargetResolver
+
+    def apply_relationship_effect(self, agent: dict[str, Any], target: dict[str, Any], effect: dict[str, Any], minute: int) -> None:
+        target_id = str(target.get("id") or target.get("entity_id") or "") if isinstance(target, dict) else ""
+        if not target_id or target_id == agent["id"]:
+            return
+        relation_type = str(effect.get("relation") or "related")
+        delta = float(effect.get("delta", effect.get("value", 0)) or 0)
+        current = next((item for item in self.store.repositories.entities.list_relationships() if item.get("from") == agent["id"] and item.get("to") == target_id and item.get("type") == relation_type), None)
+        data = dict(current or {})
+        for key in ("from", "to", "type"):
+            data.pop(key, None)
+        before = float(data.get("relation_strength", 0) or 0)
+        data["relation_strength"] = max(-1.0, min(1.0, before + delta))
+        data["last_changed_minute"] = int(minute)
+        description = str(effect.get("description") or "").strip()
+        if description:
+            data["description"] = description
+        self.store.repositories.entities.put_relationship(agent["id"], target_id, relation_type, data)
+        self.events.append("relationship.changed", agent["id"], minute, {
+            "target_id": target_id, "relation": relation_type, "delta": delta,
+            "actual_delta": data["relation_strength"] - before, "relationship_created": current is None,
+            "relation_strength": data["relation_strength"], **({"description": description} if description else {}),
+        })
 
     def count_verified_evidence(self, selectors: list[dict[str, Any]] | None) -> int:
         """Count unique persisted events matching declarative evidence selectors."""
@@ -150,7 +189,8 @@ class SocialRuntimeMixin:
         intent_id = str(uuid4())
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         if not role_has_workflow(evolution, str(actor_id), "structure"):
-            return self._context.services["intent"].reject_intent(
+            return record_rejected_intent(
+                self.store,
                 intent_id,
                 actor_id,
                 "propose_institution",
@@ -165,12 +205,12 @@ class SocialRuntimeMixin:
         name = str(proposal.get("name") or "").strip()
         purpose = str(proposal.get("purpose") or "").strip()
         if len(name) < 2 or len(name) > 120:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_institution", proposal, {"status": "rejected", "message": "Institution name must be 2 to 120 characters.", "failed_check": "name", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_institution", proposal, {"status": "rejected", "message": "Institution name must be 2 to 120 characters.", "failed_check": "name", "retryable": True})
         if len(purpose) < 12 or len(purpose) > 500:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_institution", proposal, {"status": "rejected", "message": "Institution purpose must be 12 to 500 characters.", "failed_check": "purpose", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_institution", proposal, {"status": "rejected", "message": "Institution purpose must be 12 to 500 characters.", "failed_check": "purpose", "retryable": True})
         term_errors = institution_term_errors(proposal.get("policy") or None, proposal.get("ledger") or None)
         if term_errors:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_institution", proposal, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_institution", proposal, {
                 "status": "rejected",
                 "message": "The institution's policy or ledger could not be settled as written.",
                 "failed_check": "institution_terms",
@@ -208,7 +248,7 @@ class SocialRuntimeMixin:
                     matched_evidence_ids.add(int(row["event_id"]))
             evidence_count = len(matched_evidence_ids)
         if not evidence_sources or evidence_count < minimum_evidence:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_institution", proposal, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_institution", proposal, {
                 "status": "rejected",
                 "message": "An institution needs configured evidence sources and the required number of verified events.",
                 "failed_check": "institution_evidence",
@@ -218,7 +258,7 @@ class SocialRuntimeMixin:
             })
         existing = self.store.repositories.social.list_institutions(limit=200)
         if any(str(item.get("name", "")).casefold() == name.casefold() and item.get("status") in {"proposed", "active"} for item in existing):
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_institution", proposal, {"status": "rejected", "message": "An institution with this name is already proposed or active.", "failed_check": "duplicate_institution", "retryable": False})
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_institution", proposal, {"status": "rejected", "message": "An institution with this name is already proposed or active.", "failed_check": "duplicate_institution", "retryable": False})
         institution_id = f"institution:{uuid4().hex[:16]}"
         minute = int(self.store.repositories.metadata.get("world_minute", 0))
         data = {
@@ -235,7 +275,7 @@ class SocialRuntimeMixin:
         }
         with self.store.transaction():
             self.store.repositories.social.put_institution(institution_id, "proposed", data, minute)
-            event_id = self._context.services["events"].publish("institution.proposed", actor_id, minute, {"institution": {"name": name, "purpose": purpose, "scope": data["scope"]}, "status": "proposed"}, wake="configured")
+            event_id = self.events.publish("institution.proposed", actor_id, minute, {"institution": {"name": name, "purpose": purpose, "scope": data["scope"]}, "status": "proposed"}, wake="configured")
             if role_has_workflow(
                 self.store.repositories.metadata.get("evolution", {}) or {},
                 actor_id,
@@ -257,7 +297,8 @@ class SocialRuntimeMixin:
         intent_id = str(uuid4())
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         if not role_has_workflow(evolution, str(actor_id), "structure"):
-            return self._context.services["intent"].reject_intent(
+            return record_rejected_intent(
+                self.store,
                 intent_id,
                 actor_id,
                 "approve_institution",
@@ -272,13 +313,13 @@ class SocialRuntimeMixin:
         choice = str(institution or "").strip()
         candidates = [item for item in self.store.repositories.social.list_institutions(status="proposed", limit=200) if str(item.get("name", "")).casefold() == choice.casefold() or str(item.get("institution_id", "")) == choice]
         if len(candidates) != 1:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "activate_institution", {"institution": choice, "reason": reason}, {"status": "rejected", "message": "Choose one exact pending institution name.", "failed_check": "institution_choice", "retryable": True, "available_choices": [str(item.get("name", "")) for item in self.store.repositories.social.list_institutions(status="proposed", limit=20)]})
+            return record_rejected_intent(self.store, intent_id, actor_id, "activate_institution", {"institution": choice, "reason": reason}, {"status": "rejected", "message": "Choose one exact pending institution name.", "failed_check": "institution_choice", "retryable": True, "available_choices": [str(item.get("name", "")) for item in self.store.repositories.social.list_institutions(status="proposed", limit=20)]})
         selected = candidates[0]
         minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
             institution_data = {key: value for key, value in selected.items() if key not in {"institution_id", "status", "created_minute", "activated_minute"}}
             self.store.repositories.social.put_institution(str(selected["institution_id"]), "active", institution_data, int(selected.get("created_minute", minute)), minute)
-            event_id = self._context.services["events"].publish("institution.activated", actor_id, minute, {"institution": {"name": selected.get("name"), "purpose": selected.get("purpose")}, "reason": reason, "status": "active"}, wake="configured")
+            event_id = self.events.publish("institution.activated", actor_id, minute, {"institution": {"name": selected.get("name"), "purpose": selected.get("purpose")}, "reason": reason, "status": "active"}, wake="configured")
             if role_has_workflow(
                 self.store.repositories.metadata.get("evolution", {}) or {},
                 actor_id,
@@ -347,7 +388,7 @@ class SocialRuntimeMixin:
         data = {"institution": choice, "policy": policy, "ledger": ledger, "reason": reason}
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         if not role_has_workflow(evolution, str(actor_id), "structure"):
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "This role cannot revise a world institution.",
                 "failed_check": "institution_authority",
@@ -359,7 +400,7 @@ class SocialRuntimeMixin:
             if str(item.get("name", "")).casefold() == choice.casefold() or str(item.get("institution_id", "")) == choice
         ]
         if len(candidates) != 1:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "Choose one exact active institution name.",
                 "failed_check": "institution_choice",
@@ -369,14 +410,14 @@ class SocialRuntimeMixin:
         selected = candidates[0]
         reason_text = str(reason or "").strip()
         if len(reason_text) < 12 or len(reason_text) > 500:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "Revision reason must cite the recorded result in 12 to 500 characters.",
                 "failed_check": "reason",
                 "retryable": True,
             })
         if not policy and not ledger:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "Provide a replacement policy, replacement ledger selectors, or both.",
                 "failed_check": "institution_terms",
@@ -401,7 +442,7 @@ class SocialRuntimeMixin:
                 new_ledger["period"] = ledger["period"]
             new_ledger.pop("evidence", None)
         if errors:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "The revised terms could not be settled as written.",
                 "failed_check": "institution_terms",
@@ -409,7 +450,7 @@ class SocialRuntimeMixin:
                 "retryable": True,
             })
         if new_policy == old_policy and new_ledger == old_ledger:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "The revision does not change the institution's current terms.",
                 "failed_check": "institution_unchanged",
@@ -417,7 +458,7 @@ class SocialRuntimeMixin:
             })
         operations = self._institution_operations_since_revision(selected)
         if operations < 1:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "revise_institution", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "revise_institution", data, {
                 "status": "rejected",
                 "message": "An institution can be revised only after it has settled or recorded something under its current terms.",
                 "failed_check": "institution_evidence",
@@ -436,7 +477,7 @@ class SocialRuntimeMixin:
         with self.store.transaction():
             terms = {key: value for key, value in selected.items() if key not in {"institution_id", "status", "created_minute", "activated_minute"}}
             terms.update({"policy": new_policy, "ledger": new_ledger, "revision": revision, "last_revised_minute": minute})
-            event_id = self._context.services["events"].append("institution.revised", actor_id, minute, {
+            event_id = self.events.append("institution.revised", actor_id, minute, {
                 "institution": {"name": selected.get("name"), "purpose": selected.get("purpose")},
                 "before": changed_before,
                 "after": changed_after,
@@ -449,7 +490,7 @@ class SocialRuntimeMixin:
                 str(selected["institution_id"]), "active", terms,
                 int(selected.get("created_minute", minute)), int(selected["activated_minute"]) if selected.get("activated_minute") is not None else minute,
             )
-            self._context.services["events"].wake(event_id, "institution.revised", actor_id, minute, wake="configured")
+            self.events.wake(event_id, "institution.revised", actor_id, minute, wake="configured")
             self.store.repositories.memory.remember_role(actor_id, "institution_decision", {
                 "summary": f"Revised institution {selected.get('name')}: {reason_text}",
                 "institution": selected.get("name"),
@@ -475,6 +516,79 @@ class SocialRuntimeMixin:
             return {"status": "rejected", "message": "Choose one exact active institution name.", "failed_check": "institution_choice", "retryable": True}
         selected = candidates[0]
         return {"status": "ok", "institution": {"name": selected.get("name"), "status": selected.get("status")}, "entries": self.store.repositories.social.institution_ledger_totals(str(selected["institution_id"]), period)}
+
+    def _institution_period_key(self, period: Any, minute: int) -> str:
+        if isinstance(period, (int, float)) and not isinstance(period, bool) and float(period) > 0:
+            size = max(1, int(period))
+            return f"block:{int(minute) // size}"
+        calendar = (self.store.repositories.metadata.get("setting", {}) or {}).get("calendar", {}) or {}
+        key = str(period or "world").casefold()
+        sizes = {
+            "day": int(calendar.get("minutes_per_day", 1440) or 1440),
+            "week": int(calendar.get("minutes_per_week", 10080) or 10080),
+            "month": int(calendar.get("minutes_per_month", 43200) or 43200),
+        }
+        if key in sizes:
+            return f"{key}:{int(minute) // max(1, sizes[key])}"
+        return f"{key}:{int(minute)}"
+
+    @staticmethod
+    def _institution_selector_matches(selector: dict[str, Any], event_type: str, payload: dict[str, Any]) -> bool:
+        event_types = selector.get("event_types", [])
+        if isinstance(event_types, str):
+            event_types = [event_types]
+        if event_types and str(event_type) not in {str(item) for item in event_types}:
+            return False
+        behavior_ids = selector.get("behavior_ids", [])
+        if isinstance(behavior_ids, str):
+            behavior_ids = [behavior_ids]
+        if behavior_ids and str(payload.get("behavior_id", "")) not in {str(item) for item in behavior_ids}:
+            return False
+        action_ids = selector.get("action_ids", [])
+        if isinstance(action_ids, str):
+            action_ids = [action_ids]
+        if action_ids and str(payload.get("action_id", "")) not in {str(item) for item in action_ids}:
+            return False
+        return True
+
+    def record_institution_entries(self, event_id: int, event_type: str, actor_id: str, minute: int, payload: dict[str, Any]) -> None:
+        """Apply active, declarative ledger selectors to one verified event."""
+
+        for institution in self.store.repositories.social.list_institutions(status="active", limit=200):
+            ledger = institution.get("ledger") if isinstance(institution.get("ledger"), dict) else {}
+            selectors = ledger.get("selectors", [])
+            if not isinstance(selectors, list):
+                continue
+            # Multiple selectors often describe the same evidence in two
+            # equivalent ways (for example an outcome event and its behavior
+            # envelope). One verified event/category must contribute once;
+            # distinct configured categories remain independent.
+            matched_categories: set[str] = set()
+            for raw_selector in selectors:
+                if not isinstance(raw_selector, dict) or not self._institution_selector_matches(raw_selector, event_type, payload):
+                    continue
+                category = str(raw_selector.get("category") or "general").strip()
+                amount = float(raw_selector.get("points", raw_selector.get("amount", 1)) or 0)
+                if not category or amount <= 0:
+                    continue
+                if category in matched_categories:
+                    continue
+                matched_categories.add(category)
+                period = self._institution_period_key(ledger.get("period", "world"), minute)
+                entry_id = self.store.repositories.social.append_institution_ledger_entry(
+                    str(institution["institution_id"]), actor_id, period, category, amount,
+                    int(event_id), "verified", {"event_type": event_type, "source": payload.get("behavior_id") or payload.get("action_id") or event_type}, minute,
+                )
+                if entry_id is not None:
+                    ledger_event_id = self.events.append(
+                        "institution.ledger_entry", actor_id, minute,
+                        {"institution": {"name": institution.get("name"), "category": category}, "period": period, "amount": amount, "source_event_id": int(event_id), "status": "verified"},
+                    )
+                    # The package decides whether a ledger accumulation is
+                    # enough to wake God or Story. Event groups apply their
+                    # own evidence count and cooldown; this call does not
+                    # hard-code any institution or quota semantics.
+                    self.events.wake(ledger_event_id, "institution.ledger_entry", actor_id, minute, wake="configured")
 
     def calculate_institution_allocation(
         self,
@@ -571,7 +685,7 @@ class SocialRuntimeMixin:
                 pool["id"], pool["entity_type"], pool["name"],
                 {key: value for key, value in pool.items() if key not in {"id", "entity_type", "name"}},
             )
-            self._context.services["events"].append(
+            self.events.append(
                 "resource.changed", actor_id, minute,
                 {"resource_id": pool["id"], "before": available, "after": new_amount, "delta": -consumed, "source": "institution_allocation"},
             )
@@ -586,7 +700,7 @@ class SocialRuntimeMixin:
                 inventory[str(item)] = float(inventory.get(str(item), 0) or 0) + quantity
                 recipient["inventory"] = inventory
                 self.store.repositories.entities.update_agent(subject_id, recipient)
-                self._context.services["events"].append(
+                self.events.append(
                     "institution.allocation_applied", actor_id, minute,
                     {"institution": institution, "subject_id": subject_id, "item": str(item), "amount": quantity, "period": period or "world", "verified_weight": row.get("verified_weight", 0)},
                 )
@@ -607,28 +721,8 @@ class SocialRuntimeMixin:
         second_state = second.get("initial_state", {}) or {}
         return bool(first_state.get("location_id")) and first_state.get("location_id") == second_state.get("location_id")
 
-    def _available_for_instant_interaction(
-        self, agent: dict[str, Any], definitions: dict[str, Any] | None = None,
-    ) -> bool:
-        """Check interaction eligibility without interrupting an active BT."""
-
-        state = agent.get("initial_state", {}) or {}
-        if is_inactive(state):
-            return False
-        if state.get("status") != "executing":
-            return True
-        action_id = state.get("active_action")
-        if action_id == "wait":
-            return True
-        if definitions is None:
-            definitions = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
-        if action_id == "parallel":
-            action_ids = [item.get("action_id") for item in (state.get("active_parallel_actions") or {}).values()]
-            return bool(action_ids) and all(definitions.get(item, {}).get("interaction_policy") == "allow" for item in action_ids)
-        if not action_id:
-            return False
-        action = definitions.get(action_id)
-        return bool(action and action.get("interaction_policy") == "allow")
+    def _available_for_instant_interaction(self, agent: dict[str, Any]) -> bool:
+        return can_interact(agent, action_definition=self.store.repositories.entities.action_definition)
 
     def _canonical_agent_id(self, value: Any) -> str | None:
         """Resolve an agent id or exact name to its canonical agent id."""
@@ -753,7 +847,7 @@ class SocialRuntimeMixin:
             conversations = (self.store.repositories.metadata.rules().get("resident_conversations") or {}) if offline else {}
             authored = controller_mode(listener_agent) == "bt" or (offline and conversations.get("llm_offline_topics"))
             if origin == "player" and authored:
-                line = conversation_line(self.store, self.conditions, listener_agent, topic, speaker_id=speaker, message=message)
+                line = conversation_line(self.store, self.rules.conditions, listener_agent, topic, speaker_id=speaker, message=message)
                 reply = line.get("text")
                 if terms := line.get("offer"):
                     offer_id = self.store.repositories.social.open_offer_for_terms(listener, speaker, terms["give"], terms["want"])
@@ -777,7 +871,7 @@ class SocialRuntimeMixin:
                           "activation": "recipient_next_decision_or_reflection", "duration_minutes": 0, "priority": "normal", **testimony}
             if offline:
                 event_data["reply_mode"] = "offline"
-            event_id = self._context.services["events"].append("dialogue.completed", speaker, minute, event_data)
+            event_id = self.events.append("dialogue.completed", speaker, minute, event_data)
             result = {"status": "accepted", "intent_id": intent_id, "dialogue_id": exchange_id, "event_id": event_id, "topic": topic}
             if reply_id is not None:
                 result["reply"] = {"status": "completed", "dialogue_id": reply_id}
@@ -794,7 +888,7 @@ class SocialRuntimeMixin:
         if isinstance(effects, dict):
             effects = [{"type": "need_delta", "need": key, "delta": value} for key, value in effects.items()]
         for effect in effects or []:
-            self.effects.apply(agent, dict(effect))
+            self.rules.effects.apply(agent, dict(effect))
 
     def apply_configured_relationship_effect(self, source: dict[str, Any], target: dict[str, Any], event_type: str, minute: int) -> None:
         """Apply package-declared relationship changes for completed interactions."""
@@ -804,7 +898,7 @@ class SocialRuntimeMixin:
         if isinstance(effects, dict):
             effects = [effects]
         for effect in effects or []:
-            self._context.services["activity"].apply_relationship_effect(source, target, dict(effect), minute)
+            self.apply_relationship_effect(source, target, dict(effect), minute)
 
     def create_trade_offer(self, offerer_id: str, recipient_id: str, give: dict[str, Any], want: dict[str, Any]) -> dict[str, Any]:
         """Create a two-phase item offer; no inventory moves until acceptance."""
@@ -840,7 +934,7 @@ class SocialRuntimeMixin:
             self.store.repositories.social.put_trade_offer(offer_id, offerer, recipient, give, want, minute)
             self.store.repositories.memory.put_memory(recipient, "trade_offer", {"offer_id": offer_id, "offerer_id": offerer, "give": give, "want": want, "world_minute": minute, "pending_decision": True, "importance": 0.6})
             self.store.repositories.memory.put_memory(offerer, "trade_offer", {"offer_id": offer_id, "recipient_id": recipient, "give": give, "want": want, "world_minute": minute, "pending_decision": True, "importance": 0.45})
-            event_id = self._context.services["events"].append("trade.offer_created", offerer, minute, {"offer_id": offer_id, "recipient_id": recipient, "give": give, "want": want, "activation": "recipient_next_decision", "duration_minutes": 0, "priority": "normal"})
+            event_id = self.events.append("trade.offer_created", offerer, minute, {"offer_id": offer_id, "recipient_id": recipient, "give": give, "want": want, "activation": "recipient_next_decision", "duration_minutes": 0, "priority": "normal"})
             result = {"status": "accepted", "intent_id": intent_id, "offer_id": offer_id, "event_id": event_id, "trade_status": "open"}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
@@ -889,7 +983,7 @@ class SocialRuntimeMixin:
             self.store.repositories.social.finish_trade_offer(offer_id, "completed", minute, result)
             self.store.repositories.memory.put_memory(offerer_id, "trade_result", {"offer_id": offer_id, "trade_status": "completed", "world_minute": minute, "importance": 0.55})
             self.store.repositories.memory.put_memory(recipient_id, "trade_result", {"offer_id": offer_id, "trade_status": "completed", "world_minute": minute, "importance": 0.55})
-            event_id = self._context.services["events"].append("trade.completed", recipient_id, minute, {"offer_id": offer_id, "offerer_id": offerer_id, "recipient_id": recipient_id, "give": offer["give"], "want": offer["want"], "activation": "both_next_reflection", "duration_minutes": 0, "priority": "normal"})
+            event_id = self.events.append("trade.completed", recipient_id, minute, {"offer_id": offer_id, "offerer_id": offerer_id, "recipient_id": recipient_id, "give": offer["give"], "want": offer["want"], "activation": "both_next_reflection", "duration_minutes": 0, "priority": "normal"})
             result["intent_id"] = intent_id
             result["event_id"] = event_id
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
@@ -928,7 +1022,7 @@ class SocialRuntimeMixin:
             self.store.repositories.social.finish_trade_offer(offer_id, "countered", minute, {"status": "accepted", "trade_status": "countered", "counter_offer_id": counter_id})
             self.store.repositories.social.put_trade_offer(counter_id, counterparty_id, offer["offerer_id"], give, want, minute, parent_offer_id=offer_id, round_number=int(offer.get("round", 1)) + 1)
             self.store.repositories.memory.put_memory(offer["offerer_id"], "trade_offer", {"offer_id": counter_id, "parent_offer_id": offer_id, "offerer_id": counterparty_id, "give": give, "want": want, "world_minute": minute, "pending_decision": True, "importance": 0.6})
-            event_id = self._context.services["events"].append("trade.countered", counterparty_id, minute, {"offer_id": counter_id, "parent_offer_id": offer_id, "recipient_id": offer["offerer_id"], "give": give, "want": want, "activation": "recipient_next_decision", "duration_minutes": 0, "priority": "normal"})
+            event_id = self.events.append("trade.countered", counterparty_id, minute, {"offer_id": counter_id, "parent_offer_id": offer_id, "recipient_id": offer["offerer_id"], "give": give, "want": want, "activation": "recipient_next_decision", "duration_minutes": 0, "priority": "normal"})
         return {"status": "accepted", "offer_id": counter_id, "parent_offer_id": offer_id, "trade_status": "open", "event_id": event_id}
 
     def reject_trade_offer(self, recipient_id: str, offer_id: str) -> dict[str, Any]:
@@ -943,5 +1037,5 @@ class SocialRuntimeMixin:
         with self.store.transaction():
             result = {"status": "accepted", "offer_id": offer_id, "trade_status": "rejected"}
             self.store.repositories.social.finish_trade_offer(offer_id, "rejected", minute, result)
-            self._context.services["events"].append("trade.rejected", recipient_id, minute, {"offer_id": offer_id, "offerer_id": offer["offerer_id"], "recipient_id": recipient_id, "activation": "offerer_next_decision_or_reflection", "duration_minutes": 0, "priority": "normal"})
+            self.events.append("trade.rejected", recipient_id, minute, {"offer_id": offer_id, "offerer_id": offer["offerer_id"], "recipient_id": recipient_id, "activation": "offerer_next_decision_or_reflection", "duration_minutes": 0, "priority": "normal"})
         return result

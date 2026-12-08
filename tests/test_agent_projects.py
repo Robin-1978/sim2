@@ -117,7 +117,7 @@ def test_npc_commits_two_prerequisites_and_resumes_original_blocked_behavior(tmp
 def test_world_project_is_woken_by_public_evidence_and_only_settled_once(tmp_path):
     db = create_instance_from_template(project_template(), "world-project", tmp_path)
     with closing(Platform(db)) as world:
-        event = world._services["events"]
+        event = world._services.events
         minute = world.store.repositories.metadata.world_minute()
         event.append("relay.inspection", ACTOR, minute, {"station": "other", "visibility": "private"})
         world.inject_event("relay.inspection", {"station": "unverified"}, actor_id=ACTOR)
@@ -189,7 +189,7 @@ def test_a_completed_behavior_with_other_parameters_does_not_advance_the_plan(tm
 def test_an_urgent_world_project_wakes_without_a_new_external_event(tmp_path):
     with closing(Platform(create_instance_from_template(project_template(), "project-urgent", tmp_path))) as world:
         minute = world.store.repositories.metadata.world_minute()
-        world._services["events"].append("relay.inspection", ACTOR, minute, {"station": "kepler"})
+        world._services.events.append("relay.inspection", ACTOR, minute, {"station": "kepler"})
         provider = Responses({
             "operation": "save", "revision": 0, "title": "Confirm commissioning", "minutes": 4,
             "objective": "Verify real commissioning at Kepler.",

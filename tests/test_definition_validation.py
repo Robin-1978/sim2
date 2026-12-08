@@ -313,12 +313,12 @@ def test_one_reservation_checks_combined_claims_on_the_same_world_stock(tmp_path
     try:
         ledger = ResourceLedger(platform.store)
         stock = "cistern_water"
-        before = ledger._world_resource(stock)["amount"]
+        before = ledger.world_stock(stock)["amount"]
         agent = platform.store.repositories.entities.get_agent("mei_lan")
         action = {"costs": {"reserve": {"resource_parameter": "source", "resource_amount": before, stock: 1}}}
         for commit in (False, True):
             ok, _, holds = ledger.reserve(agent, action, {"source": stock}, commit=commit)
-            assert not ok and holds == [] and ledger._world_resource(stock)["amount"] == before
+            assert not ok and holds == [] and ledger.world_stock(stock)["amount"] == before
     finally:
         platform.close()
 

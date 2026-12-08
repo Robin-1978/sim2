@@ -18,7 +18,7 @@ from sim2.platform.instances.service import create_instance
 from sim2.world.evolution.config import normalize_evolution_config
 from sim2.platform.runtime import Platform
 from sim2.bridge.prompts.renderer import render_context
-from sim2.world.growth import build_growth_ledger
+from sim2.platform.growth import build_growth_ledger
 from sim2.world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"

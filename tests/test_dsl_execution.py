@@ -117,7 +117,7 @@ def test_village_progress_changes_the_configured_character_attribute(tmp_path: P
         actor = entities.get_agent("he_yan")
         action = next(row for row in entities.get_definitions("action_def") if row["id"] == "attack")
         before = actor["initial_state"]["threat_level"]
-        platform._services["execution"].apply_action_progress(actor, action)
+        platform._services.execution.apply_action_progress(actor, action)
         assert actor["initial_state"]["threat_level"] == pytest.approx(before + 0.2)
 
 
@@ -569,7 +569,7 @@ def test_limited_recipe_reserves_output_across_resume_and_releases_on_cancel(tmp
         assert forge(platform, "second_smith")["status"] == "rejected"
         with platform.store.transaction():
             first = repo.get_agent("tian_yan")
-            assert platform._services["activity"].abort_active_behavior(first, "cancelled", 1)
+            assert platform._services.activity.abort_active_behavior(first, "cancelled", 1)
         assert forge(platform, "second_smith")["status"] == "accepted"
         for _ in range(180):
             platform.step()
@@ -624,7 +624,7 @@ def test_one_decision_reuses_its_public_event_history_then_reads_new_events(tmp_
 
 def test_route_previews_share_each_origin_and_observe_a_new_closure(tmp_path, monkeypatch):
     from sim2.platform.view import behavior_view
-    from sim2.world import context
+    from sim2.platform import context
 
     with closing(Platform(create_instance(WORLD, "view-routes", tmp_path))) as platform:
         platform.enter_player("hero", "mechanic", name="领航员")

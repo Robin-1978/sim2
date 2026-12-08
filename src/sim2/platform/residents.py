@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..world.behavior.controllers import controller_mode
 from ..world.evolution.agent_roles import actor_workflow
 from ..world.intents.models import BehaviorIntent
 from ..world.lifecycle import BUSY_STATUSES, is_inactive
-from .services import PlatformService
+from .service import PlatformService
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,13 @@ def background_parameters(behavior: dict[str, Any]) -> dict[str, Any] | None:
     return parameters
 
 
+if TYPE_CHECKING:
+    from .behavior_intent import BehaviorIntentService
+    from .scheduling import SchedulingService
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
 class ResidentService(PlatformService):
     def turns(self) -> list[ResidentTurn]:
         with self.store.read_transaction():
@@ -55,6 +62,10 @@ class ResidentService(PlatformService):
                     agent.get("controller_fallback") == "bt", decision_blocker(agent.get("initial_state") or {}) is None,
                 ))
             return turns
+
+    intent: BehaviorIntentService
+    scheduling: SchedulingService
+    view: AgentViewCompiler
 
     def decision_blocker(self, actor_id: str) -> str | None:
         try:
@@ -85,7 +96,7 @@ class ResidentService(PlatformService):
             has_assignment = any(item.get("status", "assigned") == "assigned"
                                  for item in agent.get("behavior_assignments", []) or [] if isinstance(item, dict))
             view = self.view.build_decision_view(actor_id) if not routine or has_assignment else {}
-            policy = self._context.services["scheduling"].decision_policy() if view else {}
+            policy = self.scheduling.decision_policy() if view else {}
             option = self._background_option(agent, view, policy)
             if routine and option is None:
                 ref, parameters = f"behavior:{routine}", {}
@@ -99,7 +110,7 @@ class ResidentService(PlatformService):
                 configured_routine = False
             minute = repo.metadata.world_minute()
         intent = BehaviorIntent(actor_id, ref, {}, parameters, reason, 1.0, f"bt:{actor_id}:{minute}:{ref}")
-        return self._context.services["intent"].submit_behavior(intent, configured_routine=configured_routine)
+        return self.intent.submit_behavior(intent, configured_routine=configured_routine)
 
     @staticmethod
     def _background_option(agent: dict, view: dict, policy: dict) -> tuple[str, dict] | None:

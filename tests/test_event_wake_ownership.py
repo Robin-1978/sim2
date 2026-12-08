@@ -16,8 +16,8 @@ WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 def test_runtime_events_have_one_platform_owner(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "event-owner", tmp_path / "runtime"))
     try:
-        service = platform._services["events"]
-        assert platform._service_context.services["events"] is service
+        service = platform._services.events
+        assert service.wakes is platform.wakes
         assert service.append.__self__ is service
         assert service.queue_consumer.__self__ is service
         event_id = service.append("audit.fact", "luo_shan", 3, {"summary": "A fact was committed."})
@@ -43,7 +43,7 @@ def test_actor_scoped_wakes_keep_evidence_per_resident(tmp_path: Path, batch: bo
             }]
         with store.transaction():
             store.repositories.metadata.set("evolution", {"agent_roles": agent_roles("agent_reflection"), "event_wake_policy": {"consumers": {"agent_reflection": policy}}})
-            events = platform._services["events"]
+            events = platform._services.events
             for stage in ("first", "second"):
                 for actor in ("luo_shan", "mei_lan"):
                     events.publish("review.work", actor, 0, {"stage": stage}, wake="configured")
@@ -63,7 +63,7 @@ def test_minute_zero_wake_respects_configured_cooldown(tmp_path: Path) -> None:
             store.repositories.metadata.set("evolution", {"agent_roles": agent_roles("story"), "event_wake_policy": {"consumers": {"story": {
                 "event_groups": [{"id": "review", "event_types": ["review.work"], "cooldown_minutes": 60}],
             }}}})
-            events = platform._services["events"]
+            events = platform._services.events
             for minute in (0, 1, 60):
                 events.publish("review.work", "luo_shan", minute, {}, wake="configured")
         tasks = store.repositories.evolution.ready_evolution_tasks()
@@ -75,7 +75,7 @@ def test_minute_zero_wake_respects_configured_cooldown(tmp_path: Path) -> None:
 def test_event_service_preserves_explicit_causal_metadata(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "event-causality", tmp_path / "runtime"))
     try:
-        event_id = platform._services["events"].append(
+        event_id = platform._services.events.append(
             "audit.followup",
             "mei_lan",
             7,
@@ -104,7 +104,7 @@ def test_information_observation_does_not_become_recovery_without_explicit_flag(
             },
         }
         with platform.store.transaction():
-            platform._services["activity"]._record_information_result(
+            platform._services.activity._record_information_result(
                 agent,
                 action,
                 {"object_id": "caravan_ledger"},
@@ -121,12 +121,12 @@ def test_wake_rejects_an_unpersisted_or_mismatched_source_event(tmp_path: Path) 
     platform = Platform(create_instance(WORLD, "wake-source-validation", tmp_path / "runtime"))
     try:
         with pytest.raises(ValueError, match="unknown event"):
-            platform._services["events"].queue_consumer(
+            platform._services.events.queue_consumer(
                 "story", 999999, "audit.fact", "luo_shan", 0,
             )
-        event_id = platform._services["events"].append("audit.fact", "luo_shan", 0, {})
+        event_id = platform._services.events.append("audit.fact", "luo_shan", 0, {})
         with pytest.raises(ValueError, match="type mismatch"):
-            platform._services["events"].queue_consumer(
+            platform._services.events.queue_consumer(
                 "story", event_id, "audit.other", "luo_shan", 0,
             )
     finally:

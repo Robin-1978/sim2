@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+from collections.abc import Iterable
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -103,7 +103,24 @@ class GrowthEvidence:
     use_event_ids: list[int] = field(default_factory=list)
 
 
-def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
+@dataclass(frozen=True)
+class GrowthEvent:
+    event_id: int
+    event_type: str
+    world_minute: int
+    actor_id: str | None
+    character_action: bool
+    facts: dict[str, Any]
+
+
+def growth_evidence_event_types(spec: Any) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(selector["event"] for rule in evidence_rules(spec)
+                               for phase in ("used", "registered") for selector in rule[phase]))
+
+
+def match_growth_evidence(events: Iterable[GrowthEvent], spec: Any) -> GrowthEvidence:
+    """Match an ordered stream of receipts from a plan's observation window."""
+
     # Use is matched before registration so an event cannot prove its own adoption.
     selectors: dict[str, list] = {}
     rules = evidence_rules(spec)
@@ -111,20 +128,13 @@ def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
         for phase in ("used", "registered"):
             for item in rule[phase]:
                 selectors.setdefault(item["event"], []).append((phase, index, item))
-    rows = store.connection.execute(
-        """SELECT event_id, event_type, actor_id, world_minute, data_json,
-                  actor_id IN (SELECT id FROM agent_state) AS character_action
-           FROM event_log WHERE event_id>? AND world_minute BETWEEN ? AND ?
-             AND event_type IN (SELECT value FROM json_each(?)) ORDER BY event_id""",
-        (plan.get("event_cursor", 0), plan["created_minute"], plan["expires_minute"], json.dumps(list(selectors))),
-    )
     registered: dict[tuple, GrowthEvidence] = {}
     witnesses: dict[tuple, set] = {}
     first_used = None
-    for row in rows:
-        data = {**json.loads(row["data_json"]), "actor_id": row["actor_id"]}
+    for event in events:
+        data = {**event.facts, "actor_id": event.actor_id}
         new = {}
-        for phase, index, selector in selectors[row["event_type"]]:
+        for phase, index, selector in selectors.get(event.event_type, ()):
             key = _key(selector, data)
             if key is None:
                 continue
@@ -133,27 +143,27 @@ def match_growth_evidence(store: Any, plan: dict, spec: Any) -> GrowthEvidence:
                 if unit not in registered and unit not in new:
                     label = _field(data, selector.get("label", "summary"))
                     new[unit] = GrowthEvidence(
-                        registration=row["event_id"], registered_minute=row["world_minute"],
+                        registration=event.event_id, registered_minute=event.world_minute,
                         subject=str(label) if isinstance(label, (str, int, float)) else "",
                     )
                 continue
-            if not row["character_action"] or unit not in registered:
+            if not event.character_action or unit not in registered:
                 continue
             distinct = rules[index].get("distinct_by")
-            witness = _field(data, distinct) if distinct else row["event_id"]
+            witness = _field(data, distinct) if distinct else event.event_id
             observed = witnesses.setdefault(unit, set())
             if not isinstance(witness, (str, int, float)) or witness in observed:
                 continue
             observed.add(witness)
             evidence = registered[unit]
-            evidence.use_event_ids.append(row["event_id"])
+            evidence.use_event_ids.append(event.event_id)
             if evidence.first_use is None:
-                evidence.first_use = row["event_id"]
-                evidence.first_use_minute = row["world_minute"]
+                evidence.first_use = event.event_id
+                evidence.first_use_minute = event.world_minute
             if first_used is None:
                 first_used = evidence
             if len(observed) >= rules[index].get("minimum_uses", 1):
-                evidence.outcome = row["event_id"]
+                evidence.outcome = event.event_id
                 return evidence
         registered.update(new)
     return first_used or next(iter(registered.values()), GrowthEvidence())

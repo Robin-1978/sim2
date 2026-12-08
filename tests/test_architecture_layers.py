@@ -8,16 +8,18 @@ counted here.
 from __future__ import annotations
 
 import ast
-import re
 import subprocess
 import sys
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
 
+from sim2.platform.services import PlatformServices
+
 SRC = Path(__file__).parents[1] / "src" / "sim2"
-# ``services["intent"]._reject_intent(...)``: a private method of another service.
-CROSS_SERVICE_PRIVATE_CALL = re.compile(r"""\[\s*["'][a-z_]+["']\s*\]\._[a-z]""")
+STORAGE_IMPORTS = ("sqlite3", "sim2.infra.storage")
+STORAGE_ATTRIBUTES = {"store", "repositories", "uow", "connection", "transaction", "read_transaction", "_services"}
 
 
 def _module_names(path: Path, node: ast.Import | ast.ImportFrom) -> list[str]:
@@ -97,50 +99,74 @@ def test_module_level_imports_between_packages_are_acyclic():
 
 def test_world_configuration_package_depends_on_nothing_above_the_dsl():
     for path in (SRC / "world").rglob("*.py"):
-        for node, name in _runtime_imports(path):
+        for node, name in _imports(path, include_types=True):
             target = _package(name)
             assert not target or not (SRC / target).is_dir() or target in {"world", "dsl"}, (path, node.lineno)
+            assert not _belongs_to(name, STORAGE_IMPORTS), (path, node.lineno)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute):
+                assert node.attr not in STORAGE_ATTRIBUTES, (path, node.lineno)
 
 
 def test_platform_has_no_agent_or_application_dependencies():
     for path in (SRC / "platform").rglob("*.py"):
-        for node, name in _runtime_imports(path):
-            assert _package(name) not in {"agents", "bridge", "api"}, (path, node.lineno)
+        for node, name in _imports(path, include_types=True):
+            assert _package(name) not in {"agents", "bridge", "api", "world_builder"}, (path, node.lineno)
+            assert not _belongs_to(name, ("sim2.infra.models.gateway", "sim2.infra.models.image_backend",
+                                          "sim2.infra.models.adapters", "httpx")), (path, node.lineno)
 
 
 def test_agent_has_no_simulation_dependencies():
     for path in (SRC / "agents").rglob("*.py"):
-        for node, name in _runtime_imports(path):
+        for node, name in _imports(path, include_types=True):
             target = _package(name)
             assert not target or not (SRC / target).is_dir() or target in {"agents", "infra"}, (path, node.lineno)
-            assert name != "sqlite3" and not name.startswith(("sqlite3.", "sim2.infra.storage")), (path, node.lineno)
+            assert not _belongs_to(name, STORAGE_IMPORTS), (path, node.lineno)
 
 
-def _runtime_imports(path: Path):
+def _imports(path: Path, *, include_types: bool = False):
     tree = ast.parse(path.read_text())
     typing_only = {node for block in ast.walk(tree) if isinstance(block, ast.If)
                    and isinstance(block.test, ast.Name) and block.test.id == "TYPE_CHECKING"
                    for statement in block.body for node in ast.walk(statement)}
-    return ((node, name) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) and node not in typing_only
+    return ((node, name) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) and (include_types or node not in typing_only)
             for name in _module_names(path, node))
 
 
+def _belongs_to(name: str, prefixes: tuple[str, ...]) -> bool:
+    return any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes)
+
+
 def test_platform_services_call_each_other_through_public_methods():
-    offenders = [
-        f"{path.relative_to(SRC)}:{number}"
-        for path in sorted(SRC.rglob("*.py"))
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
-        if CROSS_SERVICE_PRIVATE_CALL.search(line)
-    ]
-    assert offenders == []
+    collaborators = {field.name for field in fields(PlatformServices)} | {"resources", "view", "wakes"}
+    composition = SRC / "platform/runtime.py"
+    for path in (SRC / "platform").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Attribute):
+                continue
+            assert node.attr != "_service_context", (path, node.lineno)
+            assert path == composition or node.attr != "_services", (path, node.lineno)
+            if (node.attr.startswith("_") and isinstance(node.value, ast.Attribute)
+                    and isinstance(node.value.value, ast.Name) and node.value.value.id == "self"
+                    and node.value.attr in collaborators):
+                pytest.fail(f"{path}:{node.lineno} calls the private collaborator {node.value.attr}.{node.attr}")
+
+
+@pytest.mark.parametrize("package", ["api", "world_builder"])
+def test_application_layers_use_public_runtime_operations(package: str):
+    for path in (SRC / package).rglob("*.py"):
+        for node, name in _imports(path, include_types=True):
+            assert not _belongs_to(name, STORAGE_IMPORTS), (path, node.lineno)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute):
+                assert node.attr not in STORAGE_ATTRIBUTES, (path, node.lineno)
 
 
 def test_bridge_uses_public_platform_operations():
-    storage_details = {"store", "repositories", "uow", "connection", "transaction", "read_transaction", "_services",
-                       "targets", "conditions", "attribute_schema", "rule_compiler"}
+    storage_details = STORAGE_ATTRIBUTES | {"targets", "conditions", "attribute_schema", "rule_compiler"}
     for path in (SRC / "bridge").rglob("*.py"):
-        for node, name in _runtime_imports(path):
-            assert name != "sqlite3" and not name.startswith(("sqlite3.", "sim2.infra.storage")), (path, node.lineno)
+        for node, name in _imports(path, include_types=True):
+            assert not _belongs_to(name, STORAGE_IMPORTS), (path, node.lineno)
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute):
                 assert node.attr not in storage_details, (path, node.lineno)
@@ -152,14 +178,15 @@ def test_bridge_uses_public_platform_operations():
 def test_runtime_works_in_a_process_without_the_other_module(tmp_path: Path, module: str):
     check = """
 from importlib.abc import MetaPathFinder
+from dataclasses import fields
 from pathlib import Path
 from contextlib import closing
 import sys
 
 module, world, runtime = sys.argv[1:]
-blocked = ('sim2.bridge', 'sim2.api') + (
-    ('sim2.platform', 'sim2.world', 'sim2.infra.storage') if module == 'agents'
-    else ('sim2.agents', 'sim2.infra.models.gateway')
+blocked = ('sim2.bridge', 'sim2.api', 'sim2.world_builder') + (
+    ('sim2.platform', 'sim2.world', 'sim2.infra.storage', 'sqlite3') if module == 'agents'
+    else ('sim2.agents', 'sim2.infra.models.gateway', 'sim2.infra.models.image_backend')
 )
 
 class BlockImports(MetaPathFinder):

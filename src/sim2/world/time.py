@@ -1,18 +1,19 @@
+"""Evaluate a configured calendar at a supplied world minute."""
+
 from __future__ import annotations
 
 from typing import Any
 
 
-def world_time_view(store: Any, minute: int | None = None) -> dict[str, Any]:
+def calendar_at(setting: dict[str, Any], minute: int) -> dict[str, Any]:
     """Compile configured calendar time into one model/runtime projection."""
 
-    setting = store.repositories.metadata.config_fields("setting", "calendar", "world_clock", "season")
     calendar = setting.get("calendar", {}) if isinstance(setting, dict) else {}
     day_minutes = max(1, int(calendar.get("minutes_per_day", 1440) or 1440))
     week_minutes = max(day_minutes, int(calendar.get("minutes_per_week", day_minutes * 7) or day_minutes * 7))
     month_minutes = max(week_minutes, int(calendar.get("minutes_per_month", week_minutes * 4) or week_minutes * 4))
     clock = setting.get("world_clock", {}) if isinstance(setting, dict) else {}
-    current = int(store.repositories.metadata.get("world_minute", 0) if minute is None else minute)
+    current = int(minute)
     start_day = int(clock.get("start_day", 1) or 1)
     start_minute = int(clock.get("start_minute", 0) or 0)
     absolute = max(0, start_minute + current)
@@ -51,10 +52,9 @@ def configured_day_phase(setting: dict[str, Any], minute_of_day: int, *, day_min
     return "unknown"
 
 
-def minutes_until_next_day_phase(store: Any, minute: int | None = None, *, phase: str | None = None) -> int | None:
+def minutes_until_phase(setting: dict[str, Any], minute: int, *, phase: str | None = None) -> int | None:
     """Return the next configured phase boundary in world minutes."""
 
-    setting = store.repositories.metadata.config_fields("setting", "calendar")
     calendar = setting.get("calendar", {}) if isinstance(setting, dict) else {}
     phases = [
         item for item in (calendar.get("day_phases", []) or [])
@@ -63,18 +63,13 @@ def minutes_until_next_day_phase(store: Any, minute: int | None = None, *, phase
     if not phases:
         return None
     day_minutes = max(1, int(calendar.get("minutes_per_day", 1440) or 1440))
-    current = world_time_view(store, minute).get("minute_of_day", 0)
+    current = calendar_at(setting, minute)["minute_of_day"]
     deltas = [
         (int(item.get("start_minute", 0) or 0) % day_minutes - int(current)) % day_minutes
         for item in phases
     ]
     positive = [value for value in deltas if value > 0]
     return min(positive) if positive else day_minutes
-
-
-def day_phase_duration(store: Any, phase: str, elapsed_minutes: int = 0) -> int | None:
-    minute = int(store.repositories.metadata.get("world_minute", 0)) + elapsed_minutes
-    return minutes_until_next_day_phase(store, minute, phase=phase)
 
 
 def validate_day_phase_duration(action: dict[str, Any], setting: dict[str, Any]) -> str | None:

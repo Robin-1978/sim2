@@ -30,7 +30,7 @@ from sim2.platform.instances.service import create_instance_from_template
 from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
 from sim2.platform.runtime import Platform
-from sim2.world.growth import build_growth_ledger
+from sim2.platform.growth import build_growth_ledger
 
 PROBE_SCRIPT = Path(__file__).with_name("audit_dynamic_evolution_loop.py")
 

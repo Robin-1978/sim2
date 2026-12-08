@@ -5,17 +5,19 @@ import json
 import re
 from dataclasses import dataclass, field
 from math import isfinite
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
-from ..world.actions.conditions import ConditionEngine
-from ..world.actions.effects import EffectPipeline
+from .intent_receipts import record_rejected_intent
 from ..world.bindings import iter_behavior_effects
 from ..world.authorization import ACCESS_DENIAL_REQUIRED
 from ..world.evolution.agent_roles import has_narrative_wake, role_has_workflow, wake_consumers, workflow_role
-from ..world.schema import AttributeSchema
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
+from ..world.schema import AttributeSchema
+from .rule_runtime import RuntimeRules
 from .definition_validation import DEFINITION_TABLES
+from .service import PlatformService
+from .definition_validation import DefinitionValidationMixin
 
 
 @dataclass
@@ -54,8 +56,20 @@ def _references_action(node: Any, action_id: str) -> bool:
     return False
 
 
-class DefinitionRuntimeMixin:
-    """Register declarative world definitions and resolve research assignees."""
+if TYPE_CHECKING:
+    from .events import EventService
+    from .targets import TargetResolver
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
+class DefinitionService(PlatformService, DefinitionValidationMixin):
+    """Declarative Action, BT, Recipe, Capability and Attribute registry."""
+
+    events: EventService
+    rules: RuntimeRules
+    targets: TargetResolver
+    view: AgentViewCompiler
 
     def resolve_research_assignees(self, state: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str]]:
         """Resolve ``research_assignees`` to ``(agent_id, visible_name)`` pairs."""
@@ -207,11 +221,11 @@ class DefinitionRuntimeMixin:
         plan = self._plan_definition(actor_id, proposal)
         data = {**proposal, "actor_id": actor_id, "definition": plan.definition}
         if plan.errors:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {"status": "rejected", "message": "Definition proposal failed validation.", "failed_check": "definition_schema", "errors": plan.errors, "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_definition", data, {"status": "rejected", "message": "Definition proposal failed validation.", "failed_check": "definition_schema", "errors": plan.errors, "retryable": True})
         if contract:
             error = self._definition_contract_error(plan, contract)
             if error:
-                return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {
+                return record_rejected_intent(self.store, intent_id, actor_id, "propose_definition", data, {
                     "status": "rejected", "failed_check": "evolution_contract", "retryable": True, **error,
                 })
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
@@ -219,7 +233,7 @@ class DefinitionRuntimeMixin:
             with self.store.transaction(savepoint=True):
                 constraints = (contract or {}).get("behavior_constraints")
                 if constraints and self._duplicate_constrained_behavior(plan.definition):
-                    return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_definition", data, {
+                    return record_rejected_intent(self.store, intent_id, actor_id, "propose_definition", data, {
                         "status": "rejected", "failed_check": "evolution_contract", "retryable": True,
                         "message": "Choose an unused behavior id and a distinct combination of bindings.",
                     })
@@ -239,6 +253,8 @@ class DefinitionRuntimeMixin:
                         "status": "accepted",
                     }, memory_key=f"{actor_id}:definition:{intent_id}", source_event_id=event_ids.definition)
                 result = self._definition_result(plan, intent_id, event_ids)
+                if plan.definition_type == "attribute":
+                    self._refresh_attribute_dependencies()
                 self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         except ValueError as exc:
             # A followup Behavior may only be rejected after its Action has
@@ -247,7 +263,8 @@ class DefinitionRuntimeMixin:
             # crashing the proposal session.
             if "not executable" not in str(exc):
                 raise
-            return self._context.services["intent"].reject_intent(
+            return record_rejected_intent(
+                self.store,
                 intent_id,
                 actor_id,
                 "propose_definition",
@@ -260,8 +277,6 @@ class DefinitionRuntimeMixin:
                     "retryable": True,
                 },
             )
-        if plan.definition_type == "attribute":
-            self._refresh_attribute_dependencies()
         return result
 
     def _definition_contract_error(self, plan: DefinitionPlan, contract: dict[str, Any]) -> dict[str, Any] | None:
@@ -755,7 +770,7 @@ class DefinitionRuntimeMixin:
     def _publish_definition_events(self, plan: DefinitionPlan, actor_id: str, world_minute: int, evidence: str) -> DefinitionEventIds:
         """Publish ``definition.registered`` for the definition and, for an Action, its recipe and behavior."""
 
-        events = self._context.services["events"]
+        events = self.events
         definition = plan.definition
         event_id = events.publish("definition.registered", actor_id, world_minute, {"definition_type": plan.definition_type, "name": plan.name, "definition_id": definition.get("id"), "assigned_to": [visible for _, visible in plan.assignees], "evidence": evidence}, wake="configured")
         recipe_event_id = None
@@ -824,7 +839,7 @@ class DefinitionRuntimeMixin:
                 })
                 assigned_agent["behavior_assignments"] = work[-8:]
                 self.store.repositories.entities.update_agent(assigned_id, assigned_agent)
-                self._context.services["events"].queue_consumer(
+                self.events.queue_consumer(
                     "agent_decision",
                     assignment_event_id,
                     "definition.registered",
@@ -848,11 +863,7 @@ class DefinitionRuntimeMixin:
         return result
 
     def _refresh_attribute_dependencies(self) -> None:
-        """Rebuild the schema, effect pipeline and condition engine that were compiled from the old attributes."""
-
-        attributes = self.store.repositories.metadata.get("attributes", []) or []
-        rules = self.store.repositories.metadata.get("rules", {}) or {}
-        self._context.set_dependency("attribute_schema", AttributeSchema(attributes, rules))
-        self._context.set_dependency("effects", EffectPipeline(attributes, resolve_location=self.targets.location_id))
-        self._context.set_dependency("conditions", ConditionEngine(rules))
-        self._context.set_dependency("rule_compiler", self._context.services["api"].new_rule_compiler())
+        # The schema and conditions advance with the transaction that registered
+        # the new attributes, including when this operation joins a larger commit.
+        compiled = RuntimeRules.load(self.store, self.targets)
+        self.store.after_commit(lambda: self.rules.replace(compiled))

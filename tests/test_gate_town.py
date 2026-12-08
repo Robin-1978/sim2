@@ -26,7 +26,7 @@ from sim2.platform.resident_conversations import authored_reply
 from sim2.bridge.prompts.renderer import render_context_with_metrics
 from sim2.bridge.simulation.runner import SimulationRunner, run_simulation
 from sim2.world.market import market_quote
-from sim2.world.navigation import route_minutes
+from sim2.platform.navigation import route_minutes
 from worlds import world_path
 
 
@@ -275,7 +275,7 @@ def test_resident_shifts_create_repeat_food_demand(town):
     court = ("water_yequ", "pump_sutao", "orderly_fenghe", "medic_qinyi")
     inn = ("wood_wuzhi", "loader_shiqi", "yard_yaoqi", "clerk_xuwen", "carpenter_songqiao", "accountant_zhengluo")
     with store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         for key, value in {"farm_open": 1, "first_food": 1, "public_food": 16, "inn_food": 10}.items():
             tick.set_world_property(key, value)
         player = store.repositories.entities.get_agent(PLAYER)
@@ -313,7 +313,7 @@ def test_farm_top_up_moves_only_the_amount_the_hired_manager_lacks(town):
         player = store.repositories.entities.get_agent(PLAYER)
         player["inventory"]["coin"] += 30
         store.repositories.entities.update_agent(PLAYER, player)
-        town.platform._services["tick"].set_world_property("holding_farm_cash", 205)
+        town.platform._services.tick.set_world_property("holding_farm_cash", 205)
     before = town.player_view(PLAYER)
     quote = next(row for row in before["actions"] if row["ref"] == "behavior:top_up_farm_shift")
     assert "Coin 30 (reserve)" in quote["cost"]
@@ -328,7 +328,7 @@ def test_farm_top_up_moves_only_the_amount_the_hired_manager_lacks(town):
 def prepare_fenghe_supper(town, *, meal_count=2, milestone="first_food"):
     store = town.platform.store
     with store.transaction():
-        town.platform._services["tick"].set_world_property(milestone, 1)
+        town.platform._services.tick.set_world_property(milestone, 1)
         player = store.repositories.entities.get_agent(PLAYER)
         player["initial_state"]["location_id"] = "south_clinic"
         player["inventory"]["meal"] = meal_count
@@ -904,8 +904,8 @@ def test_washstand_expands_night_offer_and_reserves_extra_water(town: ControlSer
         person["needs"]["satiety"] = 40
         store.repositories.entities.update_agent(visitor, person)
         store.repositories.metadata.set("world_minute", 640)
-        town.platform._services["tick"].set_world_property("first_stay", 1)
-        town.platform._services["tick"].set_world_property("inn_beds", 2)
+        town.platform._services.tick.set_world_property("first_stay", 1)
+        town.platform._services.tick.set_world_property("inn_beds", 2)
     before = store.repositories.metadata.world_properties()
     wallet = store.repositories.entities.get_agent(visitor)["inventory"]["coin"]
     start(town, "stay_at_player_inn", visitor)
@@ -1039,7 +1039,7 @@ def test_gate_town_shares_routines_and_bounds_model_action_context(town: Control
 
 def test_gate_town_wakes_god_after_one_unchanged_structural_window(town: ControlService) -> None:
     store = town.platform.store
-    observe = town.platform._services["stagnation"].emit_stagnation_signal
+    observe = town.platform._services.stagnation.emit_stagnation_signal
     with store.transaction():
         store.repositories.metadata.set("world_minute", 2880)
         assert observe(2880) is None
@@ -1216,7 +1216,7 @@ def test_freight_gate_charges_both_directions_and_reports_the_actual_destination
     )
     stage_inn_actor(town, PLAYER, "north_shed")
     with store.transaction():
-        town.platform._services["tick"].set_world_property("gate_status", 1)
+        town.platform._services.tick.set_world_property("gate_status", 1)
     for count, (behavior, destination) in enumerate([("use_gate", "stone_bay"), ("return_gate", "north_shed")], 1):
         start(town, behavior)
         view = finish(town)
@@ -1248,7 +1248,7 @@ def test_paid_public_works_changes_the_actual_route(town):
     assert view["street_scene"]["highlights"][0]["visual"] == "open-route"
     assert not store.repositories.events.recent_events_by_types(["route.used"])
     with store.transaction():
-        town.platform._services["tick"].set_world_property("clinic_herbs", 3)
+        town.platform._services.tick.set_world_property("clinic_herbs", 3)
     carrier = "orderly_fenghe"
     start(town, "carry_herbs", carrier)
     finish(town, carrier)
@@ -1274,7 +1274,7 @@ def test_food_offer_uses_the_current_kiln_yield_for_material_costs(town):
     }
     assert before["sell_own_meals"]["resale"]["margin"] == 85
     with town.platform.store.transaction():
-        town.platform._services["tick"].set_world_property("kiln_upgrade", 1)
+        town.platform._services.tick.set_world_property("kiln_upgrade", 1)
     after = quotes()
     assert after["cook_own"]["terms"][0]["get"] == "10 温饭"
     assert after["sell_inn_meals"]["resale"]["margin"] == 58
@@ -1319,7 +1319,7 @@ def test_commission_locks_buyer_funds_and_pays_each_worker(town: ControlService)
         finish(town)
     platform = town.platform
     with platform.store.transaction():
-        tick = platform._services["tick"]
+        tick = platform._services.tick
         for key, quantity in {"kitchen_grain":4, "kitchen_fuel":2, "kitchen_water":4}.items():
             tick.set_world_property(key, quantity)
     cook, helper = "cook_xunlian", "server_mizhao"
@@ -1357,7 +1357,7 @@ def test_market_payment_keeps_the_quote_reserved_at_start(town: ControlService) 
     # The quote for newly started orders changes while this Action is active.
     town.platform.step()
     with store.transaction():
-        town.platform._services["tick"].set_world_property("meal_price", 38)
+        town.platform._services.tick.set_world_property("meal_price", 38)
     view = finish(town)
     assert view["inventory"]["coin"] == 565
     assert view["world_properties"]["kitchen_cash"] == 1235
@@ -1395,7 +1395,7 @@ def test_cancel_commission_returns_cash_and_material_before_work(town: ControlSe
     platform = town.platform
     with platform.store.transaction():
         for key, quantity in {"kitchen_grain":4, "kitchen_fuel":2, "kitchen_water":4}.items():
-            platform._services["tick"].set_world_property(key, quantity)
+            platform._services.tick.set_world_property(key, quantity)
     before = town.player_view(PLAYER)["world_properties"]
     start(town, "manage_food", "cook_xunlian")
     finish(town, "cook_xunlian")
@@ -1441,7 +1441,7 @@ def test_a_rejected_loaded_truck_can_return_with_recorded_wages(town):
     start(town, "haul_wholesale", broker)
     finish(town, broker)
     with store.transaction():
-        platform._services["tick"].set_world_property("bay_ore", 20)
+        platform._services.tick.set_world_property("bay_ore", 20)
     start(town, "haul_report_delay", broker)
     assert finish(town, broker)["world_properties"]["wages_dispute"] == 1
     start(town, "approve_haul_refund")
@@ -1573,7 +1573,7 @@ def test_bound_resident_can_finish_an_assigned_new_behavior(town):
 
 def test_public_food_can_be_bought_again_when_the_relief_account_runs_low(town):
     store = town.platform.store
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with store.transaction():
         tick.set_world_property("public_cash", 800)
         tick.set_world_property("relief_cash", 40)
@@ -1596,7 +1596,7 @@ def test_public_food_can_be_bought_again_when_the_relief_account_runs_low(town):
 
 def test_relief_buys_affordable_stock_and_keeps_the_locked_price(town):
     store = town.platform.store
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with store.transaction():
         tick.set_world_property("relief_cash", 40)
         tick.set_world_property("inn_cash", 2160)
@@ -1619,7 +1619,7 @@ def test_relief_buys_affordable_stock_and_keeps_the_locked_price(town):
 def test_charter_feeds_a_poor_resident_from_the_actual_available_counter(town):
     store = town.platform.store
     repo = store.repositories
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     actor = "miner_guhe"
     with store.transaction():
         person = repo.entities.get_agent(actor)
@@ -1671,7 +1671,7 @@ def test_charter_feeds_a_poor_resident_from_the_actual_available_counter(town):
 def test_chef_can_deliver_her_own_surplus_or_bring_the_real_basket_back(town, public_at_arrival):
     store = town.platform.store
     repo = store.repositories
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     actor = "cook_xunlian"
     with store.transaction():
         world = repo.metadata.world_properties()
@@ -1727,7 +1727,7 @@ def test_small_market_prices_can_move_inside_the_configured_band():
 def test_bay_tools_replenish_the_real_ore_budget(town):
     trader = "bay_broker_wenlu"
     store = town.platform.store
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with store.transaction():
         tick.set_world_property("bay_cash", 185)
         tick.set_world_property("reed_cash", 1765)
@@ -2002,7 +2002,7 @@ def test_waystation_construction_has_to_be_funded(town):
 def test_cistern_stores_and_releases_real_raw_water(town):
     platform = town.platform
     store = platform.store
-    tick = platform._services["tick"]
+    tick = platform._services.tick
     with store.transaction():
         agent = store.repositories.entities.get_agent(PLAYER)
         agent["inventory"].update(repair_kit=1, cloth=2)
@@ -2063,7 +2063,7 @@ def test_becoming_too_poor_for_a_whole_truck_still_allows_two_ore(town, return_c
         finish(town)
     platform = town.platform
     store = platform.store
-    tick = platform._services["tick"]
+    tick = platform._services.tick
     carrier = "carrier_ruansheng"
     with store.transaction():
         world = store.repositories.metadata.world_properties()
@@ -2104,7 +2104,7 @@ def test_shared_account_actions_keep_owner_balances_and_inn_unlock(town):
     assert {"deposit_account", "withdraw_account"} <= definitions
     for name, amount in [("farm", 470), ("inn", 100), ("freight", 445)]:
         with platform.store.transaction():
-            platform._services["tick"].set_world_property(f"{name}_open", 1)
+            platform._services.tick.set_world_property(f"{name}_open", 1)
         # Carry out each transfer from its original menu entry.
         account = f"holding_{name}_cash"
         initial = repo.metadata.world_properties()[account]
@@ -2120,7 +2120,7 @@ def test_shared_account_actions_keep_owner_balances_and_inn_unlock(town):
         if name == "inn":
             assert "behavior:draw_inn" not in {x["ref"] for x in town.player_view(PLAYER)["actions"]}
             with platform.store.transaction():
-                platform._services["tick"].set_world_property("first_stay", 1)
+                platform._services.tick.set_world_property("first_stay", 1)
         start(town, f"draw_{name}")
         platform.step()
         assert repo.entities.get_agent(PLAYER)["initial_state"]["active_action"] == "withdraw_account"

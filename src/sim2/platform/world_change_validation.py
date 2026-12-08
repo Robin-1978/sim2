@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from .intent_receipts import record_rejected_intent
+from .rule_runtime import compile_rules
 from ..world.rules import RuleCompiler
 
 WORLD_CHANGE_TYPES = frozenset({"world_property", "rule", "relationship", "route", "faction", "event"})
@@ -95,7 +97,8 @@ class WorldChangeValidationMixin:
         if failed_check is not None:
             result["failed_check"] = failed_check
         result["retryable"] = True
-        return self._context.services["intent"].reject_intent(
+        return record_rejected_intent(
+            self.store,
             submission.intent_id, submission.actor_id, "propose_world_change",
             {**submission.proposal, **submission.provenance()}, result,
         )
@@ -158,7 +161,7 @@ class WorldChangeValidationMixin:
         # Definitions accepted since the last rule may include new behaviors.
         # Validate against the current registry instead of the bootstrap
         # compiler snapshot, otherwise a valid rule names an unpublished BT.
-        compiler = self._context.services["api"].new_rule_compiler()
+        compiler = compile_rules(self.store, self.rules.conditions)
         proposal = submission.proposal
         valid, message = compiler.validate(dict(proposal["rule"]))
         if not valid:
@@ -237,7 +240,7 @@ class WorldChangeValidationMixin:
         """A signal rule must not wake its proposer, chain into another signal or repeat a registered rule."""
 
         rule = submission.proposal["rule"]
-        resolve = self._context.services["api"].resolve_rule_consumer
+        resolve = self.consumers.resolve_rule_consumer
         wake = set()
         for consumer in compiler.compile(rule)["wake"]:
             target = resolve(consumer)

@@ -1,128 +1,134 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import hashlib
 import re
 import secrets
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from uuid import uuid4
 
-from ..infra.storage.store import WorldStore
 from ..world.player_template import PlayerTemplateError, parse_player_template
-from ..world.time import world_time_view
-from ..world.evolution.agent_roles import actor_workflow, execution_mode, role_enabled, workflow_instance
+from .time import world_time_view
 from .map_view import build_map_view
 from .timeline import build_timeline
-from ..world.rules import RuleCompiler
-from ..world.schema import AttributeSchema
-from ..world.actions.conditions import ConditionEngine
-from ..world.actions.effects import EffectPipeline
-from .services import PlatformService
+from .model_quota import model_request_usage
+from .rule_runtime import RuntimeRules
+from .service import PlatformService
 
 
+if TYPE_CHECKING:
+    from .events import EventService
+    from .memory.service import MemoryService
+    from .projects import ProjectService
+    from .snapshot_service import SnapshotService
+    from .targets import TargetResolver
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
 class RuntimeApiService(PlatformService):
-    """Public runtime API and shared rule/consumer resolution."""
+    """Public runtime commands and projections."""
 
-    def new_rule_compiler(self, conditions: ConditionEngine | None = None) -> RuleCompiler:
-        return self._rule_compiler_for(self.store, conditions if conditions is not None else self.conditions)
-
-    @staticmethod
-    def _rule_compiler_for(store: WorldStore, conditions: ConditionEngine) -> RuleCompiler:
-        rules = store.repositories.metadata.get("rules", {}) or {}
-        world_properties = store.repositories.metadata.get("world_properties", {}) or {}
-        aliases = {}
-        for key in world_properties:
-            aliases[str(key)] = str(key)
-            aliases[str(key).replace("_", " ")] = str(key)
-        for entity_type in ("resource", "material", "location", "object", "faction", "agent"):
-            for item in store.repositories.entities.entities_of_type(entity_type):
-                identifier, visible = str(item.get("id") or ""), str(item.get("name") or "")
-                if identifier and visible:
-                    aliases[visible] = identifier
-        aliases.update({str(key): str(value) for key, value in (rules.get("condition_aliases", {}) or {}).items()})
-        return RuleCompiler(
-            rules,
-            conditions,
-            aliases,
-            known_behaviors=list(store.repositories.entities.get_definitions("bt_def")),
-            known_actions=list(store.repositories.entities.get_definitions("action_def")),
-            world_keys=set(world_properties.keys()),
-        )
-
-    def resolve_evolution_consumer(self, consumer: str, actor_id: str | None = None) -> tuple[str, str | None]:
-        """Resolve a configured wake target into a runtime role and actor.
-
-        World packages use visible names at the model/configuration boundary.
-        Evolution tasks use runtime roles and canonical entity IDs.  Keeping
-        this conversion here prevents a rule such as ``wake: [梅岚]`` from
-        becoming an unknown task role that the runner can never execute.
-        """
-
-        value = str(consumer or "").strip()
-        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
-        if role_enabled(evolution, value):
-            return workflow_instance(evolution, value), actor_id
-        canonical = self.targets.canonical_id(value)
-        if canonical:
-            try:
-                entity = self.store.repositories.entities.get_entity(canonical)
-            except KeyError:
-                entity = None
-            if entity and str(entity.get("entity_type")) == "agent":
-                actor = self.store.repositories.entities.get_agent(canonical)
-                return actor_workflow(evolution, actor, "resident_turn"), canonical
-        return value, actor_id
-
-    def resolve_rule_consumer(self, consumer: str) -> tuple[str, str] | None:
-        """Resolve a world signal to the identity that can actually run it."""
-
-        value = str(consumer).strip()
-        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
-        if role_enabled(evolution, value):
-            role = workflow_instance(evolution, value)
-            return (role, role) if execution_mode(evolution, role) == "service" else None
-        actor_id = self.targets.canonical_id(value)
-        if not actor_id:
-            return None
-        try:
-            actor = self.store.repositories.entities.get_agent(actor_id)
-        except KeyError:
-            return None
-        role = actor_workflow(evolution, actor, "resident_turn")
-        return (role, actor_id) if role_enabled(evolution, role) else None
+    events: EventService
+    memory: MemoryService
+    projects: ProjectService
+    rules: RuntimeRules
+    snapshots: SnapshotService
+    targets: TargetResolver
+    view: AgentViewCompiler
 
     def status(self) -> dict[str, Any]:
-        return {
-            "status": self.store.repositories.metadata.get("runtime_status", "running"),
-            "world_minute": int(self.store.repositories.metadata.get("world_minute", 0)),
-            "instance_id": self.store.repositories.metadata.get("instance_id"),
-        }
+        with self.store.read_transaction():
+            meta = self.store.repositories.metadata
+            return {"status": meta.get("runtime_status", "running"), "world_minute": meta.world_minute(),
+                    "instance_id": meta.get("instance_id")}
 
     def health(self) -> dict[str, Any]:
         """Return a read-only liveness check for external process probes."""
 
-        database = str(self.store.connection.execute("PRAGMA quick_check").fetchone()[0])
-        return {
-            "status": "ok" if database == "ok" else "degraded",
-            "database": database,
-            "runtime": self.store.repositories.metadata.get("runtime_status", "running"),
-            "world_minute": int(self.store.repositories.metadata.get("world_minute", 0)),
-            "instance_id": self.store.repositories.metadata.get("instance_id"),
-            "memory_retrieval": self.memory.status(),
-        }
+        with self.store.read_transaction():
+            database = str(self.store.connection.execute("PRAGMA quick_check").fetchone()[0])
+            status = self.status()
+            return {"status": "ok" if database == "ok" else "degraded", "database": database,
+                    "runtime": status["status"], "world_minute": status["world_minute"], "instance_id": status["instance_id"],
+                    "memory_retrieval": self.memory.status()}
+
+    def world_revision(self) -> int:
+        with self.store.read_transaction():
+            return self.store.repositories.metadata.world_revision()
+
+    def latest_event_id(self) -> int:
+        with self.store.read_transaction():
+            return self.store.repositories.events.latest_event_id()
+
+    def config_version(self) -> str:
+        with self.store.read_transaction():
+            return str(self.store.repositories.metadata.get("config_version", "") or "")
+
+    def source_directory(self) -> str | None:
+        with self.store.read_transaction():
+            report = self.store.repositories.metadata.get("bootstrap_report", {}) or {}
+            path = report.get("config_dir") if isinstance(report, dict) else None
+            return path if isinstance(path, str) and path.strip() else None
+
+    def world_artwork(self, digest: str) -> bytes | None:
+        with self.store.read_transaction():
+            return self.store.repositories.artwork.get(digest)
+
+    def actor_name(self, actor_id: str) -> str:
+        with self.store.read_transaction():
+            try:
+                return str(self.store.repositories.entities.get_agent(actor_id).get("name") or actor_id)
+            except KeyError:
+                return actor_id
+
+    def resolve_agent_id(self, value: str | None) -> str:
+        """Resolve an exact name for a client while preserving an unknown input."""
+
+        raw = str(value or "").strip()
+        if not raw:
+            return ""
+        with self.store.read_transaction():
+            try:
+                candidate = self.targets.canonical_id(raw) or raw
+                return str(self.store.repositories.entities.get_agent(candidate).get("id") or candidate)
+            except KeyError:
+                return raw
+
+    def player_state(self, actor_id: str) -> dict[str, Any]:
+        with self.store.read_transaction():
+            repo = self.store.repositories
+            try:
+                agent = repo.entities.get_agent(actor_id)
+            except KeyError:
+                return {"exists": False, "active": False, "world_minute": 0, "world_revision": 0}
+            state = agent.get("initial_state") or {}
+            active = bool(state.get("status") in {"executing", "paused"} or state.get("active_action") or state.get("active_bt_instance"))
+            return {"exists": True, "active": active, "world_minute": repo.metadata.world_minute(),
+                    "world_revision": repo.metadata.world_revision()}
+
+    def model_usage(self) -> dict[str, Any]:
+        with self.store.read_transaction():
+            return self.store.repositories.llm.llm_cache_metrics()
+
+    def model_budget_usage(self) -> dict[str, Any]:
+        with self.store.read_transaction():
+            return model_request_usage(self.store)
 
     def pause(self, reason: str = "operator") -> dict[str, Any]:
         with self.store.transaction():
             self.store.repositories.metadata.set("runtime_status", "paused")
             minute = int(self.store.repositories.metadata.get("world_minute", 0))
-            self._context.services["events"].append("runtime.paused", None, minute, {"reason": reason})
+            self.events.append("runtime.paused", None, minute, {"reason": reason})
         return self.status()
 
     def resume(self, reason: str = "operator") -> dict[str, Any]:
         with self.store.transaction():
             self.store.repositories.metadata.set("runtime_status", "running")
             minute = int(self.store.repositories.metadata.get("world_minute", 0))
-            self._context.services["events"].append("runtime.resumed", None, minute, {"reason": reason})
+            self.events.append("runtime.resumed", None, minute, {"reason": reason})
         return self.status()
 
     def inject_event(self, event_type: str, payload: dict[str, Any], actor_id: str | None = None) -> dict[str, Any]:
@@ -130,7 +136,7 @@ class RuntimeApiService(PlatformService):
             raise ValueError("event_type is required")
         minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
-            event_id = self._context.services["events"].append(event_type, actor_id, minute, payload, project_evidence=False)
+            event_id = self.events.append(event_type, actor_id, minute, payload, project_evidence=False)
         return {"status": "accepted", "event_id": event_id, "world_minute": minute}
 
     def enter_owned_player(self, player_id: str, origin_id: str, name: str | None, *,
@@ -230,9 +236,9 @@ class RuntimeApiService(PlatformService):
             self.store.repositories.entities.get_entity(location_id)
         except KeyError:
             return {"status": "rejected", "message": "The configured player entry location does not exist.", "failed_check": "entry_location_id", "retryable": False}
-        state_defaults = self.attribute_schema.state_defaults()
+        state_defaults = self.rules.attribute_schema.state_defaults()
         state_defaults.update({"location_id": location_id, "status": "idle", "injuries": [], "conditions": [], "active_bt_instance": None, "active_action": None, "remaining_minutes": 0})
-        needs = self.attribute_schema.need_defaults()
+        needs = self.rules.attribute_schema.need_defaults()
         for item in ((self.store.repositories.metadata.get("rules", {}) or {}).get("needs", []) or []):
             if isinstance(item, dict) and item.get("id"):
                 needs.setdefault(str(item["id"]), float(item.get("target", 100)))
@@ -265,10 +271,10 @@ class RuntimeApiService(PlatformService):
             self.store.repositories.entities.put_agent(player_id, agent, agent["name"])
             for fact in agent["knowledge_seed"]:
                 self.store.repositories.memory.put_knowledge_fact(player_id, str(fact), {"fact": str(fact), "source_type": "player_template", "confidence": 1.0})
-            self._context.services["events"].append("player.entered", player_id, minute, {"origin_id": origin_id, "location_id": location_id})
+            self.events.append("player.entered", player_id, minute, {"origin_id": origin_id, "location_id": location_id})
             opening = dict((origin or {}).get("opening") or {})
             if opening.get("summary"):
-                self._context.services["events"].append(
+                self.events.append(
                     str(opening.get("event_type") or "origin.opening"),
                     player_id,
                     minute,
@@ -389,7 +395,7 @@ class RuntimeApiService(PlatformService):
             minute = int(self.store.repositories.metadata.get("world_minute", 0))
             with self.store.transaction():
                 self.store.repositories.entities.put_agent(agent["id"], agent, str(agent.get("name") or agent["id"]))
-                self._context.services["events"].append("player.resumed", str(agent["id"]), minute, {
+                self.events.append("player.resumed", str(agent["id"]), minute, {
                     "origin_id": str((origin or {}).get("id") or ""),
                     "migrated": True,
                 })
@@ -410,64 +416,67 @@ class RuntimeApiService(PlatformService):
     def observer_view(self, *, event_limit: int = 20) -> dict[str, Any]:
         """Return public whole-world telemetry without private memories."""
 
-        behavior_defs = {
-            str(item.get("id")): item for item in self.store.repositories.entities.get_definitions("bt_def")
-        }
-        agents = []
-        for agent in self.store.repositories.entities.list_agents():
-            state = agent.get("initial_state", {}) or {}
-            location_id = str(state.get("location_id") or "")
-            try:
-                location_name = str(self.store.repositories.entities.get_entity(location_id).get("name") or location_id)
-            except KeyError:
-                location_name = location_id or "unknown"
-            behavior_id = str(state.get("active_behavior_id") or "")
-            behavior = behavior_defs.get(behavior_id, {})
-            agents.append({
-                "id": agent["id"],
-                "name": agent.get("name", agent["id"]),
-                "role": agent.get("role", "agent"),
-                "location_id": location_id,
-                "location": location_name,
-                "status": state.get("status", "idle"),
-                "attributes": self.attribute_schema.values(state, agent.get("needs", {}) or {}, agent.get("inventory", {}) or {}),
-                "active_behavior_id": behavior_id or None,
-                "active_behavior": (
-                    behavior.get("agent_label")
-                    or behavior.get("summary")
-                    or behavior.get("description")
-                    or behavior_id
-                    or None
-                ),
-                "remaining_minutes": state.get("remaining_minutes", 0),
-            })
-        public_events = []
-        for event in self.store.repositories.events.recent_observer_events(limit=event_limit):
-            public = {key: event.get(key) for key in ("event_id", "event_type", "actor_id", "world_minute")}
-            for key in ("summary", "behavior_id", "action_id", "result", "change_type", "effect", "activation"):
-                if event.get(key) is not None:
-                    public[key] = event[key]
-            public_events.append(public)
-        return {
-            "status": "ok",
-            "world_time": int(self.store.repositories.metadata.get("world_minute", 0)),
-            "world_clock": world_time_view(self.store),
-            "world_id": self.store.repositories.metadata.get("world_id"),
-            "world_properties": self.store.repositories.metadata.get("world_properties", {}) or {},
-            "agents": agents,
-            "entity_counts": {entity_type: len(self.store.repositories.entities.entities_of_type(entity_type)) for entity_type in ("location", "agent", "faction", "resource", "object")},
-            "recent_events": public_events,
-            "projects": self._context.services["projects"].public_projects(),
-            "private_data": "excluded",
-        }
+        with self.store.read_transaction():
+            behavior_defs = {
+                str(item.get("id")): item for item in self.store.repositories.entities.get_definitions("bt_def")
+            }
+            agents = []
+            for agent in self.store.repositories.entities.list_agents():
+                state = agent.get("initial_state", {}) or {}
+                location_id = str(state.get("location_id") or "")
+                try:
+                    location_name = str(self.store.repositories.entities.get_entity(location_id).get("name") or location_id)
+                except KeyError:
+                    location_name = location_id or "unknown"
+                behavior_id = str(state.get("active_behavior_id") or "")
+                behavior = behavior_defs.get(behavior_id, {})
+                agents.append({
+                    "id": agent["id"],
+                    "name": agent.get("name", agent["id"]),
+                    "role": agent.get("role", "agent"),
+                    "location_id": location_id,
+                    "location": location_name,
+                    "status": state.get("status", "idle"),
+                    "attributes": self.rules.attribute_schema.values(state, agent.get("needs", {}) or {}, agent.get("inventory", {}) or {}),
+                    "active_behavior_id": behavior_id or None,
+                    "active_behavior": (
+                        behavior.get("agent_label")
+                        or behavior.get("summary")
+                        or behavior.get("description")
+                        or behavior_id
+                        or None
+                    ),
+                    "remaining_minutes": state.get("remaining_minutes", 0),
+                })
+            public_events = []
+            for event in self.store.repositories.events.recent_observer_events(limit=event_limit):
+                public = {key: event.get(key) for key in ("event_id", "event_type", "actor_id", "world_minute")}
+                for key in ("summary", "behavior_id", "action_id", "result", "change_type", "effect", "activation"):
+                    if event.get(key) is not None:
+                        public[key] = event[key]
+                public_events.append(public)
+            return {
+                "status": "ok",
+                "world_time": int(self.store.repositories.metadata.get("world_minute", 0)),
+                "world_clock": world_time_view(self.store),
+                "world_id": self.store.repositories.metadata.get("world_id"),
+                "world_properties": self.store.repositories.metadata.get("world_properties", {}) or {},
+                "agents": agents,
+                "entity_counts": {entity_type: len(self.store.repositories.entities.entities_of_type(entity_type)) for entity_type in ("location", "agent", "faction", "resource", "object")},
+                "recent_events": public_events,
+                "projects": self.projects.public_projects(),
+                "private_data": "excluded",
+            }
 
     def map_view(self, *, viewer_id: str | None = None, observer: bool = False) -> dict[str, Any]:
         """Return the visible location topology for text, TUI or HTTP clients."""
 
-        return build_map_view(self.store, viewer_id=viewer_id, observer=observer)
+        with self.store.read_transaction():
+            return build_map_view(self.store, viewer_id=viewer_id, observer=observer)
 
     def timeline(self, *, limit: int = 100, after_event_id: int = 0, include_ticks: bool = False, latest: bool = False) -> dict[str, Any]:
-        return build_timeline(self.store, limit=limit, after_event_id=after_event_id, include_ticks=include_ticks, latest=latest)
+        with self.store.read_transaction():
+            return build_timeline(self.store, limit=limit, after_event_id=after_event_id, include_ticks=include_ticks, latest=latest)
 
     def tick_snapshot(self) -> dict[str, Any]:
         """Expose the current read-only boundary for schedulers and audits."""
@@ -475,32 +484,25 @@ class RuntimeApiService(PlatformService):
         return self.store.world_snapshot()
 
     def metrics(self) -> dict[str, Any]:
-        return self.snapshots.metrics()
+        with self.store.read_transaction():
+            return self.snapshots.metrics()
 
     def export_audit(self) -> dict[str, Any]:
-        return self.snapshots.export_audit()
+        with self.store.read_transaction():
+            return self.snapshots.export_audit()
 
     def snapshot(self, destination: Path) -> Path:
         return self.snapshots.snapshot(destination)
 
     def restore_snapshot(self, source: Path, *, before_apply: Callable[[], None] | None = None) -> dict[str, Any]:
         with self.snapshots.prepare_restore(source) as staged:
-            metadata = staged.repositories.metadata
-            rules, attributes = metadata.rules(), metadata.attributes()
             try:
-                conditions = ConditionEngine(rules)
-                dependencies = {
-                    "attribute_schema": AttributeSchema(attributes, rules),
-                    "conditions": conditions,
-                    "effects": EffectPipeline(attributes, resolve_location=self.targets.location_id),
-                    "rule_compiler": self._rule_compiler_for(staged, conditions),
-                }
+                compiled = RuntimeRules.load(staged, self.targets)
             except (AttributeError, TypeError, ValueError) as exc:
                 raise ValueError(f"snapshot contains invalid runtime configuration: {exc}") from exc
             if before_apply:
                 before_apply()
             with self.store.read_transaction():
                 self.snapshots.apply_restore(staged)
-                for name, value in dependencies.items():
-                    self._context.set_dependency(name, value)
+                self.rules.replace(compiled)
                 return self.status()

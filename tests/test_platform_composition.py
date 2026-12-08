@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import fields
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,7 @@ def test_platform_is_a_facade_over_explicit_services(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "platform-composition", tmp_path / "runtime"))
     try:
         assert Platform.__bases__ == (object,)
-        assert set(platform._services) >= {
+        assert {item.name for item in fields(platform._services)} >= {
             "api",
             "intent",
             "execution",
@@ -29,7 +31,7 @@ def test_platform_is_a_facade_over_explicit_services(tmp_path: Path) -> None:
         }
         assert platform.status()["world_minute"] == 0
         assert platform.tick_snapshot()["world_minute"] == 0
-        assert platform._services["intent"].submit_behavior.__self__ is platform._services["intent"]
+        assert platform.submit_behavior.__self__ is platform._services.intent
     finally:
         platform.close()
 
@@ -78,11 +80,57 @@ def test_new_behavior_assignment_returns_as_actor_work(tmp_path: Path) -> None:
 def test_services_expose_only_declared_dependencies(tmp_path: Path) -> None:
     platform = Platform(create_instance(WORLD, "explicit-service-dependencies", tmp_path / "runtime"))
     try:
-        events = platform._services["events"]
+        events = platform._services.events
         assert events.store is platform.store
+        assert {item.name for item in fields(events)} == {"store", "uow", "projects", "wakes"}
+        owners = {id(getattr(platform._services, item.name)): item.name for item in fields(platform._services)}
+        graph = {}
+        for owner in fields(platform._services):
+            service = getattr(platform._services, owner.name)
+            graph[owner.name] = {
+                owners[id(value)]
+                for dependency in fields(service)
+                if id(value := getattr(service, dependency.name)) in owners
+            }
+        assert len(tuple(TopologicalSorter(graph).static_order())) == len(owners)
         with pytest.raises(AttributeError):
             _ = events.submit_behavior
         with pytest.raises(AttributeError):
             _ = events.missing_dependency
+    finally:
+        platform.close()
+
+
+def test_attribute_configuration_is_published_after_commit(tmp_path: Path) -> None:
+    platform = Platform(create_instance(WORLD, "attribute-commit", tmp_path))
+    proposal = {
+        "definition_type": "attribute",
+        "name": "Resolve",
+        "definition": {"kind": "state", "min": 0, "max": 100, "default": 50, "cost_mode": "decrease", "prompt": "Higher means more resolve."},
+        "evidence": "Repeated defense reports show a missing readiness measure.",
+    }
+    try:
+        schema = platform.attribute_schema
+        with pytest.raises(RuntimeError, match="rollback"):
+            with platform.store.transaction():
+                assert platform.submit_definition_proposal("god", proposal)["status"] == "accepted"
+                assert platform.attribute_schema is schema
+                raise RuntimeError("rollback")
+        assert platform.attribute_schema is schema
+        assert platform.submit_definition_proposal("god", proposal)["status"] == "accepted"
+        assert "resolve" in platform.attribute_schema.by_id
+        assert platform._services.activity.rules.attribute_schema is platform.attribute_schema
+    finally:
+        platform.close()
+
+
+def test_source_directory_handles_legacy_bootstrap_reports(tmp_path: Path) -> None:
+    platform = Platform(create_instance(WORLD, "bootstrap-source", tmp_path))
+    try:
+        assert Path(platform.source_directory()) == WORLD
+        for report in (None, "text", {}, {"config_dir": ""}, {"config_dir": 1}):
+            with platform.store.transaction():
+                platform.store.repositories.metadata.set("bootstrap_report", report)
+            assert platform.source_directory() is None
     finally:
         platform.close()

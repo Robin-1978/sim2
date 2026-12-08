@@ -5,7 +5,7 @@ from functools import cache
 from itertools import islice
 from typing import Any, TYPE_CHECKING
 
-from ...world.actions.targets import TargetResolver
+from ..targets import TargetResolver
 from ...world.evolution.agent_roles import public_role_source
 
 if TYPE_CHECKING:  # pragma: no cover

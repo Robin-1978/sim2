@@ -10,11 +10,7 @@ from typing import Any, Callable
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.world.navigation import (
-    configured_location_tags,
-    nearest_location_with_tag,
-    nearest_safe_location,
-)
+from sim2.platform.navigation import configured_location_tags, nearest_location_with_tag, nearest_safe_location
 
 STARTER_VILLAGE = Path(__file__).parents[1] / "worlds" / "starter_village"
 

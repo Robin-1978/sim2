@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..world.action_variants import resolve_action_reference
-from ..world.navigation import route_minutes, travel_minutes_for_distance
-from ..world.reservation_amounts import reserve_amount
+from ....infra.storage.store import WorldStore
+from ....world.actions.conditions import ConditionEngine
+from ....world.action_variants import resolve_action_reference
+from ...navigation import route_minutes, travel_minutes_for_distance
+from ....world.reservation_amounts import reserve_amount
 
 
 def _bundle(action: dict[str, Any], world: dict[str, Any], items: dict[str, str] | None = None) -> dict[str, float]:
@@ -84,13 +86,12 @@ def _production_quote(
 
 
 def build_action_guide(
-    platform: Any, config: dict[str, Any], player: dict[str, Any], world: dict[str, Any],
+    store: WorldStore, conditions: ConditionEngine, config: dict[str, Any], player: dict[str, Any], world: dict[str, Any],
     items: dict[str, str], currency: dict[str, Any], visible_places: dict[str, Any],
     actions: list[dict[str, Any]], unavailable: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if not config:
         return {}
-    store = platform.store
     definitions = {row["id"]: row for row in store.repositories.entities.get_definitions("action_def")}
     ready = {row["ref"]: row for row in actions}
     reasons = {row["ref"]: row["reasons"] for row in unavailable}
@@ -102,7 +103,7 @@ def build_action_guide(
                         for item, n in bundle.items())
 
     def select_action(default: str | dict, variant: dict[str, Any] | None) -> str | dict:
-        if variant and platform.conditions.evaluate(variant["when"], agent=player, world=world):
+        if variant and conditions.evaluate(variant["when"], agent=player, world=world):
             return variant["action"]
         return default
 
@@ -115,7 +116,7 @@ def build_action_guide(
         if spec.get("action_variant"):
             step_ids = [select_action(step_ids[0], spec["action_variant"]), *step_ids[1:]]
         steps = [resolve_action_reference(definitions, step) for step in step_ids]
-        done = bool(spec.get("done_when")) and platform.conditions.evaluate(spec["done_when"], agent=player, world=world)
+        done = bool(spec.get("done_when")) and conditions.evaluate(spec["done_when"], agent=player, world=world)
         row = {
             "ref": ref, "group": spec["group"], "label": spec["label"], "button": spec["button"],
             "purpose": spec["purpose"], "receipt": spec.get("receipt", ""),

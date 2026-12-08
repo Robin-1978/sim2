@@ -9,7 +9,6 @@ from uuid import uuid4
 from ..world.evolution.agent_roles import runtime_provider_roles, workflow_key
 from ..infra.models.config import LLMConfig
 from ..infra.models.gateway import LLMRouter
-from ..platform.model_quota import model_request_usage
 from ..bridge.simulation.runner import SimulationRunner
 from .service import ControlService
 
@@ -67,7 +66,7 @@ class RuntimeSupervisor:
             return {}
         if self.provider_factory is not None:
             return self.provider_factory(provider_name)
-        roles = runtime_provider_roles(self.service.platform.store.repositories.metadata.get("evolution", {}) or {})
+        roles = runtime_provider_roles(self.service.platform.evolution_config())
         if not roles:
             return {}
         try:
@@ -88,7 +87,7 @@ class RuntimeSupervisor:
         return {role: router.provider_for_role(role) for role in roles}
 
     def _has_resident_provider(self, providers: dict[str, Any]) -> bool:
-        evolution = self.service.platform.store.repositories.metadata.get("evolution", {}) or {}
+        evolution = self.service.platform.evolution_config()
         return any(provider and workflow_key(evolution, role) == "agent_decision" for role, provider in providers.items())
 
     @staticmethod
@@ -112,17 +111,15 @@ class RuntimeSupervisor:
         return self.available_providers_for_config()
 
     def _usage(self) -> dict[str, Any]:
-        with self.service.platform.store.read_transaction():
-            return self.service.platform.store.repositories.llm.llm_cache_metrics()
+        return self.service.platform.model_usage()
 
     def status(self) -> dict[str, Any]:
         world_status = self.service.status()
         usage = self._usage()
-        store = self.service.platform.store
-        with store.read_transaction():
-            evolution = store.repositories.metadata.get("evolution", {}) or {}
-            limits = evolution.get("evolution", evolution).get("limits") or {}
-            daily_requests = model_request_usage(store)
+        platform = self.service.platform
+        evolution = platform.evolution_config()
+        limits = evolution.get("evolution", evolution).get("limits") or {}
+        daily_requests = platform.model_budget_usage()
         with self._lock:
             thread_alive = bool(self._thread and self._thread.is_alive())
             state = self._state
@@ -427,9 +424,8 @@ class RuntimeSupervisor:
         """
 
         platform = self.service.platform
-        with platform.store.read_transaction():
-            evolution = platform.store.repositories.metadata.get("evolution", {}) or {}
-            options = evolution.get("evolution", evolution).get("limits") or {}
+        evolution = platform.evolution_config()
+        options = evolution.get("evolution", evolution).get("limits") or {}
         manual_without_model = options.get("manual_without_model", False)
         with self._lock:
             if self.running:

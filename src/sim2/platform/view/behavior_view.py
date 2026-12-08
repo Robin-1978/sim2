@@ -9,32 +9,23 @@ from typing import Any
 
 from ...world.behavior.estimator import BehaviorDurationEstimator
 from ...world.behavior.plan import compile_behavior_plan
-from ...world.behavior.recovery import failure_block_recovered
+from ..behavior_recovery import failure_block_recovered
 from ...world.actions.effects import (
     ACTOR_EFFECTS, PROPERTY_EFFECTS, EffectPipeline, held_amounts, property_effect_value, resolve_effect, resolve_effect_target,
 )
 from ...world.properties import clamp_world_property, property_key
 from ...world.action_tools import best_time_tool
-from ...world.navigation import (
-    active_route_stop,
-    bound_location_with_state,
-    configured_location_tags,
-    movement_speed,
-    nearest_location_with_tag,
-    nearest_resource_node,
-    nearest_safe_location,
-    reachable_locations,
-    resource_is_at_location,
-)
-from ...world.authorization import ACCESS_DENIAL_REQUIRED, authorization_for_behavior
-from ...world.actions.catalogs import catalog_entries, entry_cost_available, entry_location, entry_requirements, entry_resource_available
-from ...world.bindings import iter_bound_action_nodes, iter_behavior_actions, resolve_behavior_effect
+from ..navigation import active_route_stop, bound_location_with_state, configured_location_tags, movement_speed, nearest_location_with_tag, nearest_resource_node, nearest_safe_location, reachable_locations, resource_is_at_location
+from ...world.authorization import ACCESS_DENIAL_REQUIRED
+from ..authorization_view import authorization_for_behavior
+from ..action_catalogs import catalog_entries, entry_cost_available, entry_location, entry_requirements, entry_resource_available
+from ...world.bindings import iter_bound_action_nodes, iter_behavior_actions, resolve_behavior_effect, target_parameter_keys
 from ...world.contested import resource_take_effect
-from ...world.context import action_condition_context, calendar_context, configured_context_values
+from ..context import action_condition_context, calendar_context, configured_context_values
 from ...world.decision_facts import projectable_decision_facts
 from ...world.definition_compiler import bind_legacy_inventory_effect
 from ...world.schema import AttributeSchema
-from ...world.time import day_phase_duration
+from ..time import day_phase_duration
 from .action_text import action_view, label, predicate_text
 from .decision_frame import DecisionFrame, Guidance, Simulation
 
@@ -678,7 +669,7 @@ class BehaviorViewMixin:
         bt_defs, participants, research_sources = frame.bt_defs, frame.participants, frame.research_sources
         safe_location_id, resource_node, health_location_id = frame.safe_location_id, frame.resource_node, frame.health_location_id
         target_text = "Platform resolves permitted targets from the current view."
-        target_keys = self._target_parameter_keys(bt, bt_defs)
+        target_keys = target_parameter_keys(bt, bt_defs)
         target_required = bool(target_keys) and len(participants) > 1
         target_options = [{"id": str(item.get("id", "")), "name": str(item.get("name", item.get("id", "participant")))} for item in participants[:8]]
         parameter_options: dict[str, list[dict[str, Any]]] = {}
@@ -734,9 +725,9 @@ class BehaviorViewMixin:
                     for predicate in entry_requirements(entry)
                 ):
                     continue
-                if not entry_cost_available(self.store, entry, frame.agent, entity_quantity=self._entity_quantity):
+                if not entry_cost_available(self.store, entry, frame.agent):
                     continue
-                if not entry_resource_available(self.store, entry, entity_quantity=self._entity_quantity):
+                if not entry_resource_available(self.store, entry):
                     continue
                 options.append({
                     "name": str(entry.get("label") or entry.get("id")),
@@ -1111,18 +1102,6 @@ class BehaviorViewMixin:
                 combined.append(text)
         return combined
 
-    @staticmethod
-    def _target_parameter_keys(behavior: dict[str, Any], behavior_defs: dict[str, dict[str, Any]] | None = None) -> set[str]:
-        """Return target fields from every configured BT control-flow node."""
-
-        keys: set[str] = set()
-        target_context_names = {"target_id", "patient_id", "protected_target_id", "counterparty_id", "listener_id"}
-        for node in iter_bound_action_nodes(behavior, behavior_defs or {}):
-            for key, value in node["parameters"].items():
-                if isinstance(value, str) and value.startswith("context.") and value.removeprefix("context.") in target_context_names:
-                    keys.add(str(key))
-        return keys
-
     def query_behavior_catalog(
         self, actor_id: str, query: str = "", limit: int = 8, offset: int = 0, *,
         choices_by_ref: dict[str, str] | None = None,
@@ -1196,10 +1175,3 @@ class BehaviorViewMixin:
             "behaviors": matches[offset:end],
             "next_offset": end if end < len(matches) else None,
         }
-
-    def _iter_behavior_actions(self, behavior_id: str, *, seen: set[str] | None = None):
-        """Yield configured Action nodes from any BT control-flow shape."""
-
-        definitions = self.entities_repo.behavior_catalog()
-        if behavior_id not in (seen or ()) and behavior_id in definitions:
-            yield from iter_bound_action_nodes(definitions[behavior_id], definitions, seen=seen)

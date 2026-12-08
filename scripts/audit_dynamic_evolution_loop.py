@@ -362,7 +362,7 @@ def main() -> int:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with platform.store.transaction():
-            platform._services["events"].publish(
+            platform._services.events.publish(
                 "resource.safety_low",
                 None,
                 1,
@@ -374,7 +374,7 @@ def main() -> int:
             director_plan = run_director_turn(platform, providers["director"], 5)
             if director_plan is None:
                 with platform.store.transaction():
-                    director_plan = platform._services["director"].tick(5)
+                    director_plan = platform._services.director.tick(5)
             print(json.dumps({"director_plan": director_plan}, ensure_ascii=False, default=str), flush=True)
         rows: list[dict[str, Any]] = []
         turn_failures: list[str] = []

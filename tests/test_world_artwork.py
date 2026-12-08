@@ -19,10 +19,11 @@ from sim2.api.authoring import AuthoringService
 from sim2.api.http import ControlHTTPServer
 from sim2.api.service import ControlService
 from sim2.api.v1.contracts import PlayerViewV1
+from sim2.bridge.artwork import ArtworkWorker
 from sim2.platform.instances.service import create_instance, upgrade_instance, validate_config
 from sim2.infra.models.image_backend import ArtworkConfig, ImageBackend
 from sim2.infra.storage.store import WorldStore
-from sim2.platform.artwork import ArtworkWorker
+from sim2.platform.artwork import ArtworkService
 from sim2.api.web import web_asset
 from sim2.platform.instances.artwork import validate_webp
 
@@ -77,7 +78,7 @@ def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_p
             return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(b"not WebP").decode()}]})
         return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(image).decode()}]})
 
-    with closing(ControlService(db)) as control, closing(WorldStore(db)) as worker_store, httpx.Client(transport=httpx.MockTransport(render)) as client:
+    with closing(ControlService(db)) as control, closing(ArtworkService(db)) as artwork, httpx.Client(transport=httpx.MockTransport(render)) as client:
         platform = control.platform
         if creator != "god":
             with platform.store.transaction():
@@ -94,12 +95,12 @@ def test_standalone_artwork_worker_renders_encountered_content_and_retries(tmp_p
             "initial_bt_ids": ["travel"]}})
         assert resident["status"] == "accepted", resident
         story = Story()
-        with worker_store.transaction():
-            meta = worker_store.repositories.metadata
+        with platform.store.transaction():
+            meta = platform.store.repositories.metadata
             setting = meta.setting()
             setting.setdefault("ui", {})["portrait_style"] = "Clean anime contours and two cel shadows."
             meta.set("setting", setting)
-        worker = ArtworkWorker(worker_store, story, ImageBackend(ArtworkConfig.load(config_file), client))
+        worker = ArtworkWorker(artwork, story, ImageBackend(ArtworkConfig.load(config_file), client))
         assert worker.process_next() == "idle"
         travel = next(action for action in control.player_view("hero")["actions"]
                       if action.get("parameters", {}).get("location_id") == place["entity_id"])
@@ -153,6 +154,7 @@ def test_artwork_worker_only_publishes_the_current_claim(tmp_path: Path) -> None
             assert current.claim("resident", 10, "current", 8, 11, 3)["attempts"] == 2
         with first.transaction():
             assert not old.finish("resident", "old", "stale", digest, image)
+            assert not old.release("resident", "old", "stale", 50)
             assert old.get(digest) is None
         with second.transaction():
             assert current.finish("resident", "current", "approved", digest, image)

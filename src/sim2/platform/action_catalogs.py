@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..world.resources import entity_quantity
+
 
 def configured_catalogs(store: Any) -> dict[str, list[dict[str, Any]]]:
     rules = store.repositories.metadata.get("rules", {}) or {}
@@ -76,7 +78,7 @@ def entry_withdrawal_requirement(entry: dict[str, Any]) -> tuple[str, float]:
     return resource_id, required
 
 
-def entry_resource_available(store: Any, entry: dict[str, Any], *, entity_quantity: Any) -> bool:
+def entry_resource_available(store: Any, entry: dict[str, Any]) -> bool:
     """Whether the stock bound to a catalog entry can pay its withdrawal now."""
 
     resource_id, required = entry_withdrawal_requirement(entry)
@@ -86,10 +88,10 @@ def entry_resource_available(store: Any, entry: dict[str, Any], *, entity_quanti
         resource = store.repositories.entities.get_entity(resource_id)
     except KeyError:
         return False
-    return float(entity_quantity(resource) or 0) >= required
+    return entity_quantity(resource) >= required
 
 
-def entry_cost_available(store: Any, entry: dict[str, Any], agent: dict[str, Any], *, entity_quantity: Any) -> bool:
+def entry_cost_available(store: Any, entry: dict[str, Any], agent: dict[str, Any]) -> bool:
     """Check a catalog entry's static reserve costs without mutating state."""
 
     reserve = ((entry.get("costs") or {}).get("reserve") or {}) if isinstance(entry.get("costs"), dict) else {}
@@ -106,6 +108,6 @@ def entry_cost_available(store: Any, entry: dict[str, Any], agent: dict[str, Any
             entity = store.repositories.entities.get_entity(str(key))
         except KeyError:
             return False
-        if float(entity_quantity(entity) or 0) < amount:
+        if entity_quantity(entity) < amount:
             return False
     return True

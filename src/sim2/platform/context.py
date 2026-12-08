@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from ..infra.storage.store import WorldStore
 from .navigation import reachable_locations, resource_is_at_location
 from .time import world_time_view
 
@@ -150,3 +151,25 @@ def configured_context_values(
                 None,
             )
     return result
+
+
+def world_trigger_context(store: WorldStore) -> dict[str, Any]:
+    entities = store.repositories.entities
+    amounts = entities.resource_amounts()
+    properties, _ = entities.sync_world_properties_from_resources(amounts)
+    return {**properties, **amounts}
+
+
+def recent_event_types(store: WorldStore, limit: int = 120) -> list[str]:
+    return store.repositories.events.recent_event_types(store.repositories.metadata.world_minute(), limit)
+
+
+def entity_for_context(store: WorldStore, entity_id: Any) -> dict[str, Any]:
+    """Return a configured entity for a declarative condition context."""
+
+    if not entity_id:
+        return {}
+    try:
+        return store.repositories.entities.get_entity(str(entity_id))
+    except KeyError:
+        return {}

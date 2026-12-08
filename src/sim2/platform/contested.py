@@ -8,11 +8,13 @@ the social consequences as one atomic commit.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from ..world.contested import resource_take_effect
-from .services import PlatformService
+from .service import PlatformService
 
 
 class ContestedRejected(Exception):
@@ -34,8 +36,21 @@ class ContestedRejected(Exception):
         }
 
 
+if TYPE_CHECKING:
+    from .events import EventService
+    from .resources import ResourceLedger
+    from .rule_runtime import RuntimeRules
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
 class ContestedService(PlatformService):
     """Physical feasibility and the atomic completion of one resource take."""
+
+    events: EventService
+    resources: ResourceLedger
+    rules: RuntimeRules
+    targets: TargetResolver
 
     def effect_for_behavior(
         self,
@@ -62,7 +77,7 @@ class ContestedService(PlatformService):
         resource_id = str(effect.get("resource_id") or effect.get("resource") or "").strip()
         if not resource_id:
             return {"failed_check": "resource_missing", "message": "The configured take has no resource target."}
-        current = self.resources._world_resource(resource_id)
+        current = self.resources.world_stock(resource_id)
         if current is None:
             return {"failed_check": "resource_missing", "message": "The resource does not exist."}
         amount = float(effect.get("amount", effect.get("quantity", 1)) or 0)
@@ -92,7 +107,7 @@ class ContestedService(PlatformService):
         mode = str(effect.get("mode") or "covert")
         state = agent.get("initial_state") or {}
         actor_id = str(agent.get("id") or "")
-        current = self.resources._world_resource(resource_id) if resource_id else None
+        current = self.resources.world_stock(resource_id) if resource_id else None
         if current is None:
             return ["resource_missing"]
         if amount <= 0:
@@ -130,7 +145,7 @@ class ContestedService(PlatformService):
             "resolved_by": None,
         }
         self.store.repositories.contested.put_violation(violation)
-        self._context.services["events"].append(
+        self.events.append(
             "resource.taken",
             actor_id,
             minute,
@@ -150,7 +165,7 @@ class ContestedService(PlatformService):
         )
         self._remember_take(agent, violation, witnesses, resource)
         if witnesses:
-            self._context.services["events"].publish(
+            self.events.publish(
                 "violation.observed",
                 actor_id,
                 minute,
@@ -175,7 +190,7 @@ class ContestedService(PlatformService):
         for item in self.store.repositories.entities.entities_at_location(location_id):
             if str(item.get("entity_type") or "") != "agent" or str(item.get("id") or "") == actor_id:
                 continue
-            if self.conditions.evaluate("actor.alive", agent=item, target={}, context={}, world=world):
+            if self.rules.conditions.evaluate("actor.alive", agent=item, target={}, context={}, world=world):
                 result.append(str(item["id"]))
         return sorted(dict.fromkeys(result))
 
@@ -262,7 +277,7 @@ class ContestedService(PlatformService):
         data["relation_strength"] = value
         data["trust"] = value
         self.store.repositories.entities.put_relationship(from_id, to_id, "trust", data)
-        self._context.services["events"].append(
+        self.events.append(
             "relationship.changed",
             from_id,
             minute,
@@ -346,7 +361,7 @@ class ContestedService(PlatformService):
             resolved = dict(violation)
             resolved.update({"status": "sanctioned", "resolved_minute": minute, "resolved_by": steward})
             repo.update_violation(resolved)
-            self._context.services["events"].append(
+            self.events.append(
                 "violation.sanctioned",
                 actor_id,
                 minute,
@@ -376,7 +391,7 @@ class ContestedService(PlatformService):
         resolved = dict(violation)
         resolved.update({"status": "forgiven", "resolved_minute": minute, "resolved_by": steward})
         repo.update_violation(resolved)
-        self._context.services["events"].append(
+        self.events.append(
             "violation.forgiven",
             actor_id,
             minute,

@@ -8,14 +8,17 @@ assignees cannot reach it rolls the whole transaction back and is rejected.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from .intent_receipts import record_rejected_intent
 from ..world.evolution.agent_roles import role_has_workflow
 from ..world.navigation import location_is_open
 from .entity_intents import EntityIntentError, register_entity_intents
 from .entity_proposal_validation import EntitySubmission, entity_failed_check
 from .proposal_errors import _ResidentAdmissionError, _UnreachableProposal
+from .service import PlatformService
+from .entity_proposal_validation import EntityProposalValidationMixin
 
 LOCATION_STRUCTURE_FIELDS = ("routes", "route_distances", "tags", "public", "safe", "discoveries", "map_position", "region_id")
 
@@ -33,8 +36,21 @@ class EntityPlan:
     location_distances: dict[str, float] = field(default_factory=dict)
 
 
-class EntityProposalRuntimeMixin:
-    """Commit declarative entity proposals."""
+if TYPE_CHECKING:
+    from .definition_runtime import DefinitionService
+    from .events import EventService
+    from .resources import ResourceLedger
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
+class EntityProposalService(PlatformService, EntityProposalValidationMixin):
+    """Validated structural entity proposal service."""
+
+    definitions: DefinitionService
+    events: EventService
+    resources: ResourceLedger
+    targets: TargetResolver
 
     def submit_entity_proposal(self, actor_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
         if proposal.get("location") and not proposal.get("location_id"):
@@ -60,7 +76,8 @@ class EntityProposalRuntimeMixin:
         return EntitySubmission(intent_id, actor_id, entity_id, data, proposal)
 
     def _reject_entity(self, submission: EntitySubmission, message: str, failed_check: str, errors: list[str]) -> dict[str, Any]:
-        return self._context.services["intent"].reject_intent(
+        return record_rejected_intent(
+            self.store,
             submission.intent_id,
             submission.actor_id,
             "propose_entity",
@@ -84,7 +101,7 @@ class EntityProposalRuntimeMixin:
         proposed_state = dict(proposal.get("state") or {})
         entity_type = str(proposal.get("entity_type") or "")
         if proposed_state.get("research_discoveries") is not None:
-            focus, _ = self._context.services["definitions"].research_focus(proposed_state, proposal.get("description"))
+            focus, _ = self.definitions.research_focus(proposed_state, proposal.get("description"))
             if focus:
                 proposed_state.setdefault("research_focus", focus)
         plan = EntityPlan(entity_type, proposed_state, {"description": proposal.get("description", ""), "initial_state": proposed_state})
@@ -132,15 +149,15 @@ class EntityProposalRuntimeMixin:
                     self._write_structure(submission, plan, world_minute)
                 registered = register_entity_intents(self.store, entity_id, plan.entity_type, proposal, plan.entity_data)
                 interactions = {"registered_intents": registered} if registered else {}
-                event_id = self._context.services["events"].publish("entity.created", actor_id, world_minute, {**interactions, "intent_id": intent_id, "entity_id": entity_id, "entity_type": plan.entity_type, "name": proposal.get("name"), "summary": proposal.get("description", "")}, wake="configured")
+                event_id = self.events.publish("entity.created", actor_id, world_minute, {**interactions, "intent_id": intent_id, "entity_id": entity_id, "entity_type": plan.entity_type, "name": proposal.get("name"), "summary": proposal.get("description", "")}, wake="configured")
                 if plan.entity_type == "location":
-                    self._context.services["events"].publish(
+                    self.events.publish(
                         "world.location.created", actor_id, world_minute,
                         {"entity_id": entity_id, "name": proposal.get("name"), "location_id": proposal.get("location_id"), "summary": f"New location {proposal.get('name')}: {proposal.get('description', '')}"},
                         wake="configured",
                     )
                 elif plan.entity_type in {str(item) for item in ((self.store.repositories.metadata.get("rules", {}) or {}).get("resource_entity_types", ["resource", "material"]) or [])}:
-                    self._context.services["events"].publish(
+                    self.events.publish(
                         "world.resource.created", actor_id, world_minute,
                         {"entity_id": entity_id, "name": proposal.get("name"), "location_id": proposal.get("location_id"), "summary": f"New resource {proposal.get('name')} at {proposal.get('location_id')}: {proposal.get('description', '')}"},
                         wake="configured",
@@ -219,7 +236,7 @@ class EntityProposalRuntimeMixin:
             # Judge reachability with the assignees' own views of
             # the world that already contains the new source.
             proposed_name = str(proposal.get("name") or "").strip()
-            problems = self._context.services["definitions"].unreachable_research_assignees(proposed_name, submission.research_assignees)
+            problems = self.definitions.unreachable_research_assignees(proposed_name, submission.research_assignees)
             if problems:
                 raise _UnreachableProposal(problems)
 
@@ -244,7 +261,7 @@ class EntityProposalRuntimeMixin:
         proposal = submission.proposal
         proposed_state = plan.proposed_state
         entity_id = submission.entity_id
-        focus, _ = self._context.services["definitions"].research_focus(proposed_state, proposal.get("description"))
+        focus, _ = self.definitions.research_focus(proposed_state, proposal.get("description"))
         gap_key = str(proposed_state.get("research_novelty_key") or f"source:{entity_id}")
         question = str(proposed_state.get("research_question") or focus or proposal.get("description") or proposal.get("name"))
         self.store.repositories.memory.upsert_knowledge_gap(

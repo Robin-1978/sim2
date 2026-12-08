@@ -7,19 +7,18 @@ import re
 import secrets
 import shutil
 import socket
-import sqlite3
 import time
 from threading import Event, RLock, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from ..infra.storage.repositories.metadata import MetadataRepository
+from ..platform.snapshot_service import saved_snapshots
 
 from .authoring import AuthoringService
 from .catalog import bundled_world_catalog, catalog_artwork, merge_catalog
 from .errors import NoActiveWorldError
-from .instances import InstanceRegistry
+from ..platform.instances.registry import InstanceRegistry
 from .runtime_supervisor import RuntimeSupervisor
 from .service import ControlService
 from .v1.context import ApiError, JsonResponse, RawResponse, StreamResponse
@@ -454,7 +453,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
     def player_entry(self) -> dict[str, Any]:
         with self._control_lock:
             entry = self.control.player_entry() if self.control else {"status": "no_world"}
-            version = self.control.platform.store.repositories.metadata.get("config_version", "") if self.control else ""
+            version = self.control.platform.config_version() if self.control else ""
             return {**entry, "instance_id": self.instance_id, "config_version": version,
                     "session_generation": self.session_generation}
 
@@ -519,7 +518,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
             self.world_generation += 1
             self.tasks.open_history()
             self.runtime = RuntimeSupervisor(replacement, provider_factory=self.runtime_provider_factory)
-            self.stream.reset_after_activation(replacement.platform.store.repositories.events.latest_event_id())
+            self.stream.reset_after_activation(replacement.platform.latest_event_id())
             if previous is not None:
                 previous.close()
             return {
@@ -608,19 +607,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
             return {**result, "runtime": runtime.status()}
 
     def _resolve_agent_id_locked(self, value: str | None) -> str:
-        raw = str(value or "").strip()
-        if not raw or self.control is None:
-            return ""
-        try:
-            canonical = self.control.platform.targets.canonical_id(raw)
-        except Exception:
-            canonical = None
-        candidate = str(canonical or raw)
-        try:
-            agent = self.control.platform.store.repositories.entities.get_agent(candidate)
-            return str(agent.get("id") or candidate)
-        except KeyError:
-            return raw
+        return self.control.platform.resolve_agent_id(value) if self.control else ""
 
     def resolve_agent_id(self, value: str | None) -> str:
         """Resolve an agent id or exact name to its canonical id for auth.
@@ -637,7 +624,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
         with self._control_lock:
             if self.control is None:
                 return 0
-            return int(self.control.platform.store.repositories.metadata.get("world_revision", 0) or 0)
+            return self.control.platform.world_revision()
 
     def player_state(self, player_id: str) -> dict[str, Any]:
         """Return whether a player exists and is currently executing a task."""
@@ -645,23 +632,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
         with self._control_lock:
             if self.control is None:
                 return {"exists": False, "active": False, "world_minute": 0, "world_revision": 0}
-            resolved = self._resolve_agent_id_locked(player_id)
-            try:
-                agent = self.control.platform.store.repositories.entities.get_agent(resolved)
-            except KeyError:
-                return {"exists": False, "active": False, "world_minute": 0, "world_revision": 0}
-            state = agent.get("initial_state", {}) or {}
-            active = bool(
-                state.get("status") in {"executing", "paused"}
-                or state.get("active_action")
-                or state.get("active_bt_instance")
-            )
-            return {
-                "exists": True,
-                "active": active,
-                "world_minute": int(self.control.platform.store.repositories.metadata.get("world_minute", 0) or 0),
-                "world_revision": int(self.control.platform.store.repositories.metadata.get("world_revision", 0) or 0),
-            }
+            return self.control.platform.player_state(self._resolve_agent_id_locked(player_id))
 
     def advance_player_chunk(
         self,
@@ -715,9 +686,8 @@ class ControlHTTPServer(ThreadingHTTPServer):
             service = self.control
             if service is None:
                 return 1
-            with service.platform.store.read_transaction():
-                raw = service.platform.store.repositories.metadata.get("evolution", {}) or {}
-                limits = raw.get("evolution", raw).get("limits") or {}
+            raw = service.platform.evolution_config()
+            limits = raw.get("evolution", raw).get("limits") or {}
         return 8 if limits.get("manual_without_model") else 1
 
     def player_wait(self, player_id: str, *, minutes: int = 1, provider_name: str | None = None, authorize_token: str | None = None) -> dict[str, Any]:
@@ -903,25 +873,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
 
     def snapshot_list(self) -> dict[str, Any]:
         with self._control_lock:
-            root = self.snapshots_root()
-            items: list[dict[str, Any]] = []
-            for path in sorted(root.glob("*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True):
-                if path.is_symlink():
-                    continue
-                try:
-                    stat = path.stat()
-                    metadata = MetadataRepository.read_saved_fields(path, "instance_id", "world_id")
-                except (OSError, ValueError, sqlite3.Error):
-                    continue
-                items.append({
-                    "snapshot_id": path.stem,
-                    "path": str(path),
-                    "size": int(stat.st_size),
-                    "modified_at": stat.st_mtime,
-                    "instance_id": str(metadata.get("instance_id") or ""),
-                    "world_id": str(metadata.get("world_id") or ""),
-                })
-            return {"status": "ok", "snapshots": items, "instance_id": str(self.instance_id)}
+            return {"status": "ok", "snapshots": saved_snapshots(self.snapshots_root()), "instance_id": str(self.instance_id)}
 
     def snapshot_create(self, body: dict[str, Any]) -> dict[str, Any]:
         with self._control_lock:
@@ -970,12 +922,12 @@ class ControlHTTPServer(ThreadingHTTPServer):
             try:
                 candidate = self._snapshot_path(body.get("snapshot_id", ""))
                 result = self.control.restore(candidate, before_apply=stop_runtime)
-            except (ValueError, OSError, sqlite3.Error) as exc:
+            except (ValueError, OSError) as exc:
                 return {"status": "rejected", "message": str(exc), "failed_check": "snapshot"}
             self.runtime = RuntimeSupervisor(self.control, provider_factory=self.runtime_provider_factory)
             self.world_generation += 1
             self.tasks.open_history()
-            event_id = self.control.platform.store.repositories.events.latest_event_id()
+            event_id = self.control.platform.latest_event_id()
             self.stream.reset_after_restore(event_id)
             return {"status": "ok", "restored": str(candidate), "world_status": result, "runtime": self.runtime.status()}
 

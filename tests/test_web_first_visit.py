@@ -87,7 +87,7 @@ def test_gate_town_resume_shows_owned_businesses_and_an_affordable_next_step(tmp
             player["initial_state"]["location_id"] = "water_court"
             player["inventory"]["coin"] = 108
             store.repositories.entities.update_agent("hero", player)
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             for key, value in {
                 "farm_open": 1, "first_food": 1, "farm_managed": 1, "holding_farm_cash": 205,
                 "public_food": 16, "inn_food": 10, "plot_stage": 2, "plot_owner": "hero", "canal_upgrade": 1,
@@ -134,7 +134,7 @@ def test_gate_town_counter_quantities_reconcile_in_place(tmp_path, browser):
             person = store.repositories.entities.get_agent("hero")
             person["inventory"].update(meal=2, medicine=3)
             store.repositories.entities.update_agent("hero", person)
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             for key, value in {"plot_owner": "hero", "plot_stage": 3, "plot_capacity": 6, "plot_meals": 3,
                                "plot_has_workbench": 1}.items():
                 tick.set_world_property(key, value)
@@ -265,7 +265,7 @@ def test_gate_town_repeats_harvest_until_the_field_is_empty(tmp_path, browser):
             person = store.repositories.entities.get_agent("hero")
             person["initial_state"]["location_id"] = "reed_fields"
             store.repositories.entities.update_agent("hero", person)
-            service.platform._services["tick"].set_world_property("wild_herbs", 4)
+            service.platform._services.tick.set_world_property("wild_herbs", 4)
     with server_url(tmp_path, database) as url:
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         try:
@@ -363,7 +363,7 @@ def test_gate_town_resume_an_interrupted_job_from_the_handbook(tmp_path, browser
             service.platform.step()
         assert service.player_view("hero")["inventory"].get("herb", 0) == 0
         with store.transaction():
-            service.platform._services["tick"].set_world_property("herb_bed_planted", 1)
+            service.platform._services.tick.set_world_property("herb_bed_planted", 1)
     with server_url(tmp_path, database) as url:
         page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True)
         try:
@@ -393,7 +393,7 @@ def test_gate_town_a_resident_asks_in_person_and_remembers_the_answer(tmp_path, 
             player["initial_state"]["location_id"] = "south_clinic"
             player["inventory"]["meal"] = 1
             store.repositories.entities.update_agent("hero", player)
-            service.platform._services["tick"].set_world_property("first_food", 1)
+            service.platform._services.tick.set_world_property("first_food", 1)
             store.repositories.entities.put_relationship("hero", "orderly_fenghe", "respect",
                                                         {"relation_strength": 0.4, "description": "我敬重她守夜。"})
     with server_url(tmp_path, database) as url:
@@ -430,7 +430,7 @@ def test_gate_town_scene_connects_real_work_to_the_resident_who_did_it(tmp_path,
             player = store.repositories.entities.get_agent("hero")
             player["initial_state"]["location_id"] = "river_kitchen"
             store.repositories.entities.update_agent("hero", player)
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             for key, value in {"farm_open": 1, "farm_managed": 1, "manager_shifts": 1, "public_food": 16}.items():
                 tick.set_world_property(key, value)
             store.repositories.events.append_event("town.management_settled", "cook_xunlian", 0, {
@@ -1166,7 +1166,7 @@ def test_shopkeeper_returns_from_the_fair_and_sets_a_real_supper_table(tmp_path,
         setup.enter_player("hero", "entrepreneur", "叶枫")
         store = setup.platform.store
         with store.transaction():
-            tick = setup.platform._services["tick"]
+            tick = setup.platform._services.tick
             for key, value in {
                 "plot_owner": "hero", "plot_name": "灯下饭铺", "plot_stage": 3,
                 "plot_capacity": 6, "plot_has_workbench": 1,
@@ -1705,7 +1705,7 @@ def test_gate_town_first_day_runs_from_the_shop_scene(tmp_path, browser):
         stage_inn_actor(service, "host_hefeng", "gate_shop_plot", rested=True)
         with service.platform.store.transaction():
             service.platform.store.repositories.metadata.set("world_minute", 140)
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             for key, value in {
                 "plot_owner": "hero", "plot_name": "灯下饭铺", "plot_stage": 3, "plot_capacity": 6,
                 "plot_has_workbench": 1, "plot_meals": 3, "plot_funds": 0, "inn_food": 4,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..world.context import calendar_context
+from .context import calendar_context
 
 
 def resident_conversation(rules: dict[str, Any], resident_id: str) -> dict[str, Any]:

@@ -11,9 +11,6 @@ from contextlib import nullcontext
 from typing import Any
 
 
-from ..scene_life import WATCH_EVENT_TYPES
-
-
 _OBSERVER_TYPES = {"ready", "timeline", "runtime", "dialogue", "decisions"}
 _RESET_TYPES = {"world.restored", "stream.reset"}
 _HISTORY_LIMIT = 1200
@@ -346,7 +343,7 @@ class StreamHub:
             self.publish("chapter.changed", {}, **envelope)
         if public:
             self.publish("feed.append", {"events": public}, **envelope)
-        if public or kinds & WATCH_EVENT_TYPES or kinds & {"artwork.ready", "story.beat.activated", "story.beat.completed", "story.ending"}:
+        if timeline["world_changed"]:
             self.publish("player.view.changed", {"reason": "world.changed"}, **envelope)
         else:
             changed_actors = {item.get("actor_id") for item in events if item["event_type"].startswith("behavior.")}

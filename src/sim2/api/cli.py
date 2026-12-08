@@ -5,7 +5,6 @@ import json
 import logging
 import signal
 import socket
-import sqlite3
 import threading
 from contextlib import ExitStack
 from pathlib import Path
@@ -16,25 +15,21 @@ import yaml
 from ..bridge.agent import AgentBridge
 from ..platform.instances.package import compile_plan
 from ..platform.instances.service import create_instance, describe_config, validate_config, world_template_schema, write_world_package_from_template
-from ..world.evolution.agent_roles import workflow_profile, workflow_role
+from ..world.evolution.agent_roles import workflow_profile
 from ..infra.models.gateway import LLMRouter
-from ..infra.storage.compaction import compact_save
 from ..platform.runtime import Platform
 from ..bridge.simulation.runner import SimulationRunner, run_simulation
 from worlds import world_path
 from .text import TextWorldSession
 from .http import ControlHTTPServer
-from .instances import InstanceRegistry
+from ..platform.instances.registry import InstanceRegistry, compact_instance
 from .map_view import render_topology_map
 from .play_session import play_launch_slot, play_listener, play_slot, serve_until_replaced, stop_other_play_servers
 
 
 def _ensure_player(platform: Platform, player_id: str, origin: str | None, name: str | None) -> None:
-    try:
-        platform.store.repositories.entities.get_agent(player_id)
+    if platform.player_state(player_id)["exists"]:
         return
-    except KeyError:
-        pass
     if not origin:
         raise SystemExit("--origin is required when creating a new player")
     entered = platform.enter_player(player_id, origin, name=name)
@@ -48,14 +43,14 @@ def _ensure_player(platform: Platform, player_id: str, origin: str | None, name:
 
 def _dialogue_reply_handler(platform: Platform, player_id: str, provider_name: str | None = None):
     def reply() -> str:
-        social = platform.store.repositories.social
+        social = platform.observations
         before = max(
-            (int(item["dialogue_id"]) for item in social.list_dialogue_exchanges(player_id, limit=1)),
+            (int(item["dialogue_id"]) for item in social.dialogue_history(player_id, limit=1)),
             default=0,
         )
         try:
             router = LLMRouter.from_default_config()
-            name, _ = workflow_profile(platform.store.repositories.metadata.get("evolution", {}) or {}, "agent_decision")
+            name, _ = workflow_profile(platform.evolution_config(), "agent_decision")
             provider = (
                 router.new_provider_for_name(provider_name, role=name)
                 if provider_name
@@ -66,7 +61,7 @@ def _dialogue_reply_handler(platform: Platform, player_id: str, provider_name: s
             return f"Reply unavailable: {exc}"
         replies = [
             item
-            for item in social.list_dialogue_exchanges(player_id, after_id=before, limit=30)
+            for item in social.dialogue_history(player_id, after_id=before, limit=30)
             if str(item.get("speaker_id")) != player_id
         ]
         if not replies:
@@ -82,10 +77,7 @@ def _dialogue_reply_handler(platform: Platform, player_id: str, provider_name: s
         lines = ["Reply:"]
         for item in replies:
             speaker_id = str(item.get("speaker_id") or "?")
-            try:
-                speaker = str(platform.store.repositories.entities.get_agent(speaker_id).get("name") or speaker_id)
-            except KeyError:
-                speaker = speaker_id
+            speaker = platform.actor_name(speaker_id)
             lines.append(
                 f"[{item.get('world_minute')}] {speaker} · {item.get('topic') or 'general'}: {item.get('message') or ''}"
             )
@@ -258,20 +250,20 @@ def _run_artwork(args: argparse.Namespace) -> None:
 
     import httpx
 
+    from ..bridge.artwork import ArtworkWorker
     from ..infra.models.image_backend import ArtworkConfig, ImageBackend
-    from ..infra.storage.store import WorldStore
-    from ..platform.artwork import ArtworkWorker
+    from ..platform.artwork import ArtworkService
 
     if not args.db.is_file():
         raise SystemExit("Artwork worker requires an existing world save")
     config = ArtworkConfig.load(args.config)
-    with closing(WorldStore(args.db)) as store, httpx.Client(timeout=120) as client:
-        role = workflow_role(store.repositories.metadata.get("evolution", {}) or {}, "narrative")
+    with closing(ArtworkService(args.db)) as artwork, httpx.Client(timeout=120) as client:
+        role = artwork.narrative_role()
         if role is None:
             print(json.dumps({"artwork": "idle"}), flush=True)
             return
         story = LLMRouter.from_default_config().provider_for_role(role)
-        worker = ArtworkWorker(store, story, ImageBackend(config, client))
+        worker = ArtworkWorker(artwork, story, ImageBackend(config, client))
         try:
             while True:
                 result = worker.process_next()
@@ -387,7 +379,7 @@ def _run_decide(args: argparse.Namespace) -> None:
     platform = Platform(args.db)
     try:
         router = LLMRouter.from_default_config()
-        name, _ = workflow_profile(platform.store.repositories.metadata.get("evolution", {}) or {}, args.role)
+        name, _ = workflow_profile(platform.evolution_config(), args.role)
         provider = router.provider_for_role(name)
         engine = AgentBridge(platform, provider)
         turn = engine.run(role=args.role, actor_id=args.agent_id)
@@ -521,8 +513,7 @@ def _run_play(args: argparse.Namespace) -> None:
 def _sync_player_template(platform: Platform, args: argparse.Namespace) -> Any:
     config_dir = args.config
     if config_dir is None:
-        report = platform.store.repositories.metadata.get("bootstrap_report", {}) or {}
-        source = report.get("config_dir") if isinstance(report, dict) else None
+        source = platform.source_directory()
         if not source:
             raise SystemExit("sync-player-template needs --config because the instance has no bootstrap_report config_dir")
         config_dir = Path(str(source))
@@ -572,8 +563,8 @@ def _run_platform_command(args: argparse.Namespace) -> None:
 
 def _run_compact_save(args: argparse.Namespace) -> None:
     try:
-        print(json.dumps(compact_save(args.db), ensure_ascii=False))
-    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(json.dumps(compact_instance(args.db), ensure_ascii=False))
+    except (OSError, ValueError) as exc:
         raise SystemExit(f"Could not compact the save: {exc}") from exc
 
 

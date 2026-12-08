@@ -3,8 +3,7 @@
 ``compile_definition_shape`` checks the structure of a definition.  The checks
 here need the instance: which ids and names are taken, which visible names
 resolve to registry ids, and which registered Actions and behaviors a behavior
-tree refers to.  ``DefinitionService`` composes ``DefinitionValidationMixin``
-with ``DefinitionRuntimeMixin``, which registers what passes.
+tree refers to. ``DefinitionService`` uses these checks before registration.
 """
 
 from __future__ import annotations
@@ -822,7 +821,7 @@ class BehaviorNodeNormalizer:
             elif error := condition_syntax_error(predicate):
                 self.errors.append(f"behavior {path}.expression has invalid expression: {error}")
             else:
-                for reference in self.service.conditions.unknown_paths(predicate):
+                for reference in self.service.rules.conditions.unknown_paths(predicate):
                     self.errors.append(f"behavior {path}.expression uses an unsupported condition path: {reference}")
         elif node_type == "wait":
             try:

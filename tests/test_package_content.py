@@ -231,7 +231,7 @@ def test_changed_freight_row_drives_text_client_loading_and_payment(tmp_path):
         assert service.enter_player("hero", "entrepreneur", "旅人")["status"] == "accepted"
         platform = service.platform
         with platform.store.transaction():
-            platform._services["tick"].set_world_property("kitchen_fuel", 1)
+            platform._services.tick.set_world_property("kitchen_fuel", 1)
         before = service.player_view("hero")
         opening_cash = cash_total(service)
         session = TextWorldSession(platform, player_id="hero")
@@ -865,7 +865,7 @@ def test_reassigned_inn_duty_and_second_cook_run_from_registered_behaviors(tmp_p
 
         repo = service.platform.store.repositories
         with service.platform.store.transaction():
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             tick.set_world_property("first_stay", 2)
             tick.set_world_property("inn_guest_water", 0)
         start(service, "restock_inn", "grocer_luxian")
@@ -904,7 +904,7 @@ def test_legacy_inn_escrow_keeps_its_buyer_when_duty_changes(tmp_path):
                 "plot_stage": 3, "plot_checkout": 1, "plot_owner": PLAYER,
                 "inn_cash": initial_cash - 80, "hefeng_deposit": 80,
             }.items():
-                platform._services["tick"].set_world_property(key, value)
+                platform._services.tick.set_world_property(key, value)
 
     source = package / "people.yaml"
     people = yaml.safe_load(source.read_text())
@@ -944,7 +944,7 @@ def test_freight_checkout_projects_in_transit_stock_and_acceptance_limit(tmp_pat
         service.enter_player("hero", "entrepreneur", "旅人")
         platform = service.platform
         with platform.store.transaction():
-            platform._services["tick"].set_world_property("grain_stock", 2)
+            platform._services.tick.set_world_property("grain_stock", 2)
         session = TextWorldSession(platform, player_id="hero")
         assert session.execute("do behavior:carry_grain").startswith("status=accepted")
         session.execute("wait 60")

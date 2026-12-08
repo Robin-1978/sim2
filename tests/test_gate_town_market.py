@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 
 from sim2.world.intents.models import BehaviorIntent
-from sim2.world.growth_evidence import match_growth_evidence
-from sim2.world.navigation import active_route_stop
+from sim2.platform.growth import match_growth_evidence
+from sim2.platform.navigation import active_route_stop
 
 from test_gate_town import PLAYER, cash_total, finish, inn_choice, stage_inn_actor, start, town
 
@@ -84,7 +84,7 @@ def test_freight_can_fund_the_workshops_next_forging_shift(town):
     assert {row["paid"] for row in market.values()} == {100, 130}
     assert market["ore_to_workshop"]["travel_minutes"] < market["ore_to_bay"]["travel_minutes"]
     with town.platform.store.transaction():
-        town.platform._services["tick"].set_world_property("workshop_ore", 0)
+        town.platform._services.tick.set_world_property("workshop_ore", 0)
     before = go(town, "old_workshop")
     sold = inn_choice(town, "town_market_trade", "ore_to_workshop")
     assert sold["inventory"].get("ore", 0) == 0
@@ -222,7 +222,7 @@ def test_planting_returns_the_cuttings_if_the_bed_is_taken_mid_shift(town):
     reserved = town.player_view(PLAYER)["inventory"]
     assert reserved.get("herb", 0) == 0 and reserved["water"] == before["inventory"]["water"] - 1
     with store.transaction():
-        town.platform._services["tick"].set_world_property("herb_bed_planted", 1)
+        town.platform._services.tick.set_world_property("herb_bed_planted", 1)
     for _ in range(15):
         town.platform.step()
     after = town.player_view(PLAYER)
@@ -235,7 +235,7 @@ def test_stocked_bay_keeps_forge_cash_before_accepting_new_ore(town):
     finish(town)
     stage_inn_actor(town, PLAYER, "stone_bay", {"ore": 4})
     store = town.platform.store
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with store.transaction():
         world = store.repositories.metadata.world_properties()
         tick.set_world_property("public_cash", world["public_cash"] + world["bay_cash"] - 229)
@@ -267,7 +267,7 @@ def test_haulers_choose_small_batch_when_full_load_would_spend_forge_cash(town):
         start(town, behavior)
         finish(town)
     store = town.platform.store
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     carrier = "carrier_ruansheng"
     stage_inn_actor(town, carrier, "north_shed", rested=True)
     with store.transaction():
@@ -334,7 +334,7 @@ def test_small_ore_changes_hands_only_at_the_built_route_stop(town, bay_full, se
             repo.metadata.set("world_minute", deposited["haul_relay_at"] + 120)
     if bay_full:
         with platform.store.transaction():
-            platform._services["tick"].set_world_property("bay_ore", 23)
+            platform._services.tick.set_world_property("bay_ore", 23)
     start(town, "haul_relay_pickup", receiver)
     picked = finish(town, receiver)["world_properties"]
     assert picked["haul_relay_ore"] == 0 and picked["haul_small_buyer"] == 130
@@ -404,7 +404,7 @@ def test_small_freight_rechecks_stock_between_departure_and_loading(town):
 
     def set_shed_ore(amount):
         with platform.store.transaction():
-            platform._services["tick"].set_world_property("shed_ore", amount)
+            platform._services.tick.set_world_property("shed_ore", amount)
 
     def offered():
         return any(row["ref"] == "behavior:haul_small"
@@ -484,12 +484,12 @@ def test_shift_tea_binds_the_same_site_and_stock_at_admission_and_execution(
 
     stage_inn_actor(town, actor, "gate_square")
     with platform.store.transaction():
-        platform._services["tick"].set_world_property(other_stock, 2)
+        platform._services.tick.set_world_property(other_stock, 2)
     assert not offered()
     stage_inn_actor(town, actor, work_site)
     assert not offered()
     with platform.store.transaction():
-        platform._services["tick"].set_world_property(stock, 1)
+        platform._services.tick.set_world_property(stock, 1)
     assert offered()
     forged = BehaviorIntent.from_json({"behavior_ref": behavior, "parameters": {"tea_stock": other_stock}}, actor_id=actor)
     assert platform.submit_behavior(forged)["failed_check"] == "parameters"
@@ -517,9 +517,9 @@ def test_day_guest_kind_holds_one_seat_and_settles_the_quoted_service(town, kind
         repo.entities.update_agent(actor, guest)
         if kind == "tea":
             price = 43
-            platform._services["tick"].set_world_property("inn_day_tea_price", price)
+            platform._services.tick.set_world_property("inn_day_tea_price", price)
         for key, value in {"inn_day_open": 1, "inn_day_seats": 1, stock: 1}.items():
-            platform._services["tick"].set_world_property(key, value)
+            platform._services.tick.set_world_property(key, value)
     wallet = repo.entities.get_agent(actor)["inventory"]["coin"]
     start(town, "visit_inn_day", actor)
     for _ in range(3):
@@ -532,7 +532,7 @@ def test_day_guest_kind_holds_one_seat_and_settles_the_quoted_service(town, kind
     assert (held["inn_day_seats"], held[stock], held["holding_inn_cash"]) == (0, 0, 0)
     assert repo.entities.get_agent(actor)["inventory"]["coin"] == wallet - price
     with platform.store.transaction():
-        platform._services["tick"].set_world_property(f"inn_day_{kind}_price", price + 12)
+        platform._services.tick.set_world_property(f"inn_day_{kind}_price", price + 12)
     settled = finish(town, actor)["world_properties"]
     assert (settled["inn_day_seats"], settled[stock], settled["holding_inn_cash"]) == (1, 0, price)
     assert settled["inn_day_gross"] == price
@@ -551,7 +551,7 @@ def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
         actor = repo.entities.get_agent(PLAYER)
         actor["initial_state"]["location_id"] = "stone_bay"
         repo.entities.update_agent(PLAYER, actor)
-        platform._services["tick"].set_world_property("bay_cloth_price", 13)
+        platform._services.tick.set_world_property("bay_cloth_price", 13)
     before = repo.metadata.world_properties()
     inventory = dict(repo.entities.get_agent(PLAYER)["inventory"])
     for invalid in (0, -1, 25, "three"):
@@ -565,7 +565,7 @@ def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
         assert held["inventory"]["coin"] == inventory["coin"] - 39
         assert repo.metadata.world_properties()["bay_cloth"] == before["bay_cloth"] - 3
         with platform.store.transaction():
-            platform._services["tick"].set_world_property("bay_cloth_price", 90)
+            platform._services.tick.set_world_property("bay_cloth_price", 90)
         if cancel:
             platform.interrupt_behavior(PLAYER, "cancel order")
             assert repo.entities.get_agent(PLAYER)["inventory"] == inventory
@@ -573,7 +573,7 @@ def test_bulk_cloth_order_locks_quote_and_refunds_on_cancel(town):
             assert repo.metadata.world_properties()["bay_cash"] == before["bay_cash"]
             assert not repo.events.recent_events_by_types(["town.cloth_purchased"])
             with platform.store.transaction():
-                platform._services["tick"].set_world_property("bay_cloth_price", 13)
+                platform._services.tick.set_world_property("bay_cloth_price", 13)
         else:
             session.execute("wait 5")
             assert repo.entities.get_agent(PLAYER)["inventory"]["cloth"] == inventory.get("cloth", 0) + 3
@@ -589,7 +589,7 @@ def test_bay_broker_works_the_paid_cloth_order_from_her_schedule(town):
 
     store = town.platform.store
     with store.transaction():
-        town.platform._services["tick"].set_world_property("bay_cloth", 4)
+        town.platform._services.tick.set_world_property("bay_cloth", 4)
         store.repositories.metadata.set("world_minute", 480)
     report = audit_period(SimulationRunner(town.platform, {}), 100)
     assert report["resident_wallets"]["bay_broker_wenlu"]["receipts_by_result"]["weave_bay_cloth"] == 40

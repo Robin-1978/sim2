@@ -107,7 +107,7 @@ def open_request(
     validate_causal: bool = False,
 ) -> dict[str, Any]:
     agent = platform.store.repositories.entities.get_agent(requester)
-    return platform._services["authorization"].create_request(
+    return platform._services.authorization.create_request(
         agent,
         {
             "request_id": request_id,
@@ -474,7 +474,7 @@ def test_sa_13_idempotent_retries(platform: Platform) -> None:
 # SA-14: transaction failures
 # ---------------------------------------------------------------------------
 def test_sa_14_transaction_failure_rollbacks(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
-    service = platform._services["events"]
+    service = platform._services.events
     original = service.append
 
     open_request(platform, requester="tomas", request_id="req-fail")

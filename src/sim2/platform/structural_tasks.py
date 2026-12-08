@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..world.growth import growth_count
-from .services import PlatformService
+from .growth import growth_count
+from .service import PlatformService
 
 
 @dataclass(frozen=True)
@@ -51,10 +51,19 @@ class StructuralProgress:
     stage_missing: list[str] = field(default_factory=list)
 
 
+if TYPE_CHECKING:
+    from .evolution_service import EvolutionService
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
 class StructuralTaskService(PlatformService):
     def structural_progress(self, task: StructuralTask) -> StructuralProgress:
         with self.store.read_transaction():
             return self._load_progress(task)
+
+    evolution: EvolutionService
+    targets: TargetResolver
 
     def _load_progress(self, task: StructuralTask) -> StructuralProgress:
         entry = (self.store.repositories.metadata.get("structural_progress", {}) or {}).get(task.progress_key) or {}
@@ -116,7 +125,7 @@ class StructuralTaskService(PlatformService):
             return result
 
         if task.task_id:
-            result = self._context.services["evolution"].commit_evolution_intent(task.task_id, task.claim_token, commit)
+            result = self.evolution.commit_evolution_intent(task.task_id, task.claim_token, commit)
         else:
             with self.store.transaction():
                 result = commit()

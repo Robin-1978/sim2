@@ -4,11 +4,11 @@ import json
 from collections import Counter
 from typing import Any, TYPE_CHECKING
 
-from ..execution_recipes import execution_recipe
-from ..reservation_amounts import cost_section_errors, reserve_amount, valid_reserve_quantity
+from .execution_recipes import execution_recipe
+from ..world.reservation_amounts import cost_section_errors, reserve_amount, valid_reserve_quantity
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ...infra.storage.store import WorldStore
+    from ..infra.storage.store import WorldStore
 
 
 class ResourceAvailability:
@@ -104,7 +104,7 @@ class ResourceAvailability:
                 continue
             if scope == "agent":
                 return False, f"required carried item {key} is unavailable", []
-            world = self._world_resource(key)
+            world = self.world_stock(key)
             if world is None or world["amount"] - held_world[world["entity_id"]] < amount:
                 return False, f"required resource {key} is unavailable", []
             held_world[world["entity_id"]] += amount
@@ -156,7 +156,9 @@ class ResourceAvailability:
                 return f"recipe output limit reached for {item} ({maximum:g} total)"
         return None
 
-    def _world_resource(self, key: str) -> dict[str, Any] | None:
+    def world_stock(self, key: str) -> dict[str, Any] | None:
+        """Read a stock's canonical identifier and current amount."""
+
         from .targets import TargetResolver
 
         resource_id = str(TargetResolver(self.store).canonical_id(key) or key)

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from ..world.actions.resources import ResourceAvailability
+from .resource_availability import ResourceAvailability
 
 
 class ResourceLedger(ResourceAvailability):
@@ -32,7 +32,7 @@ class ResourceLedger(ResourceAvailability):
         self, entity_id: str, delta: float, *, actor_id: str | None = None, execution_id: str | None = None,
     ) -> None:
         entity = self.store.repositories.entities.get_entity(entity_id)
-        before = self._world_resource(entity_id)
+        before = self.world_stock(entity_id)
         if isinstance(entity.get("amount"), (int, float)):
             entity["amount"] = float(entity["amount"]) + delta
             self.store.repositories.entities.put_entity(entity_id, entity["entity_type"], entity["name"], {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}})
@@ -42,7 +42,7 @@ class ResourceLedger(ResourceAvailability):
             state[key] = float(state.get(key, 0)) + delta
             entity["initial_state"] = state
             self.store.repositories.entities.put_entity(entity_id, entity["entity_type"], entity["name"], {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}})
-        after = self._world_resource(entity_id)
+        after = self.world_stock(entity_id)
         if after is not None:
             self.store.repositories.entities.sync_world_property_from_resource(entity_id, after["amount"])
         self.store.repositories.events.append_event(
@@ -60,7 +60,7 @@ class ResourceLedger(ResourceAvailability):
         # ``resource_transfer``: no carried item is reserved because
         # the world, not one inventory, is the source or sink.
         delta = float(effect.get("delta", effect.get("value", 0)) or 0)
-        current = self._world_resource(resource_id) if resource_id else None
+        current = self.world_stock(resource_id) if resource_id else None
         if not resource_id or current is None:
             return "world_resource_delta target must be an existing world resource"
         target_amount = float(current.get("amount", 0) or 0) + delta
@@ -89,7 +89,7 @@ class ResourceLedger(ResourceAvailability):
     def withdraw(self, agent: dict, resource_id: str, effect: dict, minute: int) -> tuple[dict | None, str | None]:
         """Settle a withdrawal that was admitted earlier in the activity lifecycle."""
         amount = float(effect.get("amount", effect.get("quantity", 1)) or 0)
-        current = self._world_resource(resource_id) if resource_id else None
+        current = self.world_stock(resource_id) if resource_id else None
         output_item = str(effect.get("output_item") or effect.get("inventory_item") or "")
         only_if_missing = bool(effect.get("only_if_missing"))
         inventory = dict(agent.get("inventory") or {})

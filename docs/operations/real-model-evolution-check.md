@@ -311,10 +311,8 @@ found this causal progression:
   God. SQLite usage totals were 109,805 prompt tokens, 6,447 completion
   tokens, and 50,688 cached tokens across the run.
 
-This is a causal-loop pass, not a claim that every world is balanced. The
-probe itself now has a regression guard in the convergence plan: a configured
-wake family must be consumed by its event/task identity, never by a literal
-chosen by the harness.
+This run verified the causal loop in Aster Relay. The probe selects work by
+its configured event and task identity. [Verification ledger](../design/social-authority-loop-goal.md)
 
 ### Latest DeepSeek run with Story → God thread feedback
 

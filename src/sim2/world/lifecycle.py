@@ -18,6 +18,7 @@ The section is optional; a world without it keeps the absorbing behaviour.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,10 +47,42 @@ class RecoveryRule:
         return max(float(current), float(minimum) + self.vital_fraction * (float(maximum) - float(minimum)))
 
 
+def clear_active_action(state: dict[str, Any]) -> None:
+    state.update({
+        "active_action": None, "active_action_instance": None, "active_parallel_actions": {},
+        "active_action_duration": 0, "active_action_parameters": {}, "active_action_reservation": [],
+        "active_action_noop": False, "active_action_definition_version": 0, "active_action_definition": None,
+        "remaining_minutes": 0,
+    })
+
+
 def is_inactive(state: dict[str, Any] | None) -> bool:
     """Whether a character state is dead or unconscious."""
 
     return str((state or {}).get("status", "")).casefold() in INACTIVE_STATUSES
+
+
+def can_interact(
+    agent: dict[str, Any], *, action_definition: Callable[[str], dict[str, Any] | None],
+) -> bool:
+    """Check whether a character can interact during their current action."""
+
+    state = agent.get("initial_state") or {}
+    if is_inactive(state):
+        return False
+    if state.get("status") != "executing":
+        return True
+    action_id = state.get("active_action")
+    if action_id == "wait":
+        return True
+    if action_id == "parallel":
+        action_ids = [item.get("action_id") for item in (state.get("active_parallel_actions") or {}).values()]
+    else:
+        action_ids = [action_id]
+    return bool(action_ids) and all(
+        isinstance(identifier, str) and (action_definition(identifier) or {}).get("interaction_policy") == "allow"
+        for identifier in action_ids
+    )
 
 
 def _is_number(value: Any) -> bool:

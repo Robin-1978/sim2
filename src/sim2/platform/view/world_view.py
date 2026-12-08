@@ -6,8 +6,8 @@ from typing import Any
 
 from ...world.actions.institutions import describe_institution_terms
 from ...dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ...world.growth import build_growth_ledger
-from ...world.index import build_world_index, inspect_definition, query_world_index
+from ..growth import build_growth_ledger
+from .world_index import build_world_index, inspect_definition, query_world_index
 from ...world.evolution.agent_roles import workflow_prompt_profile
 from .action_text import _display_number, label
 

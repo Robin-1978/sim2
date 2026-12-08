@@ -200,7 +200,7 @@ def main() -> int:
         for cycle in range(1, max(1, args.cycles) + 1):
             minute = int(platform.store.repositories.metadata.get("world_minute", 0) or 0)
             with platform.store.transaction():
-                platform._services["events"].publish(
+                platform._services.events.publish(
                     "growth.place.requested",
                     "god",
                     minute + 1,
@@ -217,7 +217,7 @@ def main() -> int:
 
             minute = int(platform.store.repositories.metadata.get("world_minute", 0) or 0)
             with platform.store.transaction():
-                platform._services["events"].publish(
+                platform._services.events.publish(
                     "growth.resource.requested",
                     "god",
                     minute + 1,
@@ -237,7 +237,7 @@ def main() -> int:
 
             minute = int(platform.store.repositories.metadata.get("world_minute", 0) or 0)
             with platform.store.transaction():
-                platform._services["events"].publish(
+                platform._services.events.publish(
                     "growth.verb.requested",
                     "god",
                     minute + 1,

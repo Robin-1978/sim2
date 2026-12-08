@@ -11,9 +11,18 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .growth_evidence import match_growth_evidence
-from .bindings import iter_behavior_actions
-from .verbs import infer_behavior_verb, normalize_verb
+from ..infra.storage.store import WorldStore
+from ..world.bindings import iter_behavior_actions
+from ..world.growth_evidence import GrowthEvidence, growth_evidence_event_types, match_growth_evidence as match_receipts
+from ..world.verbs import infer_behavior_verb, normalize_verb
+
+
+def match_growth_evidence(store: WorldStore, plan: dict, spec: Any) -> GrowthEvidence:
+    events = store.repositories.events.growth_events(
+        growth_evidence_event_types(spec), after=plan.get("event_cursor", 0),
+        start=plan["created_minute"], end=plan["expires_minute"],
+    )
+    return match_receipts(events, spec)
 
 
 def _canonical_id(store: Any, value: Any) -> str:

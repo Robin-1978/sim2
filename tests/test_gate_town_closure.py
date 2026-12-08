@@ -11,7 +11,7 @@ def set_properties(town, **values):
     store = town.platform.store
     with store.transaction():
         for key, value in values.items():
-            town.platform._services["tick"].set_world_property(key, value)
+            town.platform._services.tick.set_world_property(key, value)
 
 
 def move_cash(town, source, destination, amount):

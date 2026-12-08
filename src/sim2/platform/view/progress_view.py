@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...world.navigation import reachable_locations
+from ...world.bindings import iter_bound_action_nodes
+from ..navigation import reachable_locations
 from .action_text import label, predicate_text
 from .decision_frame import DecisionFrame
 
@@ -34,7 +35,8 @@ class ProgressViewMixin:
                 ],
             })
         for behavior_id in catalog_ids:
-            for node in self._iter_behavior_actions(str(behavior_id)):
+            behavior = frame.bt_defs.get(str(behavior_id)) or {}
+            for node in iter_bound_action_nodes(behavior, frame.bt_defs):
                 params = node.get("parameters") or {}
                 source_id = params.get("source_id")
                 if not source_id or str(source_id).startswith("context.") or str(source_id) in seen_sources:

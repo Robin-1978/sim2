@@ -49,7 +49,7 @@ class AutonomousWorldWorker:
         try:
             from ..world.evolution.agent_roles import runtime_provider_roles
 
-            roles = runtime_provider_roles(platform.store.repositories.metadata.get("evolution", {}) or {})
+            roles = runtime_provider_roles(platform.evolution_config())
             router = LLMRouter.from_default_config() if roles else None
             if router is None:
                 providers = {}

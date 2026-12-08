@@ -8,7 +8,23 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from ..infra.storage.repositories.metadata import MetadataRepository
 from ..infra.storage.store import WorldStore
+
+
+def saved_snapshots(root: Path) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for path in sorted(root.glob("*.sqlite3"), key=lambda item: item.stat().st_mtime, reverse=True):
+        if path.is_symlink():
+            continue
+        try:
+            stat = path.stat()
+            metadata = MetadataRepository.read_saved_fields(path, "instance_id", "world_id")
+        except (OSError, ValueError, sqlite3.Error):
+            continue
+        items.append({"snapshot_id": path.stem, "path": str(path), "size": stat.st_size, "modified_at": stat.st_mtime,
+                      "instance_id": str(metadata.get("instance_id") or ""), "world_id": str(metadata.get("world_id") or "")})
+    return items
 
 
 class SnapshotService:
@@ -88,18 +104,21 @@ class SnapshotService:
         if source.samefile(self.store.db_path):
             raise ValueError("the snapshot source is the active save")
         metadata = self.store.repositories.metadata
-        with TemporaryDirectory(prefix="sim2-restore-") as directory:
-            staged_path = Path(directory) / "world.sqlite3"
-            with closing(sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)) as backup:
-                with closing(sqlite3.connect(staged_path)) as staged:
-                    backup.backup(staged)
-                    self._validate_snapshot(staged, metadata.instance_id(), metadata.world_id())
-            with closing(WorldStore(staged_path)) as staged_store:
-                try:
-                    staged_store.repositories.events.migrate_interaction_consumption()
-                except (AttributeError, TypeError, ValueError) as exc:
-                    raise ValueError(f"invalid snapshot scheduler state: {exc}") from exc
-                yield staged_store
+        try:
+            with TemporaryDirectory(prefix="sim2-restore-") as directory:
+                staged_path = Path(directory) / "world.sqlite3"
+                with closing(sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)) as backup:
+                    with closing(sqlite3.connect(staged_path)) as staged:
+                        backup.backup(staged)
+                        self._validate_snapshot(staged, metadata.instance_id(), metadata.world_id())
+                with closing(WorldStore(staged_path)) as staged_store:
+                    try:
+                        staged_store.repositories.events.migrate_interaction_consumption()
+                    except (AttributeError, TypeError, ValueError) as exc:
+                        raise ValueError(f"invalid snapshot scheduler state: {exc}") from exc
+                    yield staged_store
+        except sqlite3.Error as exc:
+            raise ValueError(str(exc)) from exc
 
     def apply_restore(self, staged: WorldStore) -> None:
         self.store.wait_for_checkpoint()

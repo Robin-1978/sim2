@@ -18,7 +18,7 @@ from sim2.world.evolution.config import normalize_evolution_config
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
 from sim2.bridge.prompts.renderer import render_context
-from sim2.world.growth import build_growth_ledger
+from sim2.platform.growth import build_growth_ledger
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 
@@ -65,7 +65,7 @@ def test_director_keeps_the_plan_open_until_a_new_place_is_used(tmp_path: Path) 
         })
         assert place["status"] == "accepted", place
         with platform.store.transaction():
-            second = platform._services["director"].tick(2)
+            second = platform._services.director.tick(2)
         assert second and second["status"] == "active"
         assert second["plan_id"] == first["plan_id"]
         assert second["baseline"] == first["baseline"]
@@ -423,7 +423,7 @@ def test_growth_review_repairs_an_oversized_submission_within_its_task_budget(tm
 
 
 def test_plan_receipts_follow_the_place_that_residents_actually_adopt(tmp_path):
-    from sim2.world.growth_evidence import match_growth_evidence
+    from sim2.platform.growth import match_growth_evidence
 
     platform = _town(tmp_path, "two-places")
     try:
@@ -449,3 +449,22 @@ def test_plan_receipts_follow_the_place_that_residents_actually_adopt(tmp_path):
         )
     finally:
         platform.close()
+
+
+def test_growth_rules_match_character_receipts_without_storage():
+    from sim2.world.growth_evidence import GrowthEvent, match_growth_evidence
+
+    spec = [{"registered": [{"event": "site.recorded", "key": ["site"], "label": "site"}],
+             "used": [{"event": "site.recorded", "key": ["site"]}], "distinct_by": "actor_id", "minimum_uses": 2}]
+    records = [
+        GrowthEvent(1, "site.recorded", 1, "ada", True, {"site": "south"}),
+        GrowthEvent(2, "site.recorded", 2, "planner", False, {"site": "south"}),
+        GrowthEvent(3, "site.recorded", 3, "bo", True, {"site": "north"}),
+        GrowthEvent(4, "site.recorded", 4, "ada", True, {"site": "south"}),
+        GrowthEvent(5, "site.recorded", 5, "ada", True, {"site": "south"}),
+        GrowthEvent(6, "site.recorded", 6, "bo", True, {"site": "south"}),
+    ]
+    pending = match_growth_evidence(records[:-1], spec)
+    assert (pending.registration, pending.first_use, pending.use_event_ids, pending.outcome) == (1, 4, [4], None)
+    settled = match_growth_evidence(iter(records), spec)
+    assert (settled.registration, settled.subject, settled.use_event_ids, settled.outcome) == (1, "south", [4, 6], 6)

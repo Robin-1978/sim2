@@ -7,6 +7,7 @@ import httpx
 import yaml
 from urllib.request import Request, urlopen
 from agent_role_fixtures import role_tools
+from sim2.world.bindings import iter_bound_action_nodes
 from sim2.world.intents.models import BehaviorIntent
 
 from sim2.bridge.agent import AgentBridge
@@ -18,7 +19,7 @@ from sim2.platform.view.action_text import predicate_text
 from sim2.platform.view.compiler import AgentViewCompiler
 from sim2.world.actions.conditions import ConditionEngine
 from sim2.world.actions.effects import EffectPipeline
-from sim2.world.behavior.recovery import failure_block_recovered
+from sim2.platform.behavior_recovery import failure_block_recovered
 from sim2.world.drives import DriveCalculator
 from sim2.api.service import ControlService
 from sim2.api.http import ControlHTTPServer
@@ -31,8 +32,8 @@ from sim2.infra.models.config import ProviderConfig
 from sim2.infra.models.gateway import OpenAICompatibleProvider
 from sim2.infra.models.adapters import ModelProtocolError
 from sim2.platform.memory.similarity import ExperienceSimilarity
-from sim2.world.navigation import reachable_locations
-from sim2.world.context import configured_context_values
+from sim2.platform.navigation import reachable_locations
+from sim2.platform.context import configured_context_values
 
 
 class FakeProvider:
@@ -176,7 +177,7 @@ def test_configured_food_action_default_resolves_to_carried_item(tmp_path: Path)
         agent = platform.store.repositories.entities.get_agent("lin_bo")
         action = next(item for item in platform.store.repositories.entities.get_definitions("action_def") if item.get("id") == "consume_food")
         action["parameter_defaults"] = {"item_id": {"resolver": "context_value", "key": "item_id"}}
-        assert platform._services["execution"].apply_action_parameter_defaults(agent, action, {"item_id": None})["item_id"] == "rations"
+        assert platform._services.execution.apply_action_parameter_defaults(agent, action, {"item_id": None})["item_id"] == "rations"
     finally:
         platform.close()
 
@@ -1580,8 +1581,9 @@ def test_starter_behavior_closure_contract_is_complete(tmp_path: Path):
     try:
         actions = {item["id"]: item for item in platform.store.repositories.entities.get_definitions("action_def")}
         recipes = {item["id"]: item for item in platform.store.repositories.entities.get_definitions("recipe_def")}
-        for behavior in platform.store.repositories.entities.get_definitions("bt_def"):
-            action_nodes = list(platform.view._iter_behavior_actions(behavior["id"]))
+        definitions = platform.store.repositories.entities.behavior_catalog()
+        for behavior in definitions.values():
+            action_nodes = list(iter_bound_action_nodes(behavior, definitions))
             configured_actions = [actions.get(str(node.get("action_id")), {}) for node in action_nodes]
             assert behavior.get("success_results") or any(item.get("success", {}).get("result") for item in configured_actions), behavior["id"]
             assert behavior.get("failure_results") or any(item.get("failure", {}).get("result") for item in configured_actions), behavior["id"]
@@ -2840,7 +2842,7 @@ def test_target_effects_update_target_health_not_actor(tmp_path: Path):
         platform.store.connection.commit()
         attack = next(item for item in platform.store.repositories.entities.get_definitions("action_def") if item["id"] == "attack")
         with platform.store.transaction():
-            platform._services["activity"]._apply_success_effects(attacker, attack, {"weapon_id": "spear"}, 0, target={"id": "lu_xingzhou", "defense": 4})
+            platform._services.activity._apply_success_effects(attacker, attack, {"weapon_id": "spear"}, 0, target={"id": "lu_xingzhou", "defense": 4})
         assert platform.store.repositories.entities.get_agent("he_yan")["initial_state"]["health"] == 100
         assert platform.store.repositories.entities.get_agent("lu_xingzhou")["initial_state"]["health"] == 63
         relationship = next(item for item in platform.store.repositories.entities.list_relationships() if item["from"] == "he_yan" and item["to"] == "lu_xingzhou" and item["type"] == "hostility")
@@ -2858,7 +2860,7 @@ def test_public_event_and_world_property_effects_commit_through_platform(tmp_pat
             {"type": "world_property_delta", "property": "north_gate_threat_level", "delta": 0.1},
         ]}
         with platform.store.transaction():
-            platform._services["activity"]._apply_success_effects(platform.store.repositories.entities.get_agent("he_yan"), action, {}, 0)
+            platform._services.activity._apply_success_effects(platform.store.repositories.entities.get_agent("he_yan"), action, {}, 0)
         assert platform.store.repositories.metadata.get("world_properties")["north_gate_threat_level"] == 0.32
         assert any(item["event_type"] == "signal.raised" for item in platform.store.repositories.events.recent_events(limit=10))
     finally:
@@ -2904,7 +2906,7 @@ def test_action_failure_condition_is_evaluated_at_completion(tmp_path: Path):
         assert block["failed_event_id"] == failure["event_id"]
         assert not failure_block_recovered(store, block)
         with store.transaction():
-            platform._services["events"].append("resource.changed", "su_wu", failure["world_minute"], {})
+            platform._services.events.append("resource.changed", "su_wu", failure["world_minute"], {})
         assert failure_block_recovered(store, block)
     finally:
         platform.close()
@@ -3396,7 +3398,7 @@ def test_step_commits_each_tick_before_a_later_tick_fails(tmp_path: Path):
     config = Path(__file__).parents[1] / "worlds" / "starter_village"
     db_path = create_instance(config, "tick-commit-world", tmp_path / "runtime")
     platform = Platform(db_path)
-    tick_service = platform._services["tick"]
+    tick_service = platform._services.tick
     original = tick_service._apply_minute_effects
 
     def fail_on_second_tick(minute: int, **kwargs):
@@ -4684,7 +4686,6 @@ def test_unused_invented_behavior_can_be_constrained_by_rule(tmp_path: Path):
             "summary": "Useless Routine",
         })
         assert invented["status"] == "accepted"
-        behavior_id = invented["behavior_ref"].removeprefix("behavior:")
         rules = dict(platform.store.repositories.metadata.get("rules", {}) or {})
         world_rules = list(rules.get("world_rules", []) or [])
         world_rules.append({
@@ -4696,11 +4697,8 @@ def test_unused_invented_behavior_can_be_constrained_by_rule(tmp_path: Path):
         rules["world_rules"] = world_rules
         with platform.store.transaction():
             platform.store.repositories.metadata.set("rules", rules)
-        platform.rule_compiler = platform._services["api"].new_rule_compiler()
-        fresh = Platform(platform.store.db_path) if hasattr(platform.store, "db_path") else platform
         view = platform.decision_view("luo_shan")
         assert all(item.get("choice") != "Useless Routine" for item in view["executable_behaviors"])
-        assert behavior_id not in {item["id"] for item in platform.store.repositories.entities.get_definitions("bt_def") if False} or True
     finally:
         platform.close()
 

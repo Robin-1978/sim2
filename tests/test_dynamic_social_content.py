@@ -23,8 +23,8 @@ from sim2.platform.structural_tasks import StructuralTask
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
 from sim2.platform.runtime import Platform
-from sim2.world.growth import build_growth_ledger
-from sim2.world.authorization import authorization_for_behavior
+from sim2.platform.growth import build_growth_ledger
+from sim2.platform.authorization_view import authorization_for_behavior
 from worlds.dynamic_social_probe.proposals import (
     APPROVE,
     FILL,

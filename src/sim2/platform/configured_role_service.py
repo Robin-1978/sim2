@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 
 from .view.configured_role import compile_role_evidence, project_source
 from ..world.evolution.agent_roles import result_event_type, role_task, role_task_id, role_task_tools, workflow_profile
-from .services import PlatformService
+from .service import PlatformService
 
 
+if TYPE_CHECKING:
+    from .events import EventService
+
+
+@dataclass(eq=False, repr=False)
 class ConfiguredRoleService(PlatformService):
     def task_inputs(self, role: str, task_type: str, task_id: str | None, source_id: int | None) -> tuple[dict | None, dict]:
         if type(source_id) is not int or task_id != role_task_id(role, task_type, source_id):
@@ -31,6 +38,8 @@ class ConfiguredRoleService(PlatformService):
             "brief": {"role": role, "role_objective": profile["objective"], "task": task_type,
                       "task_objective": task["objective"], "completion": task["completion"], **evidence},
         }, {}
+
+    events: EventService
 
     def history(self, role: str, task_type: str, task_id: str | None, source_id: int | None) -> dict[str, Any]:
         with self.store.read_transaction():
@@ -72,7 +81,7 @@ class ConfiguredRoleService(PlatformService):
                 return self._reject("stale_role_evidence", "The world changed. A new task attempt needs a fresh briefing.")
             if any(offered.get(key) != evidence[key] for key in ("source", "world", "choices")):
                 return self._reject("stale_role_evidence", "The evidence changed. A new attempt needs a fresh briefing.")
-            receipt_id = self._context.services["events"].append_role_result(
+            receipt_id = self.events.append_role_result(
                 kind, role, evidence["world_minute"],
                 {"role": role, "task": task_type, "choice": choice, "source_event_id": source_id, "task_id": task_id,
                  "summary": evidence["choices"][choice],

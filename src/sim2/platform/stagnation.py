@@ -17,11 +17,14 @@ frontier between windows.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 
 from ..world.evolution.agent_roles import workflow_role
 
 from ..world.lifecycle import is_inactive
+from .service import PlatformService
 
 STAGNATION_STATE_KEY = "stagnation_state"
 EVENT_CHARACTER_LIMIT = 12
@@ -52,8 +55,17 @@ def _duration_label(minutes: int) -> str:
     return f"{minutes} minutes"
 
 
-class StagnationRuntimeMixin:
-    """Publish ``world.stagnation`` when the world stops creating options."""
+if TYPE_CHECKING:
+    from .events import EventService
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
+class StagnationService(PlatformService):
+    """Configured liveness and stagnation signal service."""
+
+    events: EventService
+    view: AgentViewCompiler
 
     def _stagnation_config(self) -> dict[str, Any] | None:
         root = self.store.repositories.metadata.get("evolution", {}) or {}
@@ -236,4 +248,4 @@ class StagnationRuntimeMixin:
             "characters": characters,
             "omitted_characters": omitted,
         }
-        return self._context.services["events"].publish("world.stagnation", None, int(minute), payload, wake="configured")
+        return self.events.publish("world.stagnation", None, int(minute), payload, wake="configured")

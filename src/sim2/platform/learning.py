@@ -1,15 +1,28 @@
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from .intent_receipts import record_rejected_intent
 from .memory.receipts import OUTCOME_STATES, receipt_fields, receipt_summary
 from .view.action_text import choice_key
 from ..world.visibility import can_cite_event
+from .service import PlatformService
 
 
-class LearningRuntimeMixin:
-    """Validated intent handlers separated from the Platform coordinator."""
+if TYPE_CHECKING:
+    from .events import EventService
+    from .memory.service import MemoryService
+
+
+@dataclass(eq=False, repr=False)
+class LearningService(PlatformService):
+    """Experience, capability, goal and progress service."""
+
+    events: EventService
+    memory: MemoryService
 
     def submit_experience(self, actor_id: str, event_ref: str, summary: str, confidence: float, claim_status: str = "inferred") -> dict[str, Any]:
         summary = str(summary).strip()
@@ -17,14 +30,14 @@ class LearningRuntimeMixin:
         data = {"event_ref": event_ref, "summary": summary, "confidence": confidence, "claim_status": claim_status}
         intent_id = str(uuid4())
         if not summary.strip():
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "Experience summary is required.", "failed_check": "summary", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "Experience summary is required.", "failed_check": "summary", "retryable": True})
         if len(summary) > 500:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "Experience summary must be at most 500 characters.", "failed_check": "summary_length", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "Experience summary must be at most 500 characters.", "failed_check": "summary_length", "retryable": True})
         if not 0 <= confidence <= 1:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "Confidence must be between 0 and 1.", "failed_check": "confidence", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "Confidence must be between 0 and 1.", "failed_check": "confidence", "retryable": True})
         allowed_claims = {"observed", "confirmed", "reported", "promised", "inferred", "disputed", "false", "failed"}
         if claim_status not in allowed_claims:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "claim_status must be observed, confirmed, reported, promised, inferred, disputed, false, or failed.", "failed_check": "claim_status", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_experience", data, {"status": "rejected", "message": "claim_status must be observed, confirmed, reported, promised, inferred, disputed, false, or failed.", "failed_check": "claim_status", "retryable": True})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
             agent = self.store.repositories.entities.get_agent(actor_id)
@@ -42,7 +55,8 @@ class LearningRuntimeMixin:
             })
             source_event = self._resolve_experience_source(actor_id, event_ref)
             if not self._ground_experience(data, source_event):
-                return self._context.services["intent"].reject_intent(
+                return record_rejected_intent(
+                    self.store,
                     intent_id, actor_id, "record_experience", data,
                     {"status": "rejected", "message": "This claim needs a visible receipt that supports its status. Use inferred for a conclusion or reported for testimony.",
                      "failed_check": "claim_evidence", "retryable": True},
@@ -71,7 +85,7 @@ class LearningRuntimeMixin:
                 return result
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "record_experience", data, world_minute)
             memory_id = self.store.repositories.memory.put_memory(actor_id, "experience", {**data, "world_minute": world_minute})
-            self._context.services["events"].append("memory.experience_recorded", actor_id, world_minute, {"memory_id": memory_id, **data})
+            self.events.append("memory.experience_recorded", actor_id, world_minute, {"memory_id": memory_id, **data})
             result = {"status": "accepted", "intent_id": intent_id, "memory_id": memory_id}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
@@ -135,43 +149,43 @@ class LearningRuntimeMixin:
         data = {"capability": capability, "delta": delta, "evidence": evidence}
         definitions = {str(item.get("id")): item for item in self.store.repositories.entities.get_definitions("capability_def")}
         if capability not in definitions:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability is not configured.", "failed_check": "capability", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability is not configured.", "failed_check": "capability", "retryable": True})
         if not 0 < float(delta) <= 0.2 or len(evidence) < 12:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability delta or evidence is invalid.", "failed_check": "evidence", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability delta or evidence is invalid.", "failed_check": "evidence", "retryable": True})
         rules = self.store.repositories.metadata.get("rules", {}) or {}
         progression = (rules.get("capability_progression", {}) or {}).get(capability)
         if not isinstance(progression, dict):
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "This capability has no configured progression rule.", "failed_check": "capability_progression", "retryable": False})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "This capability has no configured progression rule.", "failed_check": "capability_progression", "retryable": False})
         minimum = max(1, int(progression.get("minimum_completed_outcomes", 3) or 3))
         maximum_delta = min(0.2, float(progression.get("max_delta", 0.1) or 0.1))
         if float(delta) > maximum_delta:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability delta exceeds the configured review bound.", "failed_check": "delta_limit", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability delta exceeds the configured review bound.", "failed_check": "delta_limit", "retryable": True})
         try:
             agent = self.store.repositories.entities.get_agent(actor_id)
         except KeyError:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability updates require an individual Agent.", "failed_check": "actor", "retryable": False})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability updates require an individual Agent.", "failed_check": "actor", "retryable": False})
         if capability not in (agent.get("capabilities") or {}) and not bool(definitions[capability].get("acquirable", False)):
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "The character has no configured path to this capability.", "failed_check": "capability_ownership", "retryable": False})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "The character has no configured path to this capability.", "failed_check": "capability_ownership", "retryable": False})
         last = self.store.connection.execute("SELECT MAX(world_minute) AS minute FROM capability_progress WHERE agent_id=? AND capability=?", (actor_id, capability)).fetchone()["minute"]
         start = int(last) if last is not None else -1
         evidence_events = self.store.repositories.activity.capability_evidence(actor_id, capability, after_minute=start)
         completed = len(evidence_events)
         if completed < minimum:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": f"More matching capability evidence is required before updating {capability}.", "failed_check": "insufficient_evidence", "completed_outcomes": completed, "required_outcomes": minimum, "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": f"More matching capability evidence is required before updating {capability}.", "failed_check": "insufficient_evidence", "completed_outcomes": completed, "required_outcomes": minimum, "retryable": True})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         current = float((agent.get("capabilities") or {}).get(capability, 0) or 0)
         maximum = float(progression.get("max_value", 1.0) or 1.0)
         after = min(maximum, current + float(delta))
         applied_delta = after - current
         if applied_delta <= 0:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability is already at its configured maximum.", "failed_check": "capability_max", "retryable": False})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_capability", data, {"status": "rejected", "message": "Capability is already at its configured maximum.", "failed_check": "capability_max", "retryable": False})
         with self.store.transaction():
             agent.setdefault("capabilities", {})[capability] = after
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "update_capability", data, world_minute)
             self.store.repositories.entities.update_agent(actor_id, agent)
             source_event_ids = [int(item["event_id"]) for item in evidence_events]
             self.store.repositories.activity.put_capability_progress(actor_id, capability, applied_delta, "agent_review", world_minute, {"evidence": evidence, "completed_outcomes": completed, "source_event_ids": source_event_ids})
-            event_id = self._context.services["events"].append("capability.updated", actor_id, world_minute, {"capability": capability, "before": current, "after": after, "delta": applied_delta, "evidence": evidence, "completed_outcomes": completed, "source_event_ids": source_event_ids})
+            event_id = self.events.append("capability.updated", actor_id, world_minute, {"capability": capability, "before": current, "after": after, "delta": applied_delta, "evidence": evidence, "completed_outcomes": completed, "source_event_ids": source_event_ids})
             result = {"status": "accepted", "intent_id": intent_id, "event_id": event_id, "capability": capability, "before": current, "after": after, "delta": applied_delta}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
@@ -195,19 +209,19 @@ class LearningRuntimeMixin:
         definitions = rules.get("civilization_progress", {}) or {}
         definition = definitions.get(progress_key) if isinstance(definitions, dict) else None
         if not isinstance(definition, dict):
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "World progress key is not configured.", "failed_check": "progress_key", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "World progress key is not configured.", "failed_check": "progress_key", "retryable": True})
         contribution = float(definition.get("evidence_value", 1) or 1)
         if contribution <= 0 or contribution > 5 or len(evidence) < 12:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "The configured progress contribution or submitted evidence is invalid.", "failed_check": "evidence", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "The configured progress contribution or submitted evidence is invalid.", "failed_check": "evidence", "retryable": True})
         if delta is not None and abs(float(delta) - contribution) > 1e-9:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_world_progress", {**data, "requested_delta": delta}, {"status": "rejected", "message": "Platform derives progress from the configured evidence value; do not choose a delta.", "failed_check": "progress_delta", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", {**data, "requested_delta": delta}, {"status": "rejected", "message": "Platform derives progress from the configured evidence value; do not choose a delta.", "failed_check": "progress_delta", "retryable": True})
         source_events = (
             self.store.repositories.events.events_by_ids(list(source_event_ids or []))
             if source_event_ids
             else self.store.repositories.events.recent_events(limit=200)
         )
         if not source_events:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "A public progress update needs a recent behavior outcome.", "failed_check": "insufficient_evidence", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "A public progress update needs a recent behavior outcome.", "failed_check": "insufficient_evidence", "retryable": True})
         allowed_events = {str(item) for item in (definition.get("evidence_event_types") or [])}
         allowed_behaviors = {str(item) for item in (definition.get("evidence_behaviors") or [])}
         source_clauses = [item for item in (definition.get("evidence_sources") or []) if isinstance(item, dict)]
@@ -246,7 +260,7 @@ class LearningRuntimeMixin:
         ]
         if not matching_sources:
             description = str(definition.get("description") or progress_key.replace("_", " "))
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_world_progress", data, {
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", data, {
                 "status": "rejected",
                 "message": f"The triggering result is not configured evidence for {description}. Choose a matching progress category or wait.",
                 "failed_check": "progress_evidence_mismatch",
@@ -266,7 +280,7 @@ class LearningRuntimeMixin:
             (progress_key, data["source_event_id"]),
         ).fetchone()
         if duplicate is not None:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "This source event has already contributed to that progress category.", "failed_check": "duplicate_progress_evidence", "retryable": False})
+            return record_rejected_intent(self.store, intent_id, actor_id, "record_world_progress", data, {"status": "rejected", "message": "This source event has already contributed to that progress category.", "failed_check": "duplicate_progress_evidence", "retryable": False})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         world_id = str(self.store.repositories.metadata.get("world_id", "world"))
         required = float(definition.get("required", 1) or 1)
@@ -280,7 +294,7 @@ class LearningRuntimeMixin:
                 "source_behavior_id": data["source_behavior_id"],
             })
             event_type = "civilization.milestone" if progress["completed"] else "civilization.progressed"
-            event_id = self._context.services["events"].append(event_type, actor_id, world_minute, {"progress": progress, **data, "source_agent": actor_id})
+            event_id = self.events.append(event_type, actor_id, world_minute, {"progress": progress, **data, "source_agent": actor_id})
             result = {
                 "status": "accepted",
                 "intent_id": intent_id,
@@ -293,7 +307,7 @@ class LearningRuntimeMixin:
             }
             if progress["completed"]:
                 wake = list(definition.get("wake") or [])
-                self._context.services["events"].wake(event_id, event_type, actor_id, world_minute, wake={"wake": wake})
+                self.events.wake(event_id, event_type, actor_id, world_minute, wake={"wake": wake})
                 for role in wake:
                     self.store.repositories.evolution.mark_evolution_task_ready(f"{role}:event:{event_id}")
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
@@ -307,9 +321,9 @@ class LearningRuntimeMixin:
             data["previous_statement"] = previous_statement
         intent_id = str(uuid4())
         if not statement and not belief_id and not previous_statement:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "A belief id or statement is required.", "failed_check": "belief", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "A belief id or statement is required.", "failed_check": "belief", "retryable": True})
         if not 0 <= confidence <= 1:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "Confidence must be between 0 and 1.", "failed_check": "confidence", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "Confidence must be between 0 and 1.", "failed_check": "confidence", "retryable": True})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
             agent = self.store.repositories.entities.get_agent(actor_id)
@@ -324,10 +338,10 @@ class LearningRuntimeMixin:
                 old_key = wording(previous_statement or statement)
                 match = next((belief for belief in beliefs if wording(belief.get("statement", "")) == old_key), None)
             if previous_statement and match is None:
-                return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "Choose an existing belief to revise.", "failed_check": "previous_statement", "retryable": True})
+                return record_rejected_intent(self.store, intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "Choose an existing belief to revise.", "failed_check": "previous_statement", "retryable": True})
             if match is None:
                 if not statement:
-                    return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "A new belief requires a statement.", "failed_check": "belief", "retryable": True})
+                    return record_rejected_intent(self.store, intent_id, actor_id, "update_belief", data, {"status": "rejected", "message": "A new belief requires a statement.", "failed_check": "belief", "retryable": True})
                 match = {"statement": statement}
                 beliefs.append(match)
             else:
@@ -343,7 +357,7 @@ class LearningRuntimeMixin:
             agent["beliefs"] = beliefs
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "update_belief", data, world_minute)
             self.store.repositories.entities.update_agent(actor_id, agent)
-            self._context.services["events"].append("belief.updated", actor_id, world_minute, data)
+            self.events.append("belief.updated", actor_id, world_minute, data)
             result = {"status": "accepted", "intent_id": intent_id, "belief_id": match["id"], "confidence": confidence}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
@@ -352,9 +366,9 @@ class LearningRuntimeMixin:
         intent_id = str(uuid4())
         data = {"goal_id": goal_id, "statement": statement, "status": status, "priority": priority}
         if not statement.strip():
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_goal", data, {"status": "rejected", "message": "Goal statement is required.", "failed_check": "statement", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_goal", data, {"status": "rejected", "message": "Goal statement is required.", "failed_check": "statement", "retryable": True})
         if not 0 <= priority <= 1:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "update_goal", data, {"status": "rejected", "message": "Goal priority must be between 0 and 1.", "failed_check": "priority", "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "update_goal", data, {"status": "rejected", "message": "Goal priority must be between 0 and 1.", "failed_check": "priority", "retryable": True})
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
             agent = self.store.repositories.entities.get_agent(actor_id)
@@ -370,7 +384,7 @@ class LearningRuntimeMixin:
                 agent["goals"] = goals
             self.store.repositories.evolution.create_intent(intent_id, actor_id, "update_goal", data, world_minute)
             self.store.repositories.entities.update_agent(actor_id, agent)
-            self._context.services["events"].append("goal.updated", actor_id, world_minute, data)
+            self.events.append("goal.updated", actor_id, world_minute, data)
             result = {"status": "accepted", "intent_id": intent_id, "goal_id": goal_id or "ultimate_goal"}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result
@@ -412,7 +426,7 @@ class LearningRuntimeMixin:
                 break
         data = {**proposal, "behavior_id": behavior_id, "actor_id": actor_id}
         if errors:
-            return self._context.services["intent"].reject_intent(intent_id, actor_id, "propose_behavior", data, {"status": "rejected", "message": "Behavior proposal failed validation.", "errors": errors, "retryable": True})
+            return record_rejected_intent(self.store, intent_id, actor_id, "propose_behavior", data, {"status": "rejected", "message": "Behavior proposal failed validation.", "errors": errors, "retryable": True})
         estimated = 0
         nodes = []
         for action_id in action_ids:
@@ -440,7 +454,7 @@ class LearningRuntimeMixin:
                 ids.append(behavior_id)
             agent["initial_bt_ids"] = ids
             self.store.repositories.entities.update_agent(actor_id, agent)
-            self._context.services["events"].append("behavior.registered", actor_id, world_minute, {"behavior_id": behavior_id, "source": "agent_proposal"})
+            self.events.append("behavior.registered", actor_id, world_minute, {"behavior_id": behavior_id, "source": "agent_proposal"})
             result = {"status": "accepted", "intent_id": intent_id, "behavior_ref": f"behavior:{behavior_id}", "registered": True}
             self.store.repositories.evolution.finish_intent(intent_id, "accepted", result)
         return result

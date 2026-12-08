@@ -14,7 +14,7 @@ import yaml
 
 from sim2.api.http import ControlHTTPServer
 from sim2.api.v1.stream import StreamHub, _emit
-from sim2.world.behavior.recovery import failure_block_recovered
+from sim2.platform.behavior_recovery import failure_block_recovered
 from sim2.platform.instances.service import create_instance
 from sim2.infra.storage.repositories.events import EventsRepository
 from sim2.platform.runtime import Platform
@@ -212,7 +212,7 @@ def test_cadence_and_event_identity_use_configured_instance_start(tmp_path):
 def test_recovery_uses_failure_event_order_with_legacy_revision_fallback(tmp_path):
     with closing(Platform(create_instance(WORLD, "recovery", tmp_path))) as platform:
         store = platform.store
-        events = platform._services["events"]
+        events = platform._services.events
         with store.transaction():
             events.append("resource.changed", "lin_bo", 5, {})
             failure = events.append("behavior.failed", "lin_bo", 5, {})

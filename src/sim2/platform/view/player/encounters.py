@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from ....infra.storage.store import WorldStore
+from ....world.actions.conditions import ConditionEngine
 
-
-def player_encounters(platform: Any, specs: dict, player: dict, clock: dict, world: dict,
+def player_encounters(store: WorldStore, conditions: ConditionEngine, specs: dict, player: dict, clock: dict, world: dict,
                       places: dict, watch: dict) -> list[dict]:
-    repo = platform.store.repositories
+    repo = store.repositories
     rows = []
     for key, spec in specs.items():
         history = {}
@@ -43,7 +43,7 @@ def player_encounters(platform: Any, specs: dict, player: dict, clock: dict, wor
                 })
             if stage.get("history_only"):
                 continue
-            if stage.get("when") and not platform.conditions.evaluate(
+            if stage.get("when") and not conditions.evaluate(
                 stage["when"], agent=player, world=world, context=clock,
             ):
                 continue

@@ -6,7 +6,7 @@ from sim2.bridge.simulation.runner import run_simulation
 from sim2.api.service import ControlService
 from sim2.platform.behavior_intent import BehaviorIntent
 from sim2.platform.instances.service import create_instance
-from sim2.world.navigation import route_minutes
+from sim2.platform.navigation import route_minutes
 from worlds import world_path
 
 

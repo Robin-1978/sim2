@@ -11,7 +11,7 @@ from sim2.platform.view.tool_registry import TOOL_DEFINITIONS
 from sim2.platform.instances.service import create_instance
 from sim2.platform.runtime import Platform
 from sim2.bridge.prompts.renderer import render_context, render_context_with_metrics
-from sim2.world.index import build_world_index, inspect_definition, query_world_index
+from sim2.platform.view.world_index import build_world_index, inspect_definition, query_world_index
 
 WORLD = Path(__file__).parents[1] / "worlds" / "three_lanterns_town"
 UNLIMITED = 10**7

@@ -113,6 +113,17 @@ def iter_bound_action_nodes(
     yield from visit(behavior.get("nodes") or [], bindings or {}, set(seen or ()) | {owner})
 
 
+def target_parameter_keys(behavior: dict[str, Any], behavior_defs: dict[str, dict[str, Any]] | None = None) -> set[str]:
+    """Return target fields from every configured BT control-flow node."""
+
+    keys: set[str] = set()
+    target_context_names = {"target_id", "patient_id", "protected_target_id", "counterparty_id", "listener_id"}
+    for node in iter_bound_action_nodes(behavior, behavior_defs or {}):
+        for key, value in node["parameters"].items():
+            if isinstance(value, str) and value.startswith("context.") and value.removeprefix("context.") in target_context_names:
+                keys.add(str(key))
+    return keys
+
 def iter_behavior_actions(
     behavior: dict[str, Any], action_defs: dict[str, dict[str, Any]],
     behavior_defs: dict[str, dict[str, Any]] | None = None, *,

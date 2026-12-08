@@ -33,8 +33,7 @@ Browser
               world.sqlite3
 ```
 
-浏览器只发送经过认证的请求并渲染服务端投影。所有状态变化仍由
-`ControlService` 和 Platform 校验、事务化并写入事件日志。
+浏览器提交经过认证的请求并渲染服务端投影。`ControlService` 将请求转交 Platform。Platform 校验意图、提交事务、记录事件并生成玩家和观察者视图。
 
 ## 游戏客户端
 
@@ -365,7 +364,7 @@ SSE 通过两类事件通知客户端：
 
 ### 服务端投影
 
-`build_player_view` 在决策投影之上补充客户端需要的展示事实：
+`Platform.players.view` 在决策投影之上补充客户端需要的展示事实。
 
 | 字段 | 用途 |
 | --- | --- |
@@ -527,5 +526,4 @@ web 根目录内的 `.html`、`.css`、`.js` 和 `.svg`，拒绝路径穿越。�
 - `tests/test_tidebound_commons.py`：世界配置、资源/配方、公开目标、自动
   Story wake、God cadence 与 stagnation 配置。
 
-新增网页能力应先在 `ControlService` 或 `build_player_view` 中形成传输无关的
-投影，再扩展 HTTP 与前端；不要在浏览器里复制 Platform 规则。
+新增网页能力时，先通过 Platform 公开所需的事实和选项，再通过 `ControlService` 对接 HTTP 与前端。行为可用性和结算规则由 Platform 执行。

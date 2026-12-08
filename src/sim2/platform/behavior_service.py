@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from collections import ChainMap
 
 from functools import partial
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..world.actions.capacity import check_action_capacity
 from ..world.behavior.estimator import BehaviorDurationEstimator
@@ -12,15 +14,30 @@ from ..world.behavior.plan import compile_behavior_plan
 from ..world.behavior.offers import bind_offer
 from ..world.behavior.routines import routine_arguments
 from ..world.bindings import context_parameter_name
-from ..world.context import calendar_context, configured_context_values, conflict_context
-from ..world.navigation import movement_speed, reachable_locations, route_minutes
-from ..world.execution_recipes import execution_recipe
-from ..world.time import day_phase_duration
-from .services import PlatformService
+from ..world.lifecycle import clear_active_action
+from ..world.resources import entity_quantity
+from .context import entity_for_context, recent_event_types, calendar_context, configured_context_values, conflict_context
+from .navigation import movement_speed, reachable_locations, route_minutes
+from .execution_recipes import execution_recipe
+from .time import day_phase_duration
+from .service import PlatformService
 
 
+if TYPE_CHECKING:
+    from .events import EventService
+    from .resources import ResourceLedger
+    from .rule_runtime import RuntimeRules
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
 class BehaviorExecutionService(PlatformService):
     """Action parameter resolution, progress and interruption."""
+
+    events: EventService
+    resources: ResourceLedger
+    rules: RuntimeRules
+    targets: TargetResolver
 
     def behavior_condition_context(self, agent: dict[str, Any], parameters: dict[str, Any], target: dict[str, Any] | None = None) -> dict[str, Any]:
         """Build the small declarative context used to recheck BT entry rules."""
@@ -45,7 +62,7 @@ class BehaviorExecutionService(PlatformService):
             "object_id": parameters.get("object_id"),
             "inventory": agent.get("inventory", {}) or {},
             "current_location": location,
-            "current_object": self.entity_for_context(parameters.get("object_id")),
+            "current_object": entity_for_context(self.store, parameters.get("object_id")),
             "mapped_areas": self.store.repositories.memory.explored_areas(agent["id"]),
             "researched_sources": self.store.repositories.memory.researched_sources(agent["id"]),
             "known_fact_keys": [item.get("fact_key") for item in self.store.repositories.memory.list_knowledge_facts(agent["id"], limit=1000) if item.get("fact_key")],
@@ -53,7 +70,7 @@ class BehaviorExecutionService(PlatformService):
             "target.visible": bool((resolved_target or {}).get("visible", False)),
             "target.available": bool((resolved_target or {}).get("available", False)),
             "known_route_destinations": reachable_locations(self.store, location_id),
-            "recent_event_types": self._context.services["evolution"].recent_event_types(),
+            "recent_event_types": recent_event_types(self.store),
             **calendar_context(self.store),
             **conflict_context(self.store, agent["id"], participants),
         }
@@ -81,16 +98,6 @@ class BehaviorExecutionService(PlatformService):
             })
         result.update(configured_context_values(rules, agent))
         return result
-
-    def entity_for_context(self, entity_id: Any) -> dict[str, Any]:
-        """Return a configured entity for a declarative condition context."""
-
-        if not entity_id:
-            return {}
-        try:
-            return self.store.repositories.entities.get_entity(str(entity_id))
-        except KeyError:
-            return {}
 
     def compile_behavior_actions(self, behavior_id: str, agent: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Pin every branch's Action definitions at admission."""
@@ -259,7 +266,7 @@ class BehaviorExecutionService(PlatformService):
                 rules = self.store.repositories.metadata.get("rules", {}) or {}
                 entity_types = {str(item) for item in (rules.get("resource_entity_types", ["resource", "material"]) or [])}
                 protected_key = str(rules.get("resource_protected_state", "protected"))
-                source = next((item for item in sources if item.get("entity_type") in entity_types and not (item.get("initial_state") or {}).get(protected_key) and self.entity_quantity(item) > 0), None)
+                source = next((item for item in sources if item.get("entity_type") in entity_types and not (item.get("initial_state") or {}).get(protected_key) and entity_quantity(item) > 0), None)
                 result[key] = source.get("id") if source else value
             elif isinstance(default, str) and default in configured_context:
                 # A package may name a configured context value directly;
@@ -268,14 +275,6 @@ class BehaviorExecutionService(PlatformService):
             elif value in (None, "") or (isinstance(value, str) and value.startswith("context.")):
                 result[key] = default
         return result
-
-    @staticmethod
-    def entity_quantity(entity: dict[str, Any]) -> float:
-        state = entity.get("initial_state") if isinstance(entity.get("initial_state"), dict) else {}
-        value = entity.get("amount")
-        if value is None:
-            value = state.get("quantity", state.get("amount", 0))
-        return float(value or 0)
 
     def reserve_action_costs(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], *, commit: bool = True) -> tuple[bool, str, list[dict[str, Any]]]:
         return self.resources.reserve(agent, action, parameters, commit=commit)
@@ -292,13 +291,13 @@ class BehaviorExecutionService(PlatformService):
             if key not in state and key not in needs:
                 continue
             numeric = float(value)
-            mode = self.attribute_schema.cost_mode(str(key))
+            mode = self.rules.attribute_schema.cost_mode(str(key))
             if mode is None:
                 continue
             target = state if key in state or key not in needs else needs
-            current = float(target.get(key, self.attribute_schema.default(str(key), 0)) or 0)
+            current = float(target.get(key, self.rules.attribute_schema.default(str(key), 0)) or 0)
             changed = current + numeric if mode == "increase" else current - numeric
-            target[key] = self.attribute_schema.clamp(str(key), changed)
+            target[key] = self.rules.attribute_schema.clamp(str(key), changed)
             if target is state:
                 state[key] = target[key]
             else:
@@ -306,7 +305,7 @@ class BehaviorExecutionService(PlatformService):
         agent["needs"] = needs
         agent["initial_state"] = state
         for effect in action.get("progress_effects", []) or []:
-            self.effects.apply(agent, effect)
+            self.rules.effects.apply(agent, effect)
 
     def interrupt_behavior(self, actor_id: str, reason: str, *, hard: bool = True) -> dict[str, Any]:
         agent = self.store.repositories.entities.get_agent(actor_id)
@@ -353,11 +352,11 @@ class BehaviorExecutionService(PlatformService):
             if hard:
                 state["active_bt_instance"] = None
                 state["active_behavior_id"] = None
-                self._context.services["activity"].clear_active_action(state)
+                clear_active_action(state)
                 state.pop("active_resource_withdrawal", None)
                 state.pop("active_resource_authorization", None)
                 state.pop("active_resource_take", None)
-            event_id = self._context.services["events"].append(
+            event_id = self.events.append(
                 "behavior.interrupted", actor_id, minute,
                 {"execution_id": execution_id, "reason": reason, "hard": hard, "outcome": outcome},
             )
@@ -390,5 +389,5 @@ class BehaviorExecutionService(PlatformService):
             self.store.repositories.entities.update_agent(actor_id, agent)
             self.store.connection.execute("UPDATE action_instance SET status='running' WHERE execution_id=? AND status='paused'", (execution_id,))
             self.store.connection.execute("UPDATE bt_instance SET status='executing',updated_minute=? WHERE execution_id=?", (minute, execution_id))
-            self._context.services["events"].append("behavior.resumed", actor_id, minute, {"execution_id": execution_id})
+            self.events.append("behavior.resumed", actor_id, minute, {"execution_id": execution_id})
         return {"status": "resumed", "execution_id": execution_id}

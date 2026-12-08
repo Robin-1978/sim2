@@ -11,8 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..text_features import lexical_tokens
-from .action_variants import bind_action_kind
+from ...text_features import lexical_tokens
+from ...world.action_variants import bind_action_kind
 
 CELL_TYPES: dict[str, tuple[str, ...]] = {
     "place": ("location",),

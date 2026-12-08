@@ -27,7 +27,7 @@ def clock(town, minute):
 
 def begin_lesson(town):
     stage_inn_actor(town, PUMP, "water_court", rested=True)
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with town.platform.store.transaction():
         tick.set_world_property("water_stock", 40)
     assert do(town, "pump_first_filter", PUMP)["pump_first_shift"] == 1
@@ -109,7 +109,7 @@ def test_pump_lesson_branches_and_water_court_reunion(town, path):
 
     stage_inn_actor(town, PUMP, "water_court", rested=True)
     with town.platform.store.transaction():
-        town.platform._services["tick"].set_world_property("water_stock", 40)
+        town.platform._services.tick.set_world_property("water_stock", 40)
     assert do(town, "prepare_pump_batch", PUMP)["pump_pending_water"] == 24
     assert town.player_view(PLAYER)["world_properties"]["water_stock"] == 40
     # Reopen through the normal service while inspection is in progress.
@@ -201,7 +201,7 @@ def test_expired_lesson_refunds_once_and_empty_wallet_cannot_book(town):
     assert refunded["refunded"] == 35
     assert cash_total(town) == 20000
     with town.platform.store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         tick.set_world_property("pump_lesson_stage", 0)
     stage_inn_actor(town, PUMP, "old_workshop", {"coin": 134})
     assert town.platform.submit_behavior(BehaviorIntent.from_json(

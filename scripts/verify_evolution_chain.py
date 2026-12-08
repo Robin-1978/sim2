@@ -95,7 +95,7 @@ def main() -> int:
                     "cistern.reviewed", "mei_lan", minute,
                     {"behavior_id": "inspect_cistern", "result": "record_inspected"},
                 )
-                platform._record_active_institution_entries(
+                platform._services.social.record_institution_entries(
                     event_id, "cistern.reviewed", "mei_lan", minute,
                     {"behavior_id": "inspect_cistern", "result": "record_inspected"},
                 )

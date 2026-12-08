@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from ..properties import world_property_key
+from .properties import world_property_key
 from .targets import TargetResolver
 
 _SOURCE = "god_proposal"

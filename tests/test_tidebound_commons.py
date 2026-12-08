@@ -611,7 +611,8 @@ def test_personal_origin_goal_counts_only_the_owner(tmp_path: Path) -> None:
 def test_storm_outcomes_close_space_and_reduce_materials(tmp_path: Path) -> None:
     """Storm consequences must be world data: closed places and real stock loss."""
 
-    from sim2.world.navigation import location_is_open, reachable_locations
+    from sim2.world.navigation import location_is_open
+    from sim2.platform.navigation import reachable_locations
 
     platform = Platform(create_instance(WORLD, "tidebound-storm-space", tmp_path / "runtime"))
     try:

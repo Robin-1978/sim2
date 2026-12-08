@@ -6,12 +6,12 @@ import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..world.behavior.controllers import controller_mode
 from ..world.evolution.agent_roles import actor_workflow
-from ..world.time import minutes_until_next_day_phase
-from .services import PlatformService
+from .time import minutes_until_next_day_phase
+from .service import PlatformService
 
 
 @dataclass
@@ -52,9 +52,16 @@ class InteractionReply:
     cooldown_until: int | None = None
 
 
+if TYPE_CHECKING:
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
 class SchedulingService(PlatformService):
     def _scheduler_state(self) -> dict[str, Any]:
         return self.store.repositories.metadata.get("runtime_scheduler_state", {}) or {}
+
+    targets: TargetResolver
 
     def decision_policy(self) -> dict[str, Any]:
         return self.store.repositories.metadata.config_fields("rules", "decision_policy").get("decision_policy") or {}

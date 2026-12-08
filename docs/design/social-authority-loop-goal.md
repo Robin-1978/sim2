@@ -78,14 +78,19 @@ new status instead.
 | G-18 | Bridge held scheduler and audit writes, and the normal-entry probe conflated event wakes, periodic planning and structure growth | Bridge owned interaction confirmation, backoff records and audit. A real bridge receipt queues the chronicle before the scheduled Director review | Platform holds durable scheduling, audit and authorized catalog projections. Exercise the real bridge receipt, period review and a separate structural growth run | Independent Agent and Platform checks, normal entry reports distinguish schedule and source evidence, and structural receipts demonstrate real use | FIXED / VERIFIED (focused boundary checks, remote opening and 780-minute growth probes) |
 | G-19 | Bridge read Platform repositories and decided world-side eligibility for resident and evolution work | Context, interaction, scheduler and reporting paths accessed SQLite-backed state directly. Group contracts were selected by group name across all roles | Expose task inputs and authorized evidence through the owning Platform services. Keep Bridge responsible for provider coordination. Resolve group contracts by recipient role | Bridge works through public operations, Agent and Platform run in independent processes, and the full-suite, benchmark and remote results are verified | FIXED / VERIFIED (2,279 cases covered, six pre-fix failures passed in the 373-case rerun) |
 | G-20 | The new-plan cadence delayed follow-ups for active plans past their expiry | Windward Skyfall started a real rule plan at minute 1440. The rule was registered, no follow-up was queued at minute 1470, and the plan expired at 2880 | Evaluate configured follow-up evidence during Platform ticks. Keep model planning on the authored cadence | After the 30-minute wait, `crew_rule_use` is due with the exact rule receipt, and a later resident action closes the active plan | FIXED / VERIFIED (40 targeted director and architecture tests) |
+| G-21 | API transports read Platform repositories and hold its storage locks | HTTP, the player projection, runtime supervision, CLI and TUI used storage fields directly | Move authorized projections and durable task operations into Platform. Leave request handling, transport and provider wiring in API | Public API, CLI and Web contracts keep the same read scope and behavior with storage access blocked in adapters | FIXED / VERIFIED (129 HTTP, Web and artwork cases plus CLI and player entry coverage) |
+| G-22 | Platform jobs combined illustration leases and provider I/O | The same worker read SQLite, composed a brief, called providers and wrote the image | Expose claims, public facts, retry and publication through Platform. Run providers in Bridge | Configured artwork, leases, retries, saved assets and private fact exclusion are verified | FIXED / VERIFIED (19 artwork and architecture cases) |
+| G-23 | Platform services use a shared registry and several cyclic domain calls | Activity progression, social effects, clock updates and execution helpers crossed service ownership | Assign one owner per operation and wire the necessary service dependencies explicitly | Preserve transaction, resource and activity behavior while enforcing acyclic service dependencies | FIXED / VERIFIED (service dependency graph, attribute rollback and 111 focused cases) |
+| G-24 | World rules read SQLite-backed state | Growth, targeting, authorization, traversal and other helpers read save repositories from World | Give reusable rules explicit inputs. Keep persisted lookup and projection in Platform and its repositories | World can evaluate definitions and growth evidence without a save or persistent store | FIXED / VERIFIED (independent evidence matching and 171 focused regression cases) |
+| G-25 | WorldBuilder duplicates the model session loop | Authoring has its own request budgets, tool message history and iteration handling | Run creation stages through the generic Agent session while keeping template validation and digest checks in authoring | Current template validation, submit order, budget and usage reporting hold through the normal entry | FIXED / VERIFIED (72 authoring, budget and runtime cases) |
 
 ### 5.1 Status summary
 
 | Status | Count | IDs |
 | --- | --- | --- |
-| Fixed / verified | 20 | G-01 through G-20 |
+| Fixed / verified | 25 | G-01 through G-25 |
 
-G-15 through G-20 have verified fixes. Earlier baseline evidence follows.
+G-15 through G-25 have verified fixes. Earlier baseline evidence follows.
 
 - **G-01** 3/3 fresh legal chains.
 - **G-06** broad runs with at most two rejected calls, and a final optimized
@@ -297,7 +302,7 @@ world-pack lint covers every `worlds/*/actions.yaml`.
 - 世界规则使用同一日历。午夜同步天数，等天亮使用 Action 估时与执行共同支持的 `until_day_phase`。结局行动在效果提交前再次检验结局与船体条件。聚焦回归覆盖 04:59→05:00 和离天撞上第 30 天截止时只留一条结局。
 - Director 与 God 使用同一打捞行为计数。两轮确定性运行使基线 0→1→2，首轮生成的行为实际被玩家执行。生成契约拒绝直接意图绕过权限、超量、重复绑定及同一批次第二条提案。异地打捞的聚焦回归覆盖投影与 Platform 提交。
 - 阿岚、砚秋接入模型决策，缺少提供方时走 BT。旧存档升级保留进度，更新角色控制和演化配置，退休旧周期任务，旧计数计划在下一次世界刻关闭。聚焦回归覆盖两类决策和升级路径。
-- 本轮验证使用确定性提供方。当前进程缺少 `remote` 凭据，历史远程结果仍保留在上文。框架复查发现包校验与模板校验仍有差异，具体证据记录在 [architecture-convergence-plan.md](architecture-convergence-plan.md)。
+- 本轮验证使用确定性提供方。当时的进程缺少 `remote` 凭据。风脊号 0.2 通过世界包校验，导出模板后校验报告 91 条诊断，涉及纯玩家行为分配、效果类型和多效果分钟规则。当时的导出也漏掉了 UI 配置和开局事实。原复查报告可在提交 `040d2f9` 的 `docs/design/architecture-convergence-plan.md` 查阅。
 - 机械师新档走完采集、工具、滑翔翼、风暴、修船、信标三核心和离天。中途复制临时存档并调整后续出航路线，始终通过正常行动推进。第 10 天离天，船体约 53%。
 
 ### 风脊号 0.3、潮汐公社 2.2 与 Agent 复查
@@ -1899,3 +1904,33 @@ NVMe 上的四进程全量复验覆盖 2,279 项。该轮在最后两处修复�
 原基线 `56ea051` 的帆空镇用例在第 30 分钟请求创建计划，未达到正式配置的第 1440 分钟。改用正式周期后，规则计划在第 1440 分钟建立，规则登记成功，第 1470 分钟仍未派发复核，第 2880 分钟直接过期。Platform 将配置的复核时点纳入活跃计划检查。用正常 `Platform.step()` 验证第 1469 分钟未派发，第 1470 分钟为 `god` 创建 `crew_rule_use`，来源是规则登记回执。居民完成营地休整后，`world.rule.followed` 回执结算计划。帆空镇规则复核、通用议局和架构定向回归共 40 项通过。
 
 修复后重跑千人五次步进，P95 为 395.806 毫秒。真实便桥短档复验的便桥回执 107、编年回执 112 和 `plan:54:place` 保持同一证据链。
+
+### 2026-12-08 配图声明、生成与发布 G-22
+
+基线 `040d2f9` 已提交。Platform 的配图服务负责公开候选、租约、重试和发布，Bridge 渲染模型 brief 并调用供应商。CLI 通过服务启动原来的独立工作命令。迟到的工作者不能释放新领取者的租约或发布图片。配图与分层 19 项回归通过。
+
+### 2026-12-08 创作会话和草稿校验 G-25
+
+WorldBuilder 使用 Agent 的请求准备、上下文预算、历史裁剪、工具解析和回合循环。创作层控制当前阶段、草稿摘要和验收结果。Platform 在临时世界执行开局行为，创作层从校验接口接收结果。创作、上下文预算和 Agent 运行边界 72 项回归通过。
+
+真实远程创作复验两轮完成。第一轮只开放校验，第二轮开放提交。发布的临时世界把观测计数从 0 推进到 3，结算回执为 154。同一草稿在下降目标下被拒绝。居民远程检查也通过，`deepseek-v4.1-flash` 一轮用 `message` 和 `topic` 发起了已授权的 `communicate` 行为。
+
+### 2026-12-08 可复用世界规则与增长证据 G-24
+
+World 的配置求值使用显式值、图或查询函数。增长证据由 Platform 读取计划时窗内的有序事件，并由 World 匹配登记、不同的角色见证和采用结果。独立用例验证登记事件不能证明自身采用、系统角色的活动不计入角色采用、同一见证只计一次。世界规则、分层、Director、玩家入口和服务组合在 171 项定向复验中通过。
+
+### 2026-12-08 客户端投影和公开访问 G-21
+
+HTTP、SSE、CLI 与 TUI 通过 Platform 读取玩家、观察者、进度和实例状态。平台按已提交的修订缓存玩家视图，在发布视图前校验玩家和事件访问范围。恢复及快照枚举在实例层处理。HTTP、Web 和配图 129 项通过。另一次 171 项定向复验覆盖 CLI、玩家入口、第三方世界投影和架构检查。API 和创作层均有禁止访问仓储及连接的静态断言。 从控制台命令建档后成功读取状态，把世界时间从 0 推到 1，并通过健康检查。
+
+### 2026-12-08 Platform 服务所有权与事务 G-23
+
+移除共享的服务注册表和运行依赖字典，由组合入口为 23 个运行服务传入各自的依赖。关系和制度账目归社会服务，故事结算归叙事服务，行为执行不再反向调用活动或时钟。行为准入和 Agent 视图共同使用 World 的动作节点遍历和资源数量规则。拒绝回执、属性更新和伴随的库存投影各自通过单一事务入口持久化。
+
+四进程定向回归覆盖 457 项。首轮发现定义校验访问旧条件字段和路由测试导入旧模块，两处修复后，DSL、服务组合、规则提案、事件唤醒和分层共 111 项通过。新增回归验证服务依赖无环，以及属性提案随外层事务回滚时不发布运行时配置。玩家引导、结局与投影缓存 5 项通过。14 个世界包均通过校验。
+
+确定性一周模拟从第 0 分钟走到 10,080 分钟，完成 1,176 次行为，没有退化标记、拒绝回合或模型错误。真实《改道》短档使用正常入口完成便桥，回执 107 触发编年回执 112。将探针的议局周期缩短到第 54 分钟后，真实模型建立 `plan:54:place` 并引用回执 107。
+
+四进程全量检查覆盖 2,281 项，首轮通过 2,263 项。该轮启动后修复了定义校验的条件字段、路由测试的导入以及玩家引导和结局使用的决策条件。首轮失败的 18 项随后在当前工作区全部通过，复验包含一次 Chromium 休整流程。源码编译、生产源码未定义符号检查、Git 差异和文档本地链接均通过。
+
+千人五次步进在并行回归期间测得 P95 为 420.927 毫秒。回归结束后以相同参数复测，P95 为 382.806 毫秒，无角色步进失败。通用平台的性能目标仍为 200 毫秒。

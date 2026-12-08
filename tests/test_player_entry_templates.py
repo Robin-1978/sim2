@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from sim2.api.cli import _dialogue_reply_handler, _ensure_player
-from sim2.api.service import ControlService, build_player_view
+from sim2.api.service import ControlService
 from sim2.api.text import TextWorldSession
 from sim2.platform.instances.service import create_instance
 from sim2.world.intents.models import BehaviorIntent
@@ -112,13 +112,17 @@ def test_tidebound_player_gets_configured_capabilities_and_supplies(tmp_path: Pa
         assert agent["inventory"]["shellfish"] == 2
         assert "gather_shellfish" in agent["initial_bt_ids"]
 
-        view = build_player_view(platform, "player_one")
+        view = platform.players.view("player_one")
         choices = {item.get("choice") for item in view["actions"]}
         assert {"取淡水", "采贝类", "交换公社情报"}.issubset(choices)
         assert all(item.get("id") != "driftwood" for item in view["nearby_participants"])
         assert all(item.get("type") in {"agent", "player"} for item in view["nearby_participants"])
         assert view["unavailable_actions"]
         assert all(item.get("ref") != "behavior:travel" for item in view["unavailable_actions"])
+        view["actions"].clear()
+        cached = platform.players.view("player_one")
+        assert cached["revision"] == view["revision"]
+        assert {item.get("choice") for item in cached["actions"]} == choices
     finally:
         platform.close()
 
@@ -203,7 +207,7 @@ def test_player_travel_registers_missing_generic_behavior(tmp_path: Path):
         # must still be able to use the route cards exposed by the player view.
         with service.platform.store.transaction():
             service.platform.store.connection.execute("DELETE FROM bt_def WHERE id='travel'")
-        view = build_player_view(service.platform, "player_one")
+        view = service.platform.players.view("player_one")
         travel = next(item for item in view["actions"] if item.get("kind") == "travel" and item.get("parameters", {}).get("location_id") == "workshop")
         result = service.platform.submit_behavior(BehaviorIntent(
             actor_id="player_one",

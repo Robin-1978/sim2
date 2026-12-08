@@ -10,29 +10,42 @@ research source for the requested structural cell.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import hashlib
 import json
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from ...world.agent_policies import objective_contract, objective_instructions, role_protocol
-from ...world.actions.pacing import generated_action_pacing
+from ..action_pacing import generated_action_pacing
 from ...world.agent_tools import PLAN_SUBMIT_TOOL
 from ...world.evolution.model_task import ModelTask
 from ...world.evolution.agent_roles import growth_task, planning_role, role_tools, workflow_profile
 from ...world.evolution.observation import observation_receipts
 
-from ...world.growth import build_growth_ledger, growth_count, growth_outcome_event
-from ...world.growth_evidence import GrowthEvidence, match_growth_evidence
+from ..growth import build_growth_ledger, growth_count, growth_outcome_event
+from ...world.growth_evidence import GrowthEvidence
+from ..growth import match_growth_evidence
+from ..service import PlatformService
 
 
-class DirectorPlanningMixin:
-    """Select and advance the world's next structural growth target."""
+if TYPE_CHECKING:
+    from ..events import EventService
+    from ..rule_runtime import RuntimeRules
+
+
+@dataclass(eq=False, repr=False)
+class DirectorService(PlatformService):
+    """Plan structural work and review its observed outcomes."""
+
+    events: EventService
+    rules: RuntimeRules
 
     def current_plan_id(self) -> str | None:
         return (self.store.repositories.metadata.get("season_plan", {}) or {}).get("plan_id")
 
     def _counts(self, config: dict[str, Any]) -> dict[str, int]:
-        store = self._dependency("store")
+        store = self.store
         targets = config.get("targets", [])
         behavior_action = config.get("behavior_action")
         ledger = build_growth_ledger(store) if not behavior_action or set(targets) != {"verb"} else None
@@ -42,7 +55,7 @@ class DirectorPlanningMixin:
         }
 
     def _plan_due(self, minute: int, config: dict[str, Any]) -> bool:
-        current = self._dependency("store").repositories.metadata.get("season_plan", {}) or {}
+        current = self.store.repositories.metadata.get("season_plan", {}) or {}
         metric_changed = (
             current.get("status") == "active"
             and current.get("target_cell") == "verb"
@@ -60,7 +73,7 @@ class DirectorPlanningMixin:
         event_types = [kind for kind in config.get("replan_on", []) if kind not in expected]
         if not event_types:
             return None
-        newest = self._dependency("store").repositories.events.recent_events_by_types(event_types, limit=1)
+        newest = self.store.repositories.events.recent_events_by_types(event_types, limit=1)
         if newest and newest[0]["event_id"] > int(plan.get("event_cursor") or 0):
             return newest[0]["event_id"]
         return None
@@ -96,7 +109,7 @@ class DirectorPlanningMixin:
                 or self._use_review_due(plan, review, evidence, minute))
 
     def _advance_plan(self, minute: int, config: dict[str, Any], counts: dict[str, int]) -> dict[str, Any] | None:
-        store = self._dependency("store")
+        store = self.store
         metadata = store.repositories.metadata
         with store.transaction():
             plan = dict(metadata.get("season_plan", {}) or {})
@@ -139,7 +152,7 @@ class DirectorPlanningMixin:
                 if plan.get("mainline", {}).get("gap_id"):
                     outcomes = store.repositories.events.events_by_ids([outcome_event])
                     outcome = outcomes[0] if outcomes else {}
-                    self._context.services["events"].publish(
+                    self.events.publish(
                         "director.plan.completed", plan.get("role") or planning_role(metadata.get("evolution", {})), minute,
                         {
                             "plan_id": plan["plan_id"], "target_cell": target, "outcome_event_id": outcome_event, **plan["mainline"],
@@ -178,7 +191,7 @@ class DirectorPlanningMixin:
     def _context_reason(self, config: dict[str, Any]) -> str:
         """Compact world context the Director uses for its plan brief."""
 
-        world = self._dependency("store").repositories.metadata.get("world_properties", {}) or {}
+        world = self.store.repositories.metadata.get("world_properties", {}) or {}
         parts = [
             f"{key}={world.get(key)}"
             for key in (config.get("context_properties") or [])
@@ -189,7 +202,7 @@ class DirectorPlanningMixin:
     def _resident_context(self, config: dict, minute: int, gaps: list[dict]) -> list[dict[str, Any]]:
         # Sample perspectives, never outcomes. Reopening the same save at the
         # same planning minute presents the same witnesses to the Director.
-        store = self._dependency("store")
+        store = self.store
         limit = config["context_residents"]
         salt = f"{store.repositories.metadata.get('instance_id')}:{minute}:"
         resident_ids = [row["id"] for row in store.connection.execute(
@@ -233,7 +246,7 @@ class DirectorPlanningMixin:
 
         if not config.get("kickoff") or minute <= 0:
             return False
-        metadata = self._dependency("store").repositories.metadata
+        metadata = self.store.repositories.metadata
         if metadata.get("season_plan"):
             return False
         if metadata.get("last_completed_season_plan"):
@@ -245,7 +258,7 @@ class DirectorPlanningMixin:
     def _remember_plan(self, plan: dict[str, Any]) -> None:
         """Keep a bounded plan history so a long run can be audited exactly."""
 
-        store = self._dependency("store")
+        store = self.store
         with store.transaction():
             history = dict(store.repositories.metadata.get("season_plan_history", {}) or {})
             history[str(plan.get("plan_id") or "")] = plan
@@ -264,7 +277,7 @@ class DirectorPlanningMixin:
         return [target for target in targets if int(counts.get(target, 0) or 0) < limit]
 
     def _mark_saturated(self, config: dict[str, Any], minute: int) -> None:
-        store = self._dependency("store")
+        store = self.store
         limit = int(config.get("max_cell_units", 0) or 0)
         with store.transaction():
             store.repositories.metadata.set("season_plan", {
@@ -276,7 +289,7 @@ class DirectorPlanningMixin:
             })
 
     def _eligible_gaps(self, config: dict[str, Any], minute: int, targets: list[str]) -> list[dict[str, Any]]:
-        store = self._dependency("store")
+        store = self.store
         metadata = store.repositories.metadata
         source_cursors: dict[str, int] = {}
         observed_sources: set[tuple[str, int]] = set()
@@ -292,7 +305,7 @@ class DirectorPlanningMixin:
         gaps = []
         for spec in config.get("gaps", []):
             cells = [cell for cell in spec["targets"] if cell in targets]
-            if not cells or not self.conditions.evaluate(spec.get("when", ""), agent={}, world=world):
+            if not cells or not self.rules.conditions.evaluate(spec.get("when", ""), agent={}, world=world):
                 continue
             observe = spec.get("observe", {})
             source_fields = {name for stage in [observe, *observe.get("then", [])]
@@ -346,7 +359,7 @@ class DirectorPlanningMixin:
         *, role: str, config: dict[str, Any], mainline: dict[str, Any] | None = None,
         observe: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        store = self._dependency("store")
+        store = self.store
         plan = {
             "plan_id": f"plan:{int(minute)}:{target}",
             "target_cell": target,
@@ -392,7 +405,7 @@ class DirectorPlanningMixin:
             metadata.set("season_plan", plan)
             self._remember_plan(plan)
             if mainline:
-                self._context.services["events"].publish(
+                self.events.publish(
                     "director.plan.started", role, minute,
                     {"plan_id": plan["plan_id"], "target_cell": target, **mainline},
                     wake="configured",
@@ -405,7 +418,7 @@ class DirectorPlanningMixin:
 
         if plan.get("observe"):
             return
-        store = self._dependency("store")
+        store = self.store
         binding = growth_task(store.repositories.metadata.get("evolution", {}) or {})
         if binding is None:
             return
@@ -429,13 +442,13 @@ class DirectorPlanningMixin:
         config = self._config()
         if config is None or minute <= 0:
             return None
-        evolution = self._dependency("store").repositories.metadata.get("evolution", {}) or {}
+        evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         role = planning_role(evolution)
         task = "director_plan"
         submit_tool = PLAN_SUBMIT_TOOL
         if role is None or submit_tool not in role_tools(evolution, role, task):
             return None
-        store = self._dependency("store")
+        store = self.store
         metadata = store.repositories.metadata
         previous = metadata.get("director_review", {}) or {}
         new_evidence = False
@@ -535,7 +548,7 @@ class DirectorPlanningMixin:
                 )
         if last_target in targets:
             instruction += f" Last completed: {last_target}."
-        store = self._dependency("store")
+        store = self.store
         if generated_action_pacing(store):
             activity = store.repositories.activity.recent_generated_resident_actions(max(0, minute - config["window_minutes"]))
             if activity:
@@ -630,7 +643,7 @@ class DirectorPlanningMixin:
         return plan
 
     def _config(self) -> dict[str, Any] | None:
-        root = self._dependency("store").repositories.metadata.get("evolution", {}) or {}
+        root = self.store.repositories.metadata.get("evolution", {}) or {}
         if planning_role(root) is None:
             return None
         root = root.get("evolution", root) if isinstance(root, dict) else {}
@@ -645,7 +658,7 @@ class DirectorPlanningMixin:
         config = self._config()
         if config is None or minute <= 0:
             return None
-        plan = self._dependency("store").repositories.metadata.get("season_plan", {}) or {}
+        plan = self.store.repositories.metadata.get("season_plan", {}) or {}
         if plan.get("status") == "active" and (self._plan_due(minute, config) or self._followup_due(config, plan, minute)):
             return self._advance_plan(minute, config, self._counts(config))
         return None

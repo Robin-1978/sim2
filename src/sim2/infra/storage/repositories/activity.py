@@ -135,7 +135,10 @@ class ActivityRepository:
                 if "definition_snapshot" not in action and action.get("action_id") in actions:
                     action["definition_snapshot"] = bind_action_kind(actions[action["action_id"]], action.get("parameters") or {})
             if "recipe_snapshots" not in data:
-                data["recipe_snapshots"] = recipe_snapshots(self.store, data.get("actions") or [], data.get("parameters") or {})
+                data["recipe_snapshots"] = recipe_snapshots(
+                    data.get("actions") or [], data.get("parameters") or {},
+                    recipes=lambda: self.store.repositories.entities.get_definitions("recipe_def"),
+                )
             self.store.connection.execute(
                 "UPDATE bt_instance SET data_json=? WHERE execution_id=?",
                 (pack_execution(self.store.connection, data), row["execution_id"]),

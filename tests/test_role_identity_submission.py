@@ -216,7 +216,7 @@ def test_event_wake_uses_the_declared_role_scope(platform: Platform) -> None:
     })
     with platform.store.transaction():
         platform.store.repositories.metadata.set("evolution", config)
-        receipt = platform._services["events"].publish("clinic.fever_reported", None, 0, wake="configured")
+        receipt = platform._services.events.publish("clinic.fever_reported", None, 0, wake="configured")
 
     task = platform.store.repositories.evolution.get_task(f"{role}:event:{receipt}")
     assert (task["role"], task["actor_id"], task["source_event_id"]) == (role, role, receipt)

@@ -6,17 +6,17 @@ from typing import Any
 
 from ..memory.reflection import recent_reflection_events
 from ...world.actions.conditions import ConditionEngine
-from ...world.actions.resources import ResourceAvailability
-from ...world.actions.targets import TargetResolver
+from ..resource_availability import ResourceAvailability
+from ..targets import TargetResolver
 from ..memory.service import MemoryService
 from ..perception.service import PerceptionService
 from ...infra.storage.store import WorldStore
-from ...world.authorization import stewardship_targets
+from ..authorization_view import stewardship_targets
 from ...world.drives import DriveCalculator
-from ...world.navigation import route_minutes
+from ..navigation import route_minutes
 from ...world.rules import RuleCompiler
 from ...world.schema import AttributeSchema
-from ...world.time import world_time_view
+from ..time import world_time_view
 from ...world.ui_text import resident_action_label
 from .action_availability import ActionAvailabilityMixin
 from .action_text import label
@@ -241,6 +241,14 @@ class AgentViewCompiler(
             "long_term_memories": durable, "direct_relationships": self._relationship_view(agent_id),
             "open_trade_offers": self._trade_offer_view(agent_id, offer_id=interaction.get("offer_id")) if trade else [],
         }
+
+    def attemptable_behavior_ids(self, actor_id: str) -> set[str]:
+        decision = self.build_decision_view(actor_id, role="agent_decision")
+        entries = (
+            *decision.get("executable_behaviors", ()),
+            *(item for item in decision.get("blocked_behaviors", ()) if item.get("attemptable")),
+        )
+        return {str(item.get("ref", "")).removeprefix("behavior:") for item in entries}
 
     def build_decision_view(
         self,

@@ -16,7 +16,7 @@ from sim2.infra.models.config import LLMConfig
 from sim2.infra.models.gateway import LLMRouter
 from sim2.infra.storage.store import WorldStore
 from sim2.bridge.simulation.runner import SimulationRunner
-from sim2.world.growth_evidence import match_growth_evidence
+from sim2.platform.growth import match_growth_evidence
 from worlds import world_path
 
 

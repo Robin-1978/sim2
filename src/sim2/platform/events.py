@@ -1,13 +1,22 @@
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 
 from ..world.evolution.agent_roles import project_profiles, role_task_id, role_wake_targets
 from ..world.evolution.project import BEHAVIOR_RECEIPT
 from .memory.receipts import receipt_fields, receipt_recipients, receipt_summary
-from .services import PlatformService
+from .service import PlatformService
 
 
+if TYPE_CHECKING:
+    from ..infra.storage.uow import UnitOfWork
+    from .projects import ProjectService
+    from .wake_service import WakeService
+
+
+@dataclass(eq=False, repr=False)
 class EventService(PlatformService):
     """The single runtime owner for committed world-event creation.
 
@@ -16,6 +25,10 @@ class EventService(PlatformService):
     of reaching into the repository directly, so event metadata and future
     publication rules have one place to evolve.
     """
+
+    projects: ProjectService
+    uow: UnitOfWork
+    wakes: WakeService
 
     def behavior_outcome_evidence(self, actor_id: str, execution_id: str) -> tuple[dict | None, list[dict]]:
         with self.store.read_transaction():
@@ -58,7 +71,7 @@ class EventService(PlatformService):
         with self.store.transaction():
             event_id = self.uow.events.append(event_type, actor_id, minute, data)
             if projects:
-                self._context.services["projects"].observe(event_type, actor_id, minute, event_id, data, projects)
+                self.projects.observe(event_type, actor_id, minute, event_id, data, projects)
             for role, task in targets:
                 self.uow.evolution.put_task(
                     role_task_id(role, task, event_id), role, role, task, minute, 0, status="ready",
@@ -133,29 +146,26 @@ class EventService(PlatformService):
     ) -> None:
         """Dispatch wake instructions for an already committed event."""
 
-        wakes = self._context.dependencies.get("wakes")
-        if wakes is None:
-            raise RuntimeError("WakeService is not bound to EventService")
         if wake == "configured":
-            wakes.configured(event_id, event_type, actor_id, int(minute))
+            self.wakes.configured(event_id, event_type, actor_id, int(minute))
             return
         if wake == "story_source":
-            wakes.story_source(event_id, event_type, actor_id, int(minute))
+            self.wakes.story_source(event_id, event_type, actor_id, int(minute))
             return
         if isinstance(wake, dict) and wake.get("configured"):
-            wakes.configured(event_id, event_type, actor_id, int(minute))
+            self.wakes.configured(event_id, event_type, actor_id, int(minute))
         if isinstance(wake, dict) and wake.get("followups") is not None:
             followups = wake["followups"]
             if isinstance(followups, dict):
-                wakes.followups(followups, event_id, event_type, actor_id, int(minute))
+                self.wakes.followups(followups, event_id, event_type, actor_id, int(minute))
             else:
-                wakes.followups({"wake": followups}, event_id, event_type, actor_id, int(minute))
+                self.wakes.followups({"wake": followups}, event_id, event_type, actor_id, int(minute))
             return
         if isinstance(wake, dict):
-            wakes.followups(wake, event_id, event_type, actor_id, int(minute))
+            self.wakes.followups(wake, event_id, event_type, actor_id, int(minute))
             return
         if isinstance(wake, (list, tuple)):
-            wakes.followups({"wake": list(wake)}, event_id, event_type, actor_id, int(minute))
+            self.wakes.followups({"wake": list(wake)}, event_id, event_type, actor_id, int(minute))
             return
         raise ValueError(f"unsupported wake publication: {wake!r}")
 
@@ -172,10 +182,7 @@ class EventService(PlatformService):
     ) -> str | None:
         """Queue one configured consumer for an already recorded event."""
 
-        wakes = self._context.dependencies.get("wakes")
-        if wakes is None:
-            raise RuntimeError("WakeService is not bound to EventService")
-        return wakes.queue(
+        return self.wakes.queue(
             str(consumer),
             int(event_id),
             str(event_type),

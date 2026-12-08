@@ -35,7 +35,6 @@ class Env:
         self.log: list[tuple] = []
         self.platform_results: dict[str, object] = {"enter_player": {"status": "accepted"}}
         self.known_agents: set[str] = set()
-        self.metadata: dict[str, object] = {}
         self.validation: dict[str, object] = {"valid": True}
         self.description: dict[str, object] = {"valid": True, "name": "世界"}
         self.schema: dict[str, object] = {"title": "Schema é"}
@@ -53,17 +52,14 @@ def env(monkeypatch):
         def __init__(self, db):
             self.db = db
             log.append(("Platform", db))
-            self.store = types.SimpleNamespace(
-                repositories=types.SimpleNamespace(
-                    entities=types.SimpleNamespace(get_agent=self._get_agent),
-                    metadata=types.SimpleNamespace(get=lambda key, default=None: env.metadata.get(key, default)),
-                )
-            )
 
-        def _get_agent(self, agent_id):
-            if agent_id not in env.known_agents:
-                raise KeyError(agent_id)
-            return {"id": agent_id}
+        def player_state(self, player_id):
+            log.append(("platform.player_state", player_id))
+            return {"exists": player_id in env.known_agents, "active": False}
+
+        def evolution_config(self):
+            log.append(("platform.evolution_config",))
+            return {}
 
         def close(self):
             log.append(("platform.close",))
@@ -515,6 +511,7 @@ def test_decide_runs_one_turn_of_the_default_role(env, monkeypatch, capsys):
     assert env.log == [
         ("Platform", Path("/db")),
         ("from_default_config",),
+        ("platform.evolution_config",),
         ("provider_for_role", "agent_decision"),
         ("AgentBridge", "FakePlatform", "provider:agent_decision"),
         ("engine.run", "agent_decision", "a1"),
@@ -550,6 +547,7 @@ def test_mud_player_session_replies_through_the_chosen_provider(env, monkeypatch
     run_cli(monkeypatch, capsys, "mud", "--db", "/db", "--player-id", "p1", "--provider", "remote")
     assert env.log == [
         ("Platform", Path("/db")),
+        ("platform.player_state", "p1"),
         ("reply_handler", "FakePlatform", "p1", "remote"),
         ("TextWorldSession", "FakePlatform", {"player_id": "p1", "observer": False, "reply_handler": "handler"}),
         ("session.run",),
@@ -559,7 +557,10 @@ def test_mud_player_session_replies_through_the_chosen_provider(env, monkeypatch
 
 def test_mud_enters_a_new_player_first(env, monkeypatch, capsys):
     run_cli(monkeypatch, capsys, "mud", "--db", "/db", "--player-id", "p2", "--origin", "forager", "--name", "Pat")
-    assert env.log[:2] == [("Platform", Path("/db")), ("platform.enter_player", ("p2", "forager"), {"name": "Pat"})]
+    assert env.log[:3] == [
+        ("Platform", Path("/db")), ("platform.player_state", "p2"),
+        ("platform.enter_player", ("p2", "forager"), {"name": "Pat"}),
+    ]
     assert ("session.run",) in env.log
 
 
@@ -582,7 +583,7 @@ def test_mud_player_mode_needs_a_player_id(env, monkeypatch, capsys):
 def test_mud_new_player_needs_an_origin(env, monkeypatch, capsys):
     result = run_cli(monkeypatch, capsys, "mud", "--db", "/db", "--player-id", "p2")
     assert result.exit == "--origin is required when creating a new player"
-    assert env.log == [("Platform", Path("/db")), ("platform.close",)]
+    assert env.log == [("Platform", Path("/db")), ("platform.player_state", "p2"), ("platform.close",)]
 
 
 def test_mud_reports_a_refused_entry_with_the_allowed_origins(env, monkeypatch, capsys):
@@ -608,6 +609,7 @@ def test_tui_enters_the_player_and_closes_before_opening(env, monkeypatch, capsy
     )
     assert env.log == [
         ("Platform", Path("/db")),
+        ("platform.player_state", "p1"),
         ("platform.enter_player", ("p1", "forager"), {"name": "Pat"}),
         ("platform.close",),
         ("run_tui", Path("/db"), {"observer": False, "player_id": "p1", "run_world": True, "provider_name": "remote"}),
@@ -625,7 +627,7 @@ def test_tui_observer_flag_wins_over_a_player_id(env, monkeypatch, capsys):
 def test_tui_does_not_open_when_the_player_cannot_enter(env, monkeypatch, capsys):
     result = run_cli(monkeypatch, capsys, "tui", "--db", "/db", "--player-id", "p1")
     assert result.exit == "--origin is required when creating a new player"
-    assert env.log == [("Platform", Path("/db")), ("platform.close",)]
+    assert env.log == [("Platform", Path("/db")), ("platform.player_state", "p1"), ("platform.close",)]
 
 
 def test_simulate_runs_the_loop_and_prints_report_and_metrics(env, monkeypatch, capsys):
@@ -778,14 +780,14 @@ def test_snapshot_prints_the_file_that_was_written(env, monkeypatch, capsys):
     assert result.out == compact({"snapshot": "/snaps/world.sqlite"})
 
 
-def test_compact_save_reports_reclaimed_bytes_without_opening_platform(env, monkeypatch, capsys):
-    def compact_save(path):
-        env.log.append(("compact_save", path))
+def test_compact_instance_reports_reclaimed_bytes_without_opening_platform(env, monkeypatch, capsys):
+    def compact_instance(path):
+        env.log.append(("compact_instance", path))
         return {"freed_bytes": 1024}
 
-    monkeypatch.setattr(cli, "compact_save", compact_save)
+    monkeypatch.setattr(cli, "compact_instance", compact_instance)
     result = run_cli(monkeypatch, capsys, "compact-save", "--db", "/db")
-    assert env.log == [("compact_save", Path("/db"))]
+    assert env.log == [("compact_instance", Path("/db"))]
     assert result.out == compact({"freed_bytes": 1024})
 
 
@@ -855,18 +857,18 @@ def test_sync_player_template_treats_an_empty_template_file_as_empty(env, monkey
 
 def test_sync_player_template_finds_the_package_the_instance_was_made_from(env, monkeypatch, capsys, tmp_path):
     package = _package_with_template(tmp_path)
-    env.metadata["bootstrap_report"] = {"config_dir": str(package)}
+    env.platform_results["source_directory"] = package
     run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db")
-    assert env.log[1] == ("platform.sync_player_template", ({"name": "Tiny", "entry": "x"},), {})
+    assert env.log[1:3] == [
+        ("platform.source_directory", (), {}),
+        ("platform.sync_player_template", ({"name": "Tiny", "entry": "x"},), {}),
+    ]
 
 
-@pytest.mark.parametrize("report", [None, "text", {}, {"config_dir": ""}])
-def test_sync_player_template_needs_a_package_when_the_instance_names_none(env, monkeypatch, capsys, report):
-    if report is not None:
-        env.metadata["bootstrap_report"] = report
+def test_sync_player_template_needs_a_package_when_the_instance_names_none(env, monkeypatch, capsys):
     result = run_cli(monkeypatch, capsys, "sync-player-template", "--db", "/db")
     assert result.exit == "sync-player-template needs --config because the instance has no bootstrap_report config_dir"
-    assert env.log == [("Platform", Path("/db")), ("platform.close",)]
+    assert env.log == [("Platform", Path("/db")), ("platform.source_directory", (), {}), ("platform.close",)]
 
 
 def test_sync_player_template_reports_a_missing_template_file(env, monkeypatch, capsys, tmp_path):

@@ -3,6 +3,16 @@ from __future__ import annotations
 from typing import Any
 
 
+STRUCTURAL_RECEIPT_TYPES = (
+    "entity.created", "behavior.registered", "definition.registered", "world.change.route",
+    "world.change.rule", "world.change.event", "world.change.relationship",
+    "world.change.faction", "world.change.world_property",
+)
+NARRATIVE_RECEIPT_TYPES = ("story.beat.activated", "story.ending")
+WATCH_EVENT_TYPES = frozenset((*STRUCTURAL_RECEIPT_TYPES, *NARRATIVE_RECEIPT_TYPES,
+                               "director.plan.started", "director.plan.completed"))
+
+
 def chronicle_event_types(store: Any) -> tuple[str, ...] | None:
     setting = store.repositories.metadata.get("setting", {}) or {}
     events = (setting.get("ui") or {}).get("chronicle_events")

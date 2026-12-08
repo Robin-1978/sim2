@@ -10,33 +10,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import cache, partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..world.actions.pacing import generated_action_unavailable
-from ..world.actions.catalogs import entry_cost_available, entry_location, entry_requirements, entry_resource_available, resolve_catalog_entry
+from .action_pacing import generated_action_unavailable
+from .action_catalogs import entry_cost_available, entry_location, entry_requirements, entry_resource_available, resolve_catalog_entry
 from ..world.behavior.estimator import BehaviorDurationEstimator
 from ..world.behavior.controllers import controller_mode
 from ..world.behavior.routines import routine_profile
-from ..world.behavior.recovery import failure_block_recovered
+from .behavior_recovery import failure_block_recovered
 from ..world.intents.models import BehaviorIntent
 from ..world.execution_recipes import recipe_snapshots
-from ..world.navigation import (
-    active_route_stop,
-    bound_location_with_state,
-    generic_player_travel_enabled,
-    configured_location_tags,
-    movement_speed,
-    nearest_location_with_tag,
-    nearest_resource_node,
-    nearest_safe_location,
-)
+from .navigation import active_route_stop, bound_location_with_state, generic_player_travel_enabled, configured_location_tags, movement_speed, nearest_location_with_tag, nearest_resource_node, nearest_safe_location
 from ..world.authorization import behavior_authorization_spec
-from ..world.bindings import iter_behavior_effects
-from ..world.context import calendar_context
-from ..world.time import day_phase_duration
+from ..world.bindings import iter_behavior_effects, iter_bound_action_nodes, target_parameter_keys
+from .context import calendar_context
+from .time import day_phase_duration
 from .authorization import AuthorizationRejected, withdrawal_effect
 from .contested import ContestedRejected, resource_take_effect
-from .services import PlatformService
+from .intent_receipts import record_rejected_intent
+from .service import PlatformService
 
 
 @dataclass
@@ -70,8 +62,29 @@ class BehaviorSubmission:
     configured_routine: bool = False
 
 
+if TYPE_CHECKING:
+    from .authorization import AuthorizationService
+    from .behavior_service import BehaviorExecutionService
+    from .contested import ContestedService
+    from .events import EventService
+    from .projects import ProjectService
+    from .rule_runtime import RuntimeRules
+    from .targets import TargetResolver
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
 class BehaviorIntentService(PlatformService):
     """Behavior intent validation and activity admission."""
+
+    authorization: AuthorizationService
+    contested: ContestedService
+    events: EventService
+    execution: BehaviorExecutionService
+    projects: ProjectService
+    rules: RuntimeRules
+    targets: TargetResolver
+    view: AgentViewCompiler
 
     def reject_intent(
         self,
@@ -83,10 +96,9 @@ class BehaviorIntentService(PlatformService):
         *,
         submission: BehaviorSubmission | None = None,
     ) -> dict[str, Any]:
-        world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         with self.store.transaction():
-            self.store.repositories.evolution.create_intent(intent_id, actor_id, intent_type, data, world_minute)
-            self.store.repositories.evolution.finish_intent(intent_id, "rejected", result)
+            world_minute = self.store.repositories.metadata.world_minute()
+            record_rejected_intent(self.store, intent_id, actor_id, intent_type, data, result)
             if submission is not None and submission.authorization.get("gated"):
                 self._record_authorization_rejection(submission, result, world_minute)
         return result
@@ -111,8 +123,8 @@ class BehaviorIntentService(PlatformService):
             or ""
         )
         if target:
-            target = str(self._dependency("targets").canonical_id(target) or target)
-        spec = behavior_authorization_spec(self._dependency("rule_compiler"), submission.behavior, target=target or None) or {}
+            target = str(self.targets.canonical_id(target) or target)
+        spec = behavior_authorization_spec(self.rules.rule_compiler, submission.behavior, target=target or None) or {}
         if not target:
             target = str(spec.get("target") or "")
         event = {
@@ -123,8 +135,8 @@ class BehaviorIntentService(PlatformService):
             "target": target,
             "scope": str(spec.get("scope") or ""),
         }
-        self._context.services["events"].append("behavior.requested", submission.intent.actor_id, minute, {**event, "minute": minute})
-        denial_event_id = self._context.services["events"].append(
+        self.events.append("behavior.requested", submission.intent.actor_id, minute, {**event, "minute": minute})
+        denial_event_id = self.events.append(
             "behavior.denied",
             submission.intent.actor_id,
             minute,
@@ -161,7 +173,8 @@ class BehaviorIntentService(PlatformService):
         allowed: set[str] = set()
         if parameters and "bt" not in bt:
             action_defs = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
-            for node in self.view._iter_behavior_actions(behavior_id):
+            definitions = self.store.repositories.entities.behavior_catalog()
+            for node in iter_bound_action_nodes(bt, definitions):
                 action = action_defs.get(node.get("action_id"), {})
                 allowed.update((action.get("parameters") or {}).keys())
                 allowed.update((node.get("parameters") or {}).keys())
@@ -298,7 +311,7 @@ class BehaviorIntentService(PlatformService):
         if rejection is not None:
             return rejection
         self._apply_parameter_defaults(submission)
-        submission.authorization_operation = self._context.services["authorization"].operation_of(submission.behavior)
+        submission.authorization_operation = self.authorization.operation_of(submission.behavior)
         for check in (self._check_available, self._check_parameters, self._check_actor_free):
             rejection = check(submission)
             if rejection is not None:
@@ -325,7 +338,7 @@ class BehaviorIntentService(PlatformService):
             if rejection is not None:
                 return rejection
         try:
-            submission.plan = self._context.services["execution"].compile_behavior_actions(submission.behavior_id, submission.agent)
+            submission.plan = self.execution.compile_behavior_actions(submission.behavior_id, submission.agent)
         except ValueError as error:
             return {"status": "rejected", "message": str(error), "failed_check": "behavior_plan", "retryable": False}
         # A caller supplying explicit parameters may bypass the catalog. Check
@@ -499,7 +512,7 @@ class BehaviorIntentService(PlatformService):
     def _check_authorization(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
         """Re-evaluate authority against the current state, never a stale view."""
 
-        service = self._context.services["authorization"]
+        service = self.authorization
         decision = str(submission.behavior.get("authorization_decision") or "") or None
         action_defs = {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")}
         submission.withdrawal = self._resolve_effect_parameters(
@@ -541,7 +554,7 @@ class BehaviorIntentService(PlatformService):
         """Check the supplied targets against the visible participants and fill the one that is implied."""
 
         intent, runtime_parameters = submission.intent, submission.runtime_parameters
-        target_keys = self.view._target_parameter_keys(submission.behavior, submission.definitions)
+        target_keys = target_parameter_keys(submission.behavior, submission.definitions)
         if not target_keys:
             return None
         visible_participants = self.targets.visible_agents(submission.agent)
@@ -700,10 +713,10 @@ class BehaviorIntentService(PlatformService):
 
     def _check_entry_conditions(self, submission: BehaviorSubmission) -> dict[str, Any] | None:
         intent = submission.intent
-        entry_context = self._context.services["execution"].behavior_condition_context(submission.agent, submission.runtime_parameters, intent.target)
+        entry_context = self.execution.behavior_condition_context(submission.agent, submission.runtime_parameters, intent.target)
         entry_target = {**submission.runtime_parameters, **intent.target, **(entry_context.get("target") or {})}
         for predicate in submission.behavior.get("entry_conditions", []) or []:
-            if not self.conditions.evaluate(
+            if not self.rules.conditions.evaluate(
                 str(predicate),
                 agent=submission.agent,
                 target=entry_target,
@@ -728,7 +741,7 @@ class BehaviorIntentService(PlatformService):
 
         if not submission.take:
             return None
-        error = self._context.services["contested"].feasibility(submission.agent, submission.take)
+        error = self.contested.feasibility(submission.agent, submission.take)
         if error is None:
             return None
         return {
@@ -764,13 +777,12 @@ class BehaviorIntentService(PlatformService):
         world = self.store.repositories.metadata.world_properties()
         context = {**submission.runtime_parameters, **calendar_context(self.store, submission.world_minute),
                    "location_id": location_id, "inventory": agent.get("inventory") or {}}
-        if any(not self.conditions.evaluate(predicate, agent=agent, world=world, context=context)
+        if any(not self.rules.conditions.evaluate(predicate, agent=agent, world=world, context=context)
                for predicate in entry_requirements(entry)):
             return failure
-        quantity = self.view._entity_quantity
-        if not entry_cost_available(self.store, entry, agent, entity_quantity=quantity):
+        if not entry_cost_available(self.store, entry, agent):
             return failure
-        if not entry_resource_available(self.store, entry, entity_quantity=quantity):
+        if not entry_resource_available(self.store, entry):
             return failure
         return None
 
@@ -787,7 +799,7 @@ class BehaviorIntentService(PlatformService):
                 # A complete selector can fall back to waiting. Project the
                 # catalog only when a rule explicitly governs this behavior.
                 rules = (self.store.repositories.metadata.get("rules", {}) or {}).get("world_rules") or []
-                if not any(self.rule_compiler.behavior_matches(rule, submission.behavior) for rule in rules if isinstance(rule, dict)):
+                if not any(self.rules.rule_compiler.behavior_matches(rule, submission.behavior) for rule in rules if isinstance(rule, dict)):
                     return None
         # A choice made from an old view must be checked against the current
         # executable catalog before it can reserve anything. Explicit target
@@ -807,16 +819,11 @@ class BehaviorIntentService(PlatformService):
             actions = {action["id"]: action for action in self.store.repositories.entities.get_definitions("action_def")}
             allocation_effect = any(
                 str(effect.get("type") or effect.get("op") or "") == "institution_allocation"
-                for node in self.view._iter_behavior_actions(behavior_id)
+                for node in iter_bound_action_nodes(submission.behavior, submission.definitions)
                 for effect in actions.get(node["action_id"], {}).get("effects") or []
             )
         if not allocation_effect:
-            current_view = self.view.build_decision_view(intent.actor_id, role="agent_decision")
-            attemptable = list(current_view.get("executable_behaviors", [])) + [
-                item for item in (current_view.get("blocked_behaviors", []) or [])
-                if item.get("attemptable", False)
-            ]
-            if behavior_id not in {str(item.get("ref", "")).removeprefix("behavior:") for item in attemptable}:
+            if behavior_id not in self.view.attemptable_behavior_ids(intent.actor_id):
                 return {
                     "status": "rejected", "message": "The selected behavior is no longer executable in the current state.", "failed_check": "behavior_unavailable", "retryable": True,
                 }
@@ -828,7 +835,7 @@ class BehaviorIntentService(PlatformService):
             # tick. Its current Action supplies the duration once selected.
             return 1
         agent, intent = submission.agent, submission.intent
-        route_distance = cache(self._context.services["execution"].route_distance)
+        route_distance = cache(self.execution.route_distance)
         estimator = BehaviorDurationEstimator(
             {item["id"]: item for item in self.store.repositories.entities.get_definitions("action_def")},
             submission.definitions,
@@ -886,7 +893,7 @@ class BehaviorIntentService(PlatformService):
             for key, value in effect.items()
         }
         if resolved.get("resource_id"):
-            canonical = self._dependency("targets").canonical_id(str(resolved["resource_id"]))
+            canonical = self.targets.canonical_id(str(resolved["resource_id"]))
             if canonical:
                 resolved["resource_id"] = str(canonical)
         return resolved
@@ -908,7 +915,7 @@ class BehaviorIntentService(PlatformService):
         """
 
         intent = submission.intent
-        service = self._context.services["authorization"]
+        service = self.authorization
         minute = submission.world_minute
         operation = str(submission.authorization_operation)
         try:
@@ -932,7 +939,7 @@ class BehaviorIntentService(PlatformService):
                 self._mark_executing(submission)
                 self._open_bt_instance(submission, self._expected_outcome(submission))
                 if submission.authorization.get("gated"):
-                    self._context.services["events"].append(
+                    self.events.append(
                         "behavior.requested",
                         intent.actor_id,
                         minute,
@@ -945,7 +952,7 @@ class BehaviorIntentService(PlatformService):
                             "minute": minute,
                         },
                     )
-                started_event_id = self._context.services["events"].append(
+                started_event_id = self.events.append(
                     "behavior.started",
                     intent.actor_id,
                     minute,
@@ -979,7 +986,7 @@ class BehaviorIntentService(PlatformService):
                 })
                 submission.agent["initial_state"] = state
                 self.store.repositories.entities.update_agent(intent.actor_id, submission.agent)
-                event_id = self._context.services["events"].append(
+                event_id = self.events.append(
                     "behavior.completed",
                     intent.actor_id,
                     minute,
@@ -995,7 +1002,7 @@ class BehaviorIntentService(PlatformService):
                     data={"parameters": submission.runtime_parameters}, result_event_id=event_id,
                     updated_minute=minute,
                 )
-                self._context.services["projects"].finish_behavior(
+                self.projects.finish_behavior(
                     "behavior.completed", intent.actor_id, minute, event_id, submission.behavior_id,
                     submission.runtime_parameters, started_event_id, completed=True, reason="authorization_completed",
                 )
@@ -1081,7 +1088,7 @@ class BehaviorIntentService(PlatformService):
             if not violation:
                 raise AuthorizationRejected("violation_not_found", "No violation is available to review.")
             decision = str(parameters.get("decision") or "sanction").strip().casefold()
-            return self._context.services["contested"].review_violation(
+            return self.contested.review_violation(
                 agent,
                 violation,
                 decision,
@@ -1100,7 +1107,7 @@ class BehaviorIntentService(PlatformService):
             self._mark_executing(submission)
             self._open_bt_instance(submission, expected)
             if submission.authorization.get("gated"):
-                self._context.services["events"].append(
+                self.events.append(
                     "behavior.requested",
                     intent.actor_id,
                     submission.world_minute,
@@ -1118,7 +1125,7 @@ class BehaviorIntentService(PlatformService):
                 submission.state["active_resource_authorization"] = submission.authorization.get("authorization")
                 submission.agent["initial_state"] = submission.state
                 self.store.repositories.entities.update_agent(intent.actor_id, submission.agent)
-                self._context.services["events"].append(
+                self.events.append(
                     "resource.withdrawal.started",
                     intent.actor_id,
                     submission.world_minute,
@@ -1134,7 +1141,7 @@ class BehaviorIntentService(PlatformService):
                 submission.state["active_resource_take"] = dict(submission.take)
                 submission.agent["initial_state"] = submission.state
                 self.store.repositories.entities.update_agent(intent.actor_id, submission.agent)
-            self._context.services["events"].append(
+            self.events.append(
                 "behavior.started", intent.actor_id, submission.world_minute,
                 {"intent_id": intent.intent_id, "behavior_id": submission.behavior_id, "target": intent.target, "expected": expected, "decision": self._decision_receipt(submission)},
             )
@@ -1187,12 +1194,15 @@ class BehaviorIntentService(PlatformService):
                 "parameters": submission.runtime_parameters,
                 "actions": submission.plan,
                 "behavior_snapshot": submission.behavior,
-                "recipe_snapshots": recipe_snapshots(self.store, submission.plan, submission.runtime_parameters),
+                "recipe_snapshots": recipe_snapshots(
+                    submission.plan, submission.runtime_parameters,
+                    recipes=lambda: self.store.repositories.entities.get_definitions("recipe_def"),
+                ),
                 "behavior_version": expected["behavior_version"],
                 "expected": expected,
                 "decision": self._decision_receipt(submission),
                 "start_event_cursor": self.store.repositories.events.latest_event_id(),
-                "before": self._context.services["execution"].execution_snapshot(submission.agent),
+                "before": self.execution.execution_snapshot(submission.agent),
             },
             submission.world_minute,
             submission.world_minute,

@@ -54,7 +54,7 @@ def test_event_group_contract_follows_the_registered_role(tmp_path):
         })
         with platform.store.transaction():
             platform.store.repositories.metadata.set("evolution", config)
-            platform._services["events"].publish("delivery.recorded", None, 0, wake="configured")
+            platform._services.events.publish("delivery.recorded", None, 0, wake="configured")
 
         class Provider:
             def complete_json(self, *, context, role, **kwargs):
@@ -77,7 +77,7 @@ def test_live_claim_survives_another_runner_start_and_recovers_after_close(tmp_p
         second.retry_evolution_task("story-review", 60, "not owner")
         second.complete_evolution_task("story-review")
         assert second.recover_claimed_evolution_tasks() == []
-        first._services["evolution"].close()
+        first._services.evolution.close()
         assert second.recover_claimed_evolution_tasks() == ["story-review"]
         assert second.claim_evolution_task("story-review")
 
@@ -86,7 +86,7 @@ def test_failed_structural_checkpoint_never_publishes_the_rule(tmp_path, monkeyp
     db = create_instance(WORLDS / "starter_village", "rule-checkpoint", tmp_path)
     with closing(Platform(db)) as platform:
         task = StructuralTask("god", "god_structural", {"stages": [{"instruction": "Register a review signal."}]}, {})
-        service = platform._services["structural_tasks"]
+        service = platform._services.structural_tasks
         proposal = {"change_type": "rule", "summary": "Review a clinic report.", "rule": {
             "id": "clinic_review", "condition": "event.recent.clinic.fever_reported == true",
             "effect": "clinic.review_due", "wake": ["story"],
@@ -245,7 +245,7 @@ def test_story_source_commits_with_or_without_a_configured_narrator(tmp_path, na
         roles = {narrator: {"profile": "narrative", "objective": "Record observed findings.", "tools": ["wait"]}} if narrator else {}
         with platform.store.transaction():
             repo.metadata.set("evolution", normalize_evolution_config({"agent_roles": roles}))
-            event = platform._services["events"].publish(
+            event = platform._services.events.publish(
                 "research.completed", "mei_lan", 0, {"fact": "The dock can receive freight."}, wake="story_source",
             )
         receipt, = repo.events.events_by_ids([event])

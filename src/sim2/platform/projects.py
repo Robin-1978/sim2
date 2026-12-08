@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 
 from .view.action_text import choice_key
 from ..world.behavior.controllers import controller_mode
 from ..world.evolution.agent_roles import project_profiles, role_tools, workflow_instance, workflow_profile
 from ..world.evolution.observation import matches_receipt_window, observable_scalar, receipt_matches, receipt_value
 from ..world.evolution.project import BEHAVIOR_RECEIPT, PROJECT_TOOL, project_milestones, public_receipt
-from .services import PlatformService
+from .service import PlatformService
 
 
 _FOCUSED = {"active", "blocked"}
@@ -28,11 +30,20 @@ def _text(value: Any, limit: int) -> str:
     return value.strip()
 
 
+if TYPE_CHECKING:
+    from ..infra.storage.uow import UnitOfWork
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
 class ProjectService(PlatformService):
     def _profile(self, role: str) -> tuple[str, dict, dict]:
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         key = workflow_instance(evolution, role)
         return key, workflow_profile(evolution, key)[1], evolution
+
+    uow: UnitOfWork
+    view: AgentViewCompiler
 
     def view_for(self, role: str, actor: str) -> dict | None:
         key, definition, _ = self._profile(role)

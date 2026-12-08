@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from typing import Any
 
+from ....world.growth_evidence import GrowthEvent
 from ....world.visibility import PARTICIPANT_FIELDS, PRIVATE_EVENT_FIELDS, PRIVATE_EVENT_PREFIXES
 from ..store import json_dumps
 
@@ -256,6 +258,18 @@ class EventsRepository:
         if latest:
             rows = list(reversed(rows))
         return [{**json.loads(row["data_json"]), "event_id": row["event_id"], "event_type": row["event_type"], "actor_id": row["actor_id"], "world_minute": row["world_minute"]} for row in rows]
+
+    def growth_events(self, event_types: tuple[str, ...], *, after: int, start: int, end: int) -> Iterator[GrowthEvent]:
+        rows = self.store.connection.execute(
+            """SELECT event_id, event_type, actor_id, world_minute, data_json,
+                      actor_id IN (SELECT id FROM agent_state) AS character_action
+               FROM event_log WHERE event_id>? AND world_minute BETWEEN ? AND ?
+                 AND event_type IN (SELECT value FROM json_each(?)) ORDER BY event_id""",
+            (after, start, end, json.dumps(event_types)),
+        )
+        for row in rows:
+            yield GrowthEvent(row["event_id"], row["event_type"], row["world_minute"], row["actor_id"],
+                              bool(row["character_action"]), json.loads(row["data_json"]))
 
     def event_type_counts(self) -> dict[str, int]:
         rows = self.store.connection.execute("SELECT event_type,COUNT(*) AS count FROM event_log GROUP BY event_type").fetchall()

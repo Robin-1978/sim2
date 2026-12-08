@@ -47,7 +47,7 @@ def configure(platform, **settings):
 
 def emit(platform, event_type, actor="luo_shan", *, publish=False, **payload):
     with platform.store.transaction():
-        events = platform._services["events"]
+        events = platform._services.events
         minute = platform.store.repositories.metadata.world_minute()
         if publish:
             return events.publish(event_type, actor, minute, payload, wake="configured")
@@ -358,7 +358,7 @@ def test_unrelated_failure_does_not_block_open_emergent_chapter(open_world):
     assert result["status"] == "accepted", result
     failed = emit(platform, "behavior.failed", behavior_id="unrelated_maintenance")
     with platform.store.transaction():
-        platform._services["activity"]._block_story_beats_for_failed_followup(
+        platform._services.story.block_failed_followups(
             "luo_shan", "unrelated_maintenance", 0, failed, "failed",
         )
     (event,) = platform.store.repositories.events.events_by_ids([result["event_id"]])
@@ -400,7 +400,7 @@ def test_story_wake_failure_rolls_back_activation_and_audience_effects(open_worl
     def fail_wake(*args):
         raise RuntimeError("Wake write failed")
 
-    monkeypatch.setattr(platform._service_context.dependencies["wakes"], "configured", fail_wake)
+    monkeypatch.setattr(platform.wakes, "configured", fail_wake)
     with pytest.raises(RuntimeError, match="Wake write failed"):
         platform.submit_story_beat("story", chapter(text, goal_hint="Investigate the canal."), source_event_ids=[source])
 

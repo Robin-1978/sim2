@@ -6,7 +6,7 @@ from typing import Any
 
 from ...world.actions.institutions import describe_institution_terms
 from ...world.evolution.story import story_beat_status
-from ...world.context import conflict_context
+from ..context import conflict_context
 from .decision_frame import DecisionFrame
 
 

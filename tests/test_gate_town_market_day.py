@@ -88,7 +88,7 @@ def test_counter_buyer_can_retry_after_same_day_restock(town):
     start(town, "stock_plot_meal")
     finish(town)
     with town.platform.store.transaction():
-        town.platform._services["tick"].set_world_property("inn_food", 4)
+        town.platform._services.tick.set_world_property("inn_food", 4)
     stage_inn_actor(town, host, "gate_shop_plot", rested=True)
     rejected = town.platform.submit_behavior(BehaviorIntent.from_json({"behavior_ref": "take_counter_meals"}, actor_id=host))
     assert rejected["status"] == "rejected"
@@ -200,7 +200,7 @@ def test_closing_fair_restores_in_flight_goods_and_cash(town):
 def test_grower_brings_harvest_and_player_keeps_the_exchanged_tool(town):
     store = town.platform.store
     with store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         tick.set_world_property("herb_bed_harvests", 1)
         tick.set_world_property("herb_stock", 2)
     clock(town, 185)
@@ -230,7 +230,7 @@ def test_buyer_wake_runs_before_fallback_and_survives_reopen(town):
     host = "host_hefeng"
     store = town.platform.store
     with store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         for key, value in (("plot_stage", 3), ("plot_owner", PLAYER), ("hefeng_misses", 2)):
             tick.set_world_property(key, value)
     stage_inn_actor(town, host, "gate_shop_plot", rested=True)
@@ -281,7 +281,7 @@ def test_resident_endorsement_requires_need_and_rechecks_before_signing(town):
     start(town, "endorse_housing", actor)
     town.platform.step()
     with store.transaction():
-        town.platform._services["tick"].set_world_property("migration_beds", 2)
+        town.platform._services.tick.set_world_property("migration_beds", 2)
     for _ in range(6):
         town.platform.step()
     assert not store.repositories.events.recent_events_by_types(["town.charter_endorsed"])
@@ -296,7 +296,7 @@ def test_refunded_buyer_prefers_available_spot_goods_without_reviving_old_wake(t
     store = town.platform.store
     stage_inn_actor(town, host, "gate_shop_plot", rested=True)
     with store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         for key, value in (("plot_stage", 3), ("plot_owner", PLAYER), ("hefeng_misses", 2)):
             tick.set_world_property(key, value)
     start(town, "review_supper_supply", host)
@@ -328,7 +328,7 @@ def test_refunded_buyer_prefers_available_spot_goods_without_reviving_old_wake(t
 def test_fixed_freight_kind_quotes_return_and_payment_from_the_same_manifest(town):
     store = town.platform.store
     with store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         tick.set_world_property("kitchen_fuel", 1)
     initial = town.player_view(PLAYER)
     def guide(view):
@@ -392,7 +392,7 @@ def test_signed_appropriation_rechecks_need_and_refunds(town, policy, stock, nee
 
     def set_stock(value):
         with platform.store.transaction():
-            platform._services["tick"].set_world_property(stock, value)
+            platform._services.tick.set_world_property(stock, value)
 
     set_stock(needed)
     endorse(town, policy)
@@ -445,7 +445,7 @@ def test_freight_work_shows_cargo_and_stage_after_reopen(town):
     for person in (actor, PLAYER):
         stage_inn_actor(town, person, "reed_fields", rested=True)
     with platform.store.transaction():
-        platform._services["tick"].set_world_property("kitchen_grain", 2)
+        platform._services.tick.set_world_property("kitchen_grain", 2)
     start(town, "carry_grain", actor)
     for _ in range(4):
         if platform.store.repositories.entities.get_agent(actor)["initial_state"]["active_action"] == "freight_load":
@@ -469,8 +469,8 @@ def test_long_bed_keeps_travel_money_and_allows_an_early_rest(town):
     stage_inn_actor(town, PLAYER, "south_inn")
     clock(town, 2080)  # Day two at 17:00.
     with store.transaction():
-        platform._services["tick"].set_world_property("migration_beds", 2)
-        platform._services["tick"].set_world_property("town_charter", 3)
+        platform._services.tick.set_world_property("migration_beds", 2)
+        platform._services.tick.set_world_property("town_charter", 3)
     scene = town.player_view(PLAYER)["street_scene"]
     assert scene["highlights"][0]["label"] == "镇里添的长租床"
     start_renting = BehaviorIntent.from_json({"behavior_ref": "rent_long_bed"}, actor_id=resident)
@@ -512,8 +512,8 @@ def test_competing_long_bed_payments_charge_only_one_payer(town):
     for person in (resident, PLAYER):
         stage_inn_actor(town, person, "south_inn")
     with store.transaction():
-        platform._services["tick"].set_world_property("town_charter", 3)
-        platform._services["tick"].set_world_property("migration_beds", 2)
+        platform._services.tick.set_world_property("town_charter", 3)
+        platform._services.tick.set_world_property("migration_beds", 2)
         for actor, change in ((PLAYER, -60), (resident, 60)):
             person = repo.entities.get_agent(actor)
             person["inventory"]["coin"] += change

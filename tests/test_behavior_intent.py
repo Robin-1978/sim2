@@ -101,7 +101,7 @@ def test_failure_while_opening_the_activity_rolls_everything_back(platform: Plat
     def fail(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("cannot compile")
 
-    monkeypatch.setattr(platform._services["execution"], "compile_behavior_actions", fail)
+    monkeypatch.setattr(platform._services.execution, "compile_behavior_actions", fail)
     with pytest.raises(RuntimeError, match="cannot compile"):
         submit(platform, "mei_lan", "behavior:inspect_cistern", intent_id="inspect-fails")
 

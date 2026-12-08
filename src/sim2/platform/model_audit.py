@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import hashlib
 import json
 from typing import Any
 
-from .services import PlatformService
+from .service import PlatformService
 
 
+@dataclass(eq=False, repr=False)
 class ModelAuditService(PlatformService):
     """Persist bounded model call telemetry independently of intent settlement."""
 

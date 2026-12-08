@@ -1,26 +1,30 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import copy
 import json
 import logging
 from collections import Counter
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from ..world.actions.catalogs import entry_requirements, resolve_catalog_entry
+from .action_catalogs import entry_requirements, resolve_catalog_entry
 from ..world.actions.effects import PROPERTY_EFFECTS, held_amounts, property_effect_value, resolve_effect, resolve_effect_target
-from ..world.actions.institutions import allocation_preflight
-from ..world.actions.pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
+from .institution_allocation import allocation_preflight
+from .action_pacing import SOCIAL_OUTCOME_DELIVERED, generated_action_unavailable
 from ..world.behavior.controllers import controller_mode
 from ..world.bindings import context_parameter_name
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
-from ..world.context import action_condition_context, calendar_context, configured_context_values, conflict_context
+from .context import entity_for_context, recent_event_types, world_trigger_context, action_condition_context, calendar_context, configured_context_values, conflict_context
 from ..world.definition_compiler import bind_legacy_inventory_effect, condition_syntax_error, effect_payload_error
 from ..world.evolution.agent_roles import has_narrative_wake, wake_consumers
-from ..world.execution_recipes import execution_recipe, pin_execution_recipe
-from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
+from .execution_recipes import execution_recipe, pin_execution_recipe
+from ..world.lifecycle import clear_active_action, trim_unlocked_behaviors, unlocked_behavior_limit
 from ..world.stock_location import stock_location_error
+from .properties import set_world_property, world_property_key
+from .service import PlatformService
 
 _LOGGER = logging.getLogger("sim2.activity")
 
@@ -31,13 +35,33 @@ def _read_execution_plan(serialized: str) -> dict[str, Any]:
     return json.loads(serialized)
 
 
-class ActivityRuntimeMixin:
-    """Long-running Action/BT execution and outcome projection.
+if TYPE_CHECKING:
+    from .behavior_service import BehaviorExecutionService
+    from .contested import ContestedService
+    from .events import EventService
+    from .projects import ProjectService
+    from .resources import ResourceLedger
+    from .rule_runtime import RuntimeRules
+    from .social import SocialService
+    from .story_runtime import StoryService
+    from .targets import TargetResolver
+    from .world_changes import WorldChangesService
 
-    The mixin deliberately depends on Platform services (store, effects,
-    targets, rules, resources) but owns no world-specific behavior.  Keeping
-    this lifecycle separate makes the coordinator readable and testable.
-    """
+
+@dataclass(eq=False, repr=False)
+class ActivityService(PlatformService):
+    """Long-running BT and Action execution service."""
+
+    contested: ContestedService
+    events: EventService
+    execution: BehaviorExecutionService
+    projects: ProjectService
+    resources: ResourceLedger
+    rules: RuntimeRules
+    social: SocialService
+    story: StoryService
+    targets: TargetResolver
+    world_changes: WorldChangesService
 
     def _action_definition(self, action_info: dict[str, Any]) -> dict[str, Any] | None:
         if "definition_snapshot" in action_info:
@@ -59,8 +83,8 @@ class ActivityRuntimeMixin:
         if reason := generated_action_unavailable(self.store, action, agent, minute):
             return False, reason
         state = dict(agent.get("initial_state") or {})
-        parameters = self._context.services["execution"].resolve_activity_parameters(dict(action_info.get("parameters") or {}), state)
-        parameters = self._context.services["execution"].apply_action_parameter_defaults(agent, action, parameters)
+        parameters = self.execution.resolve_activity_parameters(dict(action_info.get("parameters") or {}), state)
+        parameters = self.execution.apply_action_parameter_defaults(agent, action, parameters)
         action = pin_execution_recipe(self.store, action, parameters, bt_data)
         already_at_destination = bool(
             action.get("requires_destination")
@@ -77,7 +101,7 @@ class ActivityRuntimeMixin:
         condition_context = self._action_condition_context(agent, action, parameters, resolved_target, minute)
         condition_target = {**parameters, **(resolved_target or {})}
         world = self.store.repositories.metadata.get("world_properties", {}) or {}
-        denial = self.rule_compiler.denial(
+        denial = self.rules.rule_compiler.denial(
             action=action,
             agent=agent,
             target=condition_target,
@@ -87,12 +111,12 @@ class ActivityRuntimeMixin:
         if denial:
             return False, denial["message"]
         for predicate in action.get("preconditions", []) or []:
-            if not self.conditions.evaluate(str(predicate), agent=agent, target=condition_target, context=condition_context, world=world):
+            if not self.rules.conditions.evaluate(str(predicate), agent=agent, target=condition_target, context=condition_context, world=world):
                 return False, f"precondition failed: {predicate}"
         location_ok, location_reason = self._resource_effect_location(agent, action, parameters, state)
         if not location_ok:
             return False, location_reason
-        duration = self._context.services["execution"].action_duration(agent, action, parameters, state.get("location_id"))
+        duration = self.execution.action_duration(agent, action, parameters, state.get("location_id"))
         if already_at_destination:
             behavior = self._behavior_definition(bt_data, str(state.get("active_behavior_id") or ""))
             if "no_op_travel_minutes" in behavior:
@@ -102,10 +126,10 @@ class ActivityRuntimeMixin:
             # but it does not charge movement costs or reserve resources.
             reservation = []
         else:
-            capacity_ok, capacity_reason = self._context.services["execution"].check_action_capacity(agent, action, duration)
+            capacity_ok, capacity_reason = self.execution.check_action_capacity(agent, action, duration)
             if not capacity_ok:
                 return False, capacity_reason
-            allowed, reason, reservation = self._context.services["execution"].reserve_action_costs(agent, action, parameters)
+            allowed, reason, reservation = self.execution.reserve_action_costs(agent, action, parameters)
             if not allowed:
                 return False, reason
         action_instance_id = f"{execution_id}:{state.get('active_action_index', 0)}"
@@ -129,7 +153,7 @@ class ActivityRuntimeMixin:
             {"parameters": parameters, "definition_version": state["active_action_definition_version"],
              "definition_snapshot": action}, minute, minute,
         )
-        self._context.services["events"].append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": duration, "no_op": already_at_destination})
+        self.events.append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": duration, "no_op": already_at_destination})
         return True, ""
 
     def _resource_effect_location(
@@ -151,8 +175,8 @@ class ActivityRuntimeMixin:
         if reason := generated_action_unavailable(self.store, action, agent, minute):
             return None, reason
         state = dict(agent.get("initial_state") or {})
-        parameters = self._context.services["execution"].resolve_activity_parameters(dict(action_info.get("parameters") or {}), state)
-        parameters = self._context.services["execution"].apply_action_parameter_defaults(agent, action, parameters)
+        parameters = self.execution.resolve_activity_parameters(dict(action_info.get("parameters") or {}), state)
+        parameters = self.execution.apply_action_parameter_defaults(agent, action, parameters)
         action = pin_execution_recipe(self.store, action, parameters, bt_data)
         already_at_destination = bool(
             action.get("requires_destination")
@@ -172,7 +196,7 @@ class ActivityRuntimeMixin:
         context = self._action_condition_context(agent, action, parameters, target, minute)
         condition_target = {**parameters, **(target or {})}
         world = self.store.repositories.metadata.get("world_properties", {}) or {}
-        denial = self.rule_compiler.denial(
+        denial = self.rules.rule_compiler.denial(
             action=action,
             agent=agent,
             target=condition_target,
@@ -182,17 +206,17 @@ class ActivityRuntimeMixin:
         if denial:
             return None, denial["message"]
         for predicate in action.get("preconditions", []) or []:
-            if not self.conditions.evaluate(str(predicate), agent=agent, target=condition_target, context=context, world=world):
+            if not self.rules.conditions.evaluate(str(predicate), agent=agent, target=condition_target, context=context, world=world):
                 return None, f"precondition failed: {predicate}"
-        duration = self._context.services["execution"].action_duration(agent, action, parameters, state.get("location_id"))
+        duration = self.execution.action_duration(agent, action, parameters, state.get("location_id"))
         if already_at_destination:
             reservation = []
         else:
-            capacity_ok, capacity_reason = self._context.services["execution"].check_action_capacity(agent, action, duration)
+            capacity_ok, capacity_reason = self.execution.check_action_capacity(agent, action, duration)
             if not capacity_ok:
                 return None, capacity_reason
             probe = copy.deepcopy(agent)
-            allowed, reason, reservation = self._context.services["execution"].reserve_action_costs(probe, action, parameters, commit=False)
+            allowed, reason, reservation = self.execution.reserve_action_costs(probe, action, parameters, commit=False)
             if not allowed:
                 return None, reason
         return {"action": action, "parameters": parameters, "target": target, "duration": duration, "reservation": reservation, "no_op": already_at_destination}, ""
@@ -263,7 +287,7 @@ class ActivityRuntimeMixin:
                     {"parameters": info["parameters"], "definition_version": definition_version,
                      "definition_snapshot": action}, minute, minute,
                 )
-                self._context.services["events"].append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": info["duration"], "parallel_group": group})
+                self.events.append("action.started", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "duration_minutes": info["duration"], "parallel_group": group})
             state["active_parallel_actions"] = active
             state["active_action"] = "parallel"
             state["active_action_index"] = index
@@ -279,7 +303,7 @@ class ActivityRuntimeMixin:
                 return False
             action = pin_execution_recipe(self.store, action, entry["parameters"], bt_data)
             if not entry.get("no_op"):
-                self._context.services["execution"].apply_action_progress(agent, action)
+                self.execution.apply_action_progress(agent, action)
             remaining = max(0, int(entry["remaining"]) - 1)
             elapsed = int(entry["duration"]) - remaining
             self.store.repositories.activity.update_action_instance(entry["action_instance_id"], status="succeeded" if remaining == 0 else "running", elapsed_minutes=elapsed, remaining_minutes=remaining, updated_minute=minute)
@@ -303,7 +327,7 @@ class ActivityRuntimeMixin:
                 state = dict(agent.get("initial_state") or {})
                 state["last_action_result"] = action_result
                 agent["initial_state"] = state
-                self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": entry["action_id"], "parallel_group": group, "parameters": entry["parameters"], "result": action_result})
+                self.events.append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": entry["action_id"], "parallel_group": group, "parameters": entry["parameters"], "result": action_result})
                 completed_count += 1
             entry["remaining"] = remaining
         remaining_values = [int(entry["remaining"]) for entry in active.values()]
@@ -312,7 +336,7 @@ class ActivityRuntimeMixin:
         state["remaining_minutes"] = max(remaining_values or [0])
         state["action_progress"] = round(min(1 - int(entry["remaining"]) / max(1, int(entry["duration"])) for entry in active.values()), 4) if active else 1.0
         if completed_count == len(active):
-            self.clear_active_action(state)
+            clear_active_action(state)
             state["action_progress"] = 1.0
             agent["initial_state"] = state
             self._continue_behavior_after_step(agent, execution_id, behavior_id, actions, index + len(group_items), minute)
@@ -399,7 +423,7 @@ class ActivityRuntimeMixin:
                 expression = str(step.get("expression") or "").strip()
                 parameters = state.get("active_parameters") or {}
                 if scope := step.get("parameters"):
-                    parameters = parameters | self._context.services["execution"].resolve_activity_parameters(scope, state)
+                    parameters = parameters | self.execution.resolve_activity_parameters(scope, state)
                 try:
                     refs = reference_paths(parse_expression(expression)) if expression else ()
                 except ExpressionSyntaxError:
@@ -413,7 +437,7 @@ class ActivityRuntimeMixin:
                     target, _ = self.targets.resolve(agent, parameters)
                     context = self._action_condition_context(agent, {}, parameters, target, minute)
                     context.update(conflict_context(self.store, agent["id"], self.targets.visible_agents(agent)))
-                if expression and self.conditions.evaluate(
+                if expression and self.rules.conditions.evaluate(
                     expression, agent=agent, target={**parameters, **(target or {})},
                     context=context, world=world,
                 ):
@@ -443,15 +467,6 @@ class ActivityRuntimeMixin:
             )
             self.store.repositories.entities.update_agent(agent["id"], agent)
 
-    @staticmethod
-    def clear_active_action(state: dict[str, Any]) -> None:
-        state.update({
-            "active_action": None, "active_action_instance": None, "active_parallel_actions": {},
-            "active_action_duration": 0, "active_action_parameters": {}, "active_action_reservation": [],
-            "active_action_noop": False, "active_action_definition_version": 0, "active_action_definition": None,
-            "remaining_minutes": 0,
-        })
-
     def _fail_behavior_step(
         self, agent: dict[str, Any], execution_id: str, behavior_id: str,
         step: dict[str, Any], reason: str, minute: int,
@@ -462,7 +477,7 @@ class ActivityRuntimeMixin:
             return False
         self._fail_active_actions(agent, minute)
         state = agent["initial_state"]
-        self.clear_active_action(state)
+        clear_active_action(state)
         state.update({"active_action_index": fallback, "action_progress": 0.0, "last_action_result": None})
         self.store.repositories.activity.update_bt_instance(
             execution_id, status="executing", current_node=fallback, updated_minute=minute,
@@ -492,7 +507,7 @@ class ActivityRuntimeMixin:
         # An idempotent destination Action still completes at this tick, but
         # its configured movement costs do not apply when already there.
         if not state.get("active_action_noop"):
-            self._context.services["execution"].apply_action_progress(agent, action)
+            self.execution.apply_action_progress(agent, action)
             # The progress pipeline mutates the agent projection.  Reload it
             # before advancing the action cursor; otherwise the old cursor
             # snapshot would silently overwrite every per-minute cost.
@@ -533,13 +548,13 @@ class ActivityRuntimeMixin:
         state = dict(agent.get("initial_state") or {})
         state["last_action_result"] = action_result
         agent["initial_state"] = state
-        self._context.services["events"].append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "parameters": action_parameters, "result": action_result})
+        self.events.append("action.completed", agent["id"], minute, {"execution_id": execution_id, "action_id": action_id, "parameters": action_parameters, "result": action_result})
         if action.get("verb") in {"move", "travel"} and departure != state.get("location_id"):
             self._record_route_use(agent, departure, duration, minute)
         # Effects may update location, health, inventory or needs; retain that
         # projection before clearing the completed action fields.
         state = dict(agent.get("initial_state") or {})
-        self.clear_active_action(state)
+        clear_active_action(state)
         state["active_action_index"] = index + 1
         state["action_progress"] = 1.0
         agent["initial_state"] = state
@@ -556,13 +571,13 @@ class ActivityRuntimeMixin:
         for route in observations:
             if (route["from"], route["to"]) != (departure, arrival) or duration > route["max_minutes"]:
                 continue
-            if not self.conditions.evaluate(route["when"], agent=agent, world=repositories.metadata.world_properties()):
+            if not self.rules.conditions.evaluate(route["when"], agent=agent, world=repositories.metadata.world_properties()):
                 continue
             recent = repositories.events.recent_events_by_types(
                 ["route.used"], location_id=arrival, since_minute=minute - (minute % 1440), limit=8,
             )
             if not any(event.get("from") == departure for event in recent):
-                self._context.services["events"].append("route.used", agent["id"], minute, {
+                self.events.append("route.used", agent["id"], minute, {
                     "from": departure, "location_id": arrival, "minutes": duration,
                     "summary": route["summary"].replace("{minutes}", str(duration)),
                 })
@@ -602,7 +617,7 @@ class ActivityRuntimeMixin:
             uses = {str(item) for item in (definition.get("uses") or [])}
             if not capability or capability not in owned or capability in explicit or action_id not in uses:
                 continue
-            self._context.services["events"].append(
+            self.events.append(
                 "capability.evidence",
                 agent["id"],
                 minute,
@@ -682,9 +697,9 @@ class ActivityRuntimeMixin:
                         continue
                     related = {"id": related_id}
                 if resolved_effect.get("direction") == "incoming" and related.get("id"):
-                    self.apply_relationship_effect(related, agent, resolved_effect, minute)
+                    self.social.apply_relationship_effect(related, agent, resolved_effect, minute)
                 else:
-                    self.apply_relationship_effect(agent, related, resolved_effect, minute)
+                    self.social.apply_relationship_effect(agent, related, resolved_effect, minute)
             elif effect_type == "public_event":
                 self._publish_action_effect(agent, action, parameters, minute, effect, reservations or [], errors)
                 if errors:
@@ -693,21 +708,20 @@ class ActivityRuntimeMixin:
                 ref = str(resolved_effect.get("property") or resolved_effect.get("world_property") or "")
                 if not ref:
                     continue
-                tick = self._context.services["tick"]
-                property_id = tick.world_property_key(ref)
+                property_id = world_property_key(self.store, ref)
                 properties = self.store.repositories.metadata.world_properties()
                 before = properties.get(property_id)
                 is_set = effect_type == "world_property_set"
                 delta = resolved_effect.get("delta", resolved_effect.get("value"))
                 if not is_set and isinstance(delta, str) and delta.startswith("reserved."):
-                    if self.resources._world_resource(property_id) is not None:
+                    if self.resources.world_stock(property_id) is not None:
                         return [*errors, "use resource_transfer to credit a reserved amount to stock"]
                 try:
                     value = property_effect_value(resolved_effect, before, parameters, reserved_quantities)
                 except (TypeError, ValueError) as error:
                     return [*errors, str(error)]
-                after = tick.set_world_property(property_id, value)["after"]
-                self._context.services["events"].append(
+                after = set_world_property(self.store, property_id, value)["after"]
+                self.events.append(
                     "world.property_changed", agent["id"], minute,
                     {"property": property_id, "before": before, "after": after, "source": action.get("id"),
                      **({"mode": "set", "delta": None} if is_set else {"delta": after - float(before or 0)})},
@@ -723,13 +737,13 @@ class ActivityRuntimeMixin:
                 elif receipt is None:
                     continue
                 else:
-                    self._context.services["events"].append("resource.withdrawal.completed", agent["id"], minute, receipt)
+                    self.events.append("resource.withdrawal.completed", agent["id"], minute, receipt)
             elif effect_type == "resource_take":
                 # One unauthorized take commits its stock change, violation
                 # record, witness set and social consequences together.  The
                 # caller's savepoint owns rollback on any failure.
                 errors.extend(
-                    self._context.services["contested"].complete_take(agent, resolved_effect, minute)
+                    self.contested.complete_take(agent, resolved_effect, minute)
                 )
             elif effect_type == "catalog_action":
                 self._apply_catalog_effect(agent, action, parameters, target, minute, resolved_effect, errors)
@@ -745,13 +759,13 @@ class ActivityRuntimeMixin:
                 if error := self._set_entity_state(resolved_effect, agent["id"], action.get("id"), minute):
                     errors.append(error)
             elif effect_type == "route_edit":
-                if error := self._context.services["world_changes"].edit_route_from_action(resolved_effect, agent["id"], minute):
+                if error := self.world_changes.edit_route_from_action(resolved_effect, agent["id"], minute):
                     errors.append(error)
             elif effect_type == "resident_controller_set":
                 if error := self._set_resident_controller(agent, resolved_effect["controller"], minute):
                     errors.append(error)
             elif effect_type == "institution_allocation":
-                allocation = self._context.services["social"].apply_institution_allocation(
+                allocation = self.social.apply_institution_allocation(
                     str(resolved_effect.get("institution") or ""),
                     str(resolved_effect.get("pool_entity") or ""),
                     str(resolved_effect.get("item") or ""),
@@ -773,15 +787,15 @@ class ActivityRuntimeMixin:
                         "execution_id": str(agent.get("initial_state", {}).get("active_bt_instance") or ""),
                         "action_id": str(action.get("id") or ""),
                     })
-                    self._context.services["events"].publish(
+                    self.events.publish(
                         "institution.allocation_completed", agent["id"], minute, allocation_event,
                         wake="configured",
                     )
                 else:
-                    self._context.services["events"].append("institution.allocation_failed", agent["id"], minute, allocation)
+                    self.events.append("institution.allocation_failed", agent["id"], minute, allocation)
                     errors.append(str(allocation.get("message") or allocation.get("failed_check") or "institution allocation failed"))
             elif effect_type not in {"capability_xp", "capability.add_xp"}:
-                outcome = self.effects.apply(receiver, resolved_effect, target=effect_target, formula_agent=agent)
+                outcome = self.rules.effects.apply(receiver, resolved_effect, target=effect_target, formula_agent=agent)
                 if outcome.get("error"):
                     errors.append(str(outcome["error"]))
             if receiver is not agent:
@@ -789,11 +803,11 @@ class ActivityRuntimeMixin:
             if effect.get("type") in {"capability_xp", "capability.add_xp"} or effect.get("op") == "capability.add_xp":
                 capability = effect.get("capability")
                 if capability:
-                    self._context.services["events"].append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", effect.get("delta", 0)) or 0), "requires_agent_review": True})
+                    self.events.append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", effect.get("delta", 0)) or 0), "requires_agent_review": True})
         for effect in action.get("capability_effects", []) or []:
             capability = effect.get("capability")
             if capability:
-                self._context.services["events"].append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
+                self.events.append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": str(action.get("id", "action")), "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
         return self._apply_recipe_results(agent, action, parameters.get("recipe_id"), minute, errors)
 
     def _publish_action_effect(
@@ -857,7 +871,7 @@ class ActivityRuntimeMixin:
         if summary:
             payload["summary"] = summary
         wake = {"configured": True, "followups": effect["wake"]} if effect.get("wake") else "configured"
-        self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake=wake)
+        self.events.publish(event_type, agent["id"], minute, payload, wake=wake)
 
     def _apply_catalog_effect(
         self, agent: dict, action: dict, parameters: dict, target: dict | None, minute: int,
@@ -876,7 +890,7 @@ class ActivityRuntimeMixin:
                 errors.append(f"catalog entry requires location {entry_location}")
             condition_context = self._action_condition_context(agent, action, parameters, target, minute)
             for predicate in entry_requirements(entry):
-                if not self.conditions.evaluate(
+                if not self.rules.conditions.evaluate(
                     str(predicate),
                     agent=agent,
                     target=target or {},
@@ -908,7 +922,7 @@ class ActivityRuntimeMixin:
                                 "entry_label": str(entry.get("label") or ""),
                                 "action_id": str(action.get("id") or ""),
                             })
-                            self._context.services["events"].publish(event_type, agent["id"], minute, payload, wake="configured")
+                            self.events.publish(event_type, agent["id"], minute, payload, wake="configured")
 
     def _apply_recipe_results(
         self, agent: dict, action: dict, recipe_id: str | None, minute: int, errors: list[str],
@@ -933,7 +947,7 @@ class ActivityRuntimeMixin:
             elif effect_type in {"capability.add_xp", "capability_xp"}:
                 capability = effect.get("capability")
                 if capability:
-                    self._context.services["events"].append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": f"recipe:{recipe_id}", "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
+                    self.events.append("capability.evidence", agent["id"], minute, {"capability": str(capability), "source": f"recipe:{recipe_id}", "configured_delta": float(effect.get("value", 0) or 0), "requires_agent_review": True})
         return errors
 
     def _set_resident_controller(self, resident: dict[str, Any], controller: str, minute: int) -> str | None:
@@ -957,7 +971,7 @@ class ActivityRuntimeMixin:
         evolution = metadata.get("evolution", {}) or {}
         schedule = evolution.get("evolution", evolution).get("schedule") or {}
         self.store.repositories.evolution.sync_resident_cadence(resident, minute, schedule)
-        self._context.services["events"].publish(
+        self.events.publish(
             "resident.controller_changed", resident["id"], minute, {"before": previous, "after": controller}, wake="configured",
         )
         return None
@@ -980,7 +994,7 @@ class ActivityRuntimeMixin:
             entity["id"], entity["entity_type"], entity["name"],
             {key: value for key, value in entity.items() if key not in {"id", "entity_type", "name"}},
         )
-        self._context.services["events"].append(
+        self.events.append(
             "entity.state_changed", actor_id, minute,
             {"entity_id": entity["id"], "state": state_key, "before": before, "after": state[state_key], "action_id": action_id},
         )
@@ -992,7 +1006,7 @@ class ActivityRuntimeMixin:
     ) -> dict[str, Any]:
         context = action_condition_context(
             self.store, agent, parameters, target, canonical_id=self.targets.canonical_id,
-            recent_event_types=self._context.services["evolution"].recent_event_types(), minute=minute,
+            recent_event_types=recent_event_types(self.store), minute=minute,
         )
         context.update(self._institution_action_context(action, parameters))
         if (
@@ -1010,10 +1024,10 @@ class ActivityRuntimeMixin:
         if error := condition_syntax_error(condition):
             return f"invalid failure condition: {error}"
         if condition in {"actor.alive", "actor.incapacitated"}:
-            failed = self.conditions.evaluate(condition, agent=agent)
+            failed = self.rules.conditions.evaluate(condition, agent=agent)
         else:
             context = self._action_condition_context(agent, action, parameters, target, minute)
-            failed = self.conditions.evaluate(condition, agent=agent, target={**parameters, **(target or {})}, context=context, world=self.store.repositories.metadata.get("world_properties", {}) or {})
+            failed = self.rules.conditions.evaluate(condition, agent=agent, target={**parameters, **(target or {})}, context=context, world=self.store.repositories.metadata.get("world_properties", {}) or {})
         if failed:
             return str((action.get("failure") or {}).get("result") or condition)
         return None
@@ -1033,7 +1047,7 @@ class ActivityRuntimeMixin:
             return None
         self_only = condition in {"actor.alive", "actor.incapacitated"}
         context = None if self_only else self._action_condition_context(agent, action, parameters, target, minute)
-        verdict = self.conditions.evaluate_known(
+        verdict = self.rules.conditions.evaluate_known(
             condition,
             agent=agent,
             target={**parameters, **(target or {})},
@@ -1119,29 +1133,6 @@ class ActivityRuntimeMixin:
                 return f"resource.take.failed: {exc}", None
             raise
 
-    def apply_relationship_effect(self, agent: dict[str, Any], target: dict[str, Any], effect: dict[str, Any], minute: int) -> None:
-        target_id = str(target.get("id") or target.get("entity_id") or "") if isinstance(target, dict) else ""
-        if not target_id or target_id == agent["id"]:
-            return
-        relation_type = str(effect.get("relation") or "related")
-        delta = float(effect.get("delta", effect.get("value", 0)) or 0)
-        current = next((item for item in self.store.repositories.entities.list_relationships() if item.get("from") == agent["id"] and item.get("to") == target_id and item.get("type") == relation_type), None)
-        data = dict(current or {})
-        for key in ("from", "to", "type"):
-            data.pop(key, None)
-        before = float(data.get("relation_strength", 0) or 0)
-        data["relation_strength"] = max(-1.0, min(1.0, before + delta))
-        data["last_changed_minute"] = int(minute)
-        description = str(effect.get("description") or "").strip()
-        if description:
-            data["description"] = description
-        self.store.repositories.entities.put_relationship(agent["id"], target_id, relation_type, data)
-        self._context.services["events"].append("relationship.changed", agent["id"], minute, {
-            "target_id": target_id, "relation": relation_type, "delta": delta,
-            "actual_delta": data["relation_strength"] - before, "relationship_created": current is None,
-            "relation_strength": data["relation_strength"], **({"description": description} if description else {}),
-        })
-
     def _advance_information_progress(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], minute: int) -> dict[str, Any] | None:
         definition = action.get("progress") or {}
         if not isinstance(definition, dict) or not definition.get("key"):
@@ -1199,7 +1190,7 @@ class ActivityRuntimeMixin:
             required = 1.0
         progress = self.store.repositories.activity.advance_progress(owner, key, float(definition.get("amount", 1) or 1), required, minute, {"source_action": action.get("id"), "source_agent": agent["id"], "stage_id": (discovery or {}).get("id")})
         event_type = "research.completed" if progress["completed"] else "research.progressed"
-        event_id = self._context.services["events"].append(event_type, agent["id"], minute, {"progress_key": key, "progress": progress, "source_action": action.get("id"), "parameters": parameters, "source_id": source_id, "stage_id": (discovery or {}).get("id"), "discovery_status": (discovery or {}).get("status", "active")})
+        event_id = self.events.append(event_type, agent["id"], minute, {"progress_key": key, "progress": progress, "source_action": action.get("id"), "parameters": parameters, "source_id": source_id, "stage_id": (discovery or {}).get("id"), "discovery_status": (discovery or {}).get("status", "active")})
         if progress["completed"]:
             self.store.repositories.memory.update_research_gap(
                 source_id,
@@ -1216,7 +1207,7 @@ class ActivityRuntimeMixin:
         if progress["completed"]:
             wake = definition.get("wake")
             wake_spec: str | dict[str, Any] = "story_source" if wake is None else {"wake": wake}
-            self._context.services["events"].wake(event_id, event_type, agent["id"], minute, wake=wake_spec)
+            self.events.wake(event_id, event_type, agent["id"], minute, wake=wake_spec)
         return {**progress, "discovery": discovery, "stage_id": (discovery or {}).get("id"), "progress_key": key}
 
     def _record_information_result(self, agent: dict[str, Any], action: dict[str, Any], parameters: dict[str, Any], minute: int) -> dict[str, Any]:
@@ -1259,7 +1250,7 @@ class ActivityRuntimeMixin:
                                 {**agent, "unlocked_bt_ids": unlocked},
                                 unlocked_behavior_limit(self.store.repositories.metadata.get("rules", {}) or {}),
                             )
-                            self._context.services["events"].append("behavior.unlocked", agent["id"], minute, {"behavior_id": behavior_id, "discovery_id": discovery_id, "source": "exploration"})
+                            self.events.append("behavior.unlocked", agent["id"], minute, {"behavior_id": behavior_id, "discovery_id": discovery_id, "source": "exploration"})
                 payload = {"area_id": area_id, "result_id": result_id, "discoveries": [str(item.get("id")) for item in discoveries]}
                 wake: str | dict[str, Any] = "story_source"
                 if authored_exploration:
@@ -1268,7 +1259,7 @@ class ActivityRuntimeMixin:
                         payload["summary"] = str(information["summary"])
                     if information.get("configured") or information.get("wake"):
                         wake = information
-                event_id = self._context.services["events"].publish("exploration.completed", agent["id"], minute, payload, wake=wake)
+                event_id = self.events.publish("exploration.completed", agent["id"], minute, payload, wake=wake)
                 result = {"result": "exploration_completed", "event_id": event_id}
         if source_id:
             source_id = str(source_id)
@@ -1290,7 +1281,7 @@ class ActivityRuntimeMixin:
                     # completion event; without progress keep the legacy
                     # single-attempt event contract.
                     if progress is None:
-                        event_id = self._context.services["events"].publish("research.completed", agent["id"], minute, {"source_id": source_id, "fact": fact}, wake="story_source")
+                        event_id = self.events.publish("research.completed", agent["id"], minute, {"source_id": source_id, "fact": fact}, wake="story_source")
                         self.store.repositories.memory.update_research_gap(
                             source_id,
                             completed=True,
@@ -1319,7 +1310,7 @@ class ActivityRuntimeMixin:
                 agent["id"], fact_key,
                 {"fact": fact, "source_type": "recovery", "source_id": object_id, "object_id": object_id, "behavior": action.get("id"), "confidence": 0.9, "observed_at": minute},
             )
-            event_id = self._context.services["events"].publish("object.recovered", agent["id"], minute, {"object_id": object_id, "fact": fact}, wake="story_source")
+            event_id = self.events.publish("object.recovered", agent["id"], minute, {"object_id": object_id, "fact": fact}, wake="story_source")
             result = {"result": "object_recovered", "event_id": event_id}
         if target_id and topic:
             target_id = str(target_id)
@@ -1327,14 +1318,14 @@ class ActivityRuntimeMixin:
                 listener = self.store.repositories.entities.get_agent(target_id)
             except KeyError:
                 listener = None
-            testimony = self._context.services["social"].testimony_metadata(agent, listener) if listener else {}
+            testimony = self.social.testimony_metadata(agent, listener) if listener else {}
             dialogue_id = self.store.repositories.social.put_dialogue_exchange(agent["id"], target_id if listener else None, str(topic), minute, {"source": action.get("id"), "message": message, "parameters": parameters})
             self.store.repositories.memory.put_memory(agent["id"], "dialogue", {"topic": str(topic), "message": message, "target_id": target_id, "world_minute": minute, "dialogue_id": dialogue_id, "claim_status": "observed", "source_type": "own_statement"})
             if listener:
                 self.store.repositories.memory.put_memory(target_id, "testimony", {"topic": str(topic), "message": message, "speaker_id": agent["id"], "world_minute": minute, "dialogue_id": dialogue_id, "claim_status": "reported", "source_type": "testimony", **testimony})
-                self._context.services["social"].apply_configured_relationship_effect(agent, listener, "dialogue.completed", minute)
+                self.social.apply_configured_relationship_effect(agent, listener, "dialogue.completed", minute)
                 self.store.repositories.entities.update_agent(listener["id"], listener)
-            event_id = self._context.services["events"].append("dialogue.completed", agent["id"], minute, {"target_id": target_id, "topic": str(topic), "message": message, "dialogue_id": dialogue_id, **testimony})
+            event_id = self.events.append("dialogue.completed", agent["id"], minute, {"target_id": target_id, "topic": str(topic), "message": message, "dialogue_id": dialogue_id, **testimony})
             result = {"result": "dialogue_recorded", "event_id": event_id}
         observed: dict[str, Any] = {}
         observed_id = parameters.get("object_id") or parameters.get("entity_id") or parameters.get("item_id") or parameters.get("source_id") or parameters.get("area_id")
@@ -1365,7 +1356,7 @@ class ActivityRuntimeMixin:
             consumers = wake_consumers(information)
             if consumers and has_narrative_wake(self.store.repositories.metadata.get("evolution", {}) or {}, consumers):
                 event_data["story_source"] = True
-            event_id = self._context.services["events"].publish(str(configured_event), agent["id"], minute, event_data, wake=information)
+            event_id = self.events.publish(str(configured_event), agent["id"], minute, event_data, wake=information)
             result.setdefault("event_id", event_id)
             result.setdefault("result", str(information.get("result") or "information_recorded"))
         fact_template = information.get("fact_template")
@@ -1382,79 +1373,6 @@ class ActivityRuntimeMixin:
             self.store.repositories.memory.merge_knowledge_fact(agent["id"], fact_key, {"fact": str(fact), "source_type": str(information.get("source_type") or "action"), "source_id": str(action.get("id", "action")), "behavior": str(action.get("id", "action")), "confidence": float(information.get("confidence", 0.8)), "observed_at": minute})
             result.setdefault("result", str(information.get("result") or "information_recorded"))
         return result
-
-    def _institution_period_key(self, period: Any, minute: int) -> str:
-        if isinstance(period, (int, float)) and not isinstance(period, bool) and float(period) > 0:
-            size = max(1, int(period))
-            return f"block:{int(minute) // size}"
-        calendar = (self.store.repositories.metadata.get("setting", {}) or {}).get("calendar", {}) or {}
-        key = str(period or "world").casefold()
-        sizes = {
-            "day": int(calendar.get("minutes_per_day", 1440) or 1440),
-            "week": int(calendar.get("minutes_per_week", 10080) or 10080),
-            "month": int(calendar.get("minutes_per_month", 43200) or 43200),
-        }
-        if key in sizes:
-            return f"{key}:{int(minute) // max(1, sizes[key])}"
-        return f"{key}:{int(minute)}"
-
-    @staticmethod
-    def _institution_selector_matches(selector: dict[str, Any], event_type: str, payload: dict[str, Any]) -> bool:
-        event_types = selector.get("event_types", [])
-        if isinstance(event_types, str):
-            event_types = [event_types]
-        if event_types and str(event_type) not in {str(item) for item in event_types}:
-            return False
-        behavior_ids = selector.get("behavior_ids", [])
-        if isinstance(behavior_ids, str):
-            behavior_ids = [behavior_ids]
-        if behavior_ids and str(payload.get("behavior_id", "")) not in {str(item) for item in behavior_ids}:
-            return False
-        action_ids = selector.get("action_ids", [])
-        if isinstance(action_ids, str):
-            action_ids = [action_ids]
-        if action_ids and str(payload.get("action_id", "")) not in {str(item) for item in action_ids}:
-            return False
-        return True
-
-    def _record_active_institution_entries(self, event_id: int, event_type: str, actor_id: str, minute: int, payload: dict[str, Any]) -> None:
-        """Apply active, declarative ledger selectors to one verified event."""
-
-        for institution in self.store.repositories.social.list_institutions(status="active", limit=200):
-            ledger = institution.get("ledger") if isinstance(institution.get("ledger"), dict) else {}
-            selectors = ledger.get("selectors", [])
-            if not isinstance(selectors, list):
-                continue
-            # Multiple selectors often describe the same evidence in two
-            # equivalent ways (for example an outcome event and its behavior
-            # envelope). One verified event/category must contribute once;
-            # distinct configured categories remain independent.
-            matched_categories: set[str] = set()
-            for raw_selector in selectors:
-                if not isinstance(raw_selector, dict) or not self._institution_selector_matches(raw_selector, event_type, payload):
-                    continue
-                category = str(raw_selector.get("category") or "general").strip()
-                amount = float(raw_selector.get("points", raw_selector.get("amount", 1)) or 0)
-                if not category or amount <= 0:
-                    continue
-                if category in matched_categories:
-                    continue
-                matched_categories.add(category)
-                period = self._institution_period_key(ledger.get("period", "world"), minute)
-                entry_id = self.store.repositories.social.append_institution_ledger_entry(
-                    str(institution["institution_id"]), actor_id, period, category, amount,
-                    int(event_id), "verified", {"event_type": event_type, "source": payload.get("behavior_id") or payload.get("action_id") or event_type}, minute,
-                )
-                if entry_id is not None:
-                    ledger_event_id = self._context.services["events"].append(
-                        "institution.ledger_entry", actor_id, minute,
-                        {"institution": {"name": institution.get("name"), "category": category}, "period": period, "amount": amount, "source_event_id": int(event_id), "status": "verified"},
-                    )
-                    # The package decides whether a ledger accumulation is
-                    # enough to wake God or Story. Event groups apply their
-                    # own evidence count and cooldown; this call does not
-                    # hard-code any institution or quota semantics.
-                    self._context.services["events"].wake(ledger_event_id, "institution.ledger_entry", actor_id, minute, wake="configured")
 
     def abort_active_behavior(self, agent: dict[str, Any], reason: str, minute: int) -> bool:
         """Fail the behavior the character is executing, if any.
@@ -1511,32 +1429,32 @@ class ActivityRuntimeMixin:
             state = dict(agent.get("initial_state") or {})
         if status != "completed":
             self._fail_active_actions(agent, minute)
-        after = self._context.services["execution"].execution_snapshot(agent)
+        after = self.execution.execution_snapshot(agent)
         outcome = {
             "status": status,
             "result": result,
             "expected": dict(bt_data.get("expected") or {}),
             "actual": after,
-            "delta": self._context.services["execution"].execution_delta(before, after) if before else {},
+            "delta": self.execution.execution_delta(before, after) if before else {},
             "decision": dict(bt_data.get("decision") or {}),
         }
         rule_followups: list[dict[str, Any]] = []
-        matching_rules = [rule for rule in self.rule_compiler.all_rules()
-                          if self.rule_compiler.behavior_matches(rule, behavior_definition)] if status == "completed" else []
+        matching_rules = [rule for rule in self.rules.rule_compiler.all_rules()
+                          if self.rules.rule_compiler.behavior_matches(rule, behavior_definition)] if status == "completed" else []
         if matching_rules:
             location_id = (agent.get("initial_state") or {}).get("location_id")
             context = {
                 "location_id": location_id,
-                "current_location": self._context.services["execution"].entity_for_context(location_id),
+                "current_location": entity_for_context(self.store, location_id),
                 "behavior_id": behavior_id,
                 **calendar_context(self.store, minute),
-                "recent_event_types": self._context.services["evolution"].recent_event_types(),
+                "recent_event_types": recent_event_types(self.store),
             }
-            world = self._context.services["evolution"].world_trigger_context()
+            world = world_trigger_context(self.store)
             for raw_rule in matching_rules:
-                if not self.rule_compiler.matches(raw_rule, agent=agent, target={}, context=context, world=world):
+                if not self.rules.rule_compiler.matches(raw_rule, agent=agent, target={}, context=context, world=world):
                     continue
-                compiled = self.rule_compiler.compile(raw_rule)
+                compiled = self.rules.rule_compiler.compile(raw_rule)
                 followup = {
                     "rule": compiled["name"],
                     "rule_id": raw_rule.get("id") or compiled["name"],
@@ -1547,7 +1465,7 @@ class ActivityRuntimeMixin:
                     "observed_delta": outcome.get("delta") or {},
                 }
                 rule_followups.append(followup)
-                self._context.services["events"].append("world.rule.followed", agent["id"], minute, followup)
+                self.events.append("world.rule.followed", agent["id"], minute, followup)
         if rule_followups:
             outcome["rule_followups"] = rule_followups
         completion_event_id = None
@@ -1579,14 +1497,14 @@ class ActivityRuntimeMixin:
                     ):
                         duplicate_event_id = int(existing["event_id"])
                         break
-                event_id = duplicate_event_id or self._context.services["events"].append(event_type, agent["id"], minute, payload)
+                event_id = duplicate_event_id or self.events.append(event_type, agent["id"], minute, payload)
                 if event_type == "behavior.completed":
                     completion_event_id = event_id
                 # Publish every validated outcome to configured consumer
                 # policies. The event itself remains the source of truth;
                 # event groups decide whether Story/God receive it directly,
                 # after a threshold, or not at all.
-                self._context.services["events"].wake(
+                self.events.wake(
                     event_id, event_type, agent["id"], minute,
                     wake={"configured": True, "followups": configured},
                 )
@@ -1596,7 +1514,7 @@ class ActivityRuntimeMixin:
                 # envelope.  Feed every configured result through the same
                 # declarative selector path; no world-specific event name is
                 # required and INSERT OR IGNORE keeps retries idempotent.
-                self._record_active_institution_entries(
+                self.social.record_institution_entries(
                     event_id, event_type, agent["id"], minute, payload,
                 )
             for configured in behavior_definition.get("outcome_facts", []) or []:
@@ -1636,7 +1554,7 @@ class ActivityRuntimeMixin:
         withdrawal = state.get("active_resource_withdrawal") if isinstance(state.get("active_resource_withdrawal"), dict) else None
         withdrawal_authorization = state.get("active_resource_authorization")
         if status != "completed" and withdrawal:
-            self._context.services["events"].append(
+            self.events.append(
                 "resource.withdrawal.failed",
                 agent["id"],
                 minute,
@@ -1651,7 +1569,7 @@ class ActivityRuntimeMixin:
             )
         take = state.get("active_resource_take") if isinstance(state.get("active_resource_take"), dict) else None
         if status != "completed" and take:
-            self._context.services["events"].append(
+            self.events.append(
                 "resource.take.failed",
                 agent["id"],
                 minute,
@@ -1668,8 +1586,8 @@ class ActivityRuntimeMixin:
         state.pop("active_resource_take", None)
         state["active_bt_instance"] = None
         state["active_behavior_id"] = None
-        self.clear_active_action(state)
-        behavior_event_id = completion_event_id or self._context.services["events"].append(
+        clear_active_action(state)
+        behavior_event_id = completion_event_id or self.events.append(
             f"behavior.{status}", agent["id"], minute,
             {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome},
         )
@@ -1682,7 +1600,7 @@ class ActivityRuntimeMixin:
             execution_id, status=status, current_node=int(state.get("active_action_index", 0)),
             data=bt_data, result_event_id=behavior_event_id, updated_minute=minute,
         )
-        self._context.services["projects"].finish_behavior(
+        self.projects.finish_behavior(
             f"behavior.{status}", agent["id"], minute, behavior_event_id, behavior_id,
             bt_data.get("parameters") or {}, int(bt_data.get("start_event_cursor", 0)),
             completed=status == "completed", reason=str(result),
@@ -1696,176 +1614,7 @@ class ActivityRuntimeMixin:
         agent["initial_state"] = state
         self.store.repositories.entities.update_agent(agent["id"], agent)
         if status == "completed":
-            self._record_active_institution_entries(behavior_event_id, "behavior.completed", agent["id"], minute, {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome})
-            self._complete_story_beats_for_actor(agent["id"], behavior_id, minute, behavior_event_id, result)
+            self.social.record_institution_entries(behavior_event_id, "behavior.completed", agent["id"], minute, {"execution_id": execution_id, "behavior_id": behavior_id, "result": result, "outcome": outcome})
+            self.story.complete_followups(agent["id"], behavior_id, minute, behavior_event_id, result)
         else:
-            self._block_story_beats_for_failed_followup(agent["id"], behavior_id, minute, behavior_event_id, result)
-
-    def _block_story_beats_for_failed_followup(
-        self,
-        actor_id: str,
-        behavior_id: str,
-        minute: int,
-        source_event_id: int,
-        result: str,
-    ) -> None:
-        """Stop a failed story goal from forcing the same action forever.
-
-        A failed institution settlement or other follow-up is evidence that the
-        current continuation is blocked.  Close that branch as blocked, clear
-        its copied goal, and wake Story with the real failure so it can choose
-        a different executable continuation.  This is generic lifecycle logic;
-        the world package still decides what the replacement is.
-        """
-
-        try:
-            state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
-            agent = self.store.repositories.entities.get_agent(actor_id)
-        except (KeyError, TypeError):
-            return
-        story_root = self.store.repositories.metadata.get("story", {}) or {}
-        story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
-        definitions = self.store.repositories.entities.behavior_catalog()
-        beats = {str(item.get("id")): item for item in (story_root.get("beats", []) or []) if isinstance(item, dict)}
-        beats.update({str(item.get("id")): item for item in (state.get("emergent_beats", []) or []) if isinstance(item, dict) and item.get("id")})
-
-        def matches(declaration: Any) -> bool:
-            key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
-            if not key:
-                return False
-            if str(declaration) in definitions:
-                return str(declaration) == str(behavior_id)
-            definition = definitions.get(str(behavior_id), {})
-            candidates = {str(behavior_id)} | {
-                str(definition.get(field) or "")
-                for field in ("agent_label", "summary", "description")
-            }
-            return any(key == "".join(char for char in candidate.casefold() if char.isalnum()) for candidate in candidates if candidate)
-
-        changed = False
-        cleared_goals: set[str] = set()
-        for beat_id, entry in list(state.items()):
-            if beat_id == "emergent_beats" or not isinstance(entry, dict) or entry.get("status") != "active":
-                continue
-            audience = {str(item) for item in (entry.get("audience", []) or [])}
-            if str(actor_id) not in audience:
-                continue
-            beat = beats.get(str(beat_id), {})
-            followups = entry.get("followup_behaviors", beat.get("followup_behaviors"))
-            if str(beat_id).startswith("emergent:") and not followups:
-                continue
-            if followups is not None and not any(matches(item) for item in (followups if isinstance(followups, list) else [followups])):
-                continue
-            entry = dict(entry)
-            entry.update({"status": "blocked", "blocked_minute": int(minute), "blocked_by_behavior": str(behavior_id), "blocked_result": str(result)})
-            state[beat_id] = entry
-            self.store.repositories.memory.update_role_memory_status(
-                "story",
-                beat_id=str(beat_id),
-                status="blocked",
-                world_minute=minute,
-                behavior_id=behavior_id,
-            )
-            changed = True
-            goal_hint = str(beat.get("goal_hint") or "").strip()
-            if goal_hint:
-                cleared_goals.add(goal_hint)
-            self._context.services["events"].append("story.beat.blocked", actor_id, minute, {"beat_id": beat_id, "behavior_id": behavior_id, "result": result})
-        if not changed:
-            return
-        if cleared_goals:
-            agent["story_goals"] = [item for item in (agent.get("story_goals", []) or []) if str(item) not in cleared_goals]
-            self.store.repositories.entities.update_agent(actor_id, agent)
-        self.store.repositories.metadata.set("story_state", state)
-        self._context.services["events"].wake(source_event_id, "behavior.failed", actor_id, minute, wake="story_source")
-
-    def _complete_story_beats_for_actor(
-        self, actor_id: str, behavior_id: str, minute: int, behavior_event_id: int | None = None, result: str = "",
-    ) -> None:
-        """Close active audience beats after a matching follow-up behavior.
-
-        Beats are one-shot narrative threads.  When a beat declares
-        ``followup_behaviors``, only those behaviors close it, so a chapter
-        stays open until its dramatically relevant action happens.  Beats
-        without a declared followup keep the legacy close-on-any-behavior
-        rule.  Either way the story catalog cannot fill with stale threads
-        and Story gets a verifiable close-out.
-        """
-
-        try:
-            state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
-        except Exception:
-            return
-        story_root = self.store.repositories.metadata.get("story", {}) or {}
-        story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
-        package_beats = {str(item.get("id")): item for item in (story_root.get("beats", []) or []) if isinstance(item, dict)}
-        for item in state.get("emergent_beats", []) or []:
-            if isinstance(item, dict) and item.get("id"):
-                package_beats.setdefault(str(item["id"]), item)
-        definitions = self.store.repositories.entities.behavior_catalog()
-
-        def declared_followups(beat_id: str) -> list[str] | None:
-            beat = package_beats.get(str(beat_id))
-            raw = state[beat_id].get("followup_behaviors", (beat or {}).get("followup_behaviors"))
-            if raw is None:
-                # Emergent Story beats are open chapters.  An unrelated
-                # maintenance action must not close the chapter before its
-                # grounded goal is attempted. Configured package beats keep
-                # the historical close-on-any-behavior behavior when they do
-                # not declare a follow-up.
-                if str(beat_id).startswith("emergent:"):
-                    return None
-                return None
-            return [str(item) for item in (raw if isinstance(raw, list) else [raw])]
-
-        def behavior_matches(behavior_id: str, declaration: str) -> bool:
-            key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
-            if not key:
-                return False
-            if str(declaration) in definitions:
-                return str(declaration) == str(behavior_id)
-            candidates = {str(behavior_id)}
-            definition = definitions.get(str(behavior_id), {})
-            candidates.update(str(definition.get(field) or "") for field in ("agent_label", "summary", "description"))
-            return any(key == "".join(char for char in str(candidate).casefold() if char.isalnum()) for candidate in candidates if candidate)
-
-        changed = False
-        for beat_id, entry in list(state.items()):
-            if beat_id == "emergent_beats" or not isinstance(entry, dict):
-                continue
-            if entry.get("status") != "active":
-                continue
-            audience = [str(item) for item in (entry.get("audience", []) or [])]
-            try:
-                agent_name = str(self.store.repositories.entities.get_agent(actor_id).get("name", actor_id))
-            except KeyError:
-                agent_name = str(actor_id)
-            if str(actor_id) not in audience and agent_name not in audience:
-                continue
-            followups = declared_followups(beat_id)
-            if str(beat_id).startswith("emergent:") and followups is None:
-                continue
-            if followups and not any(behavior_matches(behavior_id, item) for item in followups):
-                continue
-            entry = dict(entry)
-            entry["status"] = "completed"
-            entry["completed_minute"] = int(minute)
-            entry["completed_by_behavior"] = str(behavior_id)
-            state[beat_id] = entry
-            self.store.repositories.memory.update_role_memory_status(
-                "story",
-                beat_id=str(beat_id),
-                status="completed",
-                world_minute=minute,
-                behavior_id=behavior_id,
-            )
-            changed = True
-            self._context.services["events"].publish("story.beat.completed", actor_id, minute, {
-                "beat_id": beat_id, "behavior_id": behavior_id,
-                "chapter_title": package_beats.get(str(beat_id), {}).get("agent_label") or entry.get("summary", ""),
-                "behavior_label": definitions.get(behavior_id, {}).get("agent_label", behavior_id),
-                "behavior_event_id": behavior_event_id, "result": result,
-            }, wake="configured")
-        if changed:
-            self.store.repositories.metadata.set("story_state", state)
-
+            self.story.block_failed_followups(agent["id"], behavior_id, minute, behavior_event_id, result)

@@ -64,11 +64,12 @@ class ArtworkRepository:
             return None
         return conn.execute("SELECT prompt, attempts FROM generated_artwork WHERE subject_id=?", (subject_id,)).fetchone()
 
-    def release(self, subject_id: str, token: str, prompt: str, next_attempt: float) -> None:
-        self.store.connection.execute("""
+    def release(self, subject_id: str, token: str, prompt: str, next_attempt: float) -> bool:
+        updated = self.store.connection.execute("""
             UPDATE generated_artwork SET claim_token=NULL, prompt=?, available_at=?
             WHERE subject_id=? AND claim_token=?
         """, (prompt, next_attempt, subject_id, token))
+        return bool(updated.rowcount)
 
     def finish(self, subject_id: str, token: str, prompt: str, digest: str, image: bytes) -> bool:
         conn = self.store.connection

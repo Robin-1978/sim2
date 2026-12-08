@@ -22,7 +22,7 @@ def test_published_shop_catalog_reconciles_stock_cash_and_receipts(town):
     for location, action, event, item, stock, account, units, price, parameters in products:
         stage_inn_actor(town, PLAYER, location, rested=True)
         with town.platform.store.transaction():
-            town.platform._services["tick"].set_world_property(stock, units)
+            town.platform._services.tick.set_world_property(stock, units)
         before = town.player_view(PLAYER)
         start(town, action, parameters=parameters)
         after = finish(town)
@@ -54,7 +54,7 @@ def test_storefront_crafting_quote_matches_stock_and_real_sale(town, item, stage
     supplies = {**materials, **({"fuel": 2} if item == "meal" else {})}
     stage_inn_actor(town, PLAYER, shop, supplies, rested=True)
     with town.platform.store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         for key, value in {
             "plot_owner": PLAYER, "plot_stage": stage, "plot_capacity": 4 if communal else 6,
             "plot_has_workbench": 1, "plot_communal_table": int(communal),
@@ -124,7 +124,7 @@ def test_counter_medicine_supports_shared_shelf_and_paid_sale(town, stage):
     store = town.platform.store
     repo = store.repositories
     with store.transaction():
-        tick = town.platform._services["tick"]
+        tick = town.platform._services.tick
         for key, value in {
             "plot_owner": PLAYER, "plot_stage": stage, "plot_capacity": 3, "plot_meals": 1,
             "plot_meal_floor": 1,

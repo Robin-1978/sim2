@@ -8,6 +8,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ...infra.storage.compaction import compact_save
+
+
+def compact_instance(db_path: Path) -> dict[str, int]:
+    """Compact a closed save, reporting storage errors at the instance boundary."""
+
+    try:
+        return compact_save(db_path)
+    except sqlite3.Error as exc:
+        raise ValueError(str(exc)) from exc
+
 
 class InstanceRegistry:
     """Discover independent SQLite instances under one runtime root."""
@@ -73,7 +84,7 @@ class InstanceRegistry:
         """Upgrade a recognized bundled save before opening it for play."""
 
         from worlds import world_path
-        from ..platform.instances.service import load_yaml, upgrade_instance
+        from .service import load_yaml, upgrade_instance
 
         path = Path(path).expanduser().resolve()
         saved = self._metadata(path)

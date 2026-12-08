@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...world.resources import entity_quantity
 from ...world.actions.capacity import check_action_capacity
-from ...world.actions.institutions import allocation_preflight
-from ...world.actions.pacing import generated_action_unavailable
-from ...world.context import action_condition_context, calendar_context
+from ..institution_allocation import allocation_preflight
+from ..action_pacing import generated_action_unavailable
+from ..context import action_condition_context, calendar_context
 from ...world.stock_location import stock_location_error
 from .decision_frame import DecisionFrame
 
@@ -68,7 +69,7 @@ class ActionAvailabilityMixin:
             rules = frame.rules if frame is not None else self.store.repositories.metadata.rules()
             entity_types = {str(item) for item in (rules.get("resource_entity_types", ["resource", "material"]) or [])}
             protected_key = str(rules.get("resource_protected_state", "protected"))
-            source = next((item for item in self.entities_repo.entities_at_location((agent.get("initial_state") or {}).get("location_id")) if item.get("entity_type") in entity_types and not (item.get("initial_state") or {}).get(protected_key) and self._entity_quantity(item) > 0), None)
+            source = next((item for item in self.entities_repo.entities_at_location((agent.get("initial_state") or {}).get("location_id")) if item.get("entity_type") in entity_types and not (item.get("initial_state") or {}).get(protected_key) and entity_quantity(item) > 0), None)
             parameters["resource_tag"] = source.get("id") if source else parameters.get("resource_tag")
         if action.get("requires_destination") and parameters.get("location_id") == (agent.get("initial_state") or {}).get("location_id"):
             return "the actor is already at the destination"
@@ -159,11 +160,3 @@ class ActionAvailabilityMixin:
         if allowed and reservations is not None:
             reservations.extend(reserved)
         return None if allowed else str(reserve_detail or "required resources are unavailable")
-
-    @staticmethod
-    def _entity_quantity(entity: dict[str, Any]) -> float:
-        state = entity.get("initial_state") if isinstance(entity.get("initial_state"), dict) else {}
-        value = entity.get("amount")
-        if value is None:
-            value = state.get("quantity", state.get("amount", 0))
-        return float(value or 0)

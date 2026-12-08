@@ -68,7 +68,7 @@ class ManualTaskRunner:
         self.open_history()
 
     def open_history(self) -> None:
-        self.history = ManualWaitHistory(self.server.control.platform.store) if self.server.control else None
+        self.history = self.server.control.platform.manual_waits if self.server.control else None
         if self.history:
             self.history.recover()
 

@@ -8,7 +8,7 @@ from typing import Any
 
 from ..infra.models.attempts import count_model_retries
 from ..infra.models.budget import RequestBudgetExceeded
-from ..world.time import world_time_view
+from .time import world_time_view
 
 
 class ModelRequestBudgetExhausted(RequestBudgetExceeded):

@@ -14,7 +14,6 @@ from typing import Any, Callable
 from ..world.intents.models import BehaviorIntent
 from ..platform.runtime import Platform
 from .map_view import render_topology_map
-from .service import build_player_view
 
 
 _COMMAND_HELP = {
@@ -205,7 +204,7 @@ class TextWorldSession:
         if command == "messages":
             self._require_player()
             limit = self._limit(args, 20, maximum=100)
-            exchanges = self.platform.store.repositories.social.list_dialogue_exchanges(self.player_id or "", limit=limit)
+            exchanges = self.platform.observations.dialogue_history(self.player_id or "", limit=limit)
             return self._format_dialogue(exchanges, self._player_view())
         if command == "offer":
             self._require_player()
@@ -214,7 +213,7 @@ class TextWorldSession:
             return self._format_result(self.platform.create_trade_offer(self.player_id or "", args[0], _bundle(args[1]), _bundle(args[2])))
         if command == "offers":
             self._require_player()
-            offers = self.platform.store.repositories.social.list_trade_offers(self.player_id or "")
+            offers = self.platform.observations.trade_offers(self.player_id or "")
             return "No open offers." if not offers else "\n".join(self._format_offer(item) for item in offers)
         if command == "accept":
             self._require_player()
@@ -320,7 +319,7 @@ class TextWorldSession:
         return f"Advanced {after - before} world minute(s) to minute {after}."
 
     def _submit(self, behavior_ref: str, target: dict[str, Any], parameters: dict[str, Any], reason: str) -> str:
-        minute = int(self.platform.store.repositories.metadata.get("world_minute", 0) or 0)
+        minute = self.platform.world_minute()
         self._command_seq += 1
         intent = BehaviorIntent(
             actor_id=self.player_id or "",
@@ -370,7 +369,7 @@ class TextWorldSession:
         raise ValueError(f"unknown action: {selector}; type actions to list choices")
 
     def _player_view(self) -> dict[str, Any]:
-        view = build_player_view(self.platform, self.player_id or "")
+        view = self.platform.players.view(self.player_id or "")
         if view.get("status") != "ok":
             raise ValueError(str(view.get("message") or "Player view is unavailable."))
         return view

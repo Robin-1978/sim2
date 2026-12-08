@@ -1,222 +1,191 @@
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
 
-from .activity import ActivityRuntimeMixin
-from .definition_runtime import DefinitionRuntimeMixin
-from .definition_validation import DefinitionValidationMixin
-from .director.planning import DirectorPlanningMixin
-from .entity_proposal_validation import EntityProposalValidationMixin
-from .entity_proposals import EntityProposalRuntimeMixin
-from .learning import LearningRuntimeMixin
-from .social import SocialRuntimeMixin
-from .stagnation import StagnationRuntimeMixin
-from .story_runtime import StoryRuntimeMixin
-from .world_change_validation import WorldChangeValidationMixin
-from .world_changes import WorldChangesRuntimeMixin
-
-
-class PlatformContext:
-    """Shared runtime capabilities exposed to Platform services.
-
-    Services do not receive a SQLite connection directly from callers.  The
-    context is assembled once by Platform and exposes only declared shared
-    dependencies plus an explicit service registry. Cross-service calls must
-    name their owning service (for example ``context.services["events"]``);
-    there is no method-name lookup or fallback dispatch.
-    """
-
-    _DEPENDENCY_NAMES = frozenset({
-        "store",
-        "uow",
-        "view",
-        "perception",
-        "memory",
-        "attribute_schema",
-        "conditions",
-        "effects",
-        "targets",
-        "resources",
-        "rule_compiler",
-        "wakes",
-        "snapshots",
-        "proposal_evaluator",
-    })
-
-    def __init__(self, host: Any, dependencies: dict[str, Any]) -> None:
-        self.host = host
-        unknown = set(dependencies) - self._DEPENDENCY_NAMES
-        if unknown:
-            raise ValueError(f"unknown PlatformContext dependencies: {sorted(unknown)}")
-        self.dependencies = dict(dependencies)
-        self.services: dict[str, PlatformService] = {}
-
-    def register_services(self, services: dict[str, PlatformService]) -> None:
-        """Register the named services used for explicit cross-service calls."""
-
-        self.services = dict(services)
-
-    def set_dependency(self, name: str, value: Any) -> None:
-        if name not in self._DEPENDENCY_NAMES:
-            raise ValueError(f"unknown PlatformContext dependency: {name}")
-        self.dependencies[name] = value
-        # Platform keeps the public read-only fields for API callers.  The
-        # service never reads arbitrary host attributes; this assignment only
-        # mirrors a declared dependency after a transactional replacement such
-        # as rebuilding the rule compiler.
-        object.__setattr__(self.host, name, value)
+from ..infra.storage.store import WorldStore
+from ..infra.storage.uow import UnitOfWork
+from .api_service import RuntimeApiService
+from .authorization import AuthorizationService
+from .behavior_intent import BehaviorIntentService
+from .behavior_service import BehaviorExecutionService
+from .configured_role_service import ConfiguredRoleService
+from .contested import ContestedService
+from .events import EventService
+from .evolution_service import EvolutionService
+from .memory.service import MemoryService
+from .model_audit import ModelAuditService
+from .projects import ProjectService
+from .proposal_evaluation import WorldProposalEvaluator
+from .residents import ResidentService
+from .resources import ResourceLedger
+from .rule_runtime import RuleConsumers, RuntimeRules
+from .scheduling import SchedulingService
+from .snapshot_service import SnapshotService
+from .structural_tasks import StructuralTaskService
+from .targets import TargetResolver
+from .view.compiler import AgentViewCompiler
+from .wake_service import WakeService
+from .world_tick_service import WorldTickService
+from .activity import ActivityService
+from .definition_runtime import DefinitionService
+from .director.planning import DirectorService
+from .entity_proposals import EntityProposalService
+from .learning import LearningService
+from .social import SocialService
+from .stagnation import StagnationService
+from .story_runtime import StoryService
+from .world_changes import WorldChangesService
 
 
-class PlatformService:
-    """Base for services extracted from the former Platform mixins."""
+@dataclass(frozen=True)
+class PlatformServices:
+    """Named runtime operations owned by the Platform composition root."""
 
-    def __init__(self, context: PlatformContext) -> None:
-        object.__setattr__(self, "_context", context)
-
-    def _dependency(self, name: str) -> Any:
-        """Read one declared dependency without arbitrary attribute lookup."""
-
-        return self._context.dependencies[name]
-
-    @property
-    def store(self) -> Any:
-        return self._dependency("store")
-
-    @property
-    def uow(self) -> Any:
-        return self._dependency("uow")
-
-    @property
-    def view(self) -> Any:
-        return self._dependency("view")
-
-    @property
-    def perception(self) -> Any:
-        return self._dependency("perception")
-
-    @property
-    def memory(self) -> Any:
-        return self._dependency("memory")
-
-    @property
-    def attribute_schema(self) -> Any:
-        return self._dependency("attribute_schema")
-
-    @property
-    def conditions(self) -> Any:
-        return self._dependency("conditions")
-
-    @property
-    def effects(self) -> Any:
-        return self._dependency("effects")
-
-    @property
-    def targets(self) -> Any:
-        return self._dependency("targets")
-
-    @property
-    def resources(self) -> Any:
-        return self._dependency("resources")
-
-    @property
-    def rule_compiler(self) -> Any:
-        return self._dependency("rule_compiler")
-
-    @property
-    def wakes(self) -> Any:
-        return self._dependency("wakes")
-
-    @property
-    def snapshots(self) -> Any:
-        return self._dependency("snapshots")
-
-    @property
-    def proposal_evaluator(self) -> Any:
-        return self._dependency("proposal_evaluator")
+    activity: ActivityService
+    api: RuntimeApiService
+    authorization: AuthorizationService
+    configured_roles: ConfiguredRoleService
+    contested: ContestedService
+    definitions: DefinitionService
+    director: DirectorService
+    entities: EntityProposalService
+    events: EventService
+    evolution: EvolutionService
+    execution: BehaviorExecutionService
+    intent: BehaviorIntentService
+    learning: LearningService
+    model_audit: ModelAuditService
+    projects: ProjectService
+    residents: ResidentService
+    scheduling: SchedulingService
+    social: SocialService
+    stagnation: StagnationService
+    story: StoryService
+    structural_tasks: StructuralTaskService
+    tick: WorldTickService
+    world_changes: WorldChangesService
 
 
-class ActivityService(PlatformService, ActivityRuntimeMixin):
-    """Long-running BT and Action execution service."""
+def build_platform_services(
+    store: WorldStore,
+    *,
+    consumers: RuleConsumers,
+    memory: MemoryService,
+    proposal_evaluator: WorldProposalEvaluator,
+    resources: ResourceLedger,
+    rules: RuntimeRules,
+    snapshots: SnapshotService,
+    targets: TargetResolver,
+    uow: UnitOfWork,
+    view: AgentViewCompiler,
+    wakes: WakeService,
+) -> PlatformServices:
+    """Wire each service with the collaborators it calls."""
 
-
-class DefinitionService(PlatformService, DefinitionValidationMixin, DefinitionRuntimeMixin):
-    """Declarative Action, BT, Recipe, Capability and Attribute registry."""
-
-
-class EntityProposalService(PlatformService, EntityProposalValidationMixin, EntityProposalRuntimeMixin):
-    """Validated structural entity proposal service."""
-
-
-class LearningService(PlatformService, LearningRuntimeMixin):
-    """Experience, capability, goal and progress service."""
-
-
-class SocialService(PlatformService, SocialRuntimeMixin):
-    """Dialogue, trade and institution service."""
-
-
-class StagnationService(PlatformService, StagnationRuntimeMixin):
-    """Configured liveness and stagnation signal service."""
-
-
-class DirectorService(PlatformService, DirectorPlanningMixin):
-    """Plan structural work and review its observed outcomes."""
-
-
-class StoryService(PlatformService, StoryRuntimeMixin):
-    """Evidence-grounded Story beat service."""
-
-
-class WorldChangesService(PlatformService, WorldChangeValidationMixin, WorldChangesRuntimeMixin):
-    """Validate and apply world changes."""
-
-
-
-def build_platform_services(context: PlatformContext) -> dict[str, PlatformService]:
-    """Construct all extracted services in one deterministic order."""
-
-    # Imported lazily because the concrete service modules use
-    # PlatformService as their base class. Keeping the factory import local
-    # avoids a module cycle while preserving one construction point.
-    from .api_service import RuntimeApiService
-    from .authorization import AuthorizationService
-    from .behavior_intent import BehaviorIntentService
-    from .behavior_service import BehaviorExecutionService
-    from .contested import ContestedService
-    from .configured_role_service import ConfiguredRoleService
-    from .events import EventService
-    from .evolution_service import EvolutionService
-    from .model_audit import ModelAuditService
-    from .projects import ProjectService
-    from .residents import ResidentService
-    from .scheduling import SchedulingService
-    from .structural_tasks import StructuralTaskService
-    from .world_tick_service import WorldTickService
-
-    services: dict[str, PlatformService] = {
-        "events": EventService(context),
-        "api": RuntimeApiService(context),
-        "intent": BehaviorIntentService(context),
-        "authorization": AuthorizationService(context),
-        "contested": ContestedService(context),
-        "execution": BehaviorExecutionService(context),
-        "tick": WorldTickService(context),
-        "evolution": EvolutionService(context),
-        "model_audit": ModelAuditService(context),
-        "residents": ResidentService(context),
-        "structural_tasks": StructuralTaskService(context),
-        "scheduling": SchedulingService(context),
-        "configured_roles": ConfiguredRoleService(context),
-        "projects": ProjectService(context),
-        "activity": ActivityService(context),
-        "definitions": DefinitionService(context),
-        "entities": EntityProposalService(context),
-        "learning": LearningService(context),
-        "social": SocialService(context),
-        "stagnation": StagnationService(context),
-        "director": DirectorService(context),
-        "story": StoryService(context),
-        "world_changes": WorldChangesService(context),
-    }
-    context.register_services(services)
-    return services
+    projects = ProjectService(store, uow=uow, view=view)
+    model_audit = ModelAuditService(store)
+    scheduling = SchedulingService(store, targets=targets)
+    events = EventService(store, projects=projects, uow=uow, wakes=wakes)
+    contested = ContestedService(store, events=events, resources=resources, rules=rules, targets=targets)
+    execution = BehaviorExecutionService(store, events=events, resources=resources, rules=rules, targets=targets)
+    configured_roles = ConfiguredRoleService(store, events=events)
+    api = RuntimeApiService(
+        store,
+        events=events,
+        memory=memory,
+        projects=projects,
+        rules=rules,
+        snapshots=snapshots,
+        targets=targets,
+        view=view,
+    )
+    definitions = DefinitionService(store, events=events, rules=rules, targets=targets, view=view)
+    director = DirectorService(store, events=events, rules=rules)
+    learning = LearningService(store, events=events, memory=memory)
+    social = SocialService(store, events=events, rules=rules, targets=targets)
+    stagnation = StagnationService(store, events=events, view=view)
+    story = StoryService(store, events=events, targets=targets, view=view)
+    world_changes = WorldChangesService(store, consumers=consumers, events=events, rules=rules, targets=targets)
+    authorization = AuthorizationService(store, events=events, rules=rules, targets=targets)
+    entities = EntityProposalService(
+        store,
+        definitions=definitions,
+        events=events,
+        resources=resources,
+        targets=targets,
+    )
+    evolution = EvolutionService(
+        store,
+        consumers=consumers,
+        events=events,
+        memory=memory,
+        rules=rules,
+        scheduling=scheduling,
+        social=social,
+        uow=uow,
+        wakes=wakes,
+    )
+    activity = ActivityService(
+        store,
+        contested=contested,
+        events=events,
+        execution=execution,
+        projects=projects,
+        resources=resources,
+        rules=rules,
+        social=social,
+        story=story,
+        targets=targets,
+        world_changes=world_changes,
+    )
+    intent = BehaviorIntentService(
+        store,
+        authorization=authorization,
+        contested=contested,
+        events=events,
+        execution=execution,
+        projects=projects,
+        rules=rules,
+        targets=targets,
+        view=view,
+    )
+    structural_tasks = StructuralTaskService(store, evolution=evolution, targets=targets)
+    tick = WorldTickService(
+        store,
+        activity=activity,
+        director=director,
+        events=events,
+        evolution=evolution,
+        projects=projects,
+        proposal_evaluator=proposal_evaluator,
+        resources=resources,
+        rules=rules,
+        stagnation=stagnation,
+        story=story,
+    )
+    residents = ResidentService(store, intent=intent, scheduling=scheduling, view=view)
+    return PlatformServices(
+        activity=activity,
+        api=api,
+        authorization=authorization,
+        configured_roles=configured_roles,
+        contested=contested,
+        definitions=definitions,
+        director=director,
+        entities=entities,
+        events=events,
+        evolution=evolution,
+        execution=execution,
+        intent=intent,
+        learning=learning,
+        model_audit=model_audit,
+        projects=projects,
+        residents=residents,
+        scheduling=scheduling,
+        social=social,
+        stagnation=stagnation,
+        story=story,
+        structural_tasks=structural_tasks,
+        tick=tick,
+        world_changes=world_changes,
+    )

@@ -115,7 +115,7 @@ def test_receipt_memory_is_atomic_and_uses_the_configured_active_limit(tmp_path)
     with closing(Platform(create_instance(WORLDS / "gate_town", "receipt-transaction", tmp_path))) as platform:
         store = platform.store
         repo = store.repositories
-        source = platform._services["events"]
+        source = platform._services.events
         actor, student, master = "freight_broker", "pump_sutao", "workshop_master"
         kind = "town.pump_lesson_endorsed"
         payload = {"student_id": student, "target_id": master, "summary": "白砾替苏陶说话"}

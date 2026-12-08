@@ -9,7 +9,7 @@ from sim2.bridge.simulation.runner import run_simulation
 from sim2.world.actions.conditions import ConditionEngine
 from sim2.api.catalog import bundled_world_catalog
 from sim2.platform.map_view import build_map_view
-from sim2.api.player_requirements import explain_requirement
+from sim2.platform.view.player.player_requirements import explain_requirement
 from sim2.api.runtime_supervisor import RuntimeSupervisor
 from sim2.api.service import ControlService
 from sim2.platform.instances.service import create_instance
@@ -57,7 +57,7 @@ def test_goal_hints_describe_real_blockers_and_change_with_contract_state(tmp_pa
     with closing(ControlService(db)) as service:
         assert service.enter_player("hero", "builder", "旅人")["status"] == "accepted"
         store = service.platform.store
-        tick = service.platform._services["tick"]
+        tick = service.platform._services.tick
         with store.transaction():
             player = store.repositories.entities.get_agent("hero")
             player["inventory"].update(frame=0, metal=2)
@@ -180,7 +180,7 @@ def test_cities_can_resume_gates_after_an_embargo(tmp_path: Path) -> None:
             properties = store.repositories.metadata.get("world_properties")
             properties.update(connected_count=1, market_link=1, trade_policy=3, embargo_countdown=2, lockdown=0)
             store.repositories.metadata.set("world_properties", properties)
-            platform._services["tick"].set_world_property("market_maintenance", 6)
+            platform._services.tick.set_world_property("market_maintenance", 6)
         assert any(edge.get("kind") == "gate" for edge in build_map_view(store, observer=True)["edges"])
         platform.step()
         assert service.player_view("hero")["world_properties"]["lockdown"] == 0
@@ -200,7 +200,7 @@ def test_mismatched_terminals_can_be_retargeted_without_spending_more_frames(tmp
         platform = service.platform
         store = platform.store
         with store.transaction():
-            tick = platform._services["tick"]
+            tick = platform._services.tick
             for key, value in {"site_surveyed": 1, "market_permit": 1, "yard_permit": 1,
                                "market_mine": 1, "market_mine_slot": 0, "yard_city": 1, "yard_city_slot": 0}.items():
                 tick.set_world_property(key, value)
@@ -228,7 +228,7 @@ def test_workshop_collects_real_revenue_and_reinvests_physical_output(tmp_path: 
         assert service.enter_player("hero", "builder", "林晚")["status"] == "accepted"
         store = service.platform.store
         with store.transaction():
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             tick.set_world_property("site_surveyed", 1)
             tick.set_world_property("market_ore", 4)
             player = store.repositories.entities.get_agent("hero")
@@ -262,7 +262,7 @@ def test_commissioned_workshop_resident_earns_the_wage_and_delivers_paid_work(tm
         store = platform.store
         mason_id = "low_resident_03"
         with store.transaction():
-            platform._services["tick"].set_world_property("market_ore", 2)
+            platform._services.tick.set_world_property("market_ore", 2)
             player = store.repositories.entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_market"
             store.repositories.entities.update_agent("hero", player)
@@ -288,7 +288,7 @@ def test_market_job_with_a_bed_changes_the_resident_home(tmp_path: Path) -> None
             properties = store.repositories.metadata.get("world_properties")
             properties.update(market_link=1, connected_count=1)
             store.repositories.metadata.set("world_properties", properties)
-            platform._services["tick"].set_world_property("market_orders", 1)
+            platform._services.tick.set_world_property("market_orders", 1)
             candidate = store.repositories.entities.get_agent("yard_resident_01")
             candidate["initial_state"]["location_id"] = "low_market"
             candidate["needs"].update(hydration=90, satiety=90)
@@ -362,7 +362,7 @@ def test_street_life_shows_resident_work_and_a_persistent_local_conversation(tmp
                 remaining_minutes=7, action_progress=0.5,
             )
             entities.update_agent(mason["id"], mason)
-            tick = service.platform._services["tick"]
+            tick = service.platform._services.tick
             tick.set_world_property("shop_open", 1)
             tick.set_world_property("market_ore", 0)
         view = service.player_view("hero")
@@ -424,7 +424,7 @@ def test_municipal_tenders_use_real_funds_and_pay_only_for_deliveries(
         assert service.enter_player("hero", "builder", "林晚")["status"] == "accepted"
         store = service.platform.store
         entities = store.repositories.entities
-        tick = service.platform._services["tick"]
+        tick = service.platform._services.tick
         with store.transaction():
             player = entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_market"
@@ -486,7 +486,7 @@ def test_food_council_changes_the_same_towns_in_different_ways(tmp_path: Path, s
         assert service.enter_player("hero", "builder", "林晚")["status"] == "accepted"
         platform = service.platform
         repo = platform.store.repositories
-        tick = platform._services["tick"]
+        tick = platform._services.tick
         with platform.store.transaction():
             player = repo.entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_city"
@@ -549,7 +549,7 @@ def test_food_council_changes_the_same_towns_in_different_ways(tmp_path: Path, s
         view = service.player_view("hero")
         edges = [edge for edge in view["map"]["edges"] if {edge["from"], edge["to"]} == {"low_market", "low_fields"}]
         assert [edge["minutes"] for edge in edges] == ([2] if policy == 1 else [])
-        tick = service.platform._services["tick"]
+        tick = service.platform._services.tick
         store = service.platform.store
         with store.transaction():
             tick.set_world_property("low_food", 2)
@@ -585,7 +585,7 @@ def test_food_council_rechecks_destination_capacity_at_settlement(tmp_path: Path
         assert service.enter_player("hero", "builder", "林晚")["status"] == "accepted"
         platform = service.platform
         store = platform.store
-        tick = platform._services["tick"]
+        tick = platform._services.tick
         with store.transaction():
             player = store.repositories.entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_city"
@@ -612,7 +612,7 @@ def test_new_path_can_supply_the_workshop_instead_of_the_market(tmp_path: Path) 
         assert service.enter_player("hero", "builder", "林晚")["status"] == "accepted"
         platform = service.platform
         store = platform.store
-        tick = platform._services["tick"]
+        tick = platform._services.tick
         with store.transaction():
             player = store.repositories.entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_market"
@@ -638,7 +638,7 @@ def test_new_path_can_supply_the_workshop_instead_of_the_market(tmp_path: Path) 
 
 
 def test_play_updates_a_known_bundled_save_and_keeps_player_and_resident_progress(tmp_path: Path) -> None:
-    from sim2.api.instances import InstanceRegistry
+    from sim2.platform.instances.registry import InstanceRegistry
 
     db = create_instance(WORLD, "old-bundled-save", tmp_path)
     with closing(ControlService(db)) as service:
@@ -647,7 +647,7 @@ def test_play_updates_a_known_bundled_save_and_keeps_player_and_resident_progres
         with store.transaction():
             store.repositories.metadata.set("config_version", "gate-cities-build-0.4")
             store.repositories.metadata.set("world_minute", 1063)
-            props = service.platform._services["tick"]
+            props = service.platform._services.tick
             props.set_world_property("shop_road", 1)
             props.set_world_property("low_food", 6)
             player = store.repositories.entities.get_agent("hero")
@@ -681,8 +681,8 @@ def test_industries_turn_player_work_into_income_craft_and_a_new_route(tmp_path:
             player = store.repositories.entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_fields"
             store.repositories.entities.update_agent("hero", player)
-            platform._services["tick"].set_world_property("low_food", 2)
-            platform._services["tick"].set_world_property("yard_ore", 12)
+            platform._services.tick.set_world_property("low_food", 2)
+            platform._services.tick.set_world_property("yard_ore", 12)
         choices = {row["ref"] for row in service.player_view("hero")["actions"]}
         assert {"behavior:holding_open_farm", "behavior:holding_open_yard", "behavior:holding_open_inn"} <= choices
         view = play(service, "holding_open_farm")
@@ -774,7 +774,7 @@ def test_managed_farm_settles_a_full_shift_with_fractional_wages(
         platform = service.platform
         store = platform.store
         entities = store.repositories.entities
-        tick = platform._services["tick"]
+        tick = platform._services.tick
         with store.transaction():
             player = entities.get_agent("hero")
             player["initial_state"]["location_id"] = "low_fields"
@@ -850,7 +850,7 @@ def test_competitive_freight_earns_a_margin_after_the_quarter_coin_toll(
         platform = service.platform
         store = platform.store
         entities = store.repositories.entities
-        tick = platform._services["tick"]
+        tick = platform._services.tick
         with store.transaction():
             player = entities.get_agent("hero")
             player["initial_state"]["location_id"] = "mine_exchange"

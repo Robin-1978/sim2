@@ -5,13 +5,17 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
-from ..world.behavior.controllers import controller_mode
-from ..platform.resident_conversations import resident_conversation
-from ..world.context import calendar_context
-from ..world.lifecycle import is_inactive
-from ..world.navigation import generic_player_travel_enabled, route_minutes
-from ..world.ui_text import resident_action_label
-from ..world.evolution.agent_roles import runtime_provider_roles
+from ....infra.storage.store import WorldStore
+from ....world.actions.conditions import ConditionEngine
+
+from ....world.behavior.controllers import controller_mode
+from ...resident_conversations import resident_conversation
+from ...context import calendar_context
+from ...timeline import NARRATIVE_RECEIPT_TYPES, STRUCTURAL_RECEIPT_TYPES
+from ....world.lifecycle import can_interact, is_inactive
+from ...navigation import generic_player_travel_enabled, route_minutes
+from ....world.ui_text import resident_action_label
+from ....world.evolution.agent_roles import runtime_provider_roles
 from .holding_reports import market_travel
 
 _LIVING_TYPES = {"agent", "player"}
@@ -31,14 +35,14 @@ def _person_name(repositories: Any, actor_id: str | None) -> str:
     return ""
 
 
-def player_pursuits(platform: Any, config: dict[str, Any], player: dict[str, Any],
+def player_pursuits(store: WorldStore, conditions: ConditionEngine, config: dict[str, Any], player: dict[str, Any],
                     world: dict[str, Any]) -> list[dict[str, Any]]:
     if not config:
         return []
-    context = calendar_context(platform.store)
+    context = calendar_context(store)
 
     def matches(condition: str) -> bool:
-        return platform.conditions.evaluate(condition, agent=player, world=world, context=context)
+        return conditions.evaluate(condition, agent=player, world=world, context=context)
 
     rows = []
     for key, pursuit in config.items():
@@ -52,21 +56,20 @@ def player_pursuits(platform: Any, config: dict[str, Any], player: dict[str, Any
     return rows
 
 
-def _personal_request(platform: Any, spec: dict[str, Any], player: dict[str, Any], can_talk: bool) -> dict[str, Any]:
+def _personal_request(store: WorldStore, conditions: ConditionEngine, spec: dict[str, Any], player: dict[str, Any], can_talk: bool) -> dict[str, Any]:
     if not spec:
         return {}
-    store = platform.store
     world = store.repositories.metadata.get("world_properties", {}) or {}
     value = world.get(spec["state_property"], 0)
     for outcome in spec["outcomes"]:
         if outcome["value"] == value:
             return {"reply": outcome["reply"]}
-    if can_talk and platform.conditions.evaluate(spec["when"], agent=player, world=world, context=calendar_context(store)):
+    if can_talk and conditions.evaluate(spec["when"], agent=player, world=world, context=calendar_context(store)):
         return {key: spec[key] for key in ("invitation", "prompt", "choices")}
     return {}
 
 
-def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any], clock: dict[str, Any],
+def gathering_report(store: WorldStore, conditions: ConditionEngine, spec: dict[str, Any], player: dict[str, Any], clock: dict[str, Any],
                      world: dict[str, Any], visible_places: dict[str, Any]) -> dict[str, Any]:
     destination = spec.get("location")
     if destination not in visible_places:
@@ -77,7 +80,7 @@ def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any]
     status = "upcoming" if now < start else "open" if now < end else "closed"
     stalls = []
     for stall in spec["stalls"]:
-        wanted = platform.conditions.evaluate(stall["want"], agent=player, world=world, context=clock)
+        wanted = conditions.evaluate(stall["want"], agent=player, world=world, context=clock)
         settled = now >= start and world[stall["last_property"]] >= today_start
         stalls.append({
             "label": stall["label"], "offer": stall["offer"], "ref": f"behavior:{stall['ref']}",
@@ -85,7 +88,7 @@ def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any]
             "status": "settled" if settled else "wanted" if wanted else "stocked",
             **({"art_point": stall["art_point"]} if "art_point" in stall else {}),
         })
-    repo = platform.store.repositories
+    repo = store.repositories
     receipts = []
     if now >= start:
         for event in repo.events.recent_events_by_types(
@@ -99,8 +102,8 @@ def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any]
                 break
     origin = player["initial_state"]["location_id"]
     travel = None
-    if origin != destination and generic_player_travel_enabled(platform.store):
-        travel = market_travel(destination, route_minutes(platform.store, origin, destination, agent=player))
+    if origin != destination and generic_player_travel_enabled(store):
+        travel = market_travel(destination, route_minutes(store, origin, destination, agent=player))
     return {
         "title": spec["title"], "location": destination, "place": visible_places[destination]["name"],
         "start": start, "end": end, "status": status, "count": world[spec["count_property"]] if now >= start else 0,
@@ -108,14 +111,14 @@ def gathering_report(platform: Any, spec: dict[str, Any], player: dict[str, Any]
     }
 
 
-def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock: dict[str, Any],
+def street_scene(store: WorldStore, conditions: ConditionEngine, player: dict[str, Any], location_id: str, clock: dict[str, Any],
                  world: dict[str, Any], config: dict[str, Any], visible_places: dict[str, Any]) -> dict[str, Any]:
     if not config:
         return {}
     player_id = player["id"]
     place = (config.get("places") or {}).get(location_id, {})
     phase = clock.get("day_phase", "")
-    repositories = platform.store.repositories
+    repositories = store.repositories
     reaction = {}
     for receipt in place.get("receipts", []):
         events = repositories.events.recent_events_by_types(
@@ -145,7 +148,7 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
         stocks = [
             item["id"] if isinstance(item, dict) else item
             for item in stocks
-            if not isinstance(item, dict) or platform.conditions.evaluate(
+            if not isinstance(item, dict) or conditions.evaluate(
                 item["when"], agent=player, world=world, context=clock,
             )
         ]
@@ -161,20 +164,19 @@ def street_scene(platform: Any, player: dict[str, Any], location_id: str, clock:
              "detail": row.get("detail", ""), "visual": row.get("visual", ""),
              "choices": row.get("choices", [])}
             for row in place.get("highlights", [])
-            if platform.conditions.evaluate(row["when"], agent=player, world=world, context=clock)
+            if conditions.evaluate(row["when"], agent=player, world=world, context=clock)
         ][:3],
         "reaction": reaction,
         "local_moments": moments,
         "offers": config.get("offers") or {},
         "wallet": config.get("wallet") or {},
-        "gathering": gathering_report(platform, config.get("gathering", {}), player, clock, world, visible_places),
+        "gathering": gathering_report(store, conditions, config.get("gathering", {}), player, clock, world, visible_places),
     }
 
 
-def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str, Any]],
+def scene_people(store: WorldStore, conditions: ConditionEngine, player: dict[str, Any], entities: list[dict[str, Any]],
                  nodes: dict[str, Any], rules: dict[str, Any], ui: dict[str, Any]) -> tuple[int, list[dict[str, Any]]]:
-    repo = platform.store.repositories
-    social = platform._services["social"]
+    repo = store.repositories
     actions = {item["id"]: item for item in repo.entities.get_definitions("action_def")}
     labels = ui.get("resident_actions") or {}
     requires_model = (rules.get("decision_policy") or {}).get("resident_requires_model", False)
@@ -191,7 +193,7 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
         (pair[1].get("initial_state") or {}).get("active_action") in {None, "wait"},
         str(pair[0].get("name") or pair[0]["id"]),
     ))
-    player_available = social._available_for_instant_interaction(player, actions)
+    player_available = can_interact(player, action_definition=actions.get)
     people = []
     for item, actor in residents[:12]:
         actor_id = item["id"]
@@ -206,7 +208,7 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
             destination = parameters.get("location_id") or parameters.get("destination_id")
             if destination in nodes and action.get("verb") in {"move", "travel"} and labels:
                 label = f"正在前往{nodes[destination]['name']}"
-        can_talk = player_available and social._available_for_instant_interaction(actor, actions)
+        can_talk = player_available and can_interact(actor, action_definition=actions.get)
         controller = controller_mode(actor)
         if requires_model and controller == "llm" and not active:
             label = "等待模型决策"
@@ -233,19 +235,9 @@ def scene_people(platform: Any, player: dict[str, Any], entities: list[dict[str,
                 if entry.get("question")
             ],
             "help_behavior": profile.get("help_behavior", ""),
-            "personal_request": _personal_request(platform, request, player, can_talk),
+            "personal_request": _personal_request(store, conditions, request, player, can_talk),
         })
     return len(residents), people
-
-
-STRUCTURAL_RECEIPT_TYPES = (
-    "entity.created", "behavior.registered", "definition.registered", "world.change.route",
-    "world.change.rule", "world.change.event", "world.change.relationship",
-    "world.change.faction", "world.change.world_property",
-)
-NARRATIVE_RECEIPT_TYPES = ("story.beat.activated", "story.ending")
-WATCH_EVENT_TYPES = frozenset((*STRUCTURAL_RECEIPT_TYPES, *NARRATIVE_RECEIPT_TYPES,
-                               "director.plan.started", "director.plan.completed"))
 
 
 def _role_receipts(repo: Any, player_id: str) -> list[dict[str, Any]]:
@@ -268,7 +260,7 @@ def _role_receipts(repo: Any, player_id: str) -> list[dict[str, Any]]:
     return sorted(receipts, key=lambda item: item["id"], reverse=True)
 
 
-def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui: dict[str, Any],
+def city_watch(store: WorldStore, conditions: ConditionEngine, player: dict[str, Any], world: dict[str, Any], ui: dict[str, Any],
                visible_locations: dict[str, Any], participants: list[dict[str, Any]]) -> dict[str, Any]:
     config = ui.get("city_watch") or {}
     origin = (player.get("initial_state") or {}).get("location_id")
@@ -285,11 +277,11 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
     signals = [
         {"place": signal["place"], "text": signal["text"], **place_link(signal.get("location_id"))}
         for signal in (config.get("signals") or [])
-        if platform.conditions.evaluate(str(signal["when"]), agent=player, world=world)
+        if conditions.evaluate(str(signal["when"]), agent=player, world=world)
     ]
     types = config.get("events") or {}
     event_actions = config.get("event_actions") or {}
-    repo = platform.store.repositories
+    repo = store.repositories
     district_ids = config.get("districts")
     districts = {
         location_id: {"place": visible_locations[location_id]["name"], "count": 0, "activity": ""}
@@ -364,7 +356,7 @@ def city_watch(platform: Any, player: dict[str, Any], world: dict[str, Any], ui:
 
 
 def _public_story_chapters(repo: Any, player_id: str, locations: dict) -> list[dict]:
-    from ..world.visibility import personal_event, public_event
+    from ....world.visibility import personal_event, public_event
 
     chapters = repo.events.player_story_chapters(player_id)
     visible_chapters = {chapter["event_id"] for chapter in chapters}
@@ -504,9 +496,9 @@ def _next_visit_stop(places: dict, origin: str, destination: str) -> str | None:
     return None
 
 
-def player_return_visits(platform: Any, specs: list[dict], player: dict, clock: dict, places: dict) -> list[dict]:
+def player_return_visits(store: WorldStore, specs: list[dict], player: dict, clock: dict, places: dict) -> list[dict]:
     """Offer a return visit only from an event the player participated in."""
-    repo = platform.store.repositories
+    repo = store.repositories
     calendar = repo.metadata.config_fields("setting", "calendar").get("calendar", {})
     day_minutes = max(1, int(calendar.get("minutes_per_day", 1440) or 1440))
     today = clock["minute"] - clock["minute_of_day"]

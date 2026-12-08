@@ -6,7 +6,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from threading import RLock
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 from uuid import uuid4
 
 from ..dsl.expressions import ExpressionSyntaxError, parse_expression, reference_paths
@@ -15,10 +15,11 @@ from ..world.evolution.agent_roles import (
     actor_workflow, execution_mode, growth_task, role_dispatch, role_enabled, role_task_runtime, task_binding,
     workflow_instance, workflow_key, workflow_profile, workflow_role,
 )
-from ..world.growth import growth_count, growth_outcome_event
-from ..world.time import world_time_view
+from .context import recent_event_types, world_trigger_context
+from .growth import growth_count, growth_outcome_event
+from .time import world_time_view
 from .residents import decision_blocker
-from .services import PlatformContext, PlatformService
+from .service import PlatformService
 
 
 @dataclass(frozen=True)
@@ -36,11 +37,30 @@ class EvolutionTurn:
     expires_minute: int | None
 
 
+if TYPE_CHECKING:
+    from ..infra.storage.uow import UnitOfWork
+    from .events import EventService
+    from .memory.service import MemoryService
+    from .rule_runtime import RuleConsumers, RuntimeRules
+    from .scheduling import SchedulingService
+    from .social import SocialService
+    from .wake_service import WakeService
+
+
+@dataclass(eq=False, repr=False)
 class EvolutionService(PlatformService):
     """World signals and persisted evolution task lifecycle."""
 
-    def __init__(self, context: PlatformContext) -> None:
-        super().__init__(context)
+    consumers: RuleConsumers
+    events: EventService
+    memory: MemoryService
+    rules: RuntimeRules
+    scheduling: SchedulingService
+    social: SocialService
+    uow: UnitOfWork
+    wakes: WakeService
+
+    def __post_init__(self) -> None:
         self._claim_lock = RLock()
         self._claim_file: BinaryIO | None = None
         self._owned_claims: dict[str, dict[str, Any]] = {}
@@ -79,30 +99,21 @@ class EvolutionService(PlatformService):
             self._owned_claims.clear()
             self._release_unused_lock()
 
-    def world_trigger_context(self) -> dict[str, Any]:
-        entities = self.store.repositories.entities
-        amounts = entities.resource_amounts()
-        properties, _ = entities.sync_world_properties_from_resources(amounts)
-        return {**properties, **amounts}
-
-    def recent_event_types(self, limit: int = 120) -> list[str]:
-        return self.store.repositories.events.recent_event_types(self.store.repositories.metadata.world_minute(), limit)
-
     def emit_world_rule_signals(self, minute: int) -> None:
         """Emit edge-triggered signals from active declarative world rules."""
 
-        rules = self.rule_compiler.all_rules()
+        rules = self.rules.rule_compiler.all_rules()
         if not rules:
             return
-        world = self.world_trigger_context()
-        signals = self.rule_compiler.signal_specs(agent={}, context={"recent_event_types": self.recent_event_types()}, world=world)
+        world = world_trigger_context(self.store)
+        signals = self.rules.rule_compiler.signal_specs(agent={}, context={"recent_event_types": recent_event_types(self.store)}, world=world)
         state = dict(self.store.repositories.metadata.get("world_rule_signal_state", {}) or {})
         for signal in signals:
             name = str(signal.get("name") or "world_rule")
             state_key = str(signal.get("id") or name)
             was_active = bool(state.get(state_key, False))
             if not was_active:
-                event_id = self._context.services["events"].append(
+                event_id = self.events.append(
                     str(signal.get("event_type") or f"world.rule.{name}"),
                     None,
                     minute,
@@ -115,7 +126,7 @@ class EvolutionService(PlatformService):
                     },
                 )
                 for consumer in signal.get("wake") or []:
-                    target = self._context.services["api"].resolve_rule_consumer(consumer)
+                    target = self.consumers.resolve_rule_consumer(consumer)
                     if target and list(target) != signal.get("registered_origin"):
                         self.wakes.queue(consumer, event_id, signal["event_type"], None, minute,
                                          task_type=f"rule:{name}", target=target)
@@ -132,7 +143,7 @@ class EvolutionService(PlatformService):
         if not triggers:
             return
         states = dict(self.store.repositories.metadata.get("evolution_trigger_state", {}) or {})
-        world = self.world_trigger_context()
+        world = world_trigger_context(self.store)
         residents = None
         for trigger in triggers:
             trigger_id = str(trigger.get("id", ""))
@@ -159,13 +170,13 @@ class EvolutionService(PlatformService):
                         actor_id = str(resident["id"])
                         scope = f"{actor_id}:{goal['id']}" if goal else actor_id
                         actor = {**resident, "goal": goal} if goal else resident
-                        if self.conditions.evaluate(expression, agent=actor, world=world):
+                        if self.rules.conditions.evaluate(expression, agent=actor, world=world):
                             active.add(scope)
                             if scope not in previous:
                                 self._queue_trigger(trigger, minute, actor_id=actor_id, goal=goal)
                 states[trigger_id] = sorted(active)
             else:
-                active = self.conditions.evaluate(expression, agent={}, world=world)
+                active = self.rules.conditions.evaluate(expression, agent={}, world=world)
                 if active and not states.get(trigger_id):
                     self._queue_trigger(trigger, minute)
                 states[trigger_id] = active
@@ -181,7 +192,7 @@ class EvolutionService(PlatformService):
         if goal:
             data.update(goal_id=goal["id"], summary=goal.get("statement"), goal_status=goal.get("status"))
         event_type = "evolution.triggered"
-        event_id = self._context.services["events"].append(event_type, actor_id, minute, data)
+        event_id = self.events.append(event_type, actor_id, minute, data)
         evolution = self.store.repositories.metadata.get("evolution", {}) or {}
         for index, target in enumerate(consumers):
             if binding := task_binding(evolution, str(target)):
@@ -190,7 +201,7 @@ class EvolutionService(PlatformService):
                 if not resolved_actor and execution_mode(evolution, role) == "actor":
                     continue
             else:
-                role, resolved_actor = self._context.services["api"].resolve_evolution_consumer(str(target), actor_id)
+                role, resolved_actor = self.consumers.resolve_evolution_consumer(str(target), actor_id)
                 if execution_mode(evolution, role) == "actor" and resolved_actor:
                     task_type = f"trigger:{trigger_id}"
                 elif execution_mode(evolution, role) == "service":
@@ -208,7 +219,7 @@ class EvolutionService(PlatformService):
             if not role_enabled(config, task["role"]):
                 continue
             self.uow.evolution.mark_ready(task["task_id"])
-            self._context.services["events"].append(
+            self.events.append(
                 "evolution.task_due",
                 task.get("actor_id"),
                 minute,
@@ -218,9 +229,10 @@ class EvolutionService(PlatformService):
     def ready_evolution_tasks(self, *, before_tick: bool | None = None) -> list[dict[str, Any]]:
         """Return low-frequency Agent tasks without invoking an LLM."""
 
-        config = self.store.repositories.metadata.get("evolution", {}) or {}
-        return [task for task in self.uow.evolution.ready_tasks() if role_enabled(config, task["role"])
-                and (before_tick is None or bool(role_dispatch(config, task["role"]).get("before_tick")) == before_tick)]
+        with self.store.read_transaction():
+            config = self.store.repositories.metadata.get("evolution", {}) or {}
+            return [task for task in self.uow.evolution.ready_tasks() if role_enabled(config, task["role"])
+                    and (before_tick is None or bool(role_dispatch(config, task["role"]).get("before_tick")) == before_tick)]
 
     def ready_evolution_task_ids(self, *, before_tick: bool | None = None) -> list[str]:
         ordered = sorted(self.ready_evolution_tasks(before_tick=before_tick), key=lambda task: (task["due_minute"], task["task_id"]))
@@ -243,7 +255,7 @@ class EvolutionService(PlatformService):
             workflow = workflow_key(config, task["role"])
             structural = role_task_runtime(config, task["role"], task_type).get("completion") == "structural"
             minute = repo.metadata.world_minute()
-            policy = self._context.services["scheduling"].decision_policy()
+            policy = self.scheduling.decision_policy()
             structural_contract = self._growth_contract(config) if structural else {}
             obsolete = self._plan_work_obsolete(task, structural, structural_contract, minute)
             deferred = False
@@ -308,7 +320,7 @@ class EvolutionService(PlatformService):
                        for item in (resident.get("behavior_assignments") or []) if isinstance(item, dict)):
                 return True, False
         condition = (policy.get("wake_while") or {}).get(task.get("source_event_type"))
-        if condition and not self.conditions.evaluate(condition, agent=resident, world=repo.metadata.world_properties()):
+        if condition and not self.rules.conditions.evaluate(condition, agent=resident, world=repo.metadata.world_properties()):
             return True, False
         return False, bool(decision_blocker(resident.get("initial_state") or {}))
 
@@ -358,7 +370,7 @@ class EvolutionService(PlatformService):
                     minute = int(self.store.repositories.metadata.get("world_minute", 0))
                     task_ids = self.uow.evolution.recover_claimed(minute)
                     if task_ids:
-                        self._context.services["events"].append(
+                        self.events.append(
                             "evolution.tasks_recovered", None, minute, {"task_ids": task_ids},
                         )
                     return task_ids
@@ -369,7 +381,8 @@ class EvolutionService(PlatformService):
         return deepcopy(self._owned_claims.get(task_id) or {})
 
     def evolution_config(self) -> dict[str, Any]:
-        return self.store.repositories.metadata.get("evolution", {}) or {}
+        with self.store.read_transaction():
+            return self.store.repositories.metadata.get("evolution", {}) or {}
 
     def evolution_contract_view(
         self, role: str, task_type: str, *, trigger_id: str | None = None, source_event_type: str = "",
@@ -409,7 +422,7 @@ class EvolutionService(PlatformService):
             if view.get("require_story_outcome"):
                 view["narrative_role"] = workflow_role(config, "narrative")
             if view.get("evidence_sources"):
-                view["observed_evidence"] = self._context.services["social"].count_verified_evidence(view["evidence_sources"])
+                view["observed_evidence"] = self.social.count_verified_evidence(view["evidence_sources"])
             return view
 
     def evolution_task_identity(self, task: dict[str, Any]) -> tuple[str, str | None]:
@@ -524,7 +537,7 @@ class EvolutionService(PlatformService):
                 # retry intentionally does not step, so promote this one now
                 # and let the resumed runner claim it before time advances.
                 self.uow.evolution.mark_ready(task_id)
-            self._context.services["events"].append(
+            self.events.append(
                 "evolution.task_retry",
                 None,
                 minute,

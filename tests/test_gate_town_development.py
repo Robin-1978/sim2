@@ -36,7 +36,7 @@ def tea_customers(town, brew, servings):
 
 def load_at_low_stamina(town, repaired):
     repo = town.platform.store.repositories
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with town.platform.store.transaction():
         tick.set_world_property("haul_managed", 1)
         tick.set_world_property("freight_cash", 1050)
@@ -137,7 +137,7 @@ def test_director_observes_adoption_without_commissioning_god(town):
                     "objective": "观察南巷新茶桶的实际出茶", "reason": "保温工艺已有试烧回执",
                     "player_choice": {"option_a": "买一碗茶", "option_b": "照常办事", "tradeoff": "现金换茶水"}}
 
-    director = town.platform._services["director"]
+    director = town.platform._services.director
     config = director._config()
     assert not director._eligible_gaps(config, 1439, ["verb"])
     assert director._eligible_gaps(config, 1440, ["verb"])[0]["gap_id"] == "thermal_adoption"
@@ -166,7 +166,7 @@ def test_director_observes_adoption_without_commissioning_god(town):
 
 def test_old_workshop_can_fund_teaching_without_player_money(town):
     repo = time_of_second_dawn(town)
-    tick = town.platform._services["tick"]
+    tick = town.platform._services.tick
     with town.platform.store.transaction():
         # Start after the second buyer has reserved the purchase and the workshop
         # has accumulated enough from its earlier trading to choose training.
@@ -268,7 +268,7 @@ def test_interleaved_commissions_require_the_selected_order_receipt(town):
 @pytest.mark.parametrize("first_consumed", [True, False])
 def test_story_keeps_turning_point_inside_the_existing_budget(town, first_consumed):
     p = town.platform
-    service = p._services["events"]
+    service = p._services.events
     def publish(kind, minute):
         with p.store.transaction():
             return service.publish(kind, APPRENTICE, minute, {}, wake="configured")
@@ -282,7 +282,7 @@ def test_story_keeps_turning_point_inside_the_existing_budget(town, first_consum
     if first_consumed:
         assert not [t for t in p.ready_evolution_tasks() if t["role"] == "story"]
         with p.store.transaction():
-            p._services["evolution"].emit_due_evolution_tasks(460)
+            p._services.evolution.emit_due_evolution_tasks(460)
     task, = [t for t in p.ready_evolution_tasks() if t["role"] == "story"]
     receipt, = p.store.repositories.events.events_by_ids([task["source_event_id"]])
     assert receipt["event_type"] == "town.thermal_apprentice_qualified"

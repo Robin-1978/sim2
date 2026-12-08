@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from ..world.authorization import authorization_for_behavior, behavior_authorization_spec
-from .services import PlatformService
+from .authorization_view import authorization_for_behavior
+from ..world.authorization import behavior_authorization_spec
+from .service import PlatformService
 
 
 class AuthorizationRejected(Exception):
@@ -28,8 +31,19 @@ class AuthorizationRejected(Exception):
         }
 
 
+if TYPE_CHECKING:
+    from .events import EventService
+    from .rule_runtime import RuntimeRules
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
 class AuthorizationService(PlatformService):
     """Read eligibility and execute one authorization transaction."""
+
+    events: EventService
+    rules: RuntimeRules
+    targets: TargetResolver
 
     # -- shared evaluator -------------------------------------------------
     def eligibility(
@@ -45,7 +59,7 @@ class AuthorizationService(PlatformService):
             agent,
             behavior,
             parameters,
-            rule_compiler=self._dependency("rule_compiler"),
+            rule_compiler=self.rules.rule_compiler,
             decision=decision,
         )
 
@@ -138,7 +152,7 @@ class AuthorizationService(PlatformService):
                 {},
             )
             spec = behavior_authorization_spec(
-                self._dependency("rule_compiler"),
+                self.rules.rule_compiler,
                 denied_behavior,
                 target=target,
             )
@@ -166,7 +180,7 @@ class AuthorizationService(PlatformService):
         }
         with self.store.transaction():
             self.store.repositories.authorization.put_request(request)
-            self._context.services["events"].publish(
+            self.events.publish(
                 "access.requested",
                 requester,
                 minute,
@@ -215,7 +229,7 @@ class AuthorizationService(PlatformService):
         with self.store.transaction():
             self.store.repositories.authorization.put_delegation(delegation)
             self.store.repositories.authorization.update_request(resolved)
-            self._context.services["events"].append(
+            self.events.append(
                 "access.approved",
                 str(agent.get("id")),
                 minute,
@@ -237,7 +251,7 @@ class AuthorizationService(PlatformService):
         resolved.update({"status": "rejected", "resolved_minute": minute, "resolved_by": str(agent.get("id"))})
         with self.store.transaction():
             self.store.repositories.authorization.update_request(resolved)
-            self._context.services["events"].append(
+            self.events.append(
                 "access.rejected",
                 str(agent.get("id")),
                 minute,
@@ -256,7 +270,7 @@ class AuthorizationService(PlatformService):
         revoked.update({"status": "revoked", "revoked_at": minute, "revoked_by": str(agent.get("id"))})
         with self.store.transaction():
             self.store.repositories.authorization.update_delegation(revoked)
-            self._context.services["events"].append(
+            self.events.append(
                 "delegation.revoked",
                 str(agent.get("id")),
                 minute,

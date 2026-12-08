@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from .intent_receipts import record_rejected_intent
 from ..world.evolution.agent_roles import workflow_actor_ids
 from ..world.evolution.story import eligible_story_beats, select_story_source, story_beat_status, story_evidence_event_types
 from ..world.lifecycle import trim_unlocked_behaviors, unlocked_behavior_limit
+from .service import PlatformService
 
 _NUMBER = re.compile(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?")
 _NO_FOLLOWUP = ("<no-explicit-followup>",)
@@ -79,8 +81,19 @@ class _Submission:
     labels: dict[str, str] = field(default_factory=dict)
 
 
-class StoryRuntimeMixin:
-    """Validate and commit Story beats from validated evidence."""
+if TYPE_CHECKING:
+    from .events import EventService
+    from .targets import TargetResolver
+    from .view.compiler import AgentViewCompiler
+
+
+@dataclass(eq=False, repr=False)
+class StoryService(PlatformService):
+    """Evidence-grounded Story beat service."""
+
+    events: EventService
+    targets: TargetResolver
+    view: AgentViewCompiler
 
     def submit_story_beat(
         self,
@@ -198,8 +211,177 @@ class StoryRuntimeMixin:
         if changed:
             metadata.set("story_state", state)
 
+    def block_failed_followups(
+        self,
+        actor_id: str,
+        behavior_id: str,
+        minute: int,
+        source_event_id: int,
+        result: str,
+    ) -> None:
+        """Stop a failed story goal from forcing the same action forever.
+
+        A failed institution settlement or other follow-up is evidence that the
+        current continuation is blocked.  Close that branch as blocked, clear
+        its copied goal, and wake Story with the real failure so it can choose
+        a different executable continuation.  This is generic lifecycle logic;
+        the world package still decides what the replacement is.
+        """
+
+        try:
+            state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
+            agent = self.store.repositories.entities.get_agent(actor_id)
+        except (KeyError, TypeError):
+            return
+        story_root = self.store.repositories.metadata.get("story", {}) or {}
+        story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
+        definitions = self.store.repositories.entities.behavior_catalog()
+        beats = {str(item.get("id")): item for item in (story_root.get("beats", []) or []) if isinstance(item, dict)}
+        beats.update({str(item.get("id")): item for item in (state.get("emergent_beats", []) or []) if isinstance(item, dict) and item.get("id")})
+
+        def matches(declaration: Any) -> bool:
+            key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
+            if not key:
+                return False
+            if str(declaration) in definitions:
+                return str(declaration) == str(behavior_id)
+            definition = definitions.get(str(behavior_id), {})
+            candidates = {str(behavior_id)} | {
+                str(definition.get(field) or "")
+                for field in ("agent_label", "summary", "description")
+            }
+            return any(key == "".join(char for char in candidate.casefold() if char.isalnum()) for candidate in candidates if candidate)
+
+        changed = False
+        cleared_goals: set[str] = set()
+        for beat_id, entry in list(state.items()):
+            if beat_id == "emergent_beats" or not isinstance(entry, dict) or entry.get("status") != "active":
+                continue
+            audience = {str(item) for item in (entry.get("audience", []) or [])}
+            if str(actor_id) not in audience:
+                continue
+            beat = beats.get(str(beat_id), {})
+            followups = entry.get("followup_behaviors", beat.get("followup_behaviors"))
+            if str(beat_id).startswith("emergent:") and not followups:
+                continue
+            if followups is not None and not any(matches(item) for item in (followups if isinstance(followups, list) else [followups])):
+                continue
+            entry = dict(entry)
+            entry.update({"status": "blocked", "blocked_minute": int(minute), "blocked_by_behavior": str(behavior_id), "blocked_result": str(result)})
+            state[beat_id] = entry
+            self.store.repositories.memory.update_role_memory_status(
+                "story",
+                beat_id=str(beat_id),
+                status="blocked",
+                world_minute=minute,
+                behavior_id=behavior_id,
+            )
+            changed = True
+            goal_hint = str(beat.get("goal_hint") or "").strip()
+            if goal_hint:
+                cleared_goals.add(goal_hint)
+            self.events.append("story.beat.blocked", actor_id, minute, {"beat_id": beat_id, "behavior_id": behavior_id, "result": result})
+        if not changed:
+            return
+        if cleared_goals:
+            agent["story_goals"] = [item for item in (agent.get("story_goals", []) or []) if str(item) not in cleared_goals]
+            self.store.repositories.entities.update_agent(actor_id, agent)
+        self.store.repositories.metadata.set("story_state", state)
+        self.events.wake(source_event_id, "behavior.failed", actor_id, minute, wake="story_source")
+
+    def complete_followups(
+        self, actor_id: str, behavior_id: str, minute: int, behavior_event_id: int | None = None, result: str = "",
+    ) -> None:
+        """Close active audience beats after a matching follow-up behavior.
+
+        Beats are one-shot narrative threads.  When a beat declares
+        ``followup_behaviors``, only those behaviors close it, so a chapter
+        stays open until its dramatically relevant action happens.  Beats
+        without a declared followup keep the legacy close-on-any-behavior
+        rule.  Either way the story catalog cannot fill with stale threads
+        and Story gets a verifiable close-out.
+        """
+
+        try:
+            state = dict(self.store.repositories.metadata.get("story_state", {}) or {})
+        except Exception:
+            return
+        story_root = self.store.repositories.metadata.get("story", {}) or {}
+        story_root = story_root.get("story", story_root) if isinstance(story_root, dict) else {}
+        package_beats = {str(item.get("id")): item for item in (story_root.get("beats", []) or []) if isinstance(item, dict)}
+        for item in state.get("emergent_beats", []) or []:
+            if isinstance(item, dict) and item.get("id"):
+                package_beats.setdefault(str(item["id"]), item)
+        definitions = self.store.repositories.entities.behavior_catalog()
+
+        def declared_followups(beat_id: str) -> list[str] | None:
+            beat = package_beats.get(str(beat_id))
+            raw = state[beat_id].get("followup_behaviors", (beat or {}).get("followup_behaviors"))
+            if raw is None:
+                # Emergent Story beats are open chapters.  An unrelated
+                # maintenance action must not close the chapter before its
+                # grounded goal is attempted. Configured package beats keep
+                # the historical close-on-any-behavior behavior when they do
+                # not declare a follow-up.
+                if str(beat_id).startswith("emergent:"):
+                    return None
+                return None
+            return [str(item) for item in (raw if isinstance(raw, list) else [raw])]
+
+        def behavior_matches(behavior_id: str, declaration: str) -> bool:
+            key = "".join(char for char in str(declaration or "").casefold() if char.isalnum())
+            if not key:
+                return False
+            if str(declaration) in definitions:
+                return str(declaration) == str(behavior_id)
+            candidates = {str(behavior_id)}
+            definition = definitions.get(str(behavior_id), {})
+            candidates.update(str(definition.get(field) or "") for field in ("agent_label", "summary", "description"))
+            return any(key == "".join(char for char in str(candidate).casefold() if char.isalnum()) for candidate in candidates if candidate)
+
+        changed = False
+        for beat_id, entry in list(state.items()):
+            if beat_id == "emergent_beats" or not isinstance(entry, dict):
+                continue
+            if entry.get("status") != "active":
+                continue
+            audience = [str(item) for item in (entry.get("audience", []) or [])]
+            try:
+                agent_name = str(self.store.repositories.entities.get_agent(actor_id).get("name", actor_id))
+            except KeyError:
+                agent_name = str(actor_id)
+            if str(actor_id) not in audience and agent_name not in audience:
+                continue
+            followups = declared_followups(beat_id)
+            if str(beat_id).startswith("emergent:") and followups is None:
+                continue
+            if followups and not any(behavior_matches(behavior_id, item) for item in followups):
+                continue
+            entry = dict(entry)
+            entry["status"] = "completed"
+            entry["completed_minute"] = int(minute)
+            entry["completed_by_behavior"] = str(behavior_id)
+            state[beat_id] = entry
+            self.store.repositories.memory.update_role_memory_status(
+                "story",
+                beat_id=str(beat_id),
+                status="completed",
+                world_minute=minute,
+                behavior_id=behavior_id,
+            )
+            changed = True
+            self.events.publish("story.beat.completed", actor_id, minute, {
+                "beat_id": beat_id, "behavior_id": behavior_id,
+                "chapter_title": package_beats.get(str(beat_id), {}).get("agent_label") or entry.get("summary", ""),
+                "behavior_label": definitions.get(behavior_id, {}).get("agent_label", behavior_id),
+                "behavior_event_id": behavior_event_id, "result": result,
+            }, wake="configured")
+        if changed:
+            self.store.repositories.metadata.set("story_state", state)
+
     def _reject(self, submission: _Submission, failed_check: str, message: str, retryable: bool, **extra: Any) -> dict[str, Any]:
-        return self._context.services["intent"].reject_intent(
+        return record_rejected_intent(
+            self.store,
             submission.intent_id,
             submission.actor_id,
             "propose_story_beat",
@@ -559,7 +741,7 @@ class StoryRuntimeMixin:
             self.store.repositories.metadata.set("story_state", state)
             for audience_id in audience:
                 self._grant_to_audience_member(submission, audience_id)
-            event_id = self._context.services["events"].publish("story.beat.activated", actor_id, minute, {
+            event_id = self.events.publish("story.beat.activated", actor_id, minute, {
                 "beat_id": beat_id,
                 **thread,
                 **({"source_event_id": source_event["event_id"], "source_event_type": source_event["event_type"]}

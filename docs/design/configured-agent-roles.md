@@ -1,8 +1,8 @@
 # sim2 当前架构与重构边界
 
-Status: **ACTIVE**。本文描述当前运行边界。提交身份、事务恢复、候选投影、分层验收和计划复核见验证台账 G-15 至 G-20。
+Status: **ACTIVE**。本文描述当前运行边界。提交身份、事务恢复、候选投影、分层验收、计划复核和模块解耦见验证台账 G-15 至 G-25。
 Last updated: 2026-12-08
-原审查基线为 `56ea051`。
+首次审查基线为 `56ea051`，本轮解耦从已提交的 `040d2f9` 开始。
 
 本文用 `planning`、`structure`、`narrative` 表示执行能力。世界包声明角色 ID，例如 `director`、`god`、`story` 或 `river_director`。运行时按角色 ID 找到声明，再用 `profile` 选择执行路径。
 
@@ -22,12 +22,12 @@ Last updated: 2026-12-08
 | 主干 | 目录 | 所有权 |
 | --- | --- | --- |
 | Agent | `agents/` | 模型回合、ReAct、原生函数调用和 JSON、上下文预算与缓存前缀。 |
-| Bridge | `bridge/` | 角色任务装配、提示渲染、工具到意图的映射、模型回合调度和运行报告。 |
+| Bridge | `bridge/` | 角色任务装配、提示渲染、工具到意图的映射、模型回合调度、配图供应商调用和运行报告。 |
 | Platform | `platform/` | 世界时钟、角色任务、授权视图与记忆、BT 实例执行、Action 预留与结算、权限、回执和事务。 |
-| World | `world/` | 世界数据契约、规则、候选求值、BT/Action 定义与绑定、演化配置、意图的数据契约。世界包里声明具体地点、居民、职责、目标、剧情、配方和数值。 |
+| World | `world/` | 显式输入的规则和证据求值、BT/Action 定义与绑定、演化配置与意图契约。世界包里声明具体地点、居民、职责、目标、剧情、配方和数值。 |
 | DSL | `dsl/` | 表达式与条件求值。输入是显式值和解析函数，输出是结构或求值结果。 |
 
-`platform/instances/` 校验包、建档和打开存档。Bridge 将模型提交转换成 Platform 接收的类型化意图。`platform/view/`、`platform/perception/` 和 `platform/memory/` 提供经授权的世界事实、感知和角色记忆。`infra/storage/` 持有 SQLite 仓储，`infra/models/` 提供模型传输、工具 Schema 校验和 token 预算。`api/` 与 `web/` 消费通用入口、选项和回执。`world_builder/` 是独立创作工具，通过自己的模型配置在临时实例中验收草稿。
+`platform/instances/` 校验包、建档和打开存档。Bridge 将模型提交转换成 Platform 接收的类型化意图。`platform/view/`、`platform/perception/` 和 `platform/memory/` 提供经授权的世界事实、感知和角色记忆。`infra/storage/` 持有 SQLite 仓储，`infra/models/` 提供模型传输、工具 Schema 校验和 token 预算。`api/` 使用 Platform 的玩家、观察者和运行时入口。`web/` 消费公开投影和回执。`world_builder/` 负责草稿和创作阶段，使用独立配置调用 Agent 会话，并使用 Platform 的临时实例验收草稿。
 
 `World` 解释配置和已提供的状态。以采购为例，它定义什么时候可以买、该扣多少、成功后增加什么，并提供只读的报价和效果计算。`Platform` 在实际世界时刻决定是否接收意图，锁定库存、执行动作、写入结果并通知后续任务。Agent 预演使用同一效果定义和绑定，得到的变化只在本次视图里存在。唤醒任务、资源划转和提案复验的状态写入由 Platform 发起。决策与互动的游标由 Platform 持久化，Bridge 在当前运行中使用已授权的调度视图。
 
@@ -43,7 +43,9 @@ flowchart LR
   Agent --> LLM["模型传输与预算"]
   Platform --> Store["SQLite 状态、回执与记忆"]
   Platform --> Client["API、CLI 与 Web"]
-  Builder["WorldBuilder"] -->|"草稿及独立验收"| Pack
+  Builder["WorldBuilder"] -->|"校验与提交的工具回合"| Agent
+  Builder -->|"开局试玩与验收"| Platform
+  Builder -->|"输出世界包"| Pack
 ```
 
 ## 执行契约
@@ -155,14 +157,14 @@ Python 直接入口可以按服务身份或居民绑定推导角色。已注册�
 
 ## 2026-12-08 模块评审
 
-模块化单体适合当前的单实例事务。Agent 和 Platform 的独立入口均经过阻断跨层导入的进程测试。Bridge 使用 Platform 的公开操作串联角色任务、模型回合与结算。世界包和 DSL 为不同玩法复用同一执行内核。 [分层测试](../../tests/test_architecture_layers.py) · [运行协议](runtime-protocols.md) · [世界包契约](world-package-architecture.md)
+当前适合保留模块化单体。角色任务、行为结果和唤醒可以在同一个世界事务内结算。Agent 独立运行模型和工具回合，Platform 独立推进世界分钟和 BT。Bridge 把经授权的任务和回执接入模型流程。两个独立入口均有进程级导入隔离测试。 [分层测试](../../tests/test_architecture_layers.py) · [运行协议](runtime-protocols.md) · [世界包契约](world-package-architecture.md)
 
-| 边界 | 发现 | 收敛方向 |
-| --- | --- | --- |
-| API 到 Platform | `ControlService`、HTTP 服务与运行监督器仍直接读仓储和运行时字段。读模型、存储对象和 HTTP 协议一起演进，存档字段调整会波及调用方。 | 平台提供玩家视图和运行状态所需的业务读操作。协议层保留鉴权、HTTP/SSE 与响应映射。 [玩家视图](../../src/sim2/api/service.py#L997) · [HTTP](../../src/sim2/api/http.py#L636) · [运行监督](../../src/sim2/api/runtime_supervisor.py#L111) |
-| Platform 的配图工作 | `ArtworkWorker` 同时领取任务、渲染模型提示、调用文本和图像供应商并写入结果。独立步进路径可以无模型运行，配图路径仍由 Platform 编排外部调用。 | Platform 持有任务领取、公开事实和结果事务。工作进程持有模型及图像传输。 [配图工作器](../../src/sim2/platform/artwork.py#L27) |
-| Platform 内部服务 | `ActivityRuntimeMixin` 同时维护 BT 生命周期、批次效果、知识和故事结果。它与社会服务和时钟服务存在双向调用。`PlatformContext` 的共享依赖表允许任一服务取得完整仓储和服务注册表。 | 保留统一事务。优先把已同时服务互动和行动的关系效果归到社会服务，通过明确参数传递事实。 [活动结算](../../src/sim2/platform/activity.py#L634) · [社会效果](../../src/sim2/platform/social.py#L802) · [服务依赖](../../src/sim2/platform/services.py#L18) |
-| World 到存储 | 增长证据匹配在 World 中直接执行 SQLite 查询。静态包依赖通过，下层规则仍需要存储的具体接口才能运行这条路径。 | Platform 读取后传给 World 证据行。World 负责匹配、去重与归因。 [增长证据](../../src/sim2/world/growth_evidence.py#L106) |
-| WorldBuilder 到 Agent | WorldBuilder 使用同一模型协议，模板校验和提交由独立的循环管理。该循环也处理消息裁剪、用量和工具预算。 | 保留创作阶段和草稿语义。出现协议或预算上的实际差异时，在公共层合并重复实现。 [创作服务](../../src/sim2/world_builder/service.py#L76) |
+| 边界 | 当前所有权与验证 |
+| --- | --- |
+| API 到 Platform | 玩家、观察者、地图、快照和推进任务使用 Platform 的公开操作。Platform 控制读取范围并保证投影与存档修订一致。API 负责用户鉴权、HTTP/SSE、命令表现及运行编排。 [玩家视图](../../src/sim2/platform/view/player/projection.py) · [观察者视图](../../src/sim2/platform/view/observer.py) |
+| 配图 | Platform 根据公开回执领取任务、管理租约并原子发布图片。Bridge 渲染请求并调用供应商。过期领取者无法释放新租约或发布。 [配图结算](../../src/sim2/platform/artwork.py) · [配图工作进程](../../src/sim2/bridge/artwork.py) |
+| Platform 内部 | 服务拥有显式的类型化构造依赖。活动服务维护执行过程，社会服务结算关系和制度账目，叙事服务结算故事后续。属性投影与库存更新共用事务，配置只随成功提交发布。组合测试校验服务调用图无环。 [服务组装](../../src/sim2/platform/services.py) · [组合与回滚测试](../../tests/test_platform_composition.py) |
+| World 到存储 | World 以规则、图和证据值为输入。Platform 按当前实例与观察窗口读取事实。增长匹配的去重、归因和角色采用规则可独立测试。 [增长证据规则](../../src/sim2/world/growth_evidence.py) · [增长事实读取](../../src/sim2/platform/growth.py) |
+| WorldBuilder 到 Agent | 创作层管理草稿、校验和最终提交。Agent 管理上下文、预算和工具循环，Platform 用临时实例核验开局效果。 [创作服务](../../src/sim2/world_builder/service.py) · [临时试玩](../../src/sim2/platform/instances/smoke.py) |
 
-Web 使用 Platform 投影的行动参数，世界创作使用包校验和隔离实例。存储按仓储划分，模型 transport、工具协议与 Agent 回合各自可测试。千人步进五次的 P95 为 395.806 毫秒，200 毫秒性能目标尚未达到。 [玩家客户端](web-client.md) · [世界创作](../world-authoring.md) · [验证台账](social-authority-loop-goal.md)
+各项回归和性能数据记录在验证台账。 [验证台账](social-authority-loop-goal.md)

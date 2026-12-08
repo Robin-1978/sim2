@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from ..world.actions.conditions import ConditionEngine
-from ..world.navigation import location_is_open, route_edge_distance, route_minutes
+from ..world.navigation import location_is_open
+from .navigation import route_edge_distance, route_minutes
 
 
 def build_map_view(store: Any, *, viewer_id: str | None = None, observer: bool = False) -> dict[str, Any]:

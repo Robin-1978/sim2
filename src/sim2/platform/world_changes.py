@@ -6,14 +6,20 @@ commits the change in one transaction.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import json
 from math import isfinite
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from ..world.actions.conditions import ConditionEngine
 from ..world.evolution.agent_roles import actor_workflow, execution_mode, role_has_workflow, role_tools
+from .properties import set_world_property
+from .rule_runtime import compile_rules
 from .world_change_validation import WorldChangeSubmission
+from .service import PlatformService
+from .world_change_validation import WorldChangeValidationMixin
 
 
 class _ChangeRejected(Exception):
@@ -24,8 +30,21 @@ class _ChangeRejected(Exception):
         self.result = result
 
 
-class WorldChangesRuntimeMixin:
-    """Commit validated world-level changes and manage world templates."""
+if TYPE_CHECKING:
+    from .events import EventService
+    from .rule_runtime import RuleConsumers
+    from .rule_runtime import RuntimeRules
+    from .targets import TargetResolver
+
+
+@dataclass(eq=False, repr=False)
+class WorldChangesService(PlatformService, WorldChangeValidationMixin):
+    """Validate and apply world changes."""
+
+    consumers: RuleConsumers
+    events: EventService
+    rules: RuntimeRules
+    targets: TargetResolver
 
     @staticmethod
     def _normalize_rule_proposal(proposal: dict[str, Any]) -> dict[str, Any]:
@@ -133,7 +152,7 @@ class WorldChangesRuntimeMixin:
         if change_type == "faction":
             return self._apply_faction(proposal)
         if self._changes_property(submission):
-            return self._context.services["tick"].set_world_property(str(proposal["property"]), proposal.get("value"))
+            return set_world_property(self.store, str(proposal["property"]), proposal.get("value"))
         return {"event_recorded": True, "state_changed": False}
 
     def _apply_rule(self, submission: WorldChangeSubmission) -> dict[str, Any]:
@@ -148,11 +167,11 @@ class WorldChangesRuntimeMixin:
         rules["world_rules"] = world_rules
         self.store.repositories.metadata.set("rules", rules)
         conditions = ConditionEngine(rules)
-        compiler = self._context.services["api"].new_rule_compiler(conditions)
+        compiler = compile_rules(self.store, conditions)
 
         def refresh_rules() -> None:
-            self._context.set_dependency("conditions", conditions)
-            self._context.set_dependency("rule_compiler", compiler)
+            self.rules.conditions = conditions
+            self.rules.rule_compiler = compiler
 
         self.store.after_commit(refresh_rules)
         return {"rule_added": dict(proposal["rule"]), "rule_count": len(world_rules)}
@@ -205,7 +224,7 @@ class WorldChangesRuntimeMixin:
                 data = {key: value for key, value in location.items() if key not in {"id", "entity_type", "name"}}
                 self.store.repositories.entities.put_entity(location["id"], "location", location["name"], data)
             event = "route.closed"
-        self._context.services["events"].publish(
+        self.events.publish(
             event, actor_id, minute, {"from": source["id"], "to": target["id"]}, wake="configured",
         )
         return None
@@ -280,7 +299,7 @@ class WorldChangesRuntimeMixin:
         if change_type == "relationship":
             event_data["relationship_created"] = submission.relationship_created
         event_data["expected_state"] = expected
-        event_id = self._context.services["events"].publish(f"world.change.{change_type}", actor_id, world_minute, event_data, wake="configured")
+        event_id = self.events.publish(f"world.change.{change_type}", actor_id, world_minute, event_data, wake="configured")
         self.store.repositories.evolution.put_world_proposal(intent_id, intent_id, actor_id, change_type, "pending_evaluation", world_minute, evaluation_due_minute, {"effects": event_data["expected_effects"], "summary": event_data["summary"], "state": expected}, {"event_id": event_id, "effect": effect, **submission.provenance()})
         if role_has_workflow(
             self.store.repositories.metadata.get("evolution", {}) or {},

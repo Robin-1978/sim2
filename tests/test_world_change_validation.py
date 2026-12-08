@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from sim2.platform.instances.service import create_instance
+from sim2.platform.rule_runtime import compile_rules
 from sim2.platform.runtime import Platform
 
 WORLD = Path(__file__).parents[1] / "worlds" / "starter_village"
@@ -293,7 +294,7 @@ def test_denial_with_unsupported_target_cannot_block_unrelated_actions(platform:
     rules = platform.store.repositories.metadata.rules()
     rules["world_rules"] = [rule]
     set_metadata(platform, "rules", rules)
-    compiler = platform._services["api"].new_rule_compiler()
+    compiler = compile_rules(platform.store, platform.conditions)
     context = {"agent": {}, "target": None, "world": {"fog_level": 1}, "context": {}}
     actions = platform.store.repositories.entities.get_definitions("action_def")
     first, second = actions[:2]
@@ -338,7 +339,7 @@ def test_failure_while_recording_the_change_rolls_everything_back(platform: Plat
     def fail(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("cannot publish")
 
-    monkeypatch.setattr(platform._services["events"], "append", fail)
+    monkeypatch.setattr(platform._services.events, "append", fail)
     with pytest.raises(RuntimeError, match="cannot publish"):
         platform.submit_world_change("operator", property_change(0.4))
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from sim2.bridge.session import model_tool_result
-from sim2.api.service import ControlService, build_player_view
+from sim2.api.service import ControlService
 from sim2.platform.instances.service import (
     create_instance_from_template,
     validate_config,
@@ -130,7 +130,7 @@ def test_travel_text_and_world_label_come_from_the_world_not_from_the_platform(t
 
     neutral = ControlService(neutral_db)
     try:
-        travel = next(item for item in build_player_view(neutral.platform, "unit_seven")["actions"] if item.get("kind") == "travel")
+        travel = next(item for item in neutral.platform.players.view("unit_seven")["actions"] if item.get("kind") == "travel")
         assert travel["choice"] == travel["name"] == "Travel to Docking Ring"
         assert travel["summary"] == "Follow the known route to Docking Ring."
         assert travel["purpose"] == "Move to another known place"
@@ -144,7 +144,7 @@ def test_travel_text_and_world_label_come_from_the_world_not_from_the_platform(t
 
     service = ControlService(declared_db)
     try:
-        travel = next(item for item in build_player_view(service.platform, "unit_seven")["actions"] if item.get("kind") == "travel")
+        travel = next(item for item in service.platform.players.view("unit_seven")["actions"] if item.get("kind") == "travel")
         assert travel["choice"] == "Fly to Docking Ring"
         assert travel["summary"] == "Burn along the known lane to Docking Ring."
         assert travel["time"].endswith(" min")

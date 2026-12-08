@@ -59,6 +59,19 @@ class AgentPrompt:
     cache_boundary: str | None = None
     metrics: JSON = field(default_factory=dict)
 
+    @classmethod
+    def fixed(cls, role: str, context: str, tools: list[JSON]) -> AgentPrompt:
+        """Build a request whose context is required in full."""
+
+        def render(max_chars: int) -> tuple[str, JSON]:
+            return context, {
+                "chars": len(context), "max_chars": max_chars,
+                "estimated_tokens": estimate_tokens(context), "max_tokens": None,
+                "omitted_required": len(context) > max_chars,
+            }
+
+        return cls(role, render, len(context), tools)
+
 
 @dataclass(frozen=True)
 class SessionDriver:
@@ -103,14 +116,7 @@ class AgentEngine:
                     + json.dumps(schemas, ensure_ascii=False)
                 )
 
-            def render(max_chars: int) -> tuple[str, JSON]:
-                return context, {
-                    "chars": len(context), "max_chars": max_chars,
-                    "estimated_tokens": estimate_tokens(context), "max_tokens": None,
-                    "omitted_required": len(context) > max_chars,
-                }
-
-            return AgentPrompt(task.role, render, len(context), schemas)
+            return AgentPrompt.fixed(task.role, context, schemas)
 
         def rejected(check: str, message: str) -> JSON:
             return {"status": "rejected", "failed_check": check, "message": message}

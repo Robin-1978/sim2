@@ -5,10 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 
-def world_property_key(store: Any, ref: str) -> str:
-    return property_key((store.repositories.metadata.get("rules", {}) or {}).get("world_property_labels", {}), ref)
-
-
 def property_key(labels: dict, ref: str) -> str:
     if ref in labels:
         return ref
