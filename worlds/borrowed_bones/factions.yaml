@@ -1,0 +1,15 @@
+factions:
+- id: ash_rescue
+  name: 灰营接应
+  description: 优先保护失散者，记得谁真的来接过人。
+  leader_id: stone_bell
+- id: hook_party
+  name: 白钩队
+  description: 追踪骨片与路线，以可靠的人手和工具交换。
+  leader_id: white_hook
+relationships:
+- from: stone_bell
+  to: white_hook
+  type: reluctant_partner
+  relation_strength: 0.1
+  note: 两队不总同路，有可用绳索时还会谈。

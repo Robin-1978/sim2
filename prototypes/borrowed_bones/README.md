@@ -1,4 +1,4 @@
-# 《借骨》战斗试玩
+# 《借骨》早期 Godot 战棋试验
 
 坠钟洞里，守门兽盯着一块快塌的踏板。把困住的向导带回出口，也可以绕一步捡短槌。空壳林里，拖骨虫会抢走骨片并带回巢穴。洞里带出的短槌能在这里推开敌人。
 
@@ -21,7 +21,7 @@ godot --path prototypes/borrowed_bones
 
 ## 验证范围
 
-本地规则处理两张地图、行动点、桥板掉落、物品持有者和跨关武器。两场战斗的固定敌方行为便于重复对比。完整战役和世界演化的设计见[总策划](../../docs/specs/borrowed-bones/design.md)。
+本地规则处理两张地图、行动点、桥板掉落、物品持有者和跨关武器。两场战斗的固定敌方行为便于重复对比。当前远征沙盒的实现依据见[总策划](../../docs/specs/borrowed-bones/design.md)。
 
 ```sh
 godot --headless --path prototypes/borrowed_bones --script res://verify.gd

@@ -1,0 +1,406 @@
+tables:
+- extends: local_intents
+  rows:
+    take_pull:
+      label: 从倒木旁把牵骨取下
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'bone_valley'
+        - world.valley_pull_bone == 1
+        - world.trail_known == 1
+        - world.valley_migrated == 1
+        reserve:
+          valley_pull_bone: 1
+        effects:
+        - type: inventory_add
+          item: pull
+          quantity: 1
+        - type: world_property_set
+          property: pull_claimed
+          value: actor.id
+        result: take_pull
+        description: 从倒木旁把牵骨取下
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_waterfoot:
+      label: 趁低水取出水足
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'crosswell'
+        - world.well_water_bone == 1
+        - world.well_lowered == 1
+        reserve:
+          well_water_bone: 1
+        effects:
+        - type: inventory_add
+          item: waterfoot
+          quantity: 1
+        result: take_waterfoot
+        description: 趁低水取出水足
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_stitch:
+      label: 从已接应的人手里领缝骨
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'ridge_camp'
+        - world.ridge_stitch_bone == 1
+        - world.ridge_west == 1
+        reserve:
+          ridge_stitch_bone: 1
+        effects:
+        - type: inventory_add
+          item: stitch
+          quantity: 1
+        result: take_stitch
+        description: 从已接应的人手里领缝骨
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    open_low_gate:
+      label: 开横井低闸 · 降低水位
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'crosswell'
+        - world.trail_known == 1
+        - world.well_lowered == 0
+        effects:
+        - type: world_property_set
+          property: well_lowered
+          value: 1
+        - type: public_event
+          event: bones.water.lowered
+          summary: 有人打开低闸，横井出现一段浅岸。
+          data:
+            location_id: crosswell
+        result: open_low_gate
+        description: 开横井低闸 · 降低水位
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 有人打开低闸，横井出现一段浅岸。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    latch_upper_gate:
+      label: 锁定低水并开放井壁短路
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'crosswell'
+        - world.well_lowered == 1
+        - world.well_latched == 0
+        effects:
+        - type: world_property_set
+          property: well_latched
+          value: 1
+        - type: route_edit
+          from: crosswell
+          to: jaw_pass
+          distance: 1
+        - type: public_event
+          event: bones.route.built
+          summary: 白禾留的井壁栓已经锁在低水位置。
+          data:
+            location_id: crosswell
+        result: latch_upper_gate
+        description: 锁定低水并开放井壁短路
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 白禾留的井壁栓已经锁在低水位置。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    read_well_roll:
+      label: 核对横井的接应名单
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'crosswell'
+        - world.trail_known == 1
+        - actor.inventory.well_record < 1
+        effects:
+        - type: inventory_add
+          item: well_record
+          quantity: 1
+        - type: public_event
+          event: bones.clue.seen
+          summary: 接应名单显示阿澄今天会去裂颚峡。
+          data:
+            location_id: crosswell
+        result: read_well_roll
+        description: 核对横井的接应名单
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 接应名单显示阿澄今天会去裂颚峡。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    ridge_east:
+      label: 先把北侧轻伤队送出
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'ridge_camp'
+        - world.trail_known == 1
+        - world.ridge_east == 0
+        effects:
+        - type: world_property_set
+          property: ridge_east
+          value: 1
+        - type: public_event
+          event: bones.group.arrived
+          summary: 北侧伤员已用窄路离开。岑羽记下了到达。
+          data:
+            location_id: ridge_camp
+            group: east
+        result: ridge_east
+        description: 先把北侧轻伤队送出
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 北侧伤员已用窄路离开。岑羽记下了到达。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    ridge_west:
+      label: 移开门挡，为宽路接应
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'ridge_camp'
+        - world.trail_known == 1
+        - world.ridge_west == 0
+        - (actor.inventory.pull >= 1 or world.ridge_east == 1)
+        effects:
+        - type: world_property_set
+          property: ridge_west
+          value: 1
+        - type: public_event
+          event: bones.group.arrived
+          summary: 宽路边受困的人已被接回。
+          data:
+            location_id: ridge_camp
+            group: west
+        result: ridge_west
+        description: 移开门挡，为宽路接应
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 宽路边受困的人已被接回。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    read_ridge_roll:
+      label: 查看冻脊营真正抵达的人
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ridge_camp'
+        - world.trail_known == 1
+        - actor.inventory.ashen_record < 1
+        effects:
+        - type: inventory_add
+          item: ashen_record
+          quantity: 1
+        - type: public_event
+          event: bones.clue.seen
+          summary: 岑羽指认阿澄最后的接应点在裂颚峡。
+          data:
+            location_id: ridge_camp
+        result: read_ridge_roll
+        description: 查看冻脊营真正抵达的人
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 岑羽指认阿澄最后的接应点在裂颚峡。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    meet_cheng:
+      label: 当面确认裂颚峡出口的阿澄
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'jaw_pass'
+        - world.cheng_met == 0
+        - (actor.inventory.well_record >= 1 or actor.inventory.ashen_record >= 1)
+        effects:
+        - type: world_property_set
+          property: cheng_met
+          value: 1
+        - type: public_event
+          event: bones.chapter.met
+          summary: 你在裂颚峡找到阿澄。她请你先确认能接走谁。
+          data:
+            location_id: jaw_pass
+            person_id: a_cheng
+            chapter: 2
+        result: meet_cheng
+        description: 当面确认裂颚峡出口的阿澄
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 你在裂颚峡找到阿澄。她请你先确认能接走谁。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    trade_valley_hint:
+      label: 换白钩队一份谷口线索 · 交出短槌
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bone_valley'
+        - actor.inventory.hammer >= 1
+        - world.valley_pull_bone == 1
+        - world.trail_known == 1
+        effects:
+        - type: resource_transfer
+          resource_id: valley_trade_hammer
+          source_item: hammer
+          quantity: 1
+        - type: inventory_add
+          item: pull
+          quantity: 1
+        - type: world_property_set
+          property: pull_claimed
+          value: actor.id
+        - type: public_event
+          event: bones.trade.valley
+          summary: 短槌留在白钩队的交换箱。你把牵骨从可交接的台上带走。
+          data:
+            location_id: bone_valley
+        result: trade_valley_hint
+        description: 换白钩队一份谷口线索 · 交出短槌
+        reserve:
+          hammer: 1
+          valley_pull_bone: 1
+      details:
+        summary: 交出短槌，拿到谷口公开寄存的牵骨。若对方已让出骨片，物件不会重复出现。
+        purpose: 交出短槌，拿到谷口公开寄存的牵骨。若对方已让出骨片，物件不会重复出现。
+        success_results:
+        - 短槌留在白钩队的交换箱。你把牵骨从可交接的台上带走。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    valley_release:
+      label: 让带幼崽的守兽先从宽口通过
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'bone_valley'
+        - world.trail_known == 1
+        - world.valley_migrated == 0
+        effects:
+        - type: entity_state_set
+          entity_id: valley_herd
+          state: location_id
+          value: well_bank
+        - type: world_property_set
+          property: valley_migrated
+          value: 1
+        - type: public_event
+          event: bones.herd.migrated
+          summary: 守兽带着幼崽真的到了旧井沿。谷口移开后露出了牵骨。
+          data:
+            location_id: well_bank
+            origin_id: bone_valley
+        result: valley_release
+        description: 让带幼崽的守兽先从宽口通过
+      details:
+        summary: 让出两分钟的宽路换一个新巢方向。另一支队伍也能看到改变。
+        purpose: 让出两分钟的宽路换一个新巢方向。另一支队伍也能看到改变。
+        success_results:
+        - 守兽带着幼崽真的到了旧井沿。谷口移开后露出了牵骨。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    pull_valley_door:
+      label: 用牵骨拉开倒木铺出侧道
+      action: build_facility
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'bone_valley'
+        - actor.inventory.pull >= 1
+        - world.north_line == 0
+        effects:
+        - type: route_edit
+          from: bone_valley
+          to: jaw_pass
+          distance: 3
+        - type: world_property_set
+          property: north_line
+          value: 1
+        - type: public_event
+          event: bones.route.built
+          summary: 牵骨把倒木移出入口，倒骨谷多了一条通往裂颚峡的侧路。
+          data:
+            location_id: bone_valley
+            destination_id: jaw_pass
+        result: pull_valley_door
+        description: 用牵骨拉开倒木铺出侧道
+      details:
+        summary: 新路同时供从这里经过的人使用。
+        purpose: 新路同时供从这里经过的人使用。
+        success_results:
+        - 牵骨把倒木移出入口，倒骨谷多了一条通往裂颚峡的侧路。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    waterfoot_cross:
+      label: 用水足沿浅水边直达裂颚峡
+      action: cross_route
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'crosswell'
+        - actor.inventory.waterfoot >= 1
+        - world.well_lowered == 1
+        effects:
+        - type: location_set
+          location_id: jaw_pass
+        - type: public_event
+          event: bones.route.waded
+          summary: 持水足的人穿过了低水后露出的浅岸。
+          data:
+            location_id: jaw_pass
+            origin_id: crosswell
+        result: waterfoot_cross
+        description: 用水足沿浅水边直达裂颚峡
+      details:
+        summary: 个人可过浅岸。要让别人也能走，仍可以设置可共享的井壁短路。
+        purpose: 个人可过浅岸。要让别人也能走，仍可以设置可共享的井壁短路。
+        success_results:
+        - 持水足的人穿过了低水后露出的浅岸。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。

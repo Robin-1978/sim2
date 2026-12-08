@@ -1,0 +1,161 @@
+name: 借骨
+genre: 远征沙盒 RPG
+locale: zh-CN
+premise: 寻找姐姐阿澄。你亲自出发，也能把另一处求援交给同伴。对手会取走装备，过路人也会带回新线索。地图会记住他们的选择。
+calendar:
+  minutes_per_day: 120
+  day_phases:
+  - id: dawn
+    start_minute: 0
+    end_minute: 15
+  - id: day
+    start_minute: 15
+    end_minute: 95
+  - id: dusk
+    start_minute: 95
+    end_minute: 120
+world_clock:
+  start_day: 1
+  start_minute: 0
+  season: 落钟前
+ui_text:
+  world_label: 借骨
+  travel_choice: 前往 {name}
+  travel_time: 预计 {minutes} 分钟
+ui:
+  tagline: 你不在的时候，他们也在往前走。
+  palette:
+    ink: '#152329'
+    panel: '#223e42'
+    gold: '#f2bc64'
+    paper: '#f4e6cb'
+    seal: '#bc5c4b'
+  cast_order:
+  - stone_bell
+  - wu_ya
+  - white_hook
+  - lost_guide
+  - a_cheng
+  - cen_yu
+  - bai_he
+  - burrow_runner
+  - huai_carpenter
+  pulse_prefixes:
+  - bones.
+  - role.result.
+  - story.
+  - world.change
+  - route.used
+  event_kinds:
+    expedition:
+    - bones.guide.
+    - bones.echo.
+    - bones.trace.
+    - bones.route.
+    - bones.group.
+    - bones.ending.
+  event_titles:
+    expedition: 远征与接应
+  crisis_metrics:
+  - property: plank_intact
+    label: 旧踏板
+    format: amount
+    max: 1
+    hint: 损坏后仍可走下层，壁爪可以走断口。
+  - property: guide_home
+    label: 向导到达营地
+    format: amount
+    max: 1
+    hint: 只有实际护送到岸才记在这里。
+  - property: campaign_resolution
+    label: 回乡结果
+    format: amount
+    max: 3
+    hint: 完成一条撤离路、带回阿澄或让两组分别通过。
+  cover_art: assets/ash-camp.webp
+  scene_art:
+    ash_camp: assets/ash-camp.webp
+    bell_cave: assets/bell-cave.webp
+    east_ledge: assets/bell-cave.webp
+    hollow_forest: assets/hollow-forest.webp
+    burrow: assets/hollow-forest.webp
+  pursuits:
+    find_cheng:
+      label: 找到阿澄
+      stages:
+      - when: world.trail_known == 0
+        title: 先找一个真实线索
+        text: 坠钟洞有人等救。盐桥留有三结，空壳林有人抢骨。可以自己出发，也可以请石铃接应。
+        actions:
+        - camp_request
+        - lend_rope
+        - talk_guide
+        - read_salt_knot
+        - pick_echo
+        - follow_echo
+        - west_bell
+        - east_bell
+        - read_bell
+      - when: world.cheng_met == 0
+        title: 在山腹查清她的去向
+        text: 横井与冻脊营都能找到撤离记录。带一份到裂颚峡去找阿澄。
+        actions:
+        - read_well_roll
+        - read_ridge_roll
+        - meet_cheng
+        - lead_cheng
+      - when: world.cheng_safe == 0
+        title: 确认撤离路
+        text: 回响塔、葬骨廊和无门库给出不同的接应条件。去吞名庭把阿澄送出。
+        actions:
+        - quiet_tower
+        - open_shell_pass
+        - prepare_store_west
+        - prepare_store_east
+        - rescue_cheng
+        - leave_court
+        - lead_cheng
+        - send_west_party
+      - when: world.east_exit_used == 0
+        title: 回营以后
+        text: 阿澄回来了。也可以再次去吞名庭，让另一组实际使用东口。
+        actions:
+        - prepare_store_east
+        - send_east_party
+        - send_west_party
+        - camp_reunion
+      - title: 接应队伍到齐
+        text: 阿澄和两组遇险者已经走出断层。还可以回访剩余人物和通路。
+        actions:
+        - camp_reunion
+        - return_echo
+  opening_choices:
+    location: ash_camp
+    intro: 向导在洞里等人，拖骨虫正找林里的骨。先选你要保住的机会。
+    choices:
+    - ref: behavior:open_cave
+      location_id: bell_cave
+      label: 先去坠钟洞救人
+      text: 壁爪能跨断口。留久一点有机会拿短槌。
+      pursuit: find_cheng
+    - ref: behavior:open_forest
+      location_id: hollow_forest
+      label: 先去空壳林赶在虫前
+      text: 拖骨虫比你晚到林缘。拿到骨后，可以留用或交还乌芽。
+      pursuit: find_cheng
+    - ref: behavior:camp_request
+      location_id: ash_camp
+      label: 请石铃去救人
+      text: 石铃会找可行的路，给你时间去另一处。
+      pursuit: find_cheng
+  return_visits:
+  - event: bones.guide.arrived
+    resident: lost_guide
+    player_field: actor_id
+    location: ash_camp
+    text: 获救的向导现在在灰烬营。可以当面核对阿澄的三结。
+  - event: bones.echo.returned
+    resident: wu_ya
+    player_field: actor_id
+    location: ash_camp
+    text: 乌芽确知骨片已交回。问她怎样走林中侧门。

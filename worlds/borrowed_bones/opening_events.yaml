@@ -1,0 +1,6 @@
+opening_events:
+- id: knotted_route
+  type: bones.opening
+  world_minute: 0
+  payload:
+    summary: 阿澄的三结绳压着路线图。坠钟洞有呼救，空壳林有人找骨，盐桥的绳口仍可走。

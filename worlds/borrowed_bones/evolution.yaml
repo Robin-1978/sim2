@@ -1,0 +1,134 @@
+agent_roles:
+  expedition_choice:
+    profile: decision
+    default: true
+    objective: 依据你自己的目标、实地信息、伤势、物件和已答应的事选择一个能执行的行为。遇到缺口查附近的人或可行的工具。没有到达回执就不要说已经救人。
+    tools:
+    - observe_nearby
+    - inspect_entity
+    - query_known_fact
+    - recall_memory
+    - query_behavior_catalog
+    - preview_behavior
+    - send_message
+    - request_behavior
+    - manage_project
+    - wait
+    - listen
+    - read_public_record
+    - create_trade_offer
+    - accept_trade_offer
+    - counter_trade_offer
+    - reject_trade_offer
+    planning:
+      scope: actor
+      public: true
+      max_minutes: 120
+      urgent_within: 12
+      receipts:
+        bones.guide.arrived:
+        - person_id
+        - location_id
+        behavior.completed:
+        - behavior_id
+  expedition_review:
+    profile: reflection
+    objective: 记录已亲历的路线、交接和失败。更新下次可用的判断。
+    tools:
+    - recall_memory
+    - query_known_fact
+    - record_experience
+    - update_belief
+    - wait
+  expedition_director:
+    profile: planning
+    tools:
+    - submit_growth_plan
+    task_tools:
+      director_plan:
+      - submit_growth_plan
+    objective: 从核验过的断路、重复受阻和已接应问题中选择当前最值得解决的一个。说清是谁需要、从哪能到、怎样核验使用。
+  expedition_buildout:
+    profile: structure
+    tools: &id001
+    - query_world_index
+    - query_history
+    - inspect_definition
+    - propose_entity
+    - propose_definition
+    - wait
+    world_read_tools:
+    - query_history
+    task_runtime:
+      god_structural:
+        completion: structural
+        default_iterations: 7
+    objective: 依据实际受阻记录，为一处缺口增加一个合法、连到既有路网、有人能采用的接应点。位置和角色须存在。不得用虚构的交割或抵达完成。
+  expedition_chronicle:
+    profile: narrative
+    tools:
+    - query_history
+    - propose_story_beat
+    - wait
+    world_read_tools:
+    - query_history
+    source_policy: eligible_story_event
+    objective: 依据一次已结算的救援、物件移动或开路，报告当事人、实际地点和可以亲自验证的下一步。
+cadence:
+  resident_turn: 5m
+  reflection: 30m
+contracts:
+  god_structural:
+    tools: *id001
+    required_content:
+      growth_cell: true
+    max_proposals: 2
+    max_read_tool_calls: 4
+    max_tool_calls: 12
+    purpose: 用可达新地点解决一件有真实前因的远征阻塞。
+    result: 查到当前 plan 与地点，创建一个联到已有洞口或接应路线的可到达地点。采用已有标签和清楚的距离。创建完成后等居民采用，证据不足就等待。
+director:
+  role: expedition_director
+  cadence: 8m
+  window: 60m
+  targets:
+  - place
+  growth_task:
+    role: expedition_buildout
+    task: god_structural
+  context_events:
+  - bones.route.plank_fell
+  - bones.route.blocked
+  - bones.guide.arrived
+  - bones.route.built
+  - route.used
+  gaps:
+  - id: ledge_access
+    label: 坠钟洞旧踏板塌落，晚到的接应者要多绕行，可能需要一个可到达的接应点。
+    events:
+    - bones.route.plank_fell
+    - bones.route.blocked
+    when: world.plank_intact == 0 and world.cairn_open == 0
+    targets:
+    - place
+    observe:
+      event: route.used
+      match:
+        from: bell_cave
+        location_id: east_ledge
+  - id: camp_receiving
+    label: 接回的人需要一个能从营地实际到达的后续照护点。
+    events:
+    - bones.guide.arrived
+    when: world.guide_home == 1
+    targets:
+    - place
+    observe:
+      event: route.used
+      match:
+        from: east_ledge
+        location_id: ash_camp
+  narrative_direction: true
+limits:
+  manual_without_model: true
+  manual_provider_opt_in: true

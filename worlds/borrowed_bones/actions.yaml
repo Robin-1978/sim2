@@ -1,0 +1,8 @@
+common_actions:
+  build_facility: {}
+  cross_route: {}
+  gather: {}
+  travel_to: {}
+  work_shift: {}
+variant_includes:
+- intent_terms: intents.yaml

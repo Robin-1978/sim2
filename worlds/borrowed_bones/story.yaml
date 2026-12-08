@@ -1,0 +1,9 @@
+story:
+  emergent_source_event_types:
+  - bones.guide.arrived
+  - bones.echo.hidden
+  - bones.route.built
+  - bones.chapter.clue
+  - bones.chapter.met
+  - bones.ending.cheng_home
+  - bones.ending.both_routes

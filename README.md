@@ -6,6 +6,8 @@ The first world is **Starter Village (雾溪村)**: a settlement at the edge of 
 
 The repository also includes **Three Lanterns Town (三灯镇)**, a compact three-character validation world. Its water keeper, boundary watcher, and reed trader/researcher exercise the same generic runtime through inspection, exploration, research, gathering, testimony, and evidence-gated Story progression. [World package](worlds/three_lanterns_town/)
 
+**Borrowed Bones (借骨)** is a sandbox expedition RPG in the browser client. The first choice is whether to rescue a guide, reach a contested bone first, or ask a companion to go in your place. Roads, actual holders, and rescued people persist in the same world. [Game design](docs/specs/borrowed-bones/design.md) · [Launch and verification](docs/specs/borrowed-bones/validation.md)
+
 Each individual Agent has two phases: a short decision phase that selects a Platform-validated behavior or interaction, and a scheduled reflection/evolution phase that turns useful outcomes into memory, beliefs, goals, or new behavior proposals. Each world also has Story and God Agents: Story turns validated discoveries into configured or evidence-grounded narrative beats, while God observes structured world outcomes and proposes validated world changes. Long actions continue in Platform without an LLM call every minute.
 
 ## Quick start

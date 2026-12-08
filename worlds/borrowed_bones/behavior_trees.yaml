@@ -1,0 +1,14 @@
+templates:
+- id: common.act
+  from: common
+- id: common.action_sequence
+  from: common
+behavior_bindings:
+- id: travel
+  action: travel_to
+  agent_label: 沿路步行
+  parameters:
+    location_id: context.location_id
+  goal_tags:
+  - movement
+  inherit_action_conditions: true

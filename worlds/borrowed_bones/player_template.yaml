@@ -1,0 +1,69 @@
+entry_location_id: ash_camp
+controller: manual
+inventory:
+  rope: 1
+  loan_claw: 1
+initial_bt_ids:
+- travel
+- open_forest
+- open_cave
+- camp_request
+- lend_rope
+- claw_to_ledge
+- cross_plank
+- find_detour
+- take_hammer
+- take_claw
+- rescue_with_rope
+- rescue_lower
+- talk_guide
+- pick_echo
+- follow_echo
+- echo_with_hammer
+- echo_detour
+- return_echo
+- read_salt_knot
+- take_shell
+- west_bell
+- east_bell
+- read_bell
+- supply_shelter
+- take_pull
+- take_waterfoot
+- take_stitch
+- take_mute
+- take_breaker
+- take_shift
+- open_low_gate
+- latch_upper_gate
+- read_well_roll
+- ridge_east
+- ridge_west
+- read_ridge_roll
+- meet_cheng
+- quiet_tower
+- open_shell_pass
+- prepare_store_west
+- prepare_store_east
+- leave_court
+- rescue_cheng
+- send_east_party
+- lead_cheng
+- send_west_party
+- camp_reunion
+- borrow_loan_echo
+- borrow_loan_claw
+- lure_gate_beast
+- salt_rescue_fast
+- salt_rescue_slow
+- salt_rescue_porter
+- trade_valley_hint
+- valley_release
+- pull_valley_door
+- waterfoot_cross
+- quiet_final_bell
+origins:
+- id: pathfinder
+  name: 寻找姐姐的领路人
+  description: 桌上有阿澄的三结绳。洞里有人等救，林缘有人追一块骨。
+  starting_goal: 找到阿澄，带她回灰烬营。

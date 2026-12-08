@@ -1,0 +1,265 @@
+agents:
+- id: stone_bell
+  name: 石铃
+  role: 救援者
+  controller: llm
+  ultimate_goal: 收到东台救援请求后保护向导。比较绕路、借到绳索后走快线和放弃当前不安全路线。只认真实抵达。
+  initial_state:
+    location_id: ash_camp
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - seek_guide_with_rope
+  - seek_guide_lower
+  controller_fallback: bt
+  bt_priority:
+  - seek_guide_with_rope
+  - seek_guide_lower
+  agent_roles:
+    resident_turn: expedition_choice
+    resident_review: expedition_review
+- id: wu_ya
+  name: 乌芽
+  role: 林中追迹者
+  controller: llm
+  ultimate_goal: 找到弟弟留下的唯一一块回声骨。珍惜兑现的真实交接，给需要的人指一条侧门路线。
+  initial_state:
+    location_id: ash_camp
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - travel
+  - follow_echo
+  - echo_detour
+  controller_fallback: bt
+  bt_priority: []
+  agent_roles:
+    resident_turn: expedition_choice
+    resident_review: expedition_review
+- id: burrow_runner
+  name: 拖骨虫
+  role: 搬运兽
+  controller: bt
+  ultimate_goal: 找尚未被拿走的回声骨，把它放在可达的后巢。已经被别人带走时观察，不宣称持有。
+  initial_state:
+    location_id: burrow
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - travel
+  - runner_seek_and_hide
+  - pick_echo
+  - hide_echo
+  bt_priority:
+  - runner_seek_and_hide
+  routine_bt_id: runner_seek_and_hide
+- id: lost_guide
+  name: 钟下向导
+  role: 受困向导
+  controller: bt
+  ultimate_goal: 等有人接应后去灰烬营，告诉来问的人我见过的三结。
+  initial_state:
+    location_id: east_ledge
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids: []
+- id: white_hook
+  name: 白钩
+  role: 猎队队长
+  controller: llm
+  ultimate_goal: 找可靠的路线或可借的工具。观察真实持有人及前方危险，再决定为谁让路或去哪里找。
+  initial_state:
+    location_id: salt_bridge
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - adopt_rope_path
+  - read_salt_knot
+  - take_shell
+  - follow_echo
+  controller_fallback: bt
+  bt_priority:
+  - adopt_rope_path
+  agent_roles:
+    resident_turn: expedition_choice
+    resident_review: expedition_review
+- id: cen_yu
+  name: 岑羽
+  role: 撤离照护者
+  controller: bt
+  ultimate_goal: 让需要照护的两组人实际离开营地。先选择目前合法、可走的路。
+  initial_state:
+    location_id: ridge_camp
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - travel
+  - ridge_east
+  - ridge_west
+  bt_priority:
+  - ridge_east
+  - ridge_west
+  routine_bt_id: ridge_east
+- id: bai_he
+  name: 白禾
+  role: 横井锚工
+  controller: bt
+  ultimate_goal: 低水后安排可以走的井壁线。关注谁需要用这段短路。
+  initial_state:
+    location_id: crosswell
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - travel
+  - open_low_gate
+  - latch_upper_gate
+  bt_priority:
+  - open_low_gate
+  - latch_upper_gate
+  routine_bt_id: open_low_gate
+- id: a_cheng
+  name: 阿澄
+  role: 领路人
+  controller: bt
+  ultimate_goal: 让兄妹和托付给我的人沿实际可用的路离开。
+  initial_state:
+    location_id: jaw_pass
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 72
+  initial_bt_ids: []
+- id: west_evacuees
+  name: 西口接应队
+  role: 等待撤离
+  controller: bt
+  ultimate_goal: 在可用的接应线上抵达安全地。
+  initial_state:
+    location_id: doorless_store
+    integrity: 100
+    stamina: 85
+    status: idle
+  inventory: {}
+  initial_bt_ids: []
+  needs:
+    purpose: 72
+- id: east_evacuees
+  name: 东口接应队
+  role: 等待撤离
+  controller: bt
+  ultimate_goal: 在可用的接应线上抵达安全地。
+  initial_state:
+    location_id: doorless_store
+    integrity: 100
+    stamina: 85
+    status: idle
+  inventory: {}
+  initial_bt_ids: []
+  needs:
+    purpose: 72
+- id: huai_carpenter
+  name: 槐匠
+  role: 灰烬营绳工
+  controller: bt
+  ultimate_goal: 发现旧路真的断了就用自己有的绳修一条接应线，让灰营能走到东台。
+  initial_state:
+    location_id: ash_camp
+    integrity: 100
+    stamina: 90
+    status: idle
+  inventory:
+    rope: 1
+  needs:
+    purpose: 72
+  initial_bt_ids:
+  - inspect_cut_path
+  - build_rope_path
+  bt_priority:
+  - build_rope_path
+  - inspect_cut_path
+- id: gate_beast
+  name: 铜背守兽
+  role: 洞口守兽
+  controller: bt
+  ultimate_goal: 守住仍可通往东台的洞口。
+  initial_state:
+    location_id: bell_cave
+    integrity: 100
+    stamina: 75
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 65
+  initial_bt_ids: []
+- id: salt_navigator
+  name: 盐印向导
+  role: 盐桥重伤向导
+  controller: bt
+  ultimate_goal: 等待有人实际接应到营地。
+  initial_state:
+    location_id: salt_bridge
+    integrity: 65
+    stamina: 75
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 65
+  initial_bt_ids: []
+- id: salt_porter
+  name: 桥上脚夫
+  role: 盐桥待接脚夫
+  controller: bt
+  ultimate_goal: 等待有人实际接应到营地。
+  initial_state:
+    location_id: salt_bridge
+    integrity: 100
+    stamina: 75
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 65
+  initial_bt_ids: []
+- id: valley_herd
+  name: 断谷带幼崽的守兽
+  role: 迁徙兽群
+  controller: bt
+  ultimate_goal: 找到能带幼崽过去的宽路。
+  initial_state:
+    location_id: bone_valley
+    integrity: 100
+    stamina: 75
+    status: idle
+  inventory: {}
+  needs:
+    purpose: 65
+  initial_bt_ids: []

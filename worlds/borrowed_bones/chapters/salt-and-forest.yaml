@@ -1,0 +1,477 @@
+tables:
+- extends: local_intents
+  rows:
+    pick_echo:
+      label: 拿走林缘托盘里的回声骨
+      action: gather
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'hollow_forest'
+        - world.echo_on_tray == 1
+        reserve:
+          echo_on_tray: 1
+        effects:
+        - type: inventory_add
+          item: echo
+          quantity: 1
+        - type: world_property_set
+          property: echo_holder
+          value: actor.id
+        - type: public_event
+          event: bones.echo.taken
+          summary: 一块回声骨已经离开林缘托盘。
+          data:
+            location_id: hollow_forest
+        result: pick_echo
+        description: 拿走林缘托盘里的回声骨
+      details:
+        summary: 赶在别人之前取得一件真实装备。
+        purpose: 赶在别人之前取得一件真实装备。
+        success_results:
+        - 回声骨随你离开。可以留用，也可交还乌芽换侧路消息。
+        failure_results:
+        - 扑空时先查拖痕。已经离开地面的骨有实际持有人。
+    hide_echo:
+      label: 把抢到的骨放进后巢
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'burrow'
+        - actor.id == 'burrow_runner'
+        - actor.inventory.echo >= 1
+        - world.echo_in_burrow == 0
+        reserve:
+          echo: 1
+        effects:
+        - type: resource_transfer
+          resource_id: echo_in_burrow
+          source_item: echo
+          quantity: 1
+        - type: world_property_set
+          property: echo_holder
+          value: burrow
+        - type: public_event
+          event: bones.echo.hidden
+          summary: 搬运者把同一块回声骨放进了后巢。
+          data:
+            location_id: burrow
+        result: hide_echo
+        description: 把抢到的骨放进后巢
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 搬运者把同一块回声骨放进了后巢。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    follow_echo:
+      label: 循拖痕查看搬运方向
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'hollow_forest'
+        - world.echo_on_tray == 0
+        - actor.inventory.forest_word < 1
+        - actor.inventory.echo < 1
+        effects:
+        - type: inventory_add
+          item: forest_word
+          quantity: 1
+        - type: public_event
+          event: bones.trace.read
+          summary: 托盘已经空了。拖痕指向后巢，侧门也在这条路附近。
+          data:
+            location_id: hollow_forest
+        result: follow_echo
+        description: 循拖痕查看搬运方向
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 托盘已经空了。拖痕指向后巢，侧门也在这条路附近。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    echo_with_hammer:
+      label: 敲开巢台侧扣取回回声骨
+      action: gather
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'burrow'
+        - world.echo_in_burrow == 1
+        - actor.inventory.hammer >= 1
+        reserve:
+          echo_in_burrow: 1
+        effects:
+        - type: inventory_add
+          item: echo
+          quantity: 1
+        - type: world_property_set
+          property: echo_holder
+          value: actor.id
+        - type: public_event
+          event: bones.echo.recovered
+          summary: 巢台里的回声骨已有新的实际持有人。
+          data:
+            location_id: burrow
+        result: echo_with_hammer
+        description: 敲开巢台侧扣取回回声骨
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 巢台里的回声骨已有新的实际持有人。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    echo_detour:
+      label: 绕过巢台从后侧取回回声骨
+      action: gather
+      terms:
+        minutes: 3
+        requires:
+        - actor.state.location_id == 'burrow'
+        - world.echo_in_burrow == 1
+        reserve:
+          echo_in_burrow: 1
+        effects:
+        - type: inventory_add
+          item: echo
+          quantity: 1
+        - type: world_property_set
+          property: echo_holder
+          value: actor.id
+        - type: public_event
+          event: bones.echo.recovered
+          summary: 巢台里的回声骨已有新的实际持有人。
+          data:
+            location_id: burrow
+        result: echo_detour
+        description: 绕过巢台从后侧取回回声骨
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 巢台里的回声骨已有新的实际持有人。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    return_echo:
+      label: 把林中遗骨交还乌芽 · 获得侧门消息
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - actor.inventory.echo >= 1
+        - world.echo_returned == 0
+        reserve:
+          echo: 1
+        effects:
+        - type: resource_transfer
+          resource_id: wu_ya_keepsake
+          source_item: echo
+          quantity: 1
+        - type: inventory_add
+          item: forest_word
+          quantity: 1
+        - type: world_property_set
+          property: echo_returned
+          value: 1
+        - type: world_property_set
+          property: echo_holder
+          value: wu_ya
+        - type: public_event
+          event: bones.echo.returned
+          summary: 唯一的回声骨已实物归入乌芽的骨囊。她指明通往埋铃庭的侧门。
+          data:
+            location_id: ash_camp
+            recipient_id: wu_ya
+        result: return_echo
+        description: 把林中遗骨交还乌芽 · 获得侧门消息
+      details:
+        summary: 这块回声骨将从你的背包移出。乌芽给出一条可以亲自采用的侧路。
+        purpose: 这块回声骨将从你的背包移出。乌芽给出一条可以亲自采用的侧路。
+        success_results:
+        - 唯一的回声骨已实物归入乌芽的骨囊。她指明通往埋铃庭的侧门。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    read_salt_knot:
+      label: 沿绳口查阿澄的三结记录
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'salt_bridge'
+        - actor.inventory.knot_note < 1
+        effects:
+        - type: inventory_add
+          item: knot_note
+          quantity: 1
+        - type: public_event
+          event: bones.clue.seen
+          summary: 桥腹的三结记号指向埋铃庭大门。
+          data:
+            location_id: salt_bridge
+        result: read_salt_knot
+        description: 沿绳口查阿澄的三结记录
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 桥腹的三结记号指向埋铃庭大门。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_shell:
+      label: 多留两分钟取桥腹重壳
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'salt_bridge'
+        - world.shell_by_bridge == 1
+        reserve:
+          shell_by_bridge: 1
+        effects:
+        - type: inventory_add
+          item: shell
+          quantity: 1
+        result: take_shell
+        description: 多留两分钟取桥腹重壳
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    west_bell:
+      label: 用三结或向导证词停西钟
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bell_court'
+        - world.bell_west == 1
+        - (actor.inventory.knot_note >= 1 or actor.inventory.guide_word >= 1)
+        effects:
+        - type: world_property_set
+          property: bell_west
+          value: 0
+        - type: public_event
+          event: bones.bell.stopped
+          summary: 埋铃庭西钟实际停下。
+          data:
+            location_id: bell_court
+            side: west
+        result: west_bell
+        description: 用三结或向导证词停西钟
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 埋铃庭西钟实际停下。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    east_bell:
+      label: 用林中侧路或回声停东钟
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bell_court'
+        - world.bell_east == 1
+        - (actor.inventory.forest_word >= 1 or actor.inventory.echo >= 1 or actor.inventory.loan_echo
+          >= 1)
+        effects:
+        - type: world_property_set
+          property: bell_east
+          value: 0
+        - type: public_event
+          event: bones.bell.stopped
+          summary: 埋铃庭东钟实际停下。
+          data:
+            location_id: bell_court
+            side: east
+        result: east_bell
+        description: 用林中侧路或回声停东钟
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 埋铃庭东钟实际停下。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    read_bell:
+      label: 从记忆箱确认阿澄去了横井
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'bell_court'
+        - world.trail_known == 0
+        - (world.bell_west == 0 or world.bell_east == 0)
+        effects:
+        - type: inventory_add
+          item: bell_memory
+          quantity: 1
+        - type: world_property_set
+          property: trail_known
+          value: 1
+        - type: public_event
+          event: bones.chapter.clue
+          summary: 阿澄留下的记录说明她正往横井撤离。
+          data:
+            location_id: bell_court
+            destination_id: crosswell
+            chapter: 1
+        result: read_bell
+        description: 从记忆箱确认阿澄去了横井
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 阿澄留下的记录说明她正往横井撤离。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    salt_rescue_fast:
+      label: 用重壳保住近路，先送盐印向导
+      action: work_shift
+      terms:
+        minutes: 3
+        requires:
+        - actor.state.location_id == 'salt_bridge'
+        - world.salt_navigator_home == 0
+        - actor.inventory.shell >= 1
+        effects:
+        - type: entity_state_set
+          entity_id: salt_navigator
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: salt_navigator_home
+          value: 1
+        - type: inventory_add
+          item: knot_note
+          quantity: 1
+        - type: public_event
+          event: bones.guide.salt_arrived
+          summary: 盐桥获救者已由实际护送者接到灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: salt_navigator
+        result: salt_rescue_fast
+        description: 用重壳保住近路，先送盐印向导
+        reserve:
+          salt_navigator_call: 1
+      details:
+        summary: 两人一起到营后记录获救。较慢的路线留给你不同的时间预算。
+        purpose: 两人一起到营后记录获救。较慢的路线留给你不同的时间预算。
+        success_results:
+        - 盐桥获救者已由实际护送者接到灰烬营。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    salt_rescue_slow:
+      label: 绕下层送盐印向导回营
+      action: work_shift
+      terms:
+        minutes: 5
+        requires:
+        - actor.state.location_id == 'salt_bridge'
+        - world.salt_navigator_home == 0
+        effects:
+        - type: entity_state_set
+          entity_id: salt_navigator
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: salt_navigator_home
+          value: 1
+        - type: inventory_add
+          item: knot_note
+          quantity: 1
+        - type: public_event
+          event: bones.guide.salt_arrived
+          summary: 盐桥获救者已由实际护送者接到灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: salt_navigator
+        result: salt_rescue_slow
+        description: 绕下层送盐印向导回营
+        reserve:
+          salt_navigator_call: 1
+      details:
+        summary: 两人一起到营后记录获救。较慢的路线留给你不同的时间预算。
+        purpose: 两人一起到营后记录获救。较慢的路线留给你不同的时间预算。
+        success_results:
+        - 盐桥获救者已由实际护送者接到灰烬营。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    salt_rescue_porter:
+      label: 先照顾桥上脚夫并送回营地
+      action: work_shift
+      terms:
+        minutes: 3
+        requires:
+        - actor.state.location_id == 'salt_bridge'
+        - world.salt_other_home == 0
+        effects:
+        - type: entity_state_set
+          entity_id: salt_porter
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: salt_other_home
+          value: 1
+        - type: public_event
+          event: bones.guide.salt_arrived
+          summary: 盐桥获救者已由实际护送者接到灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: salt_porter
+        result: salt_rescue_porter
+        description: 先照顾桥上脚夫并送回营地
+        reserve:
+          salt_porter_call: 1
+      details:
+        summary: 两人一起到营后记录获救。较慢的路线留给你不同的时间预算。
+        purpose: 两人一起到营后记录获救。较慢的路线留给你不同的时间预算。
+        success_results:
+        - 盐桥获救者已由实际护送者接到灰烬营。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+offers:
+- id: runner_seek_and_hide
+  label: 前往林缘取骨，再将物件放在后巢
+  summary: 从林缘拿走同一件骨，再沿实际可走的路回巢。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  entry_conditions:
+  - world.echo_on_tray >= 1
+  args:
+    steps:
+    - action: travel_to
+      params:
+        location_id: hollow_forest
+    - action: gather
+      params:
+        kind: pick_echo
+    - action: travel_to
+      params:
+        location_id: burrow
+    - action: work_shift
+      params:
+        kind: hide_echo
+  purpose: 依次完成所选路线与当前目标，按实际抵达或交接确认。
+  success_results:
+  - 收到完成交接或目标已安置的公开回执。
+  failure_results:
+  - 停在仍无法完成的一步，按当前情况改线。

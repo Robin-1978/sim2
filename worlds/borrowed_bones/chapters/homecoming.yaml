@@ -1,0 +1,444 @@
+tables:
+- extends: local_intents
+  rows:
+    take_mute:
+      label: 从安静的塔里取缄骨
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'echo_tower'
+        - world.tower_mute_bone == 1
+        - world.tower_quiet == 1
+        reserve:
+          tower_mute_bone: 1
+        effects:
+        - type: inventory_add
+          item: mute
+          quantity: 1
+        result: take_mute
+        description: 从安静的塔里取缄骨
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_breaker:
+      label: 沿旁径取下壳壁碎甲
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'shell_gallery'
+        - world.shell_break_bone == 1
+        - world.cheng_met == 1
+        reserve:
+          shell_break_bone: 1
+        effects:
+        - type: inventory_add
+          item: breaker
+          quantity: 1
+        result: take_breaker
+        description: 沿旁径取下壳壁碎甲
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_shift:
+      label: 在两处接应都完成后取移骨
+      action: gather
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'doorless_store'
+        - world.store_shift_bone == 1
+        - world.store_east == 1 and world.store_west == 1
+        reserve:
+          store_shift_bone: 1
+        effects:
+        - type: inventory_add
+          item: shift
+          quantity: 1
+        result: take_shift
+        description: 在两处接应都完成后取移骨
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    quiet_tower:
+      label: 关闭回响塔的召集钟
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'echo_tower'
+        - world.cheng_met == 1
+        - world.tower_quiet == 0
+        effects:
+        - type: world_property_set
+          property: tower_quiet
+          value: 1
+        - type: public_event
+          event: bones.tower.closed
+          summary: 回响塔停钟，旧阶重新传得出呼救。
+          data:
+            location_id: echo_tower
+        result: quiet_tower
+        description: 关闭回响塔的召集钟
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 回响塔停钟，旧阶重新传得出呼救。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    open_shell_pass:
+      label: 用碎甲开葬骨廊近路
+      action: build_facility
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'shell_gallery'
+        - world.shell_open == 0
+        - actor.inventory.breaker >= 1
+        effects:
+        - type: world_property_set
+          property: shell_open
+          value: 1
+        - type: route_edit
+          from: shell_gallery
+          to: name_court
+          distance: 1
+        - type: public_event
+          event: bones.route.built
+          summary: 壳墙开了一个新口。稍后可以看到谁真的穿了过去。
+          data:
+            location_id: shell_gallery
+        result: open_shell_pass
+        description: 用碎甲开葬骨廊近路
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 壳墙开了一个新口。稍后可以看到谁真的穿了过去。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    prepare_store_west:
+      label: 从无门库西口接回第一组
+      action: work_shift
+      terms:
+        minutes: 2
+        requires:
+        - actor.state.location_id == 'doorless_store'
+        - world.cheng_met == 1
+        - world.store_west == 0
+        effects:
+        - type: entity_state_set
+          entity_id: west_evacuees
+          state: location_id
+          value: name_court
+        - type: world_property_set
+          property: store_west
+          value: 1
+        - type: public_event
+          event: bones.group.received
+          summary: 西口接应已经到场。
+          data:
+            location_id: doorless_store
+            group: west
+        result: prepare_store_west
+        description: 从无门库西口接回第一组
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 西口接应已经到场。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    prepare_store_east:
+      label: 解东闩并接回第二组
+      action: work_shift
+      terms:
+        minutes: 3
+        requires:
+        - actor.state.location_id == 'doorless_store'
+        - world.store_west == 1
+        - world.store_east == 0
+        effects:
+        - type: entity_state_set
+          entity_id: east_evacuees
+          state: location_id
+          value: name_court
+        - type: world_property_set
+          property: store_east
+          value: 1
+        - type: public_event
+          event: bones.group.received
+          summary: 东口接应已经到场。
+          data:
+            location_id: doorless_store
+            group: east
+        result: prepare_store_east
+        description: 解东闩并接回第二组
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 东口接应已经到场。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    leave_court:
+      label: 先从已知西口撤回灰烬营
+      action: cross_route
+      terms:
+        minutes: 4
+        requires:
+        - actor.state.location_id == 'name_court'
+        - world.cheng_met == 1
+        - world.west_exit_used == 0
+        effects:
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: west_exit_used
+          value: 1
+        - type: world_property_set
+          property: campaign_resolution
+          value: 1
+        - type: public_event
+          event: bones.ending.first_exit
+          summary: 你沿西口走出了吞名庭。阿澄仍在等待接应。
+          data:
+            location_id: ash_camp
+        result: leave_court
+        description: 先从已知西口撤回灰烬营
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 你沿西口走出了吞名庭。阿澄仍在等待接应。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    rescue_cheng:
+      label: 从西口把阿澄送回灰烬营
+      action: cross_route
+      terms:
+        minutes: 5
+        requires:
+        - actor.state.location_id == 'name_court'
+        - world.cheng_met == 1
+        - world.cheng_safe == 0
+        - (world.tower_quiet == 1 or world.store_west == 1 or world.shell_open ==
+          1 or world.final_truce == 1)
+        - world.cheng_staging == 1
+        effects:
+        - type: entity_state_set
+          entity_id: a_cheng
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: cheng_safe
+          value: 1
+        - type: world_property_set
+          property: west_exit_used
+          value: 1
+        - type: world_property_set
+          property: campaign_resolution
+          value: 2
+        - type: public_event
+          event: bones.ending.cheng_home
+          summary: 阿澄沿你们确认的路线回了灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: a_cheng
+            chapter: 3
+        result: rescue_cheng
+        description: 从西口把阿澄送回灰烬营
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 阿澄沿你们确认的路线回了灰烬营。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    send_east_party:
+      label: 从东口护送另一组回营
+      action: cross_route
+      terms:
+        minutes: 4
+        requires:
+        - actor.state.location_id == 'name_court'
+        - world.cheng_safe == 1
+        - world.west_exit_used == 1
+        - world.east_exit_used == 0
+        - world.store_east == 1
+        - world.store_west == 1
+        - world.west_group_home == 1
+        effects:
+        - type: entity_state_set
+          entity_id: east_evacuees
+          state: location_id
+          value: ash_camp
+        - type: world_property_set
+          property: east_group_home
+          value: 1
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: east_exit_used
+          value: 1
+        - type: world_property_set
+          property: campaign_resolution
+          value: 3
+        - type: public_event
+          event: bones.ending.both_routes
+          summary: 阿澄已回营，两组接应也分别通过实际可用的出口。
+          data:
+            location_id: ash_camp
+            chapter: 3
+        result: send_east_party
+        description: 从东口护送另一组回营
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 阿澄已回营，两组接应也分别通过实际可用的出口。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    lead_cheng:
+      label: 带阿澄到吞名庭的接应处
+      action: cross_route
+      terms:
+        minutes: 6
+        requires:
+        - actor.state.location_id == 'jaw_pass'
+        - world.cheng_met == 1
+        - world.cheng_staging == 0
+        effects:
+        - type: entity_state_set
+          entity_id: a_cheng
+          state: location_id
+          value: name_court
+        - type: location_set
+          location_id: name_court
+        - type: world_property_set
+          property: cheng_staging
+          value: 1
+        - type: public_event
+          event: bones.group.staged
+          summary: 阿澄与你抵达吞名庭的接应处，两边出口的情况可以当面确认。
+          data:
+            location_id: name_court
+            person_id: a_cheng
+        result: lead_cheng
+        description: 带阿澄到吞名庭的接应处
+      details:
+        summary: 两人沿着已经走过的旧阶前往接应处。可以先去塔和无门库准备。
+        purpose: 两人沿着已经走过的旧阶前往接应处。可以先去塔和无门库准备。
+        success_results:
+        - 阿澄与你抵达吞名庭的接应处，两边出口的情况可以当面确认。
+        failure_results:
+        - 所需人员、地点或物品已改变时，先查实际状态。
+    send_west_party:
+      label: 护送西口接应队回营
+      action: cross_route
+      terms:
+        minutes: 4
+        requires:
+        - actor.state.location_id == 'name_court'
+        - world.store_west == 1
+        - world.west_group_home == 0
+        effects:
+        - type: entity_state_set
+          entity_id: west_evacuees
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: west_group_home
+          value: 1
+        - type: world_property_set
+          property: west_exit_used
+          value: 1
+        - type: public_event
+          event: bones.group.arrived
+          summary: 西口接应队已沿西口抵达灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: west_evacuees
+        result: send_west_party
+        description: 护送西口接应队回营
+      details:
+        summary: 这次护送带回实际到过接应处的西口队伍。
+        purpose: 这次护送带回实际到过接应处的西口队伍。
+        success_results:
+        - 西口接应队已沿西口抵达灰烬营。
+        failure_results:
+        - 所需人员、地点或物品已改变时，先查实际状态。
+    camp_reunion:
+      label: 和阿澄一起把三结绳系回地图
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - world.cheng_safe == 1
+        - world.saw_reunion == 0
+        effects:
+        - type: world_property_set
+          property: saw_reunion
+          value: 1
+        - type: public_event
+          event: bones.ending.knots
+          summary: 阿澄把三结绳系回旧地图。两人把真正走过的路和还想去的地方圈了出来。
+          data:
+            location_id: ash_camp
+            person_id: a_cheng
+        result: camp_reunion
+        description: 和阿澄一起把三结绳系回地图
+      details:
+        summary: 听她说为什么把认路的本领借出去，以及哪些地方她还想回去看看。
+        purpose: 听她说为什么把认路的本领借出去，以及哪些地方她还想回去看看。
+        success_results:
+        - 阿澄把三结绳系回旧地图。两人把真正走过的路和还想去的地方圈了出来。
+        failure_results:
+        - 所需人员、地点或物品已改变时，先查实际状态。
+    quiet_final_bell:
+      label: 用缄骨暂止井边钟声
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'name_court'
+        - actor.inventory.mute >= 1
+        - world.final_truce == 0
+        - world.cheng_staging == 1
+        effects:
+        - type: world_property_set
+          property: final_truce
+          value: 1
+        - type: public_event
+          event: bones.court.quiet
+          summary: 钟声停下来，阿澄和守井者之间有了一段可接应的空档。
+          data:
+            location_id: name_court
+        result: quiet_final_bell
+        description: 用缄骨暂止井边钟声
+      details:
+        summary: 用已经获得的缄骨争出一段撤离时间。
+        purpose: 用已经获得的缄骨争出一段撤离时间。
+        success_results:
+        - 钟声停下来，阿澄和守井者之间有了一段可接应的空档。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。

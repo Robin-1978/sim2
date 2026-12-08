@@ -1,0 +1,131 @@
+vital_attribute: integrity
+decision_policy:
+  wake_events:
+  - bones.request.sent
+  - bones.route.blocked
+  - bones.route.built
+  - bones.route.adopted
+  - bones.route.ready_for_inspection
+  - bones.route.ready_for_rescue
+  resident_requires_model: false
+item_labels:
+  claw: 壁爪
+  echo: 回声骨
+  hammer: 短槌
+  rope: 救援绳
+  shell: 重壳
+  pull: 牵骨
+  waterfoot: 水足
+  stitch: 缝骨
+  mute: 缄骨
+  breaker: 碎甲
+  shift: 移骨
+  knot_note: 盐桥三结记录
+  guide_word: 向导指认的结法
+  forest_word: 林中侧门来路
+  well_record: 横井接应名单
+  ashen_record: 冻脊营的抵达名单
+  bell_memory: 阿澄的撤离记录
+  loan_claw: 借用的壁爪
+  loan_echo: 借用的回声
+  rope_shuttle: 白钩队的绳梭
+world_property_labels:
+  plank_intact:
+    label: 坠钟洞旧踏板
+    group: 近况
+    unit: bool
+    max: 1
+  guide_home:
+    label: 向导已到营
+    group: 近况
+    unit: bool
+    max: 1
+  campaign_resolution:
+    label: 撤离结果
+    group: 寻亲
+    unit: amount
+    max: 3
+minute_effects:
+- id: old_plank_falls
+  scope: world
+  every_minutes: 3
+  condition: world.plank_intact == 1
+  effects:
+  - type: world_property_set
+    property: plank_intact
+    value: 0
+  event_type: bones.route.plank_fell
+  event_summary: 坠钟洞的旧踏板塌了。下层路仍能回到东台。
+  event_data:
+    location_id: bell_cave
+    destination_id: east_ledge
+model_request_budget:
+  limits:
+    resident: 18
+    planning: 3
+    structure: 8
+    narrative: 4
+    interaction: 4
+  emergency: 2
+  emergency_tasks:
+  - god_structural
+travel:
+  observed_routes:
+  - from: bell_cave
+    to: east_ledge
+    max_minutes: 1
+    when: world.cairn_open == 1
+    summary: 有人沿实地搭好的绳线，从坠钟洞到了东台。
+progression:
+- id: follow_marks
+  label: 辨认阿澄的去向
+  summary: 通过向导、盐桥或林中侧门拿到埋铃庭的记录。
+  priority: 1
+  audience:
+  - player
+  visible_when: world.trail_known == 0
+  target_behaviors:
+  - read_bell
+  support_behaviors:
+  - open_cave
+  - open_forest
+  - camp_request
+  - read_salt_knot
+  - talk_guide
+  - west_bell
+  - east_bell
+  complete_when:
+    event_type: bones.chapter.clue
+    self_only: true
+- id: meet_sister
+  label: 在裂颚峡找到她
+  summary: 横井和冻脊营各有一份真的接应记录。
+  priority: 1
+  audience:
+  - player
+  visible_when: world.trail_known == 1 and world.cheng_met == 0
+  target_behaviors:
+  - meet_cheng
+  support_behaviors:
+  - read_well_roll
+  - read_ridge_roll
+  complete_when:
+    event_type: bones.chapter.met
+    self_only: true
+- id: return_home
+  label: 让阿澄回来
+  summary: 到接应处前查清实际可用的出口。为其他人留路还能接着救。
+  priority: 1
+  audience:
+  - player
+  visible_when: world.cheng_met == 1 and world.cheng_safe == 0
+  target_behaviors:
+  - rescue_cheng
+  support_behaviors:
+  - quiet_tower
+  - prepare_store_west
+  - open_shell_pass
+  - lead_cheng
+  complete_when:
+    event_type: bones.ending.cheng_home
+    self_only: true

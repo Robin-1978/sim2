@@ -1,0 +1,455 @@
+locations:
+- id: ash_camp
+  name: 灰烬营
+  description: 三结绳压在桌上的旧地图。洞口有人等救，林子里有人争一块能说话的骨。
+  public: true
+  safe: true
+  routes:
+  - bell_cave
+  - salt_bridge
+  - hollow_forest
+  route_distances:
+    bell_cave: 1
+    salt_bridge: 2
+    hollow_forest: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 18
+    y: 61
+- id: bell_cave
+  name: 坠钟洞
+  description: 裂开的旧钟罩着踩一次就响的踏板。向导在东台。
+  public: true
+  safe: false
+  routes:
+  - ash_camp
+  - cave_lower_path
+  - salt_bridge
+  route_distances:
+    ash_camp: 1
+    salt_bridge: 2
+    cave_lower_path: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 28
+    y: 31
+- id: east_ledge
+  name: 坠钟洞东台
+  description: 断口另一侧听得清向导的呼救。碎石之间露出一柄短槌。
+  public: true
+  safe: false
+  routes:
+  - cave_lower_path
+  route_distances:
+    cave_lower_path: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 37
+    y: 21
+- id: salt_bridge
+  name: 盐桥
+  description: 桥边挂着两副空担架。绳底有阿澄的三结印。
+  public: true
+  safe: false
+  routes:
+  - ash_camp
+  - bell_cave
+  - bell_court
+  route_distances:
+    ash_camp: 2
+    bell_cave: 2
+    bell_court: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 38
+    y: 52
+- id: hollow_forest
+  name: 空壳林
+  description: 空枯根间的骨托盘通向藏东西的后巢。乌芽认得这些脚印。
+  public: true
+  safe: false
+  routes:
+  - ash_camp
+  - burrow
+  - bell_court
+  route_distances:
+    ash_camp: 1
+    burrow: 2
+    bell_court: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 33
+    y: 79
+- id: burrow
+  name: 空壳林后巢
+  description: 白骨与收集者真正带到这里的东西堆在一块。
+  public: true
+  safe: false
+  routes:
+  - hollow_forest
+  route_distances:
+    hollow_forest: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 46
+    y: 87
+- id: bell_court
+  name: 埋铃庭
+  description: 廊里两座钟压着记忆箱。一面朝盐桥，一面朝林中侧门。
+  public: true
+  safe: false
+  routes:
+  - salt_bridge
+  - hollow_forest
+  - bone_valley
+  route_distances:
+    salt_bridge: 2
+    hollow_forest: 1
+    bone_valley: 3
+  initial_state:
+    open: true
+  map_position:
+    x: 49
+    y: 67
+- id: bone_valley
+  name: 倒骨谷
+  description: 谷中的搬运者会走不同的出口。倒木挡住一条可查的近路。
+  public: true
+  safe: false
+  routes:
+  - bell_court
+  - crosswell
+  - ridge_camp
+  route_distances:
+    bell_court: 3
+    crosswell: 3
+    ridge_camp: 3
+  initial_state:
+    open: true
+  map_position:
+    x: 58
+    y: 47
+- id: crosswell
+  name: 横井
+  description: 低闸沉在水线下，上台有人懂得使绳。岩壁留着一份接应名单。
+  public: true
+  safe: false
+  routes:
+  - bone_valley
+  - well_bank
+  route_distances:
+    bone_valley: 3
+    well_bank: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 64
+    y: 27
+- id: ridge_camp
+  name: 冻脊营
+  description: 岑羽给两队伤员安排先后。北口近，宽口要先拉走门挡。
+  public: true
+  safe: true
+  routes:
+  - bone_valley
+  - jaw_pass
+  route_distances:
+    bone_valley: 3
+    jaw_pass: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 68
+    y: 64
+- id: jaw_pass
+  name: 裂颚峡
+  description: 两群人和一道兽印都指向这条峡路。阿澄在安全的一侧等候。
+  public: true
+  safe: false
+  routes:
+  - well_bank
+  - ridge_camp
+  - echo_tower
+  route_distances:
+    ridge_camp: 2
+    echo_tower: 2
+    well_bank: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 75
+    y: 44
+- id: echo_tower
+  name: 回响塔
+  description: 上下两座钟轮流响应。塔脚仍看得见回营的灯。
+  public: true
+  safe: false
+  routes:
+  - jaw_pass
+  - shell_gallery
+  - doorless_store
+  route_distances:
+    jaw_pass: 2
+    shell_gallery: 3
+    doorless_store: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 82
+    y: 27
+- id: shell_gallery
+  name: 葬骨廊
+  description: 壳墙遮住近路，从矮处可绕行。
+  public: true
+  safe: false
+  routes:
+  - echo_tower
+  - shell_footpath
+  route_distances:
+    echo_tower: 3
+    shell_footpath: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 89
+    y: 46
+- id: doorless_store
+  name: 无门库
+  description: 东边落闩，西边开着。两边都有等待接应的人。
+  public: true
+  safe: false
+  routes:
+  - echo_tower
+  - name_court
+  route_distances:
+    echo_tower: 2
+    name_court: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 83
+    y: 78
+- id: name_court
+  name: 吞名庭
+  description: 守井者在等一条已经有人走过的新路。东、西两处都有可调查的出口。
+  public: true
+  safe: false
+  routes:
+  - shell_footpath
+  - doorless_store
+  route_distances:
+    doorless_store: 2
+    shell_footpath: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 97
+    y: 59
+- id: cave_lower_path
+  name: 洞底绕道
+  description: 从旧踏板下经过的慢路。上面塌掉时这里仍可通行。
+  public: true
+  safe: false
+  routes:
+  - bell_cave
+  - east_ledge
+  route_distances:
+    bell_cave: 1
+    east_ledge: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 31
+    y: 42
+- id: well_bank
+  name: 旧井沿
+  description: 从横井绕去裂颚峡的高岸。井壁近路会在开闸后出现。
+  public: true
+  safe: false
+  routes:
+  - crosswell
+  - jaw_pass
+  route_distances:
+    crosswell: 1
+    jaw_pass: 1
+  initial_state:
+    open: true
+  map_position:
+    x: 71
+    y: 30
+- id: shell_footpath
+  name: 壳墙旁径
+  description: 沿碎壳下面走到吞名庭外沿。
+  public: true
+  safe: false
+  routes:
+  - shell_gallery
+  - name_court
+  route_distances:
+    shell_gallery: 1
+    name_court: 2
+  initial_state:
+    open: true
+  map_position:
+    x: 90
+    y: 55
+resources:
+- id: guide_call
+  name: 东台救援请求
+  type: resource
+  initial: 1
+  project: true
+  at: east_ledge
+  limits:
+    min: 0
+    max: 1
+- id: echo_on_tray
+  name: 林缘回声骨
+  type: resource
+  initial: 1
+  project: true
+  at: hollow_forest
+  limits:
+    min: 0
+    max: 1
+- id: echo_in_burrow
+  name: 后巢的回声骨
+  type: resource
+  initial: 0
+  project: true
+  at: burrow
+  limits:
+    min: 0
+    max: 1
+- id: hammer_on_ledge
+  name: 岩缝中的短槌
+  type: resource
+  initial: 1
+  project: true
+  at: east_ledge
+  limits:
+    min: 0
+    max: 1
+- id: claw_on_ledge
+  name: 空吊台上的壁爪骨
+  type: resource
+  initial: 1
+  project: true
+  at: east_ledge
+  limits:
+    min: 0
+    max: 1
+- id: camp_loan_rope
+  name: 营地借出的绳索
+  type: resource
+  initial: 0
+  project: true
+  at: ash_camp
+  limits:
+    min: 0
+    max: 1
+- id: shell_by_bridge
+  name: 桥腹的重壳
+  type: resource
+  initial: 1
+  project: true
+  at: salt_bridge
+  limits:
+    min: 0
+    max: 1
+- id: valley_pull_bone
+  name: 谷口牵骨
+  type: resource
+  initial: 1
+  project: true
+  at: bone_valley
+  limits:
+    min: 0
+    max: 1
+- id: well_water_bone
+  name: 低闸水足
+  type: resource
+  initial: 1
+  project: true
+  at: crosswell
+  limits:
+    min: 0
+    max: 1
+- id: ridge_stitch_bone
+  name: 冻脊营缝骨
+  type: resource
+  initial: 1
+  project: true
+  at: ridge_camp
+  limits:
+    min: 0
+    max: 1
+- id: tower_mute_bone
+  name: 回响塔缄骨
+  type: resource
+  initial: 1
+  project: true
+  at: echo_tower
+  limits:
+    min: 0
+    max: 1
+- id: shell_break_bone
+  name: 廊角碎甲
+  type: resource
+  initial: 1
+  project: true
+  at: shell_gallery
+  limits:
+    min: 0
+    max: 1
+- id: store_shift_bone
+  name: 无门库移骨
+  type: resource
+  initial: 1
+  project: true
+  at: doorless_store
+  limits:
+    min: 0
+    max: 1
+- id: wu_ya_keepsake
+  name: 乌芽收存的骨囊
+  type: resource
+  initial: 0
+  project: true
+  at: ash_camp
+  limits:
+    min: 0
+    max: 1
+- id: salt_navigator_call
+  name: 盐桥重伤向导的求助
+  type: resource
+  initial: 1
+  project: true
+  at: salt_bridge
+  limits:
+    min: 0
+    max: 1
+- id: salt_porter_call
+  name: 盐桥待接脚夫的求助
+  type: resource
+  initial: 1
+  project: true
+  at: salt_bridge
+  limits:
+    min: 0
+    max: 1
+- id: valley_trade_hammer
+  name: 白钩队交换箱里的短槌
+  type: resource
+  initial: 0
+  project: true
+  at: bone_valley
+  limits:
+    min: 0
+    max: 1

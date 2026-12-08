@@ -1,0 +1,638 @@
+tables:
+- extends: local_intents
+  rows:
+    camp_request:
+      label: 请石铃接应向导 · 自己可去空壳林
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - world.guide_request == 0
+        - world.guide_home == 0
+        effects:
+        - type: world_property_set
+          property: guide_request
+          value: 1
+        - type: public_event
+          event: bones.request.sent
+          summary: 营地把东台求救的消息交给了石铃。
+          data:
+            resident_id: stone_bell
+            location_id: east_ledge
+            recipient_id: stone_bell
+        result: camp_request
+        description: 请石铃接应向导 · 自己可去空壳林
+      details:
+        summary: 石铃知道断踏板的风险，会按自己找到的路线行动。
+        purpose: 让石铃接手洞里求救，自己有时间去别处。
+        success_results:
+        - 营地登记请求。石铃是否达成，以外出的实际结果为准。
+        failure_results:
+        - 请求已存在或向导已脱险，可以从结果查人。
+    lend_rope:
+      label: 把自己的绳留给石铃
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - actor.inventory.rope >= 1
+        - world.camp_loan_rope == 0
+        - world.guide_home == 0
+        reserve:
+          rope: 1
+        effects:
+        - type: resource_transfer
+          resource_id: camp_loan_rope
+          source_item: rope
+          quantity: 1
+        - type: public_event
+          event: bones.rope.set_aside
+          summary: 一根绳索已经从背包移到营地的救援篮。
+          data:
+            location_id: ash_camp
+        result: lend_rope
+        description: 把自己的绳留给石铃
+      details:
+        summary: 这根绳先留在营地，自己出门时不能再用它。
+        purpose: 给石铃找更快的接应工具。
+        success_results:
+        - 救援篮增加一根绳。玩家少一根可用绳。
+        failure_results:
+        - 篮中已经有绳，或自己没有能借的绳。
+    take_loan_rope:
+      label: 从救援篮领一根绳
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - actor.id == 'stone_bell'
+        - world.camp_loan_rope == 1
+        reserve:
+          camp_loan_rope: 1
+        effects:
+        - type: inventory_add
+          item: rope
+          quantity: 1
+        result: take_loan_rope
+        description: 从救援篮领一根绳
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    claw_to_ledge:
+      label: 借壁爪走到东台
+      action: cross_route
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bell_cave'
+        - (actor.inventory.claw >= 1 or actor.inventory.loan_claw >= 1)
+        effects:
+        - type: location_set
+          location_id: east_ledge
+        result: claw_to_ledge
+        description: 借壁爪走到东台
+      details:
+        summary: 沿石缝的落脚点跨过断口，旧踏板损坏后也能通过。
+        purpose: 沿石缝的落脚点跨过断口，旧踏板损坏后也能通过。
+        success_results:
+        - 确认到达或现场状态后再继续。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    cross_plank:
+      label: 过旧踏板 · 趁它还在
+      action: cross_route
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bell_cave'
+        - world.plank_intact == 1
+        effects:
+        - type: location_set
+          location_id: east_ledge
+        result: cross_plank
+        description: 过旧踏板 · 趁它还在
+        success_condition: actor.alive and world.plank_intact == 1
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 确认到达或现场状态后再继续。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    find_detour:
+      label: 查下层绕路并留下接应请求
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bell_cave'
+        - world.plank_intact == 0
+        - world.guide_home == 0
+        - world.distress_count < 2
+        effects:
+        - type: world_property_delta
+          property: distress_count
+          delta: 1
+        - type: public_event
+          event: bones.route.blocked
+          summary: 有人在旧踏板处实地确认无法直接护送。
+          data:
+            location_id: bell_cave
+        result: find_detour
+        description: 查下层绕路并留下接应请求
+      details:
+        summary: 下层依然可走。把实地阻塞留给可能来接应的人。
+        purpose: 下层依然可走。把实地阻塞留给可能来接应的人。
+        success_results:
+        - 有人在旧踏板处实地确认无法直接护送。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_hammer:
+      label: 从岩缝取短槌
+      action: gather
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'east_ledge'
+        - world.hammer_on_ledge == 1
+        reserve:
+          hammer_on_ledge: 1
+        effects:
+        - type: inventory_add
+          item: hammer
+          quantity: 1
+        result: take_hammer
+        description: 从岩缝取短槌
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    take_claw:
+      label: 从坠物台收起自己的壁爪
+      action: gather
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'east_ledge'
+        - world.claw_on_ledge == 1
+        - actor.inventory.claw < 1
+        reserve:
+          claw_on_ledge: 1
+        effects:
+        - type: inventory_add
+          item: claw
+          quantity: 1
+        result: take_claw
+        description: 从坠物台收起自己的壁爪
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 物品归入你的实际携带物。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    rescue_with_rope:
+      label: 用绳接向导回灰烬营
+      action: work_shift
+      terms:
+        minutes: 3
+        requires:
+        - actor.state.location_id == 'east_ledge'
+        - world.guide_home == 0
+        - actor.inventory.rope >= 1
+        reserve:
+          guide_call: 1
+        effects:
+        - type: entity_state_set
+          entity_id: lost_guide
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: guide_home
+          value: 1
+        - type: world_property_set
+          property: guide_escort
+          value: actor.id
+        - type: public_event
+          event: bones.guide.arrived
+          summary: 向导已经由护送者送到灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: lost_guide
+        result: rescue_with_rope
+        description: 用绳接向导回灰烬营
+      details:
+        summary: 只有护送完成后，向导与护送者才会一起抵达营地。
+        purpose: 趁另一处目标还在时尽早送到向导。
+        success_results:
+        - 你和向导一起抵达灰烬营。之后可以找他问三结的出处。
+        failure_results:
+        - 如果其他人先开始护送，可往营地等实际结果。
+    rescue_lower:
+      label: 沿下层慢路接向导回灰烬营
+      action: work_shift
+      terms:
+        minutes: 5
+        requires:
+        - actor.state.location_id == 'east_ledge'
+        - world.guide_home == 0
+        reserve:
+          guide_call: 1
+        effects:
+        - type: entity_state_set
+          entity_id: lost_guide
+          state: location_id
+          value: ash_camp
+        - type: location_set
+          location_id: ash_camp
+        - type: world_property_set
+          property: guide_home
+          value: 1
+        - type: world_property_set
+          property: guide_escort
+          value: actor.id
+        - type: public_event
+          event: bones.guide.arrived
+          summary: 向导已经由护送者送到灰烬营。
+          data:
+            location_id: ash_camp
+            person_id: lost_guide
+        result: rescue_lower
+        description: 沿下层慢路接向导回灰烬营
+      details:
+        summary: 只有护送完成后，向导与护送者才会一起抵达营地。
+        purpose: 不用绳也能接回向导，耗时比绳路长两分钟。
+        success_results:
+        - 向导与你沿慢路到达营地。绳留给其他人使用。
+        failure_results:
+        - 向导若已不在东台，沿他最后的去向寻找。
+    talk_guide:
+      label: 听获救向导辨认阿澄的绳结
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - world.guide_home == 1
+        - actor.inventory.guide_word < 1
+        effects:
+        - type: inventory_add
+          item: guide_word
+          quantity: 1
+        - type: public_event
+          event: bones.clue.seen
+          summary: 获救向导认出了阿澄的三结，并说自己最后在埋铃庭外见到她。
+          data:
+            location_id: ash_camp
+        result: talk_guide
+        description: 听获救向导辨认阿澄的绳结
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 获救向导认出了阿澄的三结，并说自己最后在埋铃庭外见到她。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    supply_shelter:
+      label: 用绳支起东台的接应点
+      action: build_facility
+      terms:
+        minutes: 3
+        requires:
+        - actor.state.location_id == 'bell_cave'
+        - world.cairn_open == 0
+        - actor.inventory.rope >= 1
+        - world.distress_count >= 1
+        reserve:
+          rope: 1
+        effects:
+        - type: world_property_set
+          property: cairn_open
+          value: 1
+        - type: route_edit
+          from: bell_cave
+          to: east_ledge
+          distance: 1
+        - type: public_event
+          event: bones.route.built
+          summary: 救援绳已固定，东台多了一条可实际往返的接应线。
+          data:
+            location_id: bell_cave
+            destination_id: east_ledge
+        - type: public_event
+          event: bones.route.ready_for_inspection
+          summary: 绳线已经设置，可以来核对可用的东台路。
+          data:
+            recipient_id: white_hook
+            location_id: bell_cave
+        result: supply_shelter
+        description: 用绳支起东台的接应点
+      details:
+        summary: 在这个地点落实已有工具、证据或接应条件。
+        purpose: 在这个地点落实已有工具、证据或接应条件。
+        success_results:
+        - 救援绳已固定，东台多了一条可实际往返的接应线。
+        failure_results:
+        - 如果地点、持有人或所需物件变了，查看当前可选的路线和动作。
+    confirm_new_path:
+      label: 在东台确认绳索已被采用
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'east_ledge'
+        - world.cairn_open == 1
+        - world.shelter_adopted == 0
+        - actor.id == 'white_hook'
+        effects:
+        - type: world_property_set
+          property: shelter_adopted
+          value: 1
+        - type: public_event
+          event: bones.route.adopted
+          summary: 白钩沿新接应线实地走到东台，留下通过记录。
+          data:
+            location_id: east_ledge
+            origin_id: bell_cave
+        - type: public_event
+          event: bones.route.ready_for_rescue
+          summary: 我走过了新接应线，东台可以进人。
+          data:
+            recipient_id: stone_bell
+            location_id: east_ledge
+        result: new_path_confirmed
+      details:
+        summary: 亲自走到绳线的另一端再登记。
+        purpose: 确认接应线实际有人用。
+        success_results:
+        - 留下可追溯的实际通过记录。
+        failure_results:
+        - 无法到达时继续保留原路状况。
+    open_cave:
+      label: 先去坠钟洞救人
+      action: cross_route
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - world.guide_home == 0
+        effects:
+        - type: location_set
+          location_id: bell_cave
+        result: open_cave
+      details:
+        summary: 壁爪能跨断口。留久一点有机会拿短槌。
+        purpose: 争取在另一处机会改变前到场。
+        success_results:
+        - 抵达后看见实际目标及可作的选择。
+        failure_results:
+        - 回营地重新比较可走路线。
+    open_forest:
+      label: 先去空壳林赶在虫前
+      action: cross_route
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - world.echo_on_tray == 1
+        effects:
+        - type: location_set
+          location_id: hollow_forest
+        result: open_forest
+      details:
+        summary: 拖骨虫比你晚到林缘。拿到骨后，可以留用或交还乌芽。
+        purpose: 争取在另一处机会改变前到场。
+        success_results:
+        - 抵达后看见实际目标及可作的选择。
+        failure_results:
+        - 回营地重新比较可走路线。
+    borrow_loan_echo:
+      label: 交回借用壁爪，改借回声
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - actor.inventory.loan_claw >= 1
+        - actor.inventory.loan_echo < 1
+        effects:
+        - type: inventory_add
+          item: loan_echo
+          quantity: 1
+        - type: public_event
+          event: bones.bone.loan
+          summary: 营地回收一块借用骨，发出另一块。
+          data:
+            location_id: ash_camp
+        result: borrow_loan_echo
+        description: 交回借用壁爪，改借回声
+        reserve:
+          loan_claw: 1
+      details:
+        summary: 交换借用位里的能力。自己的骨片仍保留。
+        purpose: 交换借用位里的能力。自己的骨片仍保留。
+        success_results:
+        - 营地回收一块借用骨，发出另一块。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    borrow_loan_claw:
+      label: 交回借用回声，改借壁爪
+      action: work_shift
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'ash_camp'
+        - actor.inventory.loan_echo >= 1
+        - actor.inventory.loan_claw < 1
+        effects:
+        - type: inventory_add
+          item: loan_claw
+          quantity: 1
+        - type: public_event
+          event: bones.bone.loan
+          summary: 营地回收一块借用骨，发出另一块。
+          data:
+            location_id: ash_camp
+        result: borrow_loan_claw
+        description: 交回借用回声，改借壁爪
+        reserve:
+          loan_echo: 1
+      details:
+        summary: 交换借用位里的能力。自己的骨片仍保留。
+        purpose: 交换借用位里的能力。自己的骨片仍保留。
+        success_results:
+        - 营地回收一块借用骨，发出另一块。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+    lure_gate_beast:
+      label: 用回声引开守兽，抢在踏板断前通过
+      action: cross_route
+      terms:
+        minutes: 1
+        requires:
+        - actor.state.location_id == 'bell_cave'
+        - (actor.inventory.echo >= 1 or actor.inventory.loan_echo >= 1)
+        - world.plank_intact == 1
+        - world.guard_diverted == 0
+        effects:
+        - type: entity_state_set
+          entity_id: gate_beast
+          state: location_id
+          value: cave_lower_path
+        - type: location_set
+          location_id: east_ledge
+        - type: world_property_set
+          property: guard_diverted
+          value: 1
+        - type: public_event
+          event: bones.beast.diverted
+          summary: 铜背守兽已经被声响引到下层，你到达了东台。
+          data:
+            location_id: east_ledge
+            resident_id: gate_beast
+        result: lure_gate_beast
+        description: 用回声引开守兽，抢在踏板断前通过
+      details:
+        summary: 让挡着入口的兽真正移开。一分钟内通过仍可走的踏板。
+        purpose: 让挡着入口的兽真正移开。一分钟内通过仍可走的踏板。
+        success_results:
+        - 铜背守兽已经被声响引到下层，你到达了东台。
+        failure_results:
+        - 角色、地形或可用物品已变更时，查看最新的现场状态。
+offers:
+- id: seek_guide_lower
+  label: 沿下层到东台接向导
+  summary: 没有领到绳也可以沿下层去接向导。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  entry_conditions:
+  - world.guide_home == 0
+  - (world.guide_request == 1 or world.shelter_adopted == 1)
+  args:
+    steps:
+    - action: travel_to
+      params:
+        location_id: east_ledge
+    - action: work_shift
+      params:
+        kind: rescue_lower
+  purpose: 依次完成所选路线与当前目标，按实际抵达或交接确认。
+  success_results:
+  - 收到完成交接或目标已安置的公开回执。
+  failure_results:
+  - 停在仍无法完成的一步，按当前情况改线。
+- id: seek_guide_with_rope
+  label: 领营地的绳，再到东台接向导
+  summary: 已有救援请求时，领篮中的绳并用它护送。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  entry_conditions:
+  - world.guide_home == 0
+  - (world.guide_request == 1 or world.shelter_adopted == 1)
+  - world.camp_loan_rope == 1
+  args:
+    steps:
+    - action: travel_to
+      params:
+        location_id: ash_camp
+    - action: work_shift
+      params:
+        kind: take_loan_rope
+    - action: travel_to
+      params:
+        location_id: east_ledge
+    - action: work_shift
+      params:
+        kind: rescue_with_rope
+  purpose: 依次完成所选路线与当前目标，按实际抵达或交接确认。
+  success_results:
+  - 收到完成交接或目标已安置的公开回执。
+  failure_results:
+  - 停在仍无法完成的一步，按当前情况改线。
+- id: inspect_cut_path
+  label: 去坠钟洞确认旧踏板的损坏
+  summary: 先到现场，再做自己能完成的事。
+  purpose: 用真实到达和施工结果改善洞口接应。
+  success_results:
+  - 保存本次完成的操作和位置。
+  failure_results:
+  - 停在尚无法通过的一步，先查变化。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  entry_conditions:
+  - world.plank_intact == 0
+  - world.cairn_open == 0
+  - world.distress_count == 0
+  - world.guide_home == 0
+  args:
+    steps:
+    - action: travel_to
+      params:
+        location_id: bell_cave
+    - action: work_shift
+      params:
+        kind: find_detour
+- id: build_rope_path
+  label: 用现有绳索修出东台接应线
+  summary: 先到现场，再做自己能完成的事。
+  purpose: 用真实到达和施工结果改善洞口接应。
+  success_results:
+  - 保存本次完成的操作和位置。
+  failure_results:
+  - 停在尚无法通过的一步，先查变化。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  entry_conditions:
+  - world.plank_intact == 0
+  - world.distress_count >= 1
+  - world.cairn_open == 0
+  - actor.inventory.rope >= 1
+  args:
+    steps:
+    - action: travel_to
+      params:
+        location_id: bell_cave
+    - action: build_facility
+      params:
+        kind: supply_shelter
+- id: adopt_rope_path
+  label: 沿新接应线试着到东台
+  summary: 先到现场，再做自己能完成的事。
+  purpose: 用真实到达和施工结果改善洞口接应。
+  success_results:
+  - 保存本次完成的操作和位置。
+  failure_results:
+  - 停在尚无法通过的一步，先查变化。
+  bt: common.action_sequence
+  version: 1
+  cooldown_minutes: 0
+  entry_conditions:
+  - world.cairn_open == 1
+  - world.shelter_adopted == 0
+  args:
+    steps:
+    - action: travel_to
+      params:
+        location_id: bell_cave
+    - action: travel_to
+      params:
+        location_id: east_ledge
+    - action: work_shift
+      params:
+        kind: confirm_new_path
