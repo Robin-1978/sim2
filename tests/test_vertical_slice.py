@@ -2523,7 +2523,8 @@ def test_communication_behavior_requires_and_delivers_actual_message(tmp_path: P
     platform = Platform(create_instance(config, "behavior-message-world", tmp_path / "runtime"))
     try:
         communicate = next(item for item in platform.decision_view("yu_ge")["executable_behaviors"] if item["ref"] == "behavior:communicate")
-        assert any("message (required string)" in item for item in communicate["parameters"])
+        message = communicate["parameter_candidates"]["message"]
+        assert message["required"] and message["type"] == "string"
         missing = platform.submit_behavior(BehaviorIntent(
             "yu_ge", "behavior:communicate", {"name": "费兰"}, {}, "Exchange current route news.", 0.8, "missing-message",
         ))
