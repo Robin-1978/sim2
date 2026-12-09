@@ -58,13 +58,9 @@ agents:
   needs:
     purpose: 72
   initial_bt_ids:
-  - travel
   - runner_seek_and_hide
-  - pick_echo
-  - hide_echo
   bt_priority:
   - runner_seek_and_hide
-  routine_bt_id: runner_seek_and_hide
 - id: lost_guide
   name: 钟下向导
   role: 受困向导
@@ -117,13 +113,11 @@ agents:
   needs:
     purpose: 72
   initial_bt_ids:
-  - travel
   - ridge_east
   - ridge_west
   bt_priority:
   - ridge_east
   - ridge_west
-  routine_bt_id: ridge_east
 - id: bai_he
   name: 白禾
   role: 横井锚工
@@ -138,13 +132,11 @@ agents:
   needs:
     purpose: 72
   initial_bt_ids:
-  - travel
   - open_low_gate
   - latch_upper_gate
   bt_priority:
   - open_low_gate
   - latch_upper_gate
-  routine_bt_id: open_low_gate
 - id: a_cheng
   name: 阿澄
   role: 领路人

@@ -473,7 +473,9 @@ class AgentIntentGateway:
     def _propose_entity(self, call: IntentCall) -> dict[str, Any]:
         proposal = self._proposal(call)
         proposal["entity_id"] = ""
-        return self.platform.submit_entity_proposal(call.actor_id, proposal)
+        return self.platform.submit_entity_proposal(
+            call.actor_id, proposal, location_routes=(call.context or {}).get("location_routes"),
+        )
 
     def _propose_definition(self, call: IntentCall) -> dict[str, Any]:
         context = call.context or {}

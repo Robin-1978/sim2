@@ -120,7 +120,7 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
     result = []
     seen = set()
     for spec in value:
-        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe", "observation_choice", "settle_for"}:
+        if not isinstance(spec, dict) or set(spec) - {"id", "label", "events", "within", "count", "distinct_by", "targets", "when", "match", "observe", "observation_choice", "settle_for", "location_routes"}:
             raise ValueError("invalid director.gaps entry")
         key, label = spec.get("id"), spec.get("label")
         if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in seen:
@@ -132,6 +132,13 @@ def _director_gaps(value: Any, targets: list[str]) -> list[dict[str, Any]]:
             raise ValueError("director gap requires event types")
         if not isinstance(cells, list) or not cells or any(cell not in targets for cell in cells):
             raise ValueError("director gap targets must be configured Director cells")
+        if "location_routes" in spec:
+            routes = spec["location_routes"]
+            if (cells != ["place"] or "observe" in spec or not isinstance(routes, dict) or not routes
+                    or any(not isinstance(neighbor, str) or not neighbor.strip()
+                           or type(distance) not in (int, float) or not 0 < distance < float("inf")
+                           for neighbor, distance in routes.items())):
+                raise ValueError("director gap location_routes requires a place buildout and positive distances keyed by location id")
         count, within = spec.get("count", 1), duration_minutes(spec.get("within", "2d"))
         if type(count) is not int or not 1 <= count <= 12 or within <= 0:
             raise ValueError("director gap requires 1–12 observations and a positive window")

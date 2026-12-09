@@ -793,6 +793,12 @@ available after its source event. When the Director selects the gap and its
 source, the platform uses the gap label as its objective and the configured
 choice as its player-facing text. Keep the choice within 320 characters.
 
+A structural `place` gap can set `location_routes` to a map of existing
+location IDs and their approved edge distances. Platform passes the map to
+the buildout task and validates the exact normalized neighbors and distances
+before registering the location or its reciprocal links. The plan still needs
+its configured evidence of use.
+
 At each cadence the world agenda Agent receives eligible targets and verified
 evidence. Its accepted choice records an active `season_plan` with the target,
 baseline and expiry, and queues a structural buildout task. Story and world

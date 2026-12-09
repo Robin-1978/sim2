@@ -115,6 +115,8 @@ class AgentBridge:
             )
             if profile:
                 compiled.context["role_profile"] = {"name": name, "objective": profile["objective"]}
+        if routes := claim.get("location_routes"):
+            compiled.context["location_routes"] = routes
         compiled.context["registered_role"] = registered
         compiled.context["prompt_profile"] = workflow_prompt_profile(evolution, registered)
         compiled.context["prompt_sections"] = workflow_prompt_sections(evolution, registered)

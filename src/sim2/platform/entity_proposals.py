@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from .intent_receipts import record_rejected_intent
 from ..world.evolution.agent_roles import role_has_workflow
-from ..world.navigation import location_is_open
+from ..world.navigation import distance_for_edge, location_is_open
 from .entity_intents import EntityIntentError, register_entity_intents
 from .entity_proposal_validation import EntitySubmission, entity_failed_check
 from .proposal_errors import _ResidentAdmissionError, _UnreachableProposal
@@ -52,7 +52,9 @@ class EntityProposalService(PlatformService, EntityProposalValidationMixin):
     resources: ResourceLedger
     targets: TargetResolver
 
-    def submit_entity_proposal(self, actor_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
+    def submit_entity_proposal(
+        self, actor_id: str, proposal: dict[str, Any], *, location_routes: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
         if proposal.get("location") and not proposal.get("location_id"):
             proposal = dict(proposal)
             proposal["location_id"] = self.targets.canonical_id(proposal.pop("location"))
@@ -63,6 +65,15 @@ class EntityProposalService(PlatformService, EntityProposalValidationMixin):
         self._collect_entity_errors(submission)
         if submission.errors:
             return self._reject_entity(submission, "Entity proposal failed validation.", entity_failed_check(submission.errors), submission.errors)
+        if location_routes:
+            state = self._proposed_state(submission.proposal)
+            routes = state.get("routes")
+            if (proposal["entity_type"] != "location" or not isinstance(routes, list)
+                    or {neighbor: distance_for_edge(state, neighbor) for neighbor in routes} != location_routes):
+                return self._reject_entity(
+                    submission, "This task requires a location with the commissioned routes.", "location_routes",
+                    [f"Use exactly these neighbors and distances in state.routes and state.route_distances: {location_routes}"],
+                )
         world_minute = int(self.store.repositories.metadata.get("world_minute", 0))
         plan = self._plan_entity(submission)
         if plan.agent_errors:

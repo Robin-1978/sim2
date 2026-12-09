@@ -1,5 +1,7 @@
 vital_attribute: integrity
 decision_policy:
+  empty_catalog_retry_minutes: 30
+  wait_backoff_minutes: [15, 30, 60]
   wake_events:
   - bones.request.sent
   - bones.route.blocked

@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from sim2.api.service import ControlService
+from sim2.bridge.simulation.runner import run_simulation
 from sim2.platform.instances.service import create_instance, validate_config
 
 PACKAGE = Path(__file__).resolve().parents[1] / "worlds" / "borrowed_bones"
@@ -113,7 +114,8 @@ def test_delegated_rescue_and_construction_adoption(tmp_path: Path) -> None:
 def test_world_builds_a_route_and_uses_it_to_recover_a_resident_without_a_player(tmp_path: Path) -> None:
     game = ControlService(create_instance(PACKAGE, "independent-expedition", tmp_path))
     try:
-        tick(game, 38)
+        report = run_simulation(game.platform, 38, providers={})
+        assert report.rejected_turns == 0, report.as_dict()
         events = news(game)
         built = events["bones.route.built"]
         adopted = events["bones.route.adopted"]
@@ -123,6 +125,99 @@ def test_world_builds_a_route_and_uses_it_to_recover_a_resident_without_a_player
         )
         assert built["world_minute"] < adopted["world_minute"] < rescued["world_minute"]
         assert site_of(game, "lost_guide") == "ash_camp"
+    finally:
+        game.close()
+
+
+def test_growth_requires_a_resident_arrival_and_opens_a_followup(tmp_path: Path) -> None:
+    game = ControlService(create_instance(PACKAGE, "two-growth-plans", tmp_path))
+    platform = game.platform
+    events = platform.store.repositories.events
+    metadata = platform.store.repositories.metadata
+
+    def call(tool: str, **arguments: Any) -> dict[str, Any]:
+        return {"tool_calls": [{"id": tool, "type": "function", "function": {"name": tool, "arguments": arguments}}]}
+
+    def commission(gap: str, source_id: int, site: str, links: list[str], minutes: int) -> dict[str, Any]:
+        label = f"查验{site}的路"
+
+        class Director:
+            def complete_json(self, *, context, **kwargs):
+                assert gap in context and f'"event_id": {source_id}' in context
+                return call("submit_growth_plan", target_cell="place", gap_id=gap, source_event_id=source_id,
+                            reason="远征需要一个可达的接应点。", objective="实地走通接应点。",
+                            player_choice="经过接应点，或沿原有道路继续。")
+
+        class Buildout:
+            tried_invalid_routes = False
+
+            def complete_json(self, *, context, **kwargs):
+                if "Structural stage 1/2" in context:
+                    assert "Exact location route distances" in context
+                    routes = dict.fromkeys(links, 1)
+                    if not self.tried_invalid_routes:
+                        self.tried_invalid_routes = True
+                        if gap == "ledge_access":
+                            routes["salt_bridge"] = 1
+                        else:
+                            routes["salt_bridge"] = 3
+                    return call("propose_entity", entity_type="location", name=site, description="两条实路间的接应点。",
+                                state={"public": True, "open": True, "routes": list(routes), "route_distances": routes})
+                assert "Structural stage 2/2" in context
+                return call("propose_definition", definition_type="behavior", name=label, assign_to=["乌芽"],
+                            definition={"agent_label": label, "purpose": "亲自查验新地点。",
+                                        "entry_conditions": ["actor.alive"], "cooldown_minutes": 120, "estimated_minutes": 2,
+                                        "nodes": [{"type": "action", "action_id": "travel_to",
+                                                   "parameters": {"location_id": site}}]})
+
+        class Resident:
+            def complete_json(self, *, context, **kwargs):
+                return call("request_behavior", choice=label) if label in context else call("wait")
+
+        rejections = []
+
+        def observe(turn, actor: str) -> None:
+            if actor == "expedition_buildout":
+                rejections.extend(step["result"]["failed_check"] for step in turn.transcript
+                                  if step.get("name") == "propose_entity" and step["result"].get("status") == "rejected")
+
+        report = run_simulation(platform, minutes, providers={"expedition_director": Director(),
+                                                             "expedition_buildout": Buildout()}, turn_observer=observe)
+        assert report.director_plans == report.god_sessions == 1, report.as_dict()
+        assert rejections == ["location_routes"]
+        plan = metadata.get("season_plan")
+        assert plan["status"] == "active" and plan["mainline"]["source_event_id"] == source_id
+        [created] = [row for row in events.iter_records(("world.location.created",)) if row["data"]["name"] == site]
+        location_id = created["data"]["entity_id"]
+        assert site_of(game, "wu_ya") != location_id
+
+        run_simulation(platform, 1, providers={"expedition_choice": Resident()})
+        tick(game, 8)
+        completed = metadata.get("last_completed_season_plan")
+        assert completed["plan_id"] == plan["plan_id"] and completed["registration_event_id"] == created["event_id"]
+        [arrival] = events.events_by_ids([completed["outcome_event_id"]])
+        assert arrival["actor_id"] == "wu_ya" and arrival["outcome"]["delta"]["location"]["after"] == location_id
+        assert site_of(game, "wu_ya") == location_id
+        [closure] = [row for row in events.iter_records(("director.plan.completed",))
+                     if row["data"]["gap_id"] == gap]
+        return closure
+
+    try:
+        tick(game, 3)
+        loss = news(game)["bones.route.plank_fell"]
+        first = commission("ledge_access", loss["event_id"], "钟下接应台", ["bell_cave", "east_ledge"], 5)
+        tick(game, 40 - platform.world_minute())
+        assert site_of(game, "lost_guide") == "ash_camp"
+        second = commission("camp_receiving", first["event_id"], "营桥接力台", ["ash_camp", "salt_bridge"], 1)
+        assert second["data"]["source_event_id"] == first["event_id"]
+
+        ledge, receiving = [row["data"]["entity_id"] for row in events.iter_records(("world.location.created",))]
+        assert game.enter_player(PLAYER, "pathfinder", "领路人")["status"] == "accepted"
+        for place in (receiving, "ash_camp", "bell_cave", ledge, "east_ledge"):
+            choices = game.player_view(PLAYER)["actions"]
+            assert any(choice["ref"] == "behavior:travel" and choice["parameters"]["location_id"] == place
+                       for choice in choices)
+            travel(game, place, 1)
     finally:
         game.close()
 

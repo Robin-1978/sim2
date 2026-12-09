@@ -1104,9 +1104,13 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
         errors.append(f"evolution.yaml: {exc}")
         evolution = {}
     evolution_root = evolution.get("evolution", evolution)
-    director_action = (evolution_root.get("director") or {}).get("behavior_action")
+    director = evolution_root.get("director") or {}
+    director_action = director.get("behavior_action")
     if director_action and director_action not in action_ids:
         errors.append(f"director.behavior_action references unknown Action {director_action}")
+    for gap in director.get("gaps", []):
+        for location in sorted((gap.get("location_routes") or {}).keys() - location_ids):
+            errors.append(f"director gap {gap['id']} references unknown route location {location}")
     for task, contract in (evolution_root.get("contracts") or {}).items():
         constraints = contract.get("behavior_constraints") or {}
         if constraints and constraints.get("action_id") not in action_ids:

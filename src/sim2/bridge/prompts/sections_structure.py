@@ -340,6 +340,8 @@ def _season_plan_lines(context: dict[str, Any]) -> list[str]:
     if mainline := plan.get("mainline"):
         lines.append(f"  Mainline objective: {mainline['objective']}")
         lines.append(f"  Player tradeoff: {mainline['player_choice']}")
+    if routes := context.get("location_routes"):
+        lines.append(f"  Exact location route distances: {plain(routes)}. Use only those neighbors in state.routes and their distances in state.route_distances.")
     lines.append(f"  expires at world minute: {plan.get('expires_minute', 'unknown')}")
     behavior_action = plan.get("behavior_action")
     if behavior_action:

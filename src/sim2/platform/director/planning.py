@@ -348,14 +348,14 @@ class DirectorService(PlatformService):
                 "gap_id": spec["id"], "label": spec["label"], "targets": cells,
                 "count": len(witnesses), "events": list(witnesses.values()),
                 "evidence_cursor": newest,
-                **{key: spec[key] for key in ("observe", "observation_choice") if key in spec},
+                **{key: spec[key] for key in ("observe", "observation_choice", "location_routes") if key in spec},
             })
         return gaps
 
     def _write_plan(
         self, minute: int, target: str, counts: dict[str, int], reason: str,
         *, role: str, config: dict[str, Any], mainline: dict[str, Any] | None = None,
-        observe: dict[str, Any] | None = None,
+        observe: dict[str, Any] | None = None, location_routes: dict[str, float] | None = None,
     ) -> dict[str, Any] | None:
         store = self.store
         plan = {
@@ -378,6 +378,8 @@ class DirectorService(PlatformService):
             plan["followup"] = config["followups"][target]
         if mainline:
             plan["mainline"] = mainline
+        if location_routes:
+            plan["location_routes"] = location_routes
         # The LLM Director calls its provider outside the transaction; the
         # write itself stays atomic with the queued God task.
         with store.transaction():
@@ -424,9 +426,12 @@ class DirectorService(PlatformService):
         task_id = f"world-plan:growth:{plan['plan_id']}"
         row = store.repositories.evolution.get_task(task_id)
         if row is None:
+            data = {"season_plan": plan}
+            if routes := plan.get("location_routes"):
+                data["location_routes"] = routes
             store.repositories.evolution.put_evolution_task(
                 task_id, role, role, task, minute, 0,
-                status="ready", data={"season_plan": plan},
+                status="ready", data=data,
             )
 
     def review_direction(self, execute: Callable[[ModelTask], dict], minute: int) -> dict[str, Any] | None:
@@ -619,6 +624,7 @@ class DirectorService(PlatformService):
                 brief = {"source_event_id": source_id, "objective": objective.strip()[:240],
                          "player_choice": choice.strip()[:320]}
         observe = None
+        location_routes = None
         if gaps:
             source_id = response.get("source_event_id")
             requested = response.get("gap_id")
@@ -637,7 +643,9 @@ class DirectorService(PlatformService):
                 return None
             brief.update(gap_id=gap["gap_id"], evidence_cursor=gap["evidence_cursor"])
             observe = gap.get("observe")
-        plan = self._write_plan(minute, target, counts, reason, role=role, config=config, mainline=brief, observe=observe)
+            location_routes = gap.get("location_routes")
+        plan = self._write_plan(minute, target, counts, reason, role=role, config=config, mainline=brief,
+                                observe=observe, location_routes=location_routes)
         return plan
 
     def _config(self) -> dict[str, Any] | None:
