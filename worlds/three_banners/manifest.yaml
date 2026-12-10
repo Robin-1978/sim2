@@ -1,0 +1,13 @@
+world_id: three_banners
+name: 夜路三旗
+format_version: 2
+content_version: three-banners-0.1
+runtime: rts
+kind: world
+order: 26
+time_unit: second
+start_world_minute: 0
+random_seed: 31
+sources:
+- rts.yaml
+- setting.yaml

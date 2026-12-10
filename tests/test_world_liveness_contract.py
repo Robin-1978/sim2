@@ -30,12 +30,17 @@ def _manifest(world: Path) -> dict:
     return yaml.safe_load((world / "manifest.yaml").read_text(encoding="utf-8")) or {}
 
 
-# Deterministic contract probes intentionally disable Story/God/Director
-# consumers so a test observes only the frozen behavior under test.  They are
-# not playable liveness worlds and must not inherit the liveness contract.
+# Deterministic probes freeze their consumers. Strategy worlds settle through
+# their own scheduler and have independent project and supply regressions.
+def _uses_resident_scheduler(path: Path) -> bool:
+    if not (path / "manifest.yaml").is_file():
+        return False
+    manifest = _manifest(path)
+    return manifest.get("kind") != "probe" and manifest.get("runtime") != "rts"
+
+
 SHIPPED = sorted(
-    path for path in WORLDS.iterdir()
-    if (path / "manifest.yaml").is_file() and _manifest(path).get("kind") != "probe"
+    path for path in WORLDS.iterdir() if _uses_resident_scheduler(path)
 )
 STAGNATION_SUMMARY = "No character gained a new executable option for 2 days (last growth at minute 1)."
 

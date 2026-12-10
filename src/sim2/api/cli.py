@@ -22,6 +22,7 @@ from ..bridge.simulation.runner import SimulationRunner, run_simulation
 from worlds import world_path
 from .text import TextWorldSession
 from .http import ControlHTTPServer
+from .rts import add_rts_command, run_rts
 from ..platform.instances.registry import InstanceRegistry, compact_instance
 from .map_view import render_topology_map
 from .play_session import play_launch_slot, play_listener, play_slot, serve_until_replaced, stop_other_play_servers
@@ -226,6 +227,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_agent_commands(sub)
     _add_serve_command(sub)
     _add_instance_commands(sub)
+    add_rts_command(sub)
     artwork = sub.add_parser("artwork", help="generate illustrations for a save with an independent image service")
     artwork.add_argument("--db", type=Path, required=True)
     artwork.add_argument("--config", type=Path, required=True, help="image backend configuration JSON")
@@ -546,6 +548,7 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], None]] = {
     "simulate": _run_simulate,
     "serve": _run_serve,
     "play": _run_play,
+    "rts": run_rts,
     "compact-save": _run_compact_save,
     "map": _run_platform_command,
     **{name: _run_platform_command for name in _PLATFORM_COMMANDS},

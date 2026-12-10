@@ -1,0 +1,251 @@
+[
+  {
+    "title": "河渡限行",
+    "time": "08:00",
+    "gate_open": true,
+    "tower": "ruined",
+    "ridge": "survey",
+    "keeper": "mabang",
+    "stock": {
+      "grain": 2,
+      "wood": 1
+    },
+    "cue": "road_denied",
+    "event": "马帮占领河渡。灯会粮车缺少路条，载粮留在外侧停靠区。",
+    "cart_m": {
+      "edge": "F-C",
+      "progress": 0.1,
+      "cargo": "grain",
+      "amount": 2,
+      "route": "F-C",
+      "access": "可入段",
+      "status": "运输中",
+      "eta": "预计 12:35 抵达集镇",
+      "path": "open"
+    },
+    "cart_l": {
+      "node": "F",
+      "offset": [
+        2.1,
+        2.3
+      ],
+      "cargo": "grain",
+      "amount": 2,
+      "route": "F-C",
+      "access": "缺少路条",
+      "status": "受阻待命",
+      "eta": "卸货截止 12:00 · 可退回林场",
+      "path": "blocked"
+    },
+    "guard": "随身 1 粮"
+  },
+  {
+    "title": "烽台施工",
+    "time": "11:20",
+    "gate_open": false,
+    "tower": "scaffolded",
+    "ridge": "survey",
+    "keeper": "mabang",
+    "stock": {
+      "grain": 1,
+      "wood": 2
+    },
+    "cue": "wood_work",
+    "event": "灯会在烽台投入两木，出口未通车，工队开始施工。",
+    "cart_m": {
+      "node": "C",
+      "offset": [
+        -3.1,
+        3.0
+      ],
+      "cargo": "grain",
+      "amount": 2,
+      "route": "F-C",
+      "access": "已入段",
+      "status": "到镇待卸",
+      "eta": "正在占用集镇卸货位",
+      "path": "open"
+    },
+    "cart_l": {
+      "node": "T",
+      "offset": [
+        -3.0,
+        2.72
+      ],
+      "cargo": "grain",
+      "amount": 2,
+      "route": "T-C",
+      "access": "施工中",
+      "status": "等待道路开通",
+      "eta": "预计 12:30 开通 · 实到 2 木",
+      "path": "planned"
+    },
+    "guard": "随身 1 粮 · 等待补给"
+  },
+  {
+    "title": "两粮已交",
+    "time": "17:10",
+    "gate_open": true,
+    "tower": "restored",
+    "ridge": "survey",
+    "keeper": "mabang",
+    "stock": {
+      "grain": 2,
+      "wood": 0
+    },
+    "cue": "delivery",
+    "event": "灯会经修复的烽台交付两粮，集镇实收，车上装入一木报酬。",
+    "cart_m": {
+      "edge": "F-C",
+      "progress": 0.45,
+      "cargo": "grain",
+      "amount": 2,
+      "route": "F-C",
+      "access": "可入段",
+      "status": "运输中",
+      "eta": "仍可返回河渡",
+      "path": "open"
+    },
+    "cart_l": {
+      "node": "C",
+      "offset": [
+        3.2,
+        2.8
+      ],
+      "cargo": "wood",
+      "amount": 1,
+      "route": "T-C",
+      "access": "合法通行",
+      "status": "交付完成",
+      "eta": "集镇 +2 粮，车载报酬 1 木",
+      "path": "open"
+    },
+    "guard": "随身 1 粮"
+  },
+  {
+    "title": "脊地通车",
+    "time": "26:05",
+    "gate_open": true,
+    "tower": "restored",
+    "ridge": "open",
+    "keeper": "mabang",
+    "stock": {
+      "grain": 0,
+      "wood": 1
+    },
+    "cue": "low_supply",
+    "event": "脊地施工完毕，林场至集镇的新路径开放；待第一笔经脊地的真实交付。",
+    "cart_m": {
+      "node": "F",
+      "offset": [
+        -2.2,
+        2.9
+      ],
+      "cargo": "grain",
+      "amount": 1,
+      "route": "F-C",
+      "access": "可入段",
+      "status": "补给优先",
+      "eta": "前哨缺粮 · 本车调拨一粮",
+      "path": "open"
+    },
+    "cart_l": {
+      "edge": "R-C",
+      "progress": 0.22,
+      "cargo": "grain",
+      "amount": 2,
+      "route": "R-C",
+      "access": "新路开放",
+      "status": "向集镇行进",
+      "eta": "完成验收后登记工程采用",
+      "path": "open"
+    },
+    "guard": "断粮 · 等待补给"
+  },
+  {
+    "title": "首季结算",
+    "time": "36:00",
+    "gate_open": true,
+    "tower": "restored",
+    "ridge": "open",
+    "keeper": "mabang",
+    "stock": {
+      "grain": 1,
+      "wood": 0
+    },
+    "guard": "已补给 · 随身 1 粮",
+    "cue": "delivery",
+    "event": "灯会在烽台商路实交两单，季末通过营业核验，获得经营授权。",
+    "cart_m": {
+      "node": "F",
+      "offset": [
+        -2.2,
+        2.9
+      ],
+      "cargo": "grain",
+      "amount": 0,
+      "route": "F-C",
+      "access": "可入段",
+      "status": "卸粮完毕",
+      "eta": "河渡前哨实收一粮",
+      "path": "open"
+    },
+    "cart_l": {
+      "node": "C",
+      "offset": [
+        3.2,
+        2.8
+      ],
+      "cargo": "wood",
+      "amount": 1,
+      "route": "T-C",
+      "access": "合法通行",
+      "status": "已获本季授权",
+      "eta": "烽台路最后两分钟保持有效",
+      "path": "open"
+    }
+  },
+  {
+    "title": "会车台启用",
+    "time": "第 2 季 09:00",
+    "gate_open": true,
+    "tower": "restored",
+    "ridge": "passing_bay",
+    "keeper": "mabang",
+    "stock": {
+      "grain": 2,
+      "wood": 2
+    },
+    "cue": "works_open",
+    "event": "会车台已开放两个方向的车位。已建道路和存货延续到第二季。",
+    "cart_m": {
+      "node": "R",
+      "offset": [
+        -2.08,
+        -3.1
+      ],
+      "cargo": "wood",
+      "amount": 2,
+      "route": "R-C",
+      "access": "双向开放",
+      "status": "进会车台",
+      "eta": "已取得该方向车位",
+      "path": "open"
+    },
+    "cart_l": {
+      "node": "R",
+      "offset": [
+        0.76,
+        -3.5
+      ],
+      "cargo": "grain",
+      "amount": 2,
+      "route": "R-C",
+      "access": "双向开放",
+      "status": "离开会车台",
+      "eta": "可在对向车辆通过时继续行进",
+      "path": "open"
+    },
+    "guard": "随身 2 粮"
+  }
+]

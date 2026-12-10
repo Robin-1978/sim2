@@ -17,6 +17,7 @@ from ...infra.storage.store import WorldStore
 from ...world.player_template import PlayerTemplateError, parse_player_template
 from ...world.definition_compiler import EFFECT_TYPES
 from ...world.schema import AttributeSchema
+from ...world.rts.scenario import Scenario
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .content import TARGETS, ContentError, _read_fragment, expand_content, read_package_yaml
 from .family_support import append_family_rows, family_support
@@ -454,6 +455,9 @@ def world_package_template(config_dir: Path, *, include_artwork: bool = True) ->
 def _world_package_template(config_dir: Path, _name: str, include_artwork: bool) -> dict[str, Any]:
     manifest = load_yaml(config_dir, "manifest.yaml", {}) or {}
     setting = load_yaml(config_dir, "setting.yaml", {}) or {}
+    if manifest.get("runtime") == "rts":
+        return {"runtime": "rts", "manifest": manifest, "setting": setting,
+                "scenario": Scenario.from_package(config_dir).model_dump(mode="json")}
     world_state = load_yaml(config_dir, "world_state.yaml", {}).get("world_state", {}) or {}
     locations_file = load_yaml(config_dir, "locations.yaml", {}) or {}
     factions_file = load_yaml(config_dir, "factions.yaml", {}) or {}
@@ -1003,6 +1007,12 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
         return {"valid": False, "errors": errors, "manifest": manifest}
     for name in yaml_sources(manifest, config_dir):
         read_package_yaml(config_dir / name)
+    if manifest.get("runtime") == "rts":
+        try:
+            Scenario.from_package(config_dir)
+        except (ValueError, OSError) as exc:
+            errors.append(str(exc))
+        return {"valid": not errors, "errors": errors, "manifest": manifest}
     package_assets = set(asset_files(manifest))
 
     data: dict[str, list[dict[str, Any]]] = {}
@@ -1183,6 +1193,9 @@ def _instance_package(config_dir: Path) -> tuple[CompiledWorldPackage, RuntimePa
 
 
 def create_instance(config_dir: Path, instance_id: str, runtime_root: Path | None = None) -> Path:
+    manifest = load_yaml(Path(config_dir).resolve(), "manifest.yaml", {})
+    if isinstance(manifest, dict) and manifest.get("runtime") == "rts":
+        raise ValueError("Start strategy saves with sim2 rts --world WORLD --db PATH")
     if not instance_id or instance_id in {".", ".."} or any(part in instance_id for part in ("/", "\\")):
         raise ValueError("invalid instance_id")
     runtime_root = Path(runtime_root or (Path.home() / ".sim2"))
@@ -1354,6 +1367,8 @@ def write_world_package_from_template(
         validation = validate_world_template(template)
         if not validation["valid"]:
             raise ValueError("Invalid world template: " + "; ".join(validation["errors"]))
+    if template.get("runtime") == "rts":
+        return write_rts_template(template, output_dir, overwrite=overwrite)
     world = dict(template.get("world") or {})
     artwork = decode_template_artwork(world)
     output_dir = Path(output_dir).resolve()
@@ -1462,6 +1477,20 @@ def write_world_package_from_template(
         if not overwrite:
             shutil.rmtree(output_dir, ignore_errors=True)
         raise ValueError("Generated world package is invalid: " + "; ".join(package_validation["errors"]))
+    return output_dir
+
+
+def write_rts_template(template: dict[str, Any], output_dir: Path, *, overwrite: bool) -> Path:
+    output_dir = Path(output_dir).resolve()
+    if output_dir.exists() and any(output_dir.iterdir()) and not overwrite:
+        raise FileExistsError(f"world package directory is not empty: {output_dir}")
+    validation = validate_world_template(template)
+    if not validation["valid"]:
+        raise ValueError("Invalid strategy template: " + "; ".join(validation["errors"]))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for name, section in (("manifest.yaml", "manifest"), ("setting.yaml", "setting"), ("rts.yaml", "scenario")):
+        (output_dir / name).write_text(yaml.safe_dump(template[section], allow_unicode=True, sort_keys=False),
+                                       encoding="utf-8")
     return output_dir
 
 

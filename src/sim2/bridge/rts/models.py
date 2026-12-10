@@ -1,0 +1,628 @@
+"""Asynchronous model planning over scoped Platform snapshots and evidence."""
+
+from __future__ import annotations
+
+import json
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from time import monotonic
+from typing import Callable
+
+from pydantic import ValidationError
+
+from ...agents.engine import AgentEngine, AgentTask
+from ...agents.session import AgentTurn
+from ...infra.models.gateway import LLMRouter
+from ...platform.rts.service import Session
+from ...platform.rts.state import UNIT_ACTIONS, Command, RuleError
+from .commerce import road_service_orders
+from .engineering import closed_project_funding, project_orders
+from .freight import (
+    FREIGHT_JOBS, camp_supply, committed_edges, freight_choices, freight_wake, freight_window_opened,
+    route_work, valid_freight_route,
+)
+from .rules import RulesCommander
+
+
+INTS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 6, "uniqueItems": True}
+STR = {"type": "string"}
+INT = {"type": "integer"}
+TRANSPORT_SLOTS = 2
+
+
+def schema(**properties: dict) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+COMMAND_DRAFT = schema(action=STR, object_id=STR, parameters={"type": "object"})
+COMMAND_DRAFT["properties"]["replaces"] = STR
+COMMANDER = schema(
+    goal={**STR, "maxLength": 180},
+    alternative={**STR, "maxLength": 180},
+    commands={"type": "array", "maxItems": 8, "items": COMMAND_DRAFT},
+)
+SCHEMAS = {
+    "commander": COMMANDER,
+    "director": schema(project=STR, evidence=INTS),
+    "god": schema(project=STR, issue=INT),
+    "story": schema(title={**STR, "maxLength": 100}, body={**STR, "maxLength": 600}),
+}
+
+POLICIES = {
+    "commander": """You are one local faction commander in a competitive logistics strategy game.
+Communicate goals and alternatives in Simplified Chinese. Earn two actual deliveries and one proven
+operating route at season review. Earn deliveries through different entrances while
+campaign.needs_entrance is true. A completed or closed campaign is history; compete for the
+current season's title and sustain working freight instead.
+Even during a blockade, accounts, cargo, work time, and unit position are real. Read the supplied
+own units, current jobs, market stock, road amendments, and route forecasts. Use prior_plan.outcomes
+to check which actions in your last plan were accepted, rejected, or still queued. Screened or
+rejected drafts did not begin. Check earlier goals against current orders and project states. Earn deliveries by
+claiming an available order or setting a standing circuit. The town's public grain is its own
+inventory. Your wagon loads from your faction's stock at its node. An empty wagon with no pickup
+in town needs a supplied origin to start earning deliveries. Use the wagon's home_circuit
+when you want it to return with its cargo, load when supplied, and keep serving later orders.
+When home_supply shows grain below one wagon load, use its production draft if there is no
+producer. If home_supply.stalled_haul shows a worker waiting for a pickup with too little
+own grain and no sufficient grain already committed to that source, use home_supply.draft
+with its replaces field to restore production. Choose future relief from a supplied
+warehouse or a funded inbound load. The town's public food cannot fund a faction's relief.
+If a carrier has missed_relief_return, the intended guard has left the handoff point.
+Use its draft (including replaces) to return the grain to an accessible own warehouse
+and free the carrier for production or another delivery. Do not repeat the old delivery
+to the vacated post while waiting for the guard there.
+A parked wagon with a standing circuit needs its entire load plus the configured grain
+reserve at its warehouse. Read home_supply.waiting_dispatches to see the actual shortfall
+and the earliest stock time if its producer keeps working. Moving the only producing crew
+to relief stops that schedule. Keep it producing until a waiting wagon can load unless
+diverting it can save an identified shipment or paid crossing. Relief for a post that is
+already hungry can restore staffing but cannot undo the interruption.
+A wagon can use stage_home_circuit while the worker restores grain. A public grain
+order requires claim or dispatch, never haul to town. For a newly opened surveyed road,
+new_road_circuit is an exact dispatch draft that stages the wagon and waits for actual grain.
+After that road has proven a delivery, public_road_circuit shows a repeatable public route in
+both directions. Compare its unloading time, round trip and fees with the fastest alternative.
+Prefer the public circuit for recurring shipments when it can avoid a contested or paid gate
+without sacrificing prompt delivery. Restore enough camp grain to keep the chosen circuit supplied.
+The simulation executes orders on a subsequent second. Claim can reserve grain directly.
+When loaded_at_waypoint lists no eligible order, keep the carried grain for a later sale or
+move it to a useful depot. claim_not_before is the cooldown boundary. next_market_review is
+when supply is reassessed and may yield another order. When claim.draft is present, it sells
+the current load from the wagon's actual node and can return the wagon to a different depot.
+A dispatch is a repeated circuit and its source and return_node must match. forward_circuit
+quotes a repeat service from your own stocked outpost. Use its actual finish and return
+times, and consider how to replenish it before abandoning a working home circuit.
+When freight_choices.unused_entrances is available, compare the new entrance with your fastest
+quote and use the selected entrance's draft as written. An entrance counts only after unloading.
+When funding an approved work, use project_orders to commit local wood and send a crew with the
+missing wood. A project haul unloads into the project's real budget. Tolls use road_service
+and the local ledger, with no construction project in the haul parameters.
+With build_after_funding, that worker waits on site until the project is funded and then builds.
+If survey_required is true, use the survey draft and let its crew return to the worksite.
+Once funded, use the build draft to spend that committed budget on construction.
+Never order more project wood when unfunded_wood is zero. A funded survey site still needs a crew.
+Use the role's priority to choose between funding all the work or paying one share and asking
+an ally to pay the next. Preserve committed project work unless a real change
+justifies a replacement. No faction can spend another faction's warehouse inventory.
+Use freight_choices.current_commitment to check the planned route's actual unload or return
+time and fee. Keep this commitment when it can meet the deadline and budget; change it for
+an observed disruption or a material improvement for the current season. Reship brings reward
+wood to the chosen ledger and may preload the next load. Use reroute to preserve the job.
+Always use edge IDs from a route quote, starting at the wagon's next arrival node if underway.
+An edge keeps the same ID in both directions. S-T is also the return edge from T to S.
+To discard an active delivery or reship, issue cancel or deliberately include replaces, equal
+to the current job's command_id (or its pending replacement's command_id) in your command draft.
+Do not reissue a guard or production order that is already serving the same purpose.
+The adapter binds unit versions from this view.
+move {target, route?}; guard {target} only at a node in guard_points; retreat {}; cancel {abandon?};
+escort {wagon}; detach {};
+hold {}; resume {}; use the corresponding freight_choices draft with replaces. A wagon
+finishes its current road before holding at the next node, keeping its cargo, job and
+original delivery deadline. Escorts can detach there. A held wagon's current_commitment
+quotes the trip if resumed now. Resume when the observed situation and deadline allow.
+collect {target, resource, repeat, until_stock}; train {kind}; depot {target};
+load or unload {resource, amount}; transfer {recipient, resource, amount};
+haul {source, target, resource, amount, recipient?, already_loaded?, repeat?, return_node?, project?, build_after_funding?};
+claim {order, route?, return_node?, return_route?, min_grain?, max_fee?}; dispatch {source,
+return_node, route?, return_route?, min_grain?, max_fee?, preload?}; reroute {route};
+For a standing warehouse circuit use preload:true, with source and return_node at the same
+available ledger. It stages the wagon there, keeps grain already on board, and waits for a
+feasible round trip within the fee limit. Preserve the circuit across ordinary market changes.
+build or survey {project}; invest with object_id project {wood}; set_gate with object_id edge {mode};
+offer_permit with object_id edge {partner, fee, duration?, units?, direction_from?, starts?, delivery_order?};
+accept_permit or terminate_permit with object_id permit {}; counter_permit with object_id permit
+{fee, duration?, units?, direction_from?, starts?}.
+Use road_offers for agreements the other party sent to you. "accept" is the ready draft when
+your wood is on site. Your outgoing proposals need the other signer. Compare the buyer's entry
+windows. Negotiate a different direction, fee, or duration when coverage and escort risk warrant
+it. Respect permit_terms.max_duration_seconds and maximum_fee.
+Omit starts for a permit effective on signing, and omit direction_from to cover both directions.
+Signing requires the other side's wood as well.
+Trade gains from a staffed crossing and paid passages. Secure your preferred gate and bring
+surety wood to its ledger. For the trade strategy, give road_service priority over subsidising
+a rival's opening project. At the opening, use its garrison and stage_toll_wood drafts while
+your wagon starts earning deliveries. At a staffed gate with funded escrow and visible buyers,
+try restricted access and quote a buyer in the same plan. Restriction applies to future entries.
+Keep the post fed using relief before the forecast shortage. Compare open access if demand falls.
+Your faction's vehicles retain free passage at your staffed restricted gate. Honour the buyer's
+actual admission time. A post that will run out of food before the buyer arrives needs relief.
+For a buyer, prepare one fee wood when a rival is establishing a toll on your freight route.
+Use an incoming offer or a road_service request when it can still save a shipment or a return.
+Keep delivery_order from the road_service request when buying rights for a claimed delivery.
+The offer binds that shipment and signing checks the current route, queue and unloading deadline again.
+Use unbound rights for future deliveries or a return. For a loaded order with continues_after_accept,
+its wagon already follows the paid route.
+Signing lets that freight proceed. With claim_after_accept or reroute_after_accept, send the
+accept draft first and the matching freight draft second in one plan. On a one-way contract
+the new freight circuit can return via a different road. Keep a funded trip ahead of an offer
+whose deadline or reroute is uncertain. Use the scoped route, unit and contract drafts as written.
+Allow an accepted haul to reach its destination unless a real obstacle justifies an explicit replacement.
+offer_exchange with object_id ledger node {partner, give, take, project?}; accept_exchange
+or cancel_exchange with object_id contract {}. Both sides must have the materials on site.
+Use freight_choices to see which open order IDs this free wagon can actually serve. If you
+lost an order to a rival, choose another eligible ID in the refreshed view. Compare a blocked
+route's next arrival, cutoff, and permit fee before submitting its quoted reroute.
+Under available_command_examples you have ready-to-copy locally legal formulations. Use them
+when consistent with your plan. For claim, object_id is your wagon ID, never the order ID.
+The order ID goes in parameters.order. Copy unit and gate IDs exactly from the snapshot.
+Do not provide explanations outside the JSON. An empty command array is allowed.""",
+    "director": """Identify the shared transport problem from the registered pair of blocked orders.
+Return the listed project ID and the exact distinct transport fact IDs as evidence. Output JSON.""",
+    "god": """Evaluate the registered surveyed-road or passing-lane proposal for the authorized
+terrain, physical costs, and site. Register the offered candidate by returning its project ID and
+its issue receipt. The project is built only by actual crews and material. Output JSON.""",
+    "story": """Write a short factual Simplified Chinese dispatch grounded in the one supplied
+public receipt. Provide a succinct title and body. The engine attaches the receipt as evidence.
+Never invent character actions, ownership, supplies, dialogue or unseen events. Output JSON.""",
+}
+COMMANDER_PRIORITIES = {
+    "trade": """Your faction earns from a staffed crossing. Make opening guard and stage_toll_wood
+at your preferred crossing your first commitments alongside the wagon's first food sale. Fund
+the bridge ledger before financing a different entrance. Once ready with visible rival traffic,
+use require_permits and offer to one buyer together. Protect the grain production that supplies
+both freight and relief. Prepare relief when there is actual grain to carry and collect the toll
+only after actual passage. Put freight and gate readiness ahead of construction subsidy.""",
+    "cooperation": """Commit the opening worker to stage_toll_wood when that draft exists at the
+trade neighbour's gate. A wagon on a route through that gate can lose access during its trip.
+Give the wagon its grain order at the same time. Use invest with wood already at the project,
+and let the engineering partner bring a second share and lead construction. Compare a paid
+trip to a free route once the alternate opens.""",
+    "engineering": """Prioritise making an approved alternate route usable. Put physical wood
+into the project and have a crew ready to work when fully funded. Coordinate visible partners'
+site contributions and keep a feasible wagon circuit earning real deliveries. When the new
+road opens, supply your camp and use its candidate circuit for the first real shipment.""",
+}
+WAKE = {"guard.hungry", "guard.retreated", "guard.low_supply", "road.waiting", "road.policy",
+        "road.travel_suspended", "road.travel_resumed",
+        "site.occupied", "site.contested", "site.cleared", "site.vacant", "agreement.signed",
+        "agreement.breached", "agreement.expired", "order.delivered", "order.expired",
+        "project.opened", "project.approved", "project.invested", "project.surveyed", "project.work_stopped",
+        "season.started"}
+TRADE_REJECTIONS = {"invalid_permit_terms", "stale_permit", "agreement_start_elapsed", "missing_escrow_wood",
+                    "permit_cannot_save_delivery"}
+
+
+@dataclass
+class Planning:
+    role: str
+    faction: str
+    second: int
+    epoch: int
+    wall: float
+    context: dict
+    future: Future
+    finished_wall: float | None = None
+
+
+class ModelCommanders:
+    def __init__(self, session: Session, fallback: Callable[[str, dict], None], provider: str):
+        self.session = session
+        self.fallback = fallback
+        self.options = RulesCommander()
+        self.pool = ThreadPoolExecutor(max_workers=(len(session.scenario.factions) + 3) * TRANSPORT_SLOTS,
+                                       thread_name_prefix="rts-model")
+        self.tasks: dict[str, Planning] = {}
+        self.draining: dict[str, set[Future]] = {}
+        self.last: dict[str, tuple[int, int]] = {}
+        self.last_epoch: dict[str, int] = {}
+        self.failures: dict[str, int] = {}
+        self.last_second = -1
+        self.router = LLMRouter.from_default_config()
+        if provider not in self.router.config.providers:
+            raise ValueError("Unknown strategy model provider " + provider)
+        self.provider = provider
+
+    def _engine(self, role: str) -> AgentEngine:
+        model = self.router.new_provider_for_name(self.provider, role=role, max_completion_tokens=1300)
+        model.config = replace(model.config, timeout_seconds=self.session.scenario.model_timeout, max_retries=0)
+        return AgentEngine(model)
+
+    def _request(self, key: str, role: str, second: int, context: dict, *, faction: str = "", epoch: int = 0,
+                 cursor: int = 0) -> None:
+        priority = COMMANDER_PRIORITIES.get(context.get("strategy"), "") if role == "commander" else ""
+        policy = f"{priority}\n\n{POLICIES[role]}" if priority else POLICIES[role]
+        task = AgentTask(system=policy, context=json.dumps(context, ensure_ascii=False, separators=(",", ":")),
+                         role=role, task_type="rts." + role, max_iterations=1,
+                         output_schema=SCHEMAS[role])
+        engine = self._engine(role)
+        began = monotonic()
+        future = self.pool.submit(engine.run, task)
+        pending = Planning(role, faction, second, epoch, began, context, future)
+        future.add_done_callback(lambda _: setattr(pending, "finished_wall", monotonic()))
+        self.tasks[key] = pending
+        self.last[key] = (second, cursor)
+        if faction:
+            if self.last_epoch.get(key) != epoch:
+                self.failures.pop(key, None)
+            self.last_epoch[key] = epoch
+
+    def _input(self, view: dict) -> dict:
+        own = view["faction"]
+        units = [unit for unit in view["units"].values() if unit["faction"] == own]
+        town = view["market"]["node"]
+        forecasts = {u["id"]: self.session.forecast(own, u["id"], town, delivery=True)
+                     for u in units if u["kind"] == "wagon"}
+        examples = self.options.propose(view, lambda unit, target, delivery, entrance, return_exit: (
+            self.session.forecast(own, unit, target, delivery=delivery, entrance=entrance, return_exit=return_exit)
+            if entrance or return_exit else forecasts.get(unit, {})
+        ))
+        commerce_signals = self._commerce_signals(view)
+        campaign = view["campaign"]
+        phase = "won" if campaign["won"] else "open" if view["season"] <= campaign["last_season"] else "closed"
+        needs_entrance = phase == "open" and len(campaign["used_entrances"]) < campaign["entrances_needed"]
+        alternative_entrances = set(view["edges"]) - set(campaign["used_entrances"]) if needs_entrance else set()
+        stripped = {
+            "second": view["world_second"], "season": view["season"], "ends": view["season_end"],
+            "faction": own, "home": view["factions"][own]["home"], "strategy": view["factions"][own]["policy"],
+            "campaign": {**campaign, "phase": phase, "needs_entrance": needs_entrance},
+            "road_service": road_service_orders(view),
+            "project_orders": project_orders(view, campaign["used_entrances"]),
+            "home_supply": camp_supply(self.session, view),
+            "units": units, "stocks": view["stocks"], "town": view["market"], "forecasts": forecasts,
+            "freight_choices": freight_choices(self.session, view, forecasts, alternative_entrances),
+            "orders": [o for o in view["orders"].values() if o["season"] == view["season"]],
+            "claim_cooldown_until": view["control"][own]["order_cooldown"],
+            "projects": view["projects"], "permits": list(view["permits"].values())[-8:],
+            "permit_terms": {"max_duration_seconds": view["permit_seconds"], "default_fee": view["permit_fee"],
+                             "maximum_fee": view["permit_fee_limit"], "seller_deposit": view["permit_deposit"]},
+            "road_offers": self._road_offers(view),
+            "exchanges": list(view["exchanges"].values())[-6:],
+            "important_events": [e for e in view["events"] if self._significant(e) or e["id"] in commerce_signals][-8:],
+            "enemy_sightings": [u for u in view["units"].values() if u["faction"] != own],
+            "nodes": view["nodes"],
+            "road_map": {id_: {k: e[k] for k in ("ends", "seconds", "open", "shared", "queue", "obstructed",
+                                               "obstruction_receipt", "gate", "access")}
+                         for id_, e in view["edges"].items()},
+            "prior_plan": view["plan"], "season_results": view["books"][-1:],
+            "guard_points": [node for node, state in view["nodes"].items() if state["contestable"]],
+            "available_command_examples": [{key: command[key] for key in ("action", "object_id", "parameters")}
+                                           for command in examples],
+            "recent_rejections": [e["data"] for e in view["events"] if e["kind"] == "command.rejected"][-4:],
+        }
+        return stripped
+
+    @staticmethod
+    def _incoming_permits(view: dict) -> list[dict]:
+        return [permit for permit in list(view["permits"].values())[-8:]
+                if permit["state"] == "offered" and permit["proposed_by"] != view["faction"]]
+
+    def _road_offers(self, view: dict) -> dict:
+        faction = view["faction"]
+        result = {}
+        for permit in self._incoming_permits(view):
+            seller = permit["seller"] == faction
+            node = permit["node"]
+            required = permit["deposit"] if seller else permit["fee"]
+            available = view["stocks"][node].get("wood", 0)
+            offer = {"own_wood_on_site": available, "own_escrow_required": required,
+                     "own_escrow_ready": view["nodes"][node]["stock_available"] and available >= required}
+            estimate = self.session.road_right(faction, permit["id"]) if not seller or permit.get("delivery_order") else {}
+            if "delivery_ready" in estimate:
+                offer["delivery_ready"] = estimate["delivery_ready"]
+            if offer["own_escrow_ready"] and offer.get("delivery_ready", True):
+                offer["accept"] = {"action": "accept_permit", "object_id": permit["id"], "parameters": {}}
+            if not seller:
+                offer["trip"] = estimate.get("quote")
+                offer.update({key: estimate[key] for key in ("freight", "claim_after_accept",
+                             "reroute_after_accept", "continues_after_accept") if key in estimate})
+            result[permit["id"]] = offer
+        return result
+
+    def _commerce_signals(self, view: dict) -> set[int]:
+        offers = {permit["id"] for permit in self._incoming_permits(view)}
+        signals = freight_wake(view)
+        gates = {gate["site"] for gate in view.get("gate_logistics", {}).values()}
+        owned = {u["id"] for u in view["units"].values() if u["faction"] == view["faction"]}
+        for event in view["events"]:
+            kind, data = event["kind"], event["data"]
+            if (kind in {"agreement.offered", "agreement.countered"} and data["permit"] in offers
+                    or kind == "command.rejected" and data["faction"] == view["faction"]
+                    and data["action"] in {"offer_permit", "counter_permit", "accept_permit"}
+                    and data["reason"] in TRADE_REJECTIONS):
+                signals.add(event["id"])
+            if kind == "cargo.unload" and data.get("unit") in owned and data.get("node") in gates and (
+                    data.get("resource") == "wood" and not data.get("project")):
+                signals.add(event["id"])
+        return signals
+
+    @staticmethod
+    def _significant(event: dict) -> bool:
+        kind, data = event["kind"], event["data"]
+        if kind == "job.completed":
+            return data.get("kind") == "survey"
+        return kind in WAKE and not (kind == "road.waiting" and data.get("reason") == "busy")
+
+    def _can_request(self, key: str) -> bool:
+        return key not in self.tasks and len(self.draining.get(key, ())) < TRANSPORT_SLOTS
+
+    def poll(self) -> None:
+        status = self.session.clock()
+        now = status["world_second"]
+        for key, transports in list(self.draining.items()):
+            running = {future for future in transports if not future.done()}
+            if running:
+                self.draining[key] = running
+            else:
+                del self.draining[key]
+        for key, pending in list(self.tasks.items()):
+            finished = pending.finished_wall
+            if finished is None and pending.future.done():
+                continue
+            observed = monotonic() if finished is None else finished
+            timed_out = observed - pending.wall >= self.session.scenario.model_timeout
+            if finished is None and not timed_out:
+                continue
+            del self.tasks[key]
+            if timed_out:
+                # The provider can outlive its planning deadline. Keep at most
+                # two transports per key, with no authority for expired ones.
+                if finished is None and not pending.future.cancel() and not pending.future.done():
+                    self.draining.setdefault(key, set()).add(pending.future)
+                self._failure(key, pending, "wall_timeout")
+            else:
+                self._complete(key, pending)
+        if status["paused"] or now == self.last_second:
+            return
+        self.last_second = now
+        for faction in self.session.scenario.factions:
+            if not self._can_request(faction):
+                continue
+            view = self.session.view(faction)
+            controller = view["control"][faction]
+            if controller["kind"] != "agent":
+                continue
+            previous, prior_event = self.last.get(faction, (-self.session.scenario.planning_seconds, 0))
+            cursor = max({prior_event, *self._commerce_signals(view),
+                          *(event["id"] for event in view["events"] if self._significant(event))})
+            elapsed = now - previous
+            handed_back = self.last_epoch.get(faction) != controller["epoch"]
+            if elapsed >= self.session.scenario.planning_seconds or (
+                elapsed >= self.session.scenario.replanning_seconds
+                and (cursor > prior_event or handed_back or freight_window_opened(view, previous))
+            ):
+                self._request(faction, "commander", now, self._input(view), faction=faction,
+                              epoch=controller["epoch"], cursor=cursor)
+        for role in ("director", "god", "story"):
+            prior, _ = self.last.get(role, (-self.session.scenario.replanning_seconds, 0))
+            if not self._can_request(role) or now - prior < self.session.scenario.replanning_seconds:
+                continue
+            if work := self.session.role_work(role):
+                self._request(role, role, now, work)
+
+    def _complete(self, key: str, pending: Planning) -> None:
+        turn: AgentTurn | None = None
+        try:
+            turn = pending.future.result()
+            if turn.result["status"] != "accepted":
+                self._failure(key, pending, str(turn.result.get("failed_check", "invalid_model_output")),
+                              turn.iterations)
+                return
+            result = turn.result["output"]
+            if pending.faction:
+                settles = self.session.clock()["world_second"] + 1
+                commands, screened = self._commands(pending, result["commands"], settles_at=settles)
+                commands = self._check_supply_recovery(pending, commands, screened)
+                commands = self._check_missed_relief_returns(pending, commands, screened)
+                commands = self._check_freight_reroutes(pending, commands, screened)
+                self.session.submit_plan(pending.faction, pending.second, pending.epoch,
+                                         {"goal": result["goal"], "alternative": result["alternative"],
+                                          "screened": screened}, commands)
+            else:
+                if pending.role == "story":
+                    result = {**result, "evidence": [pending.context["fact"]["id"]]}
+                self.session.submit_role(pending.role, pending.second, pending.context, result)
+            self.failures[key] = 0
+            self.session.audit_plan(pending.role, pending.second, "accepted", faction=pending.faction,
+                                    iterations=turn.iterations)
+        except RuleError as error:
+            self._failure(key, pending, str(error), turn.iterations if turn else 0)
+        except (ValidationError, KeyError, TypeError, ValueError):
+            self._failure(key, pending, "invalid_model_output", turn.iterations if turn else 0)
+        except Exception:
+            self._failure(key, pending, "provider_failure")
+
+    @staticmethod
+    def _commands(
+        pending: Planning, proposals: list[dict], *, settles_at: int | None = None,
+    ) -> tuple[list[Command], list[dict]]:
+        view = pending.context
+        settles = pending.second + 1 if settles_at is None else settles_at
+        units = {unit["id"]: unit for unit in view["units"]}
+        agreements = {item["id"]: item for item in (*view["permits"], *view["exchanges"])}
+        scoped = {**units, **agreements, **view["projects"], **view["road_map"], **view["nodes"]}
+        edges = view["road_map"]
+        reverse = {}
+        for edge, road in edges.items():
+            ends = road.get("ends", ())
+            if len(ends) == 2 and all("-" not in node for node in ends) and edge == "-".join(ends):
+                reverse["-".join(reversed(ends))] = edge
+        commands, screened = [], []
+        used: set[tuple[str, bool]] = set()
+        for index, draft in enumerate(proposals[:8]):
+            if not isinstance(draft, dict):
+                screened.append({"reason": "invalid_draft_shape"})
+                continue
+            action, id_ = draft.get("action"), draft.get("object_id")
+            if not isinstance(action, str) or not isinstance(id_, str) or not id_:
+                screened.append({"reason": "invalid_draft_shape"})
+                continue
+            target = id_, action == "offer_permit"
+            if id_ not in scoped or action in UNIT_ACTIONS and id_ not in units or target in used:
+                screened.append({"object": id_, "action": action, "reason": "unavailable_or_duplicate_object"})
+                continue
+            if action == "claim" and settles < view.get("claim_cooldown_until", 0):
+                screened.append({"object": id_, "action": action, "reason": "order_cooldown"})
+                continue
+            before = units.get(id_)
+            parameters = draft.get("parameters", {})
+            if isinstance(parameters, dict):
+                parameters = dict(parameters)
+                for key in ("route", "return_route"):
+                    if key in parameters and isinstance(parameters[key], list):
+                        parameters[key] = [
+                            reverse.get(edge, edge) if isinstance(edge, str) and edge not in edges else edge
+                            for edge in parameters[key]
+                        ]
+                if closed_project_funding(view["projects"], action, id_, parameters):
+                    screened.append({"object": id_, "action": action, "reason": "project_not_accepting_investment"})
+                    continue
+            if action == "dispatch" and before and isinstance(parameters, dict):
+                home = view["home"]
+                dispatch = {"source": home, "return_node": home, "route": None, "return_route": None,
+                            "min_grain": 0, "max_fee": 4, "preload": False, **parameters}
+                if dispatch["source"] != dispatch["return_node"]:
+                    screened.append({"object": id_, "action": action, "reason": "requires_wagon_and_return_to_source"})
+                    continue
+                if before.get("dispatch") and all(before["dispatch"].get(key) == value for key, value in dispatch.items()):
+                    screened.append({"object": id_, "action": action, "reason": "dispatch_already_committed"})
+                    continue
+            active = (before["replacement"] or before["job"]) if before else None
+            previous = active["command_id"] if active else ""
+            freight = (before.get("job") or {}).get("kind") if before else None
+            if (action == "claim" and before and (before.get("leg") or before.get("order_id")
+                                                   or freight == "reship")):
+                screened.append({"object": id_, "action": action, "reason": "wagon_already_committed"})
+                continue
+            if (freight in FREIGHT_JOBS and action in UNIT_ACTIONS
+                    and action not in {"reroute", "cancel"} and draft.get("replaces") != previous):
+                screened.append({"object": id_, "action": action, "reason": "active_freight_requires_replaces"})
+                continue
+            project = before and ((before.get("job") or {}).get("details", {}).get("project")
+                                  or (before.get("replacement") or {}).get("parameters", {}).get("project"))
+            if (project and action in UNIT_ACTIONS and action not in {"reroute", "cancel"}
+                    and draft.get("replaces") != previous):
+                screened.append({"object": id_, "action": action, "reason": "active_project_requires_replaces"})
+                continue
+            if (freight == "haul" and action in UNIT_ACTIONS and action not in {"reroute", "cancel"}
+                    and draft.get("replaces") != previous):
+                screened.append({"object": id_, "action": action, "reason": "active_haul_requires_replaces"})
+                continue
+            try:
+                command = Command(command_id=f"agent:{pending.epoch}:{pending.second}:{index}",
+                                  controller_epoch=pending.epoch, action=action, object_id=id_,
+                                  parameters=parameters,
+                                  if_version=scoped[id_].get("version"),
+                                  replaces=previous)
+            except ValidationError:
+                screened.append({"object": id_, "action": action, "reason": "invalid_command_shape"})
+            else:
+                commands.append(command)
+                used.add(target)
+        return commands, screened
+
+    def _check_supply_recovery(self, pending: Planning, commands: list[Command], screened: list[dict]) -> list[Command]:
+        supply = pending.context.get("home_supply", {})
+        if not supply.get("stalled_haul"):
+            return commands
+        draft = supply["draft"]
+        recovery = next((command for command in commands
+                         if command.object_id == draft["object_id"] and command.action == "collect"
+                         and command.replaces == draft["replaces"] and command.parameters == draft["parameters"]), None)
+        if recovery is None:
+            return commands
+        current = camp_supply(self.session, self.session.view(pending.faction))
+        if current.get("draft") == draft:
+            return commands
+        screened.append({"object": recovery.object_id, "action": recovery.action, "reason": "supply_recovery_changed"})
+        return [command for command in commands if command is not recovery]
+
+    def _check_missed_relief_returns(
+        self, pending: Planning, commands: list[Command], screened: list[dict],
+    ) -> list[Command]:
+        returns = {unit["id"]: unit["missed_relief_return"]["draft"] for unit in pending.context["units"]
+                   if "missed_relief_return" in unit}
+        requested = {c.command_id for c in commands if (draft := returns.get(c.object_id))
+                     and (c.action, c.replaces, c.parameters) == (draft["action"], draft["replaces"], draft["parameters"])}
+        if not requested:
+            return commands
+        units = self.session.view(pending.faction)["units"]
+        allowed = []
+        for command in commands:
+            if (command.command_id in requested and units.get(command.object_id, {}).get(
+                    "missed_relief_return", {}).get("draft") != returns[command.object_id]):
+                screened.append({"object": command.object_id, "action": command.action, "reason": "relief_return_changed"})
+            else:
+                allowed.append(command)
+        return allowed
+
+    def _check_freight_reroutes(self, pending: Planning, commands: list[Command], screened: list[dict]) -> list[Command]:
+        duties = {unit["id"]: unit for unit in pending.context["units"] if route_work(unit)}
+        reroutes = {command.object_id for command in commands if command.action == "reroute" and command.object_id in duties}
+        if not reroutes:
+            return commands
+        view = self.session.view(pending.faction)
+        signatures = {}
+        resolved = []
+        for command in commands:
+            if command.action == "accept_permit":
+                signatures[command.object_id] = command.if_version
+            if command.action != "reroute" or command.object_id not in reroutes:
+                resolved.append(command)
+                continue
+            before = duties[command.object_id]
+            current = view["units"].get(command.object_id)
+            if (not current or any(current.get(key) != before.get(key) for key in
+                                   ("node", "leg", "job", "replacement", "cargo", "order_id", "dispatch"))):
+                reason = "freight_commitment_changed"
+            else:
+                job = current["job"]
+                route = command.parameters.get("route")
+                permit = command.parameters.get("requires_permit")
+                if route is not None and (not isinstance(route, list) or any(not isinstance(edge, str) for edge in route)):
+                    reason = "invalid_route"
+                elif isinstance(permit, str) and permit in signatures:
+                    terms = self.session.road_right(pending.faction, permit, command.object_id)
+                    quoted = terms.get("reroute_after_accept", {})
+                    if terms["version"] == signatures[permit] and quoted.get("parameters") == command.parameters:
+                        resolved.append(command.model_copy(update={"if_version": current["version"]}))
+                        continue
+                    reason = "permit_quote_changed"
+                else:
+                    quote = self.session.forecast(pending.faction, current["id"], job["target"], route=route,
+                                                  delivery=job["kind"] == "delivery", return_node="")
+                    remaining = committed_edges(current)
+                    if remaining is not None and route == remaining:
+                        reason = "route_already_committed"
+                    elif not valid_freight_route(quote, job):
+                        reason = "reroute_no_longer_feasible"
+                    else:
+                        resolved.append(command.model_copy(update={"if_version": current["version"]}))
+                        continue
+            screened.append({"object": command.object_id, "action": command.action, "reason": reason})
+        return resolved
+
+    def _failure(self, key: str, pending: Planning, result: str, iterations: int = 0) -> None:
+        self.session.audit_plan(pending.role, pending.second, result, faction=pending.faction, iterations=iterations)
+        if not pending.faction or result in {"stale_controller_epoch", "stale_season", "season_finished"}:
+            return
+        view = self.session.view(pending.faction)
+        control = view["control"][pending.faction]
+        if (control["kind"] != "agent" or control["epoch"] != pending.epoch or view["intermission"]
+                or pending.second < view["season_began"]):
+            return
+        self.failures[key] = self.failures.get(key, 0) + 1
+        if self.failures[key] >= 2:
+            self.fallback(pending.faction, view)
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)

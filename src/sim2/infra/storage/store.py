@@ -403,14 +403,19 @@ def ensure_save_format(connection: sqlite3.Connection, *, allow_empty: bool = Fa
 
 
 class WorldStore:
-    def __init__(self, db_path: Path):
+    def __init__(self, db_path: Path, *, read_only: bool = False):
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._read_only = read_only
         # The control adapter may dispatch read requests on worker threads;
         # Platform still serializes writes through ``transaction``.
-        self._writer = sqlite3.connect(self.db_path, check_same_thread=False)
+        if read_only:
+            uri = f"{self.db_path.resolve().as_uri()}?mode=ro"
+            self._writer = sqlite3.connect(uri, uri=True, check_same_thread=False)
+        else:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._writer = sqlite3.connect(self.db_path, check_same_thread=False)
         try:
-            initialize = ensure_save_format(self._writer, allow_empty=True)
+            initialize = ensure_save_format(self._writer, allow_empty=not read_only)
         except (ValueError, sqlite3.Error):
             self._writer.close()
             raise
@@ -420,18 +425,15 @@ class WorldStore:
         self._after_commit: list[Callable[[], None]] = []
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        self.connection.execute("PRAGMA journal_mode = WAL")
-        # WAL + NORMAL preserves atomic database consistency across process or
-        # OS failure while avoiding a full device sync for every simulated
-        # minute. A host power loss may drop the most recent WAL commit, while
-        # the database remains consistent; snapshots provide explicit recovery
-        # points for long-running worlds.
-        self.connection.execute("PRAGMA synchronous = NORMAL")
-        # Large worlds rewrite many compact state rows per minute. SQLite's
-        # default 1,000-page auto-checkpoint can therefore run on almost every
-        # tick. Keep commits short and checkpoint at a bounded store cadence.
-        self.connection.execute("PRAGMA wal_autocheckpoint = 0")
-        self.connection.execute("PRAGMA journal_size_limit = 16777216")
+        if not read_only:
+            self.connection.execute("PRAGMA journal_mode = WAL")
+            # WAL + NORMAL preserves atomic database consistency across process or
+            # OS failure without syncing every simulated minute. Snapshots provide
+            # recovery points if a host power loss drops the most recent WAL commit.
+            self.connection.execute("PRAGMA synchronous = NORMAL")
+            # Bound checkpoint cadence so large world commits stay short.
+            self.connection.execute("PRAGMA wal_autocheckpoint = 0")
+            self.connection.execute("PRAGMA journal_size_limit = 16777216")
         self._commits_since_checkpoint = 0
         self._checkpoint_interval = 64
         self._checkpoint_thread: threading.Thread | None = None
@@ -475,6 +477,8 @@ class WorldStore:
     @contextmanager
     def transaction(self, *, savepoint: bool = False) -> Iterator[sqlite3.Connection]:
         with self._write_lock:
+            if self._read_only:
+                raise RuntimeError("Cannot write to a read-only world store")
             if self.connection is not self._writer:
                 raise RuntimeError("Cannot start a write inside a read snapshot")
             # Keep one revision for one logical commit.  A nested caller is
@@ -574,7 +578,7 @@ class WorldStore:
         with self._write_lock:
             if self._reader is not None:
                 self._reader.close()
-            if not self._writer.in_transaction:
+            if not self._read_only and not self._writer.in_transaction:
                 self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             self._writer.close()
 

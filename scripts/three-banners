@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+project="$repo/prototypes/three_banners"
+cd -- "$repo"
+
+resolve_binary() {
+    local override=$1
+    local on_path=$2
+    shift 2
+    local candidate
+    if [[ -n "$override" ]]; then
+        type -P -- "$override" && return
+        printf 'Executable not found: %s\n' "$override" >&2
+        return 1
+    fi
+    for candidate do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return
+        fi
+    done
+    type -P -- "$on_path" && return
+    printf 'Executable not found: %s\n' "$on_path" >&2
+    return 1
+}
+
+godot_path() {
+    resolve_binary "${THREE_BANNERS_GODOT:-}" godot \
+        /ssd/godot-4.7.2/Godot_v4.7.2-stable_linux.x86_64 \
+        /disk/dev/robot-simu-godot/Godot_v4.7.2-stable_linux.x86_64
+}
+
+blender_path() {
+    resolve_binary "${THREE_BANNERS_BLENDER:-}" blender /ssd/blender-5.2.2-linux-x64/blender
+}
+
+godot() {
+    "$(godot_path)" --path "$project" "$@"
+}
+
+usage() {
+    cat <<'HELP'
+scripts/three-banners doctor             检查本地工具版本
+scripts/three-banners play [--headless] [游戏参数]   启动对局，可传 --db 或 --server
+scripts/three-banners editor             打开 Godot 工程
+scripts/three-banners preview            打开 3D 素材预览
+scripts/three-banners assets             用 Blender 重建 GLB 与短音效，再导入 Godot
+scripts/three-banners check              导入并检查游戏脚本和素材预览
+scripts/three-banners check-live [参数]   核验 Godot 对局，可加 --full-season、--forward-depot、--relayed-freight 或 --movement
+scripts/three-banners check-live --river-season   实测同局护送拆队、守渡补粮、往返粮运与季末授牌
+scripts/three-banners check-live --frontline      实测同一开局的到点留车、护送分队、两处部署对照与原粮接单
+scripts/three-banners check-live --agent-takeover  实测三个远程指挥的接管、暂停和交回
+scripts/three-banners check-live --recovery        实测断粮退守、重新补给、买路和第二趟交粮
+scripts/three-banners check-live --road-rights     实测关口争夺、在途车交割和原路条复通
+scripts/three-banners check-live --licensed-freight 实测按一份单向路条接单并经另一入口返仓
+scripts/three-banners check-live --road-obstruction 实测结构性中断、在途复行和改道保单
+scripts/three-banners check-live --ridge-growth  实测封关立题、筹料施工及脊地首单实交
+scripts/three-banners check-live --ridge-traffic RIDGE_SAVE   续读首单实交存档，验证会车台合资与采用
+scripts/three-banners check-live --renewal         实测续约授牌、跨季交付和未续约分支
+scripts/three-banners check-live --season-boundary 实测桌面退出复开、季界托管和新季交付
+scripts/three-banners check-campaign --db PATH   实测三个远程指挥改道、超时和连续两季
+scripts/three-banners serve [服务参数]    启动 Python Platform、规则或远程指挥
+scripts/three-banners simulate [参数]    加速跑确定性规则对局
+scripts/three-banners balance [参数]     按赛季、出生点和策略组合跑批量对照
+scripts/three-banners playtest-report --db PATH --faction ID   从试玩存档提取操作和结果回执
+
+服务参数示例：--db /tmp/night-roads.sqlite --provider remote
+模拟参数示例：--db /tmp/night-roads-sim.sqlite --seasons 3
+环境覆盖：THREE_BANNERS_GODOT、THREE_BANNERS_BLENDER
+HELP
+}
+
+subcommand=${1:-help}
+if (( $# )); then
+    shift
+fi
+
+case "$subcommand" in
+    doctor)
+        godot_path
+        godot --version
+        blender=$(blender_path)
+        printf '%s\n' "$blender"
+        "$blender" --version | sed -n '1p'
+        python -m sim2.api.cli rts --help
+        ;;
+    play)
+        godot_options=()
+        if [[ ${1:-} == --headless ]]; then
+            godot_options+=(--headless --audio-driver Dummy)
+            shift
+        fi
+        godot --headless --quiet --import
+        exec "$(godot_path)" --path "$project" "${godot_options[@]}" -- "$@"
+        ;;
+    editor)
+        exec "$(godot_path)" --path "$project" --editor "$@"
+        ;;
+    preview)
+        godot --headless --quiet --import
+        exec "$(godot_path)" --path "$project" res://scenes/frontier.tscn "$@"
+        ;;
+    assets)
+        blender=$(blender_path)
+        for script in build_kit.py build_cart.py; do
+            "$blender" --background --factory-startup --python-exit-code 1 --python "$project/tools/$script"
+        done
+        python "$project/tools/build_sounds.py"
+        godot --headless --import
+        ;;
+    check)
+        godot --headless --import
+        godot --headless --check-only --script res://scenes/game.gd
+        godot --headless --script res://tools/check_preview.gd
+        ;;
+    check-live)
+        godot --headless --import
+        for arg in "$@"; do
+            if [[ "$arg" == "--season-boundary" ]]; then
+                exec python "$repo/scripts/check_three_banners_rollover.py" --godot "$(godot_path)" "$@"
+            fi
+            if [[ "$arg" == "--agent-takeover" ]]; then
+                exec bash -ic 'exec "$@"' three-banners-check python "$repo/scripts/check_three_banners_desktop.py" --godot "$(godot_path)" "$@"
+            fi
+        done
+        exec python "$repo/scripts/check_three_banners_desktop.py" --godot "$(godot_path)" "$@"
+        ;;
+    check-campaign)
+        exec bash -ic 'exec "$@"' three-banners-check python "$repo/scripts/check_three_banners_remote_campaign.py" "$@"
+        ;;
+    serve)
+        remote=0
+        for arg do
+            if [[ "$arg" == "remote" || "$arg" == "--provider=remote" ]]; then
+                remote=1
+            fi
+        done
+        if (( remote )); then
+            exec bash -ic 'exec "$@"' three-banners-remote python -m sim2.api.cli rts "$@"
+        fi
+        exec python -m sim2.api.cli rts "$@"
+        ;;
+    simulate)
+        exec python -m sim2.api.cli rts --seasons 3 "$@"
+        ;;
+    balance)
+        exec python "$repo/scripts/balance_three_banners.py" "$@"
+        ;;
+    playtest-report)
+        exec python "$repo/scripts/three_banners_playtest.py" "$@"
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

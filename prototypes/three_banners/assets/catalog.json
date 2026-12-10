@@ -1,0 +1,444 @@
+[
+  {
+    "id": "roads/straight",
+    "label": "直路",
+    "model": "models/roads/straight.glb",
+    "source": "source/frontier_kit.blend",
+    "sockets": [
+      [
+        0,
+        0,
+        3
+      ],
+      [
+        0,
+        0,
+        -3
+      ]
+    ]
+  },
+  {
+    "id": "roads/bend",
+    "label": "弯路",
+    "model": "models/roads/bend.glb",
+    "source": "source/frontier_kit.blend",
+    "sockets": [
+      [
+        0,
+        0,
+        3
+      ],
+      [
+        3,
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "roads/junction",
+    "label": "三岔路",
+    "model": "models/roads/junction.glb",
+    "source": "source/frontier_kit.blend",
+    "sockets": [
+      [
+        0,
+        0,
+        3
+      ],
+      [
+        0,
+        0,
+        -3
+      ],
+      [
+        3,
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "roads/slope",
+    "label": "上坡路",
+    "model": "models/roads/slope.glb",
+    "source": "source/frontier_kit.blend",
+    "sockets": [
+      [
+        0,
+        0,
+        3
+      ],
+      [
+        0,
+        0.9,
+        -3
+      ]
+    ]
+  },
+  {
+    "id": "terrain/grass",
+    "label": "草地地块",
+    "model": "models/terrain/grass.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/slope",
+    "label": "坡地地块",
+    "model": "models/terrain/slope.glb",
+    "source": "source/frontier_kit.blend",
+    "height_gain": 0.9
+  },
+  {
+    "id": "terrain/river",
+    "label": "河面地块",
+    "model": "models/terrain/river.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/pine_cluster",
+    "label": "松林",
+    "model": "models/terrain/pine_cluster.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/autumn_grove",
+    "label": "秋色白杨",
+    "model": "models/terrain/autumn_grove.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/bank_willow",
+    "label": "河岸垂柳",
+    "model": "models/terrain/bank_willow.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/rock_cluster",
+    "label": "山石",
+    "model": "models/terrain/rock_cluster.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/slate_bluff",
+    "label": "层状板岩岩壁",
+    "model": "models/terrain/slate_bluff.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/scree_fan",
+    "label": "板岩碎石与浅滩河砾",
+    "model": "models/terrain/scree_fan.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/river_gate",
+    "label": "河渡木闸",
+    "model": "models/landmarks/river_gate.glb",
+    "source": "source/frontier_kit.blend",
+    "control": {
+      "node": "BarrierPivot",
+      "property": "rotation_degrees:z",
+      "closed": 0,
+      "open": 78
+    }
+  },
+  {
+    "id": "landmarks/ferry_shed",
+    "label": "河渡停靠棚",
+    "model": "models/landmarks/ferry_shed.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/river_mill",
+    "label": "河湾水车坊",
+    "model": "models/landmarks/river_mill.glb",
+    "source": "source/frontier_kit.blend",
+    "controls": [
+      "WaterWheel"
+    ]
+  },
+  {
+    "id": "landmarks/ferry_signal",
+    "label": "渡口信号栈",
+    "model": "models/landmarks/ferry_signal.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/caravan_yard",
+    "label": "西谷驮队货廊",
+    "model": "models/landmarks/caravan_yard.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/irrigation_head",
+    "label": "南坡引水亭",
+    "model": "models/landmarks/irrigation_head.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/beacon_ruined",
+    "label": "废烽台",
+    "model": "models/landmarks/beacon_ruined.glb",
+    "source": "source/frontier_kit.blend",
+    "stage": "ruined"
+  },
+  {
+    "id": "landmarks/beacon_scaffolded",
+    "label": "施工中的烽台",
+    "model": "models/landmarks/beacon_scaffolded.glb",
+    "source": "source/frontier_kit.blend",
+    "stage": "scaffolded"
+  },
+  {
+    "id": "landmarks/beacon_restored",
+    "label": "修复后的烽台",
+    "model": "models/landmarks/beacon_restored.glb",
+    "source": "source/frontier_kit.blend",
+    "stage": "restored"
+  },
+  {
+    "id": "landmarks/market",
+    "label": "集镇货场",
+    "model": "models/landmarks/market.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/market_homes",
+    "label": "集镇坡地民居",
+    "model": "models/landmarks/market_homes.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/market_stalls",
+    "label": "集镇幌布摊位",
+    "model": "models/landmarks/market_stalls.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/market_bellhouse",
+    "label": "集镇北坡钟楼",
+    "model": "models/landmarks/market_bellhouse.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/market_weighhouse",
+    "label": "集镇过秤公仓",
+    "model": "models/landmarks/market_weighhouse.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/forest_yard",
+    "label": "林场木棚",
+    "model": "models/landmarks/forest_yard.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/forest_logyard",
+    "label": "林场分料架",
+    "model": "models/landmarks/forest_logyard.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/stone_cuttings",
+    "label": "石工营采石坡",
+    "model": "models/landmarks/stone_cuttings.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/quarry_gallery",
+    "label": "烽台北坡的板岩工面",
+    "model": "models/landmarks/quarry_gallery.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/ridge_cut",
+    "label": "脊地工地",
+    "model": "models/landmarks/ridge_cut.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/logistics_post",
+    "label": "公用账仓与前哨存放点",
+    "model": "models/landmarks/logistics_post.glb",
+    "source": "source/frontier_kit.blend",
+    "controls": [
+      "StockSlot1",
+      "StockSlot2",
+      "StockSlot3",
+      "StockSlot4",
+      "PostBannerSocket",
+      "DepotWorks"
+    ]
+  },
+  {
+    "id": "landmarks/grain_field",
+    "label": "营地粮田",
+    "model": "models/landmarks/grain_field.glb",
+    "source": "source/frontier_kit.blend",
+    "controls": [
+      "Crops"
+    ]
+  },
+  {
+    "id": "landmarks/passing_bay",
+    "label": "脊地会车台",
+    "model": "models/landmarks/passing_bay.glb",
+    "source": "source/frontier_kit.blend",
+    "sockets": [
+      [
+        0,
+        0,
+        3
+      ],
+      [
+        0,
+        0,
+        -3
+      ]
+    ],
+    "controls": [
+      "BaySlotWest",
+      "BaySlotEast"
+    ]
+  },
+  {
+    "id": "props/grain_bag",
+    "label": "一份粮",
+    "model": "models/props/grain_bag.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/wood_bundle",
+    "label": "一份木",
+    "model": "models/props/wood_bundle.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/camp_mabang",
+    "label": "马帮营",
+    "model": "models/landmarks/camp_mabang.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/camp_stone",
+    "label": "石工营",
+    "model": "models/landmarks/camp_stone.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/camp_lantern",
+    "label": "灯会营",
+    "model": "models/landmarks/camp_lantern.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/dry_wall",
+    "label": "砌石挡土墙",
+    "model": "models/props/dry_wall.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/stone_causeway",
+    "label": "北溪石拱涵",
+    "model": "models/props/stone_causeway.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/river_landing",
+    "label": "河渡木栈",
+    "model": "models/props/river_landing.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/moored_skiff",
+    "label": "停泊的渡船",
+    "model": "models/props/moored_skiff.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/market_gate",
+    "label": "集镇北巷门",
+    "model": "models/props/market_gate.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/terrace_stair",
+    "label": "坡地砌石踏步",
+    "model": "models/props/terrace_stair.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/waystone",
+    "label": "路界石",
+    "model": "models/props/waystone.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "banners/mabang",
+    "label": "马帮旗",
+    "model": "models/banners/mabang.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "banners/stone",
+    "label": "石工社旗",
+    "model": "models/banners/stone.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "banners/lantern",
+    "label": "灯会旗",
+    "model": "models/banners/lantern.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "units/work_crew",
+    "label": "工队",
+    "model": "models/units/work_crew.glb",
+    "source": "source/frontier_kit.blend",
+    "marker": "BannerSocket"
+  },
+  {
+    "id": "units/guard_squad",
+    "label": "守备队",
+    "model": "models/units/guard_squad.glb",
+    "source": "source/frontier_kit.blend",
+    "marker": "BannerSocket"
+  },
+  {
+    "id": "units/freight_handler",
+    "label": "粮车装卸工",
+    "model": "models/units/freight_handler.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "units/draft_mule",
+    "label": "粮车驮骡",
+    "model": "models/units/draft_mule.glb",
+    "source": "source/frontier_kit.blend",
+    "controls": [
+      "MuleHead",
+      "MuleTail"
+    ]
+  },
+  {
+    "id": "units/grain_cart",
+    "label": "粮车",
+    "model": "models/units/grain_cart.glb",
+    "source": "source/grain_cart.blend",
+    "controls": [
+      "BannerSocket",
+      "CargoSlot1",
+      "CargoSlot2",
+      "WheelLeft",
+      "WheelRight",
+      "HitchSocket"
+    ],
+    "banner_scale": 0.47,
+    "cargo_models": {
+      "grain": "props/grain_bag",
+      "wood": "props/wood_bundle"
+    }
+  }
+]

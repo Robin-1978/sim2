@@ -1,0 +1,6 @@
+name: 夜路三旗
+genre: 三方物流战略
+locale: zh-CN
+premise: 带一方势力打通商路，运粮到山外集镇，争取当季经营授权。
+ui_text:
+  travel_choice: 前往 {name}

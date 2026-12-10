@@ -61,6 +61,8 @@ def bundled_world_catalog() -> list[dict[str, Any]]:
         if not path.is_dir() or not manifest_path.is_file():
             continue
         manifest = _load_yaml(manifest_path)
+        if manifest.get("runtime") == "rts":
+            continue
         setting = _load_yaml(path / "setting.yaml")
         world_id = str(manifest.get("world_id") or path.name)
         artwork = _cover_art(path, setting)

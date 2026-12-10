@@ -1,0 +1,181 @@
+"""Compiled world-package data for the deterministic RTS simulation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+from hashlib import sha256
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
+
+
+Resource = Literal["grain", "wood"]
+UnitKind = Literal["worker", "guard", "wagon"]
+
+
+class Definition(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class NodeSpec(Definition):
+    name: str
+    contestable: bool = False
+    ledger: bool = False
+    timber: int = Field(default=0, ge=0)
+    defense_project: str = ""
+
+
+class EdgeSpec(Definition):
+    ends: tuple[str, str]
+    seconds: PositiveInt
+    shared: bool = False
+    gate: str = ""
+    project: str = ""
+    work_trail: bool = False
+    widen: str = ""
+
+    def other(self, node: str) -> str:
+        first, last = self.ends
+        return last if node == first else first
+
+
+class FactionSpec(Definition):
+    name: str
+    home: str
+    policy: Literal["trade", "engineering", "cooperation"]
+    preferred_gate: str
+    stock: dict[str, dict[Resource, int]]
+    loaded_grain: int = Field(default=0, ge=0)
+
+
+class UnitSpec(Definition):
+    name: str
+    capacity: PositiveInt
+    limit: PositiveInt
+    training_seconds: PositiveInt
+    cost: dict[Resource, PositiveInt]
+
+
+class MarketSpec(Definition):
+    node: str
+    owner: str
+    initial_food: int = Field(ge=0)
+    target_food: PositiveInt
+    demand_seconds: PositiveInt
+    food_per_order: PositiveInt
+    wood_per_order: PositiveInt
+    reward_wood: PositiveInt
+    order_seconds: PositiveInt
+    max_open: PositiveInt
+    retry_seconds: PositiveInt
+    priority_seconds: PositiveInt
+    production_start: PositiveInt
+    production_seconds: PositiveInt
+
+
+class ProjectSpec(Definition):
+    name: str
+    site: str
+    work_seconds: PositiveInt
+    wood: PositiveInt
+    initially_approved: bool = False
+    survey_node: str = ""
+    survey_seconds: PositiveInt = 60
+    trigger: Literal["", "blocked_shipments", "lane_queue"] = ""
+    trigger_edge: str = ""
+    evidence_window: PositiveInt = 720
+    wait_seconds: PositiveInt = 120
+    required_evidence: PositiveInt = 2
+    requires_adoption: str = ""
+    adoption_edges: tuple[str, ...] = ()
+
+
+class Scenario(Definition):
+    title: str
+    seed: int
+    season_seconds: PositiveInt
+    seconds_per_wall_second: PositiveFloat
+    campaign_seasons: PositiveInt
+    titles_to_win: PositiveInt
+    distinct_exits_to_win: PositiveInt
+    min_deliveries: PositiveInt
+    stable_route_seconds: PositiveInt
+    ration_seconds: PositiveInt
+    pressure_seconds: PositiveInt
+    occupation_seconds: PositiveInt
+    vacancy_seconds: PositiveInt
+    transfer_seconds: PositiveInt
+    permit_seconds: PositiveInt
+    permit_fee: PositiveInt
+    surety: PositiveInt
+    market: MarketSpec
+    nodes: dict[str, NodeSpec]
+    edges: dict[str, EdgeSpec]
+    factions: dict[str, FactionSpec]
+    units: dict[UnitKind, UnitSpec]
+    production_seconds: PositiveInt
+    grain_yield: PositiveInt
+    camp_wood_yield: PositiveInt
+    forest_wood_yield: PositiveInt
+    depot_seconds: PositiveInt
+    depot_cost: PositiveInt
+    depot_capacity: PositiveInt
+    projects: dict[str, ProjectSpec]
+    planning_seconds: PositiveInt = 240
+    replanning_seconds: PositiveInt = 60
+    plan_lifetime: PositiveInt = 120
+    model_timeout: PositiveFloat = 8.0
+    priority_offset: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def resolve_references(self) -> Scenario:
+        if len(self.factions) < 2 or set(self.units) != {"worker", "guard", "wagon"}:
+            raise ValueError("A scenario requires competing factions and the three unit types")
+        if self.market.owner in self.factions or self.market.node not in self.nodes:
+            raise ValueError("The market requires its own account at a declared node")
+        if self.market.food_per_order > self.units["wagon"].capacity:
+            raise ValueError("An order must fit in a wagon")
+        if self.stable_route_seconds > self.season_seconds or self.titles_to_win > self.campaign_seasons:
+            raise ValueError("Campaign targets must fit inside the season and campaign clocks")
+        if len({faction.home for faction in self.factions.values()}) != len(self.factions):
+            raise ValueError("Factions require distinct home nodes")
+        for faction in self.factions.values():
+            self.require_nodes((faction.home, faction.preferred_gate, *faction.stock))
+            if faction.loaded_grain > self.units["wagon"].capacity:
+                raise ValueError("The starting cargo exceeds its wagon capacity")
+            if any(amount < 0 for stock in faction.stock.values() for amount in stock.values()):
+                raise ValueError("The starting stock must be nonnegative")
+        for edge in self.edges.values():
+            self.require_nodes((*edge.ends, edge.gate))
+            if edge.ends[0] == edge.ends[1] or (edge.gate and edge.gate not in edge.ends):
+                raise ValueError("An edge requires distinct endpoints and a gate on that edge")
+            self.require_projects((edge.project, edge.widen))
+        for node in self.nodes.values():
+            self.require_projects((node.defense_project,))
+        for project in self.projects.values():
+            self.require_nodes((project.site, project.survey_node))
+            self.require_projects((project.requires_adoption,))
+            if any(edge and edge not in self.edges for edge in (*project.adoption_edges, project.trigger_edge)):
+                raise ValueError("A project references an unknown edge")
+        return self
+
+    def require_nodes(self, refs: tuple[str, ...]) -> None:
+        if any(ref and ref not in self.nodes for ref in refs):
+            raise ValueError(f"Unknown map node in {refs}")
+
+    def require_projects(self, refs: tuple[str, ...]) -> None:
+        if any(ref and ref not in self.projects for ref in refs):
+            raise ValueError(f"Unknown project in {refs}")
+
+    @property
+    def fingerprint(self) -> str:
+        return sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+
+    @classmethod
+    def from_package(cls, package: Path) -> Scenario:
+        manifest = yaml.safe_load((package / "manifest.yaml").read_text(encoding="utf-8"))
+        if (not isinstance(manifest, dict) or manifest.get("runtime") != "rts"
+                or not isinstance(manifest.get("sources"), list) or "rts.yaml" not in manifest["sources"]):
+            raise ValueError("The world package does not declare an RTS scenario")
+        return cls.model_validate(yaml.safe_load((package / "rts.yaml").read_text(encoding="utf-8")))

@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+config/name="夜路三旗"
+run/main_scene="res://scenes/game.tscn"
+
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
+environment/defaults/default_clear_color=Color(0.12, 0.19, 0.22, 1)

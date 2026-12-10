@@ -48,6 +48,7 @@ sim2 = ["world/*.yaml", "world/library/*.yaml", "world_builder/*.yaml", "web/*.h
 "worlds.gate_town" = ["*.yaml", "economy/*.yaml", "society/*.yaml", "story/*.yaml", "assets/*.webp"]
 "worlds.diverted_river" = ["*.yaml"]
 "worlds.borrowed_bones" = ["*.yaml", "chapters/*.yaml", "assets/*.webp"]
+"worlds.three_banners" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

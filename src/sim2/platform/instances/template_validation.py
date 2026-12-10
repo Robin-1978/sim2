@@ -28,6 +28,7 @@ from ...world.evolution.config import normalize_evolution_config
 from ...world.evolution.agent_roles import actor_role_errors
 from ...world.reservation_amounts import cost_section_errors, reservation_errors
 from ...world.schema import attribute_field_errors
+from ...world.rts.scenario import Scenario
 from ...world.time import validate_day_phase_duration
 from ...world.ui_text import validate_ui_text
 from .artwork import decode_template_artwork
@@ -43,6 +44,28 @@ BEHAVIOR_NODE_TYPES = frozenset({"action", "subtree", "behavior", "sequence", "p
 STRUCTURAL_AGENT_STATE = frozenset({"location_id", "status", "injuries", "conditions", "active_bt_instance", "active_action", "remaining_minutes", "action_progress", "current_goal_id", "last_platform_result"})
 
 
+def validate_rts_template(template: dict[str, Any]) -> dict[str, Any]:
+    errors: list[str] = []
+    manifest = template.get("manifest")
+    sources = manifest.get("sources") if isinstance(manifest, dict) else None
+    if (not isinstance(manifest, dict) or manifest.get("runtime") != "rts"
+            or manifest.get("format_version") != 2 or not manifest.get("content_version")
+            or not isinstance(sources, list) or len(sources) != 2
+            or not all(isinstance(source, str) for source in sources)
+            or set(sources) != {"rts.yaml", "setting.yaml"}):
+        errors.append("strategy template requires an RTS manifest and its two YAML sources")
+    setting = template.get("setting")
+    if not isinstance(setting, dict) or not setting.get("name"):
+        errors.append("strategy template requires a settings title")
+    else:
+        errors.extend(validate_ui_text(setting.get("ui_text")))
+    try:
+        Scenario.model_validate(template.get("scenario"))
+    except ValueError as exc:
+        errors.append(str(exc))
+    return {"valid": not errors, "errors": errors}
+
+
 def validate_world_template(
     template: dict[str, Any], *, catalog: BehaviorCatalog | None = None,
 ) -> dict[str, Any]:
@@ -50,6 +73,8 @@ def validate_world_template(
 
     if not isinstance(template, dict):
         return {"valid": False, "errors": ["template must be an object"]}
+    if template.get("runtime") == "rts":
+        return validate_rts_template(template)
     if isinstance(template.get("rules"), dict) and template["rules"].get("entity_intents") and "offers" not in template:
         return {"valid": False, "errors": ["entity_intents requires an intent catalog and registered BT templates"]}
     if "offers" in template:
