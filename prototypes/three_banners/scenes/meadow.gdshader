@@ -3,6 +3,11 @@ render_mode cull_disabled, specular_disabled;
 
 uniform sampler2D meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D slate : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D canopy : hint_default_black, filter_linear_mipmap, repeat_disable;
+uniform vec4 cover_bounds;
+
+uniform vec4 stone_dark : source_color = vec4(0.21, 0.27, 0.29, 1.0);
+uniform vec4 stone_light : source_color = vec4(0.62, 0.64, 0.60, 1.0);
 
 varying vec3 ground;
 varying vec3 slope_normal;
@@ -20,8 +25,13 @@ void fragment() {
 	vec3 paint = texture(meadow, UV / 8.5).rgb;
 	float flecks = texture(meadow, UV / 2.9 + vec2(0.12, 0.37)).r;
 	float grain = texture(meadow, UV * 0.79 + vec2(0.19, 0.72)).r;
-	vec3 grass = mix(vec3(0.152, 0.193, 0.129), paint * vec3(1.52, 1.51, 1.69), 0.45);
-	grass *= COLOR.rgb * (0.80 + flecks * 0.63) * (0.93 + grain * 0.24);
+	// The vertex wash describes entire watersheds. Meadow samples supply smaller
+	// variations without tinting the wetland and quarry the same yellow-green.
+	float broken_grass = dot(paint, vec3(0.24, 0.55, 0.21));
+	float brush = clamp(0.70 + 1.45 * (broken_grass - 0.36) + 0.71 * (flecks - 0.40) + 0.27 * (grain - 0.40), 0.43, 0.97);
+	vec3 grass = COLOR.rgb * brush;
+	float shade = texture(canopy, (ground.xz - cover_bounds.xy) / cover_bounds.zw).r;
+	grass *= mix(vec3(1.0), vec3(0.63, 0.72, 0.73), shade);
 	vec3 yard = mix(vec3(0.219, 0.192, 0.142), vec3(0.345, 0.279, 0.191), grain);
 	vec3 field = mix(vec3(0.151, 0.097, 0.061), vec3(0.281, 0.173, 0.096), grain);
 	grass = mix(grass, yard, UV2.x * (0.86 + flecks * 0.12));
@@ -36,10 +46,13 @@ void fragment() {
 		vec3 stripes = texture(slate, mirrored(ground.zy / vec2(8.4, 5.1))).rgb * blend.x;
 		stripes += texture(slate, mirrored(ground.xz / 7.6)).rgb * blend.y;
 		stripes += texture(slate, mirrored(ground.xy / vec2(8.4, 5.1))).rgb * blend.z;
-		rock = stripes * mix(vec3(1.30, 1.15, 0.91), vec3(0.95, 1.10, 1.22),
-			smoothstep(0.15, 3.80, ground.y));
-		float seam = sin(ground.y * 4.6 + ground.x * 0.84 + ground.z * 0.48 + flecks * 3.9);
-		rock *= 0.94 + 0.16 * smoothstep(-0.63, 0.77, seam);
+		float flake = dot(stripes, vec3(0.28, 0.48, 0.24));
+		float bedding = ground.y * 1.16 + ground.x * 0.14 + ground.z * 0.11 + 2.1 * flake + 0.86 * sin(ground.x * 0.52 + ground.z * 0.38);
+		float ledge = smoothstep(0.06, 0.26, fract(bedding)) * (1.0 - smoothstep(0.62, 0.98, fract(bedding)));
+		vec3 shale = mix(stone_dark.rgb, stone_light.rgb, smoothstep(0.29, 0.61, flake));
+		shale *= 0.91 + 0.14 * ledge;
+		vec3 shingle = mix(vec3(0.26, 0.28, 0.23), vec3(0.48, 0.45, 0.35), flake);
+		rock = mix(shingle, shale, smoothstep(0.25, 2.0, ground.y));
 	}
 	ALBEDO = mix(grass, rock, exposure);
 	ROUGHNESS = 1.0;

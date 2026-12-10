@@ -1,5 +1,6 @@
 {
   "id": "night_roads_frontier",
+  "card": {"target": [-19.0, 1.0], "offset": [9.0, 17.0, 22.0], "size": 15.8},
   "nodes": {
     "M": {"name": "马帮营", "at": [-12, -6], "model": "landmarks/camp_mabang", "offset": [-0.75, -1.74], "wagon_berth": {"at": [0.8, 0.35], "yaw": 102}},
     "S": {"name": "石工营", "at": [14, -5], "model": "landmarks/camp_stone", "offset": [0.9, -1.8], "wagon_berth": {"at": [1.35, 0.85], "yaw": 81}},

@@ -1,0 +1,13 @@
+world_id: three_banners_red_pass
+name: 夜路三旗 · 赤峡驿道
+format_version: 2
+content_version: red_pass-1
+runtime: rts
+kind: world
+order: 28
+time_unit: second
+start_world_minute: 0
+random_seed: 71
+sources:
+- rts.yaml
+- setting.yaml

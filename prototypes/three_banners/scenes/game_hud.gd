@@ -17,6 +17,7 @@ var clock_label: Label
 var stock_label: Label
 var message: Label
 var role_selector: OptionButton
+var region_label: Label
 var clock_button: Button
 var next_button: Button
 var selection_rect: ColorRect
@@ -69,11 +70,13 @@ func start(world: Node, typeface: SystemFont) -> void:
 	clock_button = button(top, "开始赛季", game.toggle_clock)
 	next_button = button(top, "下一季", game.next_season)
 	next_button.hide()
+	if get_tree().has_meta("campaign_launch"):
+		button(top, "选图", game.choose_map).tooltip_text = "保存本局并返回战场选择"
 
 	side = VBoxContainer.new()
 	side.add_theme_constant_override("separation", 12)
 	roster_panel = _attach(side, Vector4(16, 93, 247, -98), Vector4(0, 0, 0, 1))
-	label(side, "阵营指挥", 21, GOLD)
+	region_label = label(side, "阵营指挥", 21, GOLD)
 	roster_scroll = _scroll(side)
 	squads = VBoxContainer.new()
 	squads.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -97,7 +100,7 @@ func start(world: Node, typeface: SystemFont) -> void:
 	command_panel = _attach(summary, Vector4(-342, 93, -16, -98), Vector4(1, 0, 1, 1))
 	var tabs := HBoxContainer.new()
 	summary.add_child(tabs)
-	for option in [["command", "指挥"], ["market", "集镇"], ["projects", "工程"], ["history", "记事"]]:
+	for option in [["command", "指挥"], ["market", "集镇"], ["assurance", "保通"], ["projects", "工程"], ["history", "记事"]]:
 		var item := String(option[0])
 		tab_buttons[item] = button(tabs, option[1], func() -> void:
 			tab = item
@@ -230,7 +233,10 @@ func _clear(root: Node) -> void:
 
 func opening_brief(view: Dictionary, own: String) -> void:
 	label(detail, "商路经营", 23, GOLD)
-	paragraph(detail, "本季至少实交 %d 单，季末保住\n一条交过货的商路。合格阵营按\n实交量和末单先后争牌。" % int(view.min_deliveries))
+	if view.get("assurance", {}).get("enabled", false):
+		paragraph(detail, "本季争取 %d 分，至少亲自交一单。用一木为别家的粮单保通，还能挣一分。季末须保住自己交过货的商路。" % int(view.min_deliveries))
+	else:
+		paragraph(detail, "本季至少实交 %d 单，季末保住\n一条交过货的商路。合格阵营按\n实交量和末单先后争牌。" % int(view.min_deliveries))
 	paragraph(detail, "%d 季内拿到 %d 枚经营牌，经 %d 个\n不同入镇口完成实交，即赢得战役。" % [
 		int(view.campaign_seasons), int(view.titles_to_win), int(view.distinct_exits_to_win)])
 	if own.is_empty():
@@ -294,6 +300,18 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 	if view.is_empty():
 		return
 	var own := String(view["faction"])
+	region_label.text = String(game.topology.get("name", "北岭河谷"))
+	var guarantees: Dictionary = view.get("assurance", {})
+	tab_buttons.assurance.visible = guarantees.get("enabled", false)
+	var invitations := 0
+	var assists := 0
+	for record: Dictionary in guarantees.get("contracts", {}).values():
+		if record.season == view.season:
+			if record.carrier == own and record.state == "offered":
+				invitations += 1
+			if record.sponsor == own and record.state == "fulfilled":
+				assists += 1
+	tab_buttons.assurance.text = "保通·%d" % invitations if invitations else "保通"
 	var phase := "赛季结算" if view["intermission"] else "暂停" if view["paused"] else "进行中"
 	clock_label.text = "第 %d 季  %s / %s  %s" % [int(view.season), game.time(int(view.world_second - view.season_began)),
 		game.time(int(view.season_end - view.season_began)), phase]
@@ -318,6 +336,8 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 	for index in range(role_selector.item_count):
 		if role_selector.get_item_metadata(index) == own:
 			role_selector.select(index)
+	if not own.is_empty() and guarantees.get("enabled", false):
+		stock_label.text = stock_label.text.replace("实交 %d" % delivered, "自运 %d　保通 %d" % [delivered, assists])
 
 	var roster: Array = []
 	for unit in view.units.values():
@@ -340,7 +360,10 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 			for route in routes:
 				if route.open_since != null:
 					open_routes[str(route.edges)] = true
-		route_note = "授牌须实交至少 %d 单，并在季末保持商路。\n当前有效实交路径 %d。" % [int(view.min_deliveries), open_routes.size()]
+		var threshold := "授牌须实交至少 %d 单" % int(view.min_deliveries)
+		if guarantees.get("enabled", false):
+			threshold = "授牌须满 %d 分，至少一单自运" % int(view.min_deliveries)
+		route_note = "%s，并在季末保持商路。\n当前有效实交路径 %d。" % [threshold, open_routes.size()]
 	readout.text = route_note
 	var event_id := int(view.events.back().id) if not view.events.is_empty() else 0
 	if event_id != last_event:
@@ -368,6 +391,8 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		content = game.panel.command_display()
 	elif tab == "market":
 		content = game.panel.market_display()
+	elif tab == "assurance":
+		content = [guarantees, game.panel.assurance_wagon(), game.panel.assurance_traffic()]
 	else:
 		content = [selected_ids, node, roster, view.orders, view.permits, view.projects, view.stocks,
 			view.nodes, view.reports, view.books, view.handoff, view.exchanges, game.freight_preview]
@@ -389,6 +414,8 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 				game.draw_orders(detail)
 		"market":
 			game.draw_market(detail)
+		"assurance":
+			game.panel.assurance(detail)
 		"projects":
 			game.draw_projects(detail)
 		"history":

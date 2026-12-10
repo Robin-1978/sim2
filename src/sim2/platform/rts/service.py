@@ -106,7 +106,7 @@ class Session:
                 if node and node not in (data.get("node"), data.get("from"), data.get("to")):
                     continue
                 if object_id and not any(data.get(key) == object_id for key in (
-                        "object", "unit", "order", "project", "permit", "exchange", "edge", "command")):
+                        "object", "unit", "order", "project", "permit", "assurance", "exchange", "edge", "command")):
                     continue
                 if event.kind in REPORTABLE or node or object_id:
                     rows.append(event_view(self.game, event, faction, observer=observer))

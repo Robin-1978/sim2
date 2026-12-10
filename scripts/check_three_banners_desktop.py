@@ -20,6 +20,7 @@ from sim2.platform.rts.persistence import Replay
 from sim2.platform.rts.service import Session
 from sim2.platform.rts.state import Command
 from sim2.world.rts.scenario import Scenario
+from three_banners_assurance import assurance_evidence, assurance_opening, stage_assurance, without_yielding
 
 from three_banners_growth import (
     RidgeRivals, RidgeTrafficRivals, passing_bay_evidence, ridge_evidence, without_passing_bay, without_ridge_construction,
@@ -112,6 +113,8 @@ def main() -> None:
     mode.add_argument("--full-season", action="store_true")
     mode.add_argument("--river-season", action="store_true")
     mode.add_argument("--frontline", action="store_true")
+    mode.add_argument("--assurance", action="store_true")
+    mode.add_argument("--regional-map", metavar="WORLD", choices=("three_banners", "three_banners_reed_delta", "three_banners_red_pass"))
     mode.add_argument("--forward-depot", action="store_true")
     mode.add_argument("--relayed-freight", action="store_true")
     mode.add_argument("--movement", action="store_true")
@@ -131,9 +134,13 @@ def main() -> None:
     speed = (8.0 if args.agent_takeover else 18.0 if args.road_rights or args.renewal else 26.0
              if args.recovery or args.road_obstruction or args.project_funding or args.licensed_freight else
              60.0 if args.full_season or args.forward_depot or args.river_season else 42.0)
-    scenario = Scenario.from_package(world_path("three_banners"))
+    scenario = Scenario.from_package(world_path(args.regional_map or "three_banners"))
     if not args.movement:
         scenario = scenario.model_copy(update={"seconds_per_wall_second": speed})
+    if args.assurance:
+        if args.rivals:
+            parser.error("--assurance uses two desktop-controlled factions and idle rivals")
+        scenario = assurance_opening(scenario)
     if args.forward_depot:
         if args.rivals:
             parser.error("--forward-depot uses a controlled starting stock and idle rivals")
@@ -152,7 +159,7 @@ def main() -> None:
         parser.error("The road checks use the opponents specified by their scenario")
     if (args.project_funding or args.ridge_growth or args.ridge_traffic) and args.rivals:
         parser.error("The project checks use the opponents specified by their scenario")
-    if args.trace and (not (args.agent_takeover or args.recovery or args.road_rights or args.renewal
+    if args.trace and (not (args.assurance or args.regional_map or args.agent_takeover or args.recovery or args.road_rights or args.renewal
                             or args.road_obstruction or args.project_funding or args.licensed_freight
                             or args.ridge_growth or args.ridge_traffic or args.river_season or args.frontline)
                        or args.trace.suffix != ".json"):
@@ -166,7 +173,10 @@ def main() -> None:
             opening.fork(opening.saved.second, path)
             scenario = opening.scenario
         with closing(Session(scenario, path)) as session:
-            if args.recovery:
+            if args.assurance:
+                stage_assurance(session)
+                runner = Competition(session, rules_enabled=False)
+            elif args.recovery:
                 stage_recovery(session)
                 runner = RecoveryOpponents(session)
             elif args.road_rights or args.renewal:
@@ -200,7 +210,19 @@ def main() -> None:
                 args.trace.parent.mkdir(parents=True, exist_ok=True)
                 restored.save_copy(args.trace.with_suffix(".sqlite3"))
             evidence = None
-            if args.agent_takeover:
+            if args.assurance:
+                evidence = assurance_evidence(restored)
+                branch = (args.trace.with_name(args.trace.stem + "-self.sqlite3") if args.trace
+                          else Path(directory) / "without-yield.sqlite3")
+                evidence["without_yielding"] = without_yielding(Replay.read(path), branch)
+            elif args.regional_map:
+                replay = Replay.read(path)
+                delivery = next(event for event in replay.saved.events if event.kind == "order.delivered")
+                assert replay.scenario.map_id == args.regional_map
+                assert delivery.data["unit"] == "mabang:wagon:1" and delivery.data["grain"] == 2
+                evidence = {"map_id": replay.scenario.map_id, "delivery_second": delivery.second,
+                            "delivery": delivery.data, "replay": replay.verify()}
+            elif args.agent_takeover:
                 evidence = check_takeover(restored, in_flight)
             elif args.river_season:
                 replay = Replay.read(path)
@@ -264,9 +286,12 @@ def run_scene(root: Path, args: argparse.Namespace, server: DesktopServer, runne
     http.start()
     launcher = (["xvfb-run", "-a", args.godot, "--max-fps", "30"] if args.capture
                 else [args.godot, "--headless"])
+    scene = "res://tools/check_assurance.gd" if args.assurance else "res://tools/check_game.gd"
     call = launcher + ["--audio-driver", "Dummy", "--path", str(root / "prototypes" / "three_banners"),
-                       "--script", "res://tools/check_game.gd", "--", "--server",
+                       "--script", scene, "--", "--server",
                        f"http://127.0.0.1:{server.server_port}/api/v1/rts"]
+    if args.regional_map:
+        call.extend(["--regional-map", args.regional_map])
     if args.capture:
         args.capture.parent.mkdir(parents=True, exist_ok=True)
         call.extend(["--capture", str(args.capture.resolve())])
@@ -275,7 +300,7 @@ def run_scene(root: Path, args: argparse.Namespace, server: DesktopServer, runne
                  "ridge-traffic"):
         if getattr(args, mode.replace("-", "_")):
             call.append("--" + mode)
-    timeout = (120 if args.ridge_traffic else 100 if args.recovery or args.river_season else 80 if args.forward_depot or args.relayed_freight or args.renewal
+    timeout = (90 if args.regional_map or args.assurance else 120 if args.ridge_traffic else 100 if args.recovery or args.river_season else 80 if args.forward_depot or args.relayed_freight or args.renewal
                or args.road_obstruction or args.frontline else
                50 if args.road_rights or args.licensed_freight else
                85 if args.full_season or args.ridge_growth else 60 if args.project_funding

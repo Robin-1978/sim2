@@ -43,12 +43,15 @@ godot() {
 usage() {
     cat <<'HELP'
 scripts/three-banners doctor             检查本地工具版本
-scripts/three-banners play [--headless] [游戏参数]   启动对局，可传 --db 或 --server
+scripts/three-banners play [--headless] [游戏参数]   选择战场，也可用 --map 包名、--db 存档或 --server 直连
 scripts/three-banners editor             打开 Godot 工程
-scripts/three-banners preview            打开 3D 素材预览
+scripts/three-banners preview [--map WORLD]   打开所选地图的 3D 素材预览
 scripts/three-banners assets             用 Blender 重建 GLB 与短音效，再导入 Godot
 scripts/three-banners check              导入并检查游戏脚本和素材预览
+scripts/three-banners check-menu         从选图进入三张战场、保存并恢复指挥
 scripts/three-banners check-live [参数]   核验 Godot 对局，可加 --full-season、--forward-depot、--relayed-freight 或 --movement
+scripts/three-banners check-live --regional-map WORLD [--capture PATH]  核对指定地图、小地图和实交，可生成实景总览
+scripts/three-banners check-live --assurance [--capture PATH] [--trace PATH]  核对同一渡口让车和自运两种结局
 scripts/three-banners check-live --river-season   实测同局护送拆队、守渡补粮、往返粮运与季末授牌
 scripts/three-banners check-live --frontline      实测同一开局的到点留车、护送分队、两处部署对照与原粮接单
 scripts/three-banners check-live --agent-takeover  实测三个远程指挥的接管、暂停和交回
@@ -92,13 +95,22 @@ case "$subcommand" in
             godot_options+=(--headless --audio-driver Dummy)
             shift
         fi
+        game_args=("$@")
+        for ((i=0; i+1<${#game_args[@]}; i++)); do
+            if [[ ${game_args[i]} == --db && ${game_args[i+1]} != /* ]]; then
+                game_args[i+1]="$repo/${game_args[i+1]}"
+            fi
+        done
         godot --headless --quiet --import
-        exec "$(godot_path)" --path "$project" "${godot_options[@]}" -- "$@"
+        exec "$(godot_path)" --path "$project" "${godot_options[@]}" -- "${game_args[@]}"
         ;;
     editor)
         exec "$(godot_path)" --path "$project" --editor "$@"
         ;;
     preview)
+        if [[ ${1:-} == --map ]]; then
+            set -- -- "$@"
+        fi
         godot --headless --quiet --import
         exec "$(godot_path)" --path "$project" res://scenes/frontier.tscn "$@"
         ;;
@@ -113,7 +125,20 @@ case "$subcommand" in
     check)
         godot --headless --import
         godot --headless --check-only --script res://scenes/game.gd
+        godot --headless --check-only --script res://scenes/campaign_menu.gd
         godot --headless --script res://tools/check_preview.gd
+        ;;
+    check-menu)
+        menu_data=$(mktemp -d)
+        trap 'rm -rf -- "$menu_data"' EXIT
+        export XDG_DATA_HOME="$menu_data"
+        godot --headless --quiet --import
+        if [[ ${1:-} == --capture ]]; then
+            xvfb-run -a -s '-screen 0 1600x1000x24' "$(godot_path)" --path "$project" --max-fps 30 \
+                --audio-driver Dummy --script res://tools/check_campaign_menu.gd -- --menu "$@"
+        else
+            godot --headless --audio-driver Dummy --script res://tools/check_campaign_menu.gd -- --menu "$@"
+        fi
         ;;
     check-live)
         godot --headless --import

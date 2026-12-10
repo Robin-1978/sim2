@@ -8,80 +8,24 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
+
+# Blender's --python launcher does not add the script directory to sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kit_geometry import MATERIALS, bake_palette, box, compact_meshes, cone, empty, make_materials, mesh, oval, shaft
+from region_models import REGION_MODELS
 
 WIDTH = 3.4
 HALF_TILE = 3.0
 FLOOR = 0.035
-PALETTE = {
-    "dust": (0.58, 0.37, 0.20),
-    "dust_light": (0.68, 0.47, 0.29),
-    "shoulder": (0.36, 0.25, 0.14),
-    "grass": (0.19, 0.29, 0.19),
-    "grass_light": (0.28, 0.37, 0.23),
-    "grass_dark": (0.12, 0.23, 0.17),
-    "fir": (0.068, 0.133, 0.088),
-    "fir_tips": (0.12, 0.199, 0.121),
-    "fir_shadow": (0.048, 0.105, 0.077),
-    "aspen_gold": (0.55, 0.34, 0.085),
-    "aspen_leaf": (0.39, 0.29, 0.115),
-    "aspen_shade": (0.26, 0.22, 0.098),
-    "birch": (0.45, 0.39, 0.25),
-    "willow": (0.20, 0.285, 0.15),
-    "willow_tip": (0.36, 0.40, 0.192),
-    "water": (0.09, 0.27, 0.35),
-    "water_light": (0.17, 0.37, 0.43),
-    "water_dark": (0.07, 0.22, 0.30),
-    "rock": (0.33, 0.35, 0.36),
-    "rock_light": (0.46, 0.48, 0.44),
-    "rock_dark": (0.24, 0.29, 0.30),
-    "slate": (0.159, 0.186, 0.172),
-    "slate_face": (0.248, 0.260, 0.228),
-    "slate_seam": (0.185, 0.213, 0.199),
-    "plaster": (0.67, 0.56, 0.38),
-    "wood": (0.32, 0.16, 0.076),
-    "oak": (0.49, 0.28, 0.13),
-    "beam": (0.19, 0.086, 0.038),
-    "oak_light": (0.59, 0.39, 0.21),
-    "roof": (0.17, 0.23, 0.27),
-    "roof_edge": (0.26, 0.33, 0.35),
-    "blue_tile": (0.105, 0.189, 0.247),
-    "tile_shadow": (0.097, 0.142, 0.163),
-    "clay_tile": (0.38, 0.158, 0.078),
-    "clay_worn": (0.46, 0.224, 0.125),
-    "red_canvas": (0.49, 0.13, 0.086),
-    "cobbles": (0.24, 0.225, 0.178),
-    "field_soil": (0.19, 0.102, 0.052),
-    "furrow": (0.159, 0.095, 0.053),
-    "grain_leaf": (0.191, 0.223, 0.070),
-    "grain_head": (0.52, 0.344, 0.11),
-    "linen": (0.76, 0.65, 0.46),
-    "awning": (0.21, 0.28, 0.25),
-    "hemp": (0.44, 0.35, 0.20),
-    "skin": (0.63, 0.37, 0.20),
-    "pants": (0.17, 0.22, 0.20),
-    "work_coat": (0.55, 0.31, 0.15),
-    "guard_coat": (0.23, 0.32, 0.35),
-    "mantel": (0.09, 0.22, 0.23),
-    "iron": (0.12, 0.16, 0.17),
-    "vermilion": (0.59, 0.10, 0.076),
-    "indigo": (0.13, 0.31, 0.48),
-    "saffron": (0.87, 0.54, 0.093),
-    "flame": (1.0, 0.42, 0.061),
-    "mule_coat": (0.31, 0.206, 0.129),
-    "mule_belly": (0.43, 0.309, 0.214),
-    "mule_points": (0.145, 0.106, 0.076),
-    "mule_muzzle": (0.48, 0.363, 0.249),
-}
-MATERIALS: dict[str, bpy.types.Material] = {}
 FACTIONS = {
     "mabang": ("马帮", "vermilion"),
     "stone": ("石工社", "indigo"),
     "lantern": ("灯会", "saffron"),
 }
 BAKED_PALETTES = {
+    *(key for key, _, _ in REGION_MODELS),
     "units/work_crew", "units/guard_squad", "units/draft_mule", "terrain/slate_bluff",
     "landmarks/grain_field", "landmarks/market_homes", "landmarks/market_stalls",
     "landmarks/stone_cuttings", "landmarks/forest_yard",
@@ -101,97 +45,6 @@ class Asset:
     label: str
     root: bpy.types.Object
     notes: dict
-
-
-def make_materials() -> None:
-    for name, value in PALETTE.items():
-        material = bpy.data.materials.new(name)
-        material.diffuse_color = (*value, 1.0)
-        if material.node_tree is None:
-            material.use_nodes = True
-        shader = material.node_tree.nodes.get("Principled BSDF")
-        shader.inputs["Base Color"].default_value = (*value, 1.0)
-        shader.inputs["Roughness"].default_value = 0.44 if name.startswith("water") else 0.83
-        if name == "flame":
-            shader.inputs["Emission Color"].default_value = (*value, 1.0)
-            shader.inputs["Emission Strength"].default_value = 0.75
-        MATERIALS[name] = material
-
-
-def empty(name: str, parent=None, origin=(0.0, 0.0, 0.0)):
-    node = bpy.data.objects.new(name, None)
-    bpy.context.collection.objects.link(node)
-    node.empty_display_size = 0.20
-    node.parent = parent
-    node.location = origin
-    return node
-
-
-def finish(obj, parent, name, color):
-    obj.name = name
-    obj.parent = parent
-    obj.data.materials.append(MATERIALS[color])
-    return obj
-
-
-def primitive(parent, name, origin, color, create, **dimensions):
-    # Build directly in mesh data so adding a plank or a stalk adds one object
-    # without reevaluating the rest of the scenery board.
-    geometry = bmesh.new()
-    try:
-        geometry.loops.layers.uv.new()
-        create(geometry, calc_uvs=True, **dimensions)
-        data = bpy.data.meshes.new(name)
-        geometry.to_mesh(data)
-    finally:
-        geometry.free()
-    obj = bpy.data.objects.new(name, data)
-    bpy.context.collection.objects.link(obj)
-    finish(obj, parent, name, color)
-    obj.location = origin
-    return obj
-
-
-def box(parent, name, origin, size, color, bevel=0.0):
-    obj = primitive(parent, name, origin, color, bmesh.ops.create_cube,
-                    size=1, matrix=Matrix.Diagonal((*size, 1.0)))
-    if bevel:
-        modifier = obj.modifiers.new("Corner wear", "BEVEL")
-        modifier.width = bevel
-        modifier.segments = 1
-    return obj
-
-
-def mesh(parent, name, vertices, faces, color, thickness=0.0):
-    data = bpy.data.meshes.new(name)
-    data.from_pydata(vertices, [], faces)
-    data.update()
-    obj = bpy.data.objects.new(name, data)
-    bpy.context.collection.objects.link(obj)
-    finish(obj, parent, name, color)
-    if thickness:
-        shell = obj.modifiers.new("Material thickness", "SOLIDIFY")
-        shell.thickness = thickness
-        shell.offset = 0.0
-    return obj
-
-
-def shaft(parent, name, start, end, radius, color, sides=9):
-    start, end = Vector(start), Vector(end)
-    delta = end - start
-    obj = cone(parent, name, (start + end) / 2, delta.length, radius, radius, color, sides)
-    obj.rotation_euler = delta.to_track_quat("Z", "Y").to_euler()
-    return obj
-
-
-def cone(parent, name, origin, height, lower, upper, color, sides=8):
-    return primitive(parent, name, origin, color, bmesh.ops.create_cone, cap_ends=True,
-                     segments=sides, radius1=lower, radius2=upper, depth=height)
-
-
-def oval(parent, name, origin, radii, color):
-    return primitive(parent, name, origin, color, bmesh.ops.create_icosphere,
-                     subdivisions=2, radius=1, matrix=Matrix.Diagonal((*radii, 1.0)))
 
 
 def platform(parent, width, depth, color="rock", height=0.18):
@@ -447,18 +300,68 @@ def forest_cluster(root):
 
 
 def autumn_grove(root):
-    for x, y, height in [(-0.65, 0.13, 2.56), (0.35, 0.59, 1.98), (0.77, -0.54, 1.68)]:
-        shaft(root, "Aspen trunk", (x, y, -0.10), (x - 0.11, y + 0.12, height * 0.86),
-              0.056, "birch", 6)
-        for dx, dy, level, spread, color in [
-            (-0.27, 0.03, 0.62, 0.24, "aspen_shade"),
-            (0.25, 0.05, 0.69, 0.27, "aspen_leaf"),
-            (0.06, -0.21, 0.78, 0.26, "aspen_gold"),
-            (-0.19, 0.12, 0.86, 0.23, "aspen_gold"),
-        ]:
-            branch = (x + dx, y + dy, height * level)
-            shaft(root, "Aspen branch", (x, y, height * (level - 0.23)), branch, 0.025, "birch", 5)
-            oval(root, "Autumn leaves", branch, (height * spread, height * spread * 0.81, height * 0.22), color)
+    """Open crowns of gold leaves on pale, bending stems."""
+    leaves, faces, tints = [], [], []
+    for tree, (x, y, height) in enumerate(
+        [(-0.65, 0.13, 2.56), (0.35, 0.59, 1.98), (0.77, -0.54, 1.68)]
+    ):
+        foot = Vector((x, y, -0.10))
+        bend = foot + Vector((0.08, -0.05, height * 0.44))
+        top = foot + Vector((-0.13, 0.12, height * 0.99))
+        shaft(root, "Aspen stem", foot, bend, 0.063, "birch", 7)
+        shaft(root, "Swaying leader", bend, top, 0.043, "birch", 6)
+        for limb in range(8):
+            phase = tree * 1.87 + limb * 2.41
+            level = 0.50 + 0.062 * limb
+            axis = Vector((math.cos(phase), math.sin(phase), 0))
+            across = Vector((-axis.y, axis.x, 0))
+            spread = height * (0.22 - 0.010 * limb)
+            joint = bend.lerp(top, (level - 0.44) / 0.55)
+            middle = joint + axis * spread * 0.50 + Vector((0, 0, 0.072 * height))
+            tip = middle + axis * spread * 0.56 + Vector((0, 0, 0.11 * height))
+            shaft(root, "Birch fork", joint, middle, 0.029, "birch", 6)
+            shaft(root, "Fine twig", middle, tip, 0.017, "birch", 5)
+            # Stagger fans along the branch. A lifted ridge and serrated edge
+            # retain the clustered leaf silhouette at the overview camera.
+            for spray in range(6):
+                t = 0.26 + 0.13 * spray
+                origin = joint.lerp(tip, t)
+                sign = -1 if spray % 2 else 1
+                direction = (axis + sign * across * (1.4 - 0.14 * spray)).normalized()
+                cross = Vector((-direction.y, direction.x, 0))
+                length = (0.11 + 0.032 * math.cos(spray + phase)) * height
+                width = length * (0.51 + 0.08 * math.sin(phase - spray))
+                origin.z += 0.04 * math.sin(spray + phase)
+                base = len(leaves)
+                shape = [
+                    (0.0, 0.0, 0.08),
+                    (0.27, -0.77, 0.02),
+                    (0.60, -0.97, -0.13),
+                    (0.62, -0.60, -0.09),
+                    (0.86, -0.62, -0.21),
+                    (1.04, -0.10, -0.25),
+                    (0.80, 0.26, -0.18),
+                    (0.72, 0.85, -0.21),
+                    (0.53, 0.63, -0.12),
+                    (0.39, 0.85, -0.09),
+                    (0.18, 0.59, -0.02),
+                    (0.48, 0.0, 0.20),
+                ]
+                for along, side, lift in shape:
+                    point = origin + direction * (length * along) + cross * (width * side)
+                    point.z += length * lift
+                    leaves.append(tuple(point))
+                tint = 2 if limb < 3 else (0 if (limb + spray + tree) % 4 else 1)
+                for i in range(11):
+                    faces.append((base + i, base + (i + 1) % 11, base + 11))
+                    tints.append(1 if i in (7, 8) and tint == 0 else tint)
+                faces.append(tuple(base + i for i in reversed(range(11))))
+                tints.append(2)
+    crown = mesh(root, "Aspen leaf clusters", leaves, faces, "aspen_gold")
+    crown.data.materials.append(MATERIALS["aspen_leaf"])
+    crown.data.materials.append(MATERIALS["aspen_shade"])
+    for face, tint in zip(crown.data.polygons, tints, strict=True):
+        face.material_index = tint
 
 
 def rock_cluster(root):
@@ -552,104 +455,242 @@ def stone_causeway(root):
                 "cobbles" if (row + column) % 4 else "slate_face", 0.033)
 
 
-def crossing(root):
-    box(root, "Bridge deck", (0, 0, -0.17), (4.24, 6.0, 0.34), "rock")
-    for index in range(24):
-        y = -2.875 + index * 0.25
-        box(root, "Trestle boards", (0.026 * math.sin(index * 2.3), y, 0.016),
-            (3.55, 0.236, 0.073), ("oak", "wood", "oak_light", "oak")[index % 4], 0.016)
-        for x in (-1.59, 1.59):
-            box(root, "Trestle fastener", (x, y, 0.054), (0.035, 0.043, 0.014), "iron", 0.006)
+def gate_canopy(root, center_y):
+    """Shallow hipped tile roof, swept upward at the four exposed corners."""
+    width, depth, ridge = 2.42, 0.79, 1.56
+    bays = 12
+
+    def point(u, course, side):
+        half_width = width + (ridge - width) * course
+        z = 2.66 + 0.54 * course**1.5 + 0.26 * u**4 * (1 - course)
+        return (half_width * u, center_y + side * depth * (1 - course), z)
+
+    levels = (0.0, 0.32, 0.66, 1.0)
     for side in (-1, 1):
-        x = side * 1.98
-        for y in (-1.68, 1.56):
-            box(root, "Trestle pier", (x * 0.72, y, -0.56), (0.25, 0.34, 1.12), "beam", 0.04)
-            box(root, "Stacked icebreak", (x * 0.72, y, -0.46), (0.43, 0.57, 0.29), "slate_face", 0.067)
-        shaft(root, "Trestle brace", (x * 0.72, -1.64, -0.91), (x * 0.72, 1.56, -0.23),
-              0.086, "wood", 6)
-        for course in range(4):
-            box(root, "Stone abutment", (x, -0.49, 0.075 + course * 0.177),
-                (0.76 - course * 0.034, 0.91 - course * 0.033, 0.171),
-                "slate_face" if course % 2 else "rock", 0.035)
-        box(root, "Gatepost", (x, -0.49, 1.61), (0.25, 0.30, 2.41), "beam", 0.035)
-        shaft(root, "Gate shoulder brace", (x, -0.49, 2.18), (x * 0.66, -0.49, 2.71), 0.094, "wood", 8)
-        shaft(root, "Bridge guardrail", (x, -2.98, 0.51), (x, 2.98, 0.51), 0.060, "beam")
-        for y in (-2.72, -1.42, 0.84, 2.62):
-            box(root, "Rail post", (x, y, 0.22), (0.15, 0.16, 0.57), "wood")
-        box(root, "Lantern", (x, -0.70, 2.12), (0.20, 0.18, 0.31), "flame", 0.025)
-    box(root, "Gate lintel", (0, -0.49, 2.70), (4.56, 0.28, 0.23), "wood")
-    cap = empty("Gate roof", root, (0, -0.49, 0))
-    roof(cap, 4.73, 0.92, 2.80, 3.22, "roof")
-    pivot = empty("BarrierPivot", root, (-1.84, -0.52, 1.03))
-    box(pivot, "Lift beam", (1.75, 0, 0), (3.50, 0.17, 0.19), "wood", 0.026)
-    for x in (0.52, 1.24, 1.96, 2.68, 3.34):
-        box(pivot, "Gate marking", (x, -0.092, 0), (0.33, 0.025, 0.15), "vermilion")
-    crate(root, -1.42, -2.50, 0.065, 0.37)
+        vertices = [point(2 * i / bays - 1, course, side) for course in levels for i in range(bays + 1)]
+        faces = []
+        for row in range(len(levels) - 1):
+            for i in range(bays):
+                a = row * (bays + 1) + i
+                face = (a, a + 1, a + bays + 2, a + bays + 1)
+                faces.append(face if side < 0 else face[::-1])
+        mesh(root, "Swept tiles", vertices, faces, "blue_tile", 0.055)
+        for i in range(bays):
+            u, v = 2 * i / bays - 1, 2 * (i + 1) / bays - 1
+            shaft(root, "Eave rim", point(u, 0, side), point(v, 0, side), 0.049, "roof_edge", 6)
+        for i in range(1, bays):
+            u = 2 * i / bays - 1
+            for a, b in zip(levels, levels[1:]):
+                shaft(root, "Tile roll", point(u, a, side), point(u, b, side), 0.032, "roof_edge", 6)
+    for u in (-1, 1):
+        verts = [point(u, c, side) for c in levels for side in (-1, 1)]
+        faces = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(2)]
+        faces.append((4, 5, 6))
+        mesh(
+            root, "Hip end", verts, [face if u > 0 else face[::-1] for face in faces], "blue_tile", 0.055
+        )
+        for side in (-1, 1):
+            for a, b in zip(levels, levels[1:]):
+                shaft(root, "Hip cap", point(u, a, side), point(u, b, side), 0.056, "roof_edge", 8)
+    shaft(root, "Ridge", (-ridge, center_y, 3.23), (ridge, center_y, 3.23), 0.064, "tile_shadow", 8)
+
+
+def crossing(root):
+    for index in range(20):
+        y = -2.85 + index * 0.30
+        tint = ("ferry_plank", "ferry_board", "ferry_board", "ferry_plank", "ferry_board")[index % 5]
+        box(
+            root,
+            "Worn oak decking",
+            (0.016 * math.sin(index * 2.3), y, -0.025),
+            (3.88, 0.293, 0.15),
+            tint,
+            0.014,
+        )
+    gate_y = 0.68
+    for side in (-1, 1):
+        x = side * 1.88
+        box(root, "Longitudinal girder", (x * 0.77, 0, -0.24), (0.28, 5.93, 0.39), "beam", 0.035)
+        for y in (-1.72, 1.72):
+            box(root, "Stone pier", (x * 0.78, y, -0.65), (0.52, 0.79, 0.95), "slate_face", 0.085)
+            box(root, "Pier cap", (x * 0.78, y, -0.33), (0.62, 0.90, 0.18), "rock", 0.04)
+            shaft(root, "Knee brace", (x * 0.77, y, -0.79), (x * 0.77, y * 0.38, -0.19), 0.13, "beam", 6)
+        for y in (-2.87, -1.50, 0.06, 1.52, 2.87):
+            box(root, "Bridge newel", (x, y, 0.32), (0.15, 0.15, 0.62), "ferry_timber", 0.017)
+            box(root, "Newel cap", (x, y, 0.65), (0.19, 0.19, 0.07), "oak_light", 0.018)
+        for z, radius in ((0.43, 0.049), (0.25, 0.036)):
+            shaft(root, "Hand rail", (x, -2.88, z), (x, 2.88, z), radius, "ferry_timber", 8)
+        box(root, "Post foot", (x, gate_y, 0.19), (0.58, 0.66, 0.39), "slate_face", 0.065)
+        box(root, "Stone drip edge", (x, gate_y, 0.41), (0.61, 0.68, 0.13), "rock", 0.035)
+        box(root, "Vermilion column", (x, gate_y, 1.53), (0.29, 0.31, 2.22), "gate_lacquer", 0.036)
+        box(root, "Corbel", (x, gate_y, 2.48), (0.54, 0.48, 0.17), "ferry_timber", 0.025)
+        shaft(
+            root,
+            "Cantilever bracket",
+            (x, gate_y, 1.91),
+            (x * 0.68, gate_y, 2.53),
+            0.104,
+            "gate_lacquer",
+            8,
+        )
+        lantern_y = gate_y - 0.45
+        shaft(
+            root,
+            "Lantern cord",
+            (x * 0.73, lantern_y, 2.65),
+            (x * 0.73, lantern_y, 2.27),
+            0.018,
+            "iron",
+            6,
+        )
+        cone(root, "Lantern hood", (x * 0.73, lantern_y, 2.25), 0.12, 0.19, 0.10, "iron", 8)
+        cone(root, "Oiled paper", (x * 0.73, lantern_y, 2.04), 0.34, 0.145, 0.175, "flame", 8)
+        cone(root, "Lantern shoe", (x * 0.73, lantern_y, 1.85), 0.07, 0.11, 0.16, "ferry_timber", 8)
+    box(root, "Gate lintel", (0, gate_y, 2.60), (4.51, 0.34, 0.20), "gate_lacquer", 0.035)
+    gate_canopy(root, gate_y)
+
+    # Keep the swinging timber clear of the canopy, even at full lift.
+    pivot = empty(f"{root.name}_barrier", root, (-1.84, -0.52, 1.03))
+    for x in (-1.84, 1.84):
+        box(root, "Barrier support", (x, -0.52, 0.54), (0.17, 0.27, 1.06), "ferry_timber", 0.024)
+    box(pivot, "Lift beam", (1.62, 0, 0), (3.86, 0.15, 0.20), "oak_light", 0.036)
+    box(pivot, "Counterweight", (-0.32, 0, 0), (0.31, 0.30, 0.32), "iron", 0.055)
+    for x in (0.51, 1.55, 2.58):
+        box(pivot, "Painted binding", (x, 0, 0), (0.31, 0.164, 0.21), "gate_lacquer", 0.02)
 
 
 def tower_foundation(root):
-    yard(root, 4.65, 4.52, "slate_seam", height=0.29)
-    box(root, "Front step", (0, -2.38, 0.10), (1.25, 0.69, 0.20), "rock_light", 0.035)
+    yard(root, 4.55, 4.40, "slate_seam", height=0.24)
+    for step in range(4):
+        tread = 0.16 + 0.19 * step
+        box(
+            root,
+            "Worn granite step",
+            (0, -2.40 + 0.29 * step, tread / 2),
+            (1.07, 0.36, tread),
+            "slate_face" if step % 2 else "rock",
+            0.035,
+        )
 
 
-def masonry_course(root, z, sides, jagged=False):
-    positions = {
-        "back": [(-1.22, 1.22), (-0.58, 1.22), (0.04, 1.22), (0.66, 1.22), (1.28, 1.22)],
-        "left": [(-1.30, -0.73), (-1.30, -0.12), (-1.30, 0.50)],
-        "right": [(1.30, -0.73), (1.30, -0.12), (1.30, 0.50)],
-        "front": [(-1.06, -1.23), (1.06, -1.23)],
-    }
-    for side in sides:
-        narrow = side in ("left", "right")
-        for i, (x, y) in enumerate(positions[side]):
-            height = 0.21 + (i % 3) * 0.041 if jagged else 0.30
-            color = "rock_light" if i % 3 == 1 else "rock"
-            box(root, "Masonry block", (x, y, z + height / 2),
-                (0.42, 0.58, height) if narrow else (0.59, 0.42, height),
-                color, 0.030)
+def beacon_walls(root, ruined_wall=False):
+    tower_foundation(root)
+    # Alternate the joints and taper each course towards the watch platform.
+    for row in range(5):
+        half = 1.43 - 0.057 * row
+        z = 0.24 + 0.24 * row
+        for side in range(4):
+            angle = side * math.pi / 2
+            for bay in range(4):
+                if side == 0 and bay in (1, 2) and row >= 2:
+                    continue
+                if ruined_wall and row > (2, 3, 4, 1)[(side + bay // 2) % 4]:
+                    continue
+                start = -half + (2 * half) * bay / 4
+                end = -half + (2 * half) * (bay + 1) / 4
+                if bay:
+                    start += 0.12 * (-1) ** (row + bay)
+                if bay < 3:
+                    end += 0.12 * (-1) ** (row + bay + 1)
+                offset = (start + end) / 2
+                outside = -half + 0.14
+                x = math.cos(angle) * offset - math.sin(angle) * outside
+                y = math.sin(angle) * offset + math.cos(angle) * outside
+                tint = ("slate", "slate_face", "slate_seam", "slate_face", "rock_dark")[
+                    (2 * bay + row + side) % 5
+                ]
+                block = box(
+                    root,
+                    "Battered stone",
+                    (x, y, z + 0.117),
+                    (end - start - 0.014, 0.31, 0.232),
+                    tint,
+                    0.026,
+                )
+                block.rotation_euler.z = angle
+    if not ruined_wall:
+        box(root, "Watch platform", (0, 0, 1.49), (2.53, 2.53, 0.19), "rock_dark", 0.070)
+        for x in (-0.95, 0.95):
+            for y in (-0.95, 0.95):
+                box(root, "Parapet merlon", (x, y, 1.76), (0.49, 0.49, 0.45), "slate_face", 0.047)
+                box(root, "Parapet cap", (x, y, 2.01), (0.56, 0.56, 0.11), "rock", 0.041)
+        for side in (-1, 1):
+            box(root, "Parapet sill", (side * 1.00, 0, 1.68), (0.27, 1.63, 0.23), "slate_seam", 0.036)
+    for i in range(4):
+        z = 0.73 + 0.22 * i
+        box(root, "Upper stair", (0, -1.42 + 0.24 * i, z / 2), (1.04, 0.31, z), "rock_dark", 0.032)
 
 
 def ruined(root):
-    tower_foundation(root)
-    masonry_course(root, 0.29, ("back", "left", "right", "front"))
-    masonry_course(root, 0.59, ("back", "left", "front"), jagged=True)
-    masonry_course(root, 0.83, ("back",), jagged=True)
-    for x, y, size in [(-1.59, -1.51, 0.44), (1.24, -0.62, 0.32),
-                       (0.13, 0.52, 0.49), (1.58, 0.29, 0.38)]:
+    beacon_walls(root, ruined_wall=True)
+    for x, y, size in [(-1.56, -1.35, 0.49), (0.91, 0.53, 0.39), (-0.84, 0.32, 0.41)]:
         rock(root, x, y, size)
-    shaft(root, "Fallen rafter", (-0.88, 0.55, 0.37), (0.92, -0.33, 0.46), 0.11, "beam")
-
-
-def restored_shell(root):
-    tower_foundation(root)
-    for i in range(3):
-        masonry_course(root, 0.29 + i * 0.30, ("back", "left", "right", "front"))
-    box(root, "Stone podium", (0, 0, 1.17), (2.68, 2.50, 0.20), "rock_light", 0.055)
-    for x in (-1.07, 1.07):
-        for y in (-0.96, 0.96):
-            box(root, "Beacon post", (x, y, 1.89), (0.16, 0.16, 1.36), "beam", 0.032)
+    shaft(root, "Charred signal post", (-0.86, 0.65, 0.26), (-0.97, 0.74, 1.90), 0.126, "beam", 6)
+    shaft(root, "Fallen signal spar", (-1.01, 0.73, 0.37), (0.91, -0.55, 0.57), 0.12, "ferry_timber", 6)
+    bowl = cone(root, "Overturned brazier", (0.53, 0.18, 0.58), 0.45, 0.26, 0.51, "iron", 10)
+    bowl.rotation_euler.y = math.radians(67)
 
 
 def scaffolded(root):
-    restored_shell(root)
-    for direction in (-1, 1):
-        x = direction * 1.65
-        for y in (-1.45, 1.45):
-            shaft(root, "Scaffold post", (x, y, 0.26), (x, y, 2.69), 0.062, "oak")
-        box(root, "Scaffold deck", (x, 0, 1.43), (0.54, 2.91, 0.13), "oak_light")
-        shaft(root, "Diagonal brace", (x, -1.45, 0.43), (x, 1.45, 1.43), 0.04, "wood")
-        shaft(root, "Upper rail", (x, -1.45, 2.19), (x, 1.45, 2.19), 0.04, "wood")
-    timber_stack(root, -1.25, -1.68, 0.29)
-    crate(root, 1.55, -1.62, 0.29, 0.36)
+    beacon_walls(root)
+    for x in (-1.52, 1.52):
+        for y in (-1.23, 1.23):
+            shaft(root, "Scaffold upright", (x, y, 0.24), (x, y, 2.75), 0.072, "oak", 7)
+        for level in (1.15, 2.19):
+            box(root, "Work stage", (x, 0, level), (0.42, 2.84, 0.105), "ferry_plank", 0.02)
+        shaft(root, "Diagonal brace", (x, -1.23, 0.46), (x, 1.23, 2.17), 0.055, "wood", 6)
+    for x in (-0.94, -0.51):
+        shaft(root, "Ladder stile", (x, -1.98, 0.22), (x, -1.09, 2.18), 0.057, "oak_light", 8)
+    for i in range(7):
+        y, z = -1.90 + i * 0.121, 0.39 + i * 0.267
+        shaft(root, "Ladder rung", (-0.98, y, z), (-0.47, y, z), 0.040, "oak", 7)
+    timber_stack(root, 1.44, -1.47, 0.24)
 
 
 def restored(root):
-    restored_shell(root)
-    roof(root, 2.87, 2.72, 2.52, 3.24, "blue_tile")
-    cone(root, "Bronze brazier", (0, 0, 1.42), 0.32, 0.21, 0.45, "iron")
-    cone(root, "Beacon flame", (0, 0, 1.84), 0.59, 0.24, 0, "flame", 6)
-    for x in (-0.92, 0.92):
-        box(root, "Watch rail", (x, -0.98, 1.53), (0.58, 0.07, 0.08), "wood")
+    beacon_walls(root)
+    # The open fire is the signal; keep it visible from above and from the river.
+    cone(root, "Brazier plinth", (0, 0.09, 1.68), 0.22, 0.54, 0.43, "slate_face", 8)
+    cone(root, "Brazier bowl", (0, 0.09, 2.04), 0.56, 0.29, 0.62, "iron", 10)
+    cone(root, "Forged lip", (0, 0.09, 2.31), 0.09, 0.63, 0.65, "beam", 10)
+    for i in range(6):
+        angle = math.tau * i / 6
+        x, y = math.cos(angle), math.sin(angle)
+        shaft(
+            root,
+            "Brazier stave",
+            (0.39 * x, 0.09 + 0.39 * y, 1.88),
+            (0.57 * x, 0.09 + 0.57 * y, 2.51),
+            0.039,
+            "iron",
+            6,
+        )
+    for dx, dy, height, lean in [
+        (-0.20, -0.02, 0.79, 0.20),
+        (0.13, 0.14, 1.16, 0.26),
+        (0.24, -0.14, 0.58, 0.12),
+    ]:
+        tiers = [(0.0, 0.125), (0.20, 0.24), (0.48, 0.15), (0.73, 0.095)]
+        verts = [
+            (
+                dx
+                + lean * (t * t - 0.36 * math.sin(t * math.pi * 1.5))
+                + radius * math.cos(i * math.tau / 7),
+                0.09 + dy + 0.075 * math.sin(t * math.pi) + radius * math.sin(i * math.tau / 7),
+                2.33 + t * height,
+            )
+            for t, radius in tiers
+            for i in range(7)
+        ]
+        verts.append((dx + 1.36 * lean, 0.11 + dy, 2.33 + height))
+        faces = [
+            (j * 7 + i, j * 7 + (i + 1) % 7, (j + 1) * 7 + (i + 1) % 7, (j + 1) * 7 + i)
+            for j in range(3)
+            for i in range(7)
+        ]
+        faces.extend((21 + i, 21 + (i + 1) % 7, 28) for i in range(7))
+        mesh(root, "Beacon fire", verts, faces, "fire_tip" if height > 0.7 else "fire_core")
+    shaft(root, "Watch rail", (-0.84, 0.95, 1.76), (0.84, 0.95, 1.76), 0.047, "ferry_timber", 8)
 
 
 def camp_boundary(root):
@@ -1147,21 +1188,79 @@ def market_gate(root):
 
 
 def bank_willow(root):
-    branch = (0.13, -0.05, 1.17)
-    shaft(root, "Willow trunk", (0, 0, -0.18), branch, 0.104, "birch", 8)
-    for index, (x, y, z, size) in enumerate([
-        (-0.62, 0.09, 1.87, 0.66), (0.58, -0.16, 2.02, 0.79), (0.2, 0.39, 2.48, 0.63),
-        (-0.31, 0.56, 1.65, 0.47), (0.88, -0.13, 1.45, 0.46), (-0.67, -0.38, 1.32, 0.48),
-    ]):
-        shaft(root, "Spreading branch", branch, (x, y, z), 0.066 - 0.006 * index, "beam", 7)
-        oval(root, "Layered foliage", (x, y, z), (size, size * 0.77, size * 0.62),
-             "willow_tip" if index < 3 else "willow")
-        for leaf in range(3):
-            angle = index * 3.7 + leaf * math.tau / 3
-            crown = (x + size * 0.56 * math.cos(angle), y + size * 0.48 * math.sin(angle), z - size * 0.26)
-            pendant = oval(root, "Drooping sprays", crown, (size * 0.34, size * 0.32, size * 0.58),
-                           "willow" if leaf else "willow_tip")
-            pendant.rotation_euler.y = 0.28 * math.cos(angle)
+    """Forked pollard with overlapping bowed sprays and fine hanging shoots."""
+    fork = Vector((0.12, -0.05, 1.03))
+    elbow = Vector((-0.09, 0.01, 0.53))
+    shaft(root, "Weathered foot", (-0.04, 0, -0.15), elbow, 0.128, "willow_bark", 8)
+    shaft(root, "Split trunk", elbow, fork, 0.097, "willow_bark", 8)
+    leaves, faces, tints = [], [], []
+
+    def spray(start, angle, reach, fall, width, phase, tint):
+        forward = Vector((math.cos(angle), math.sin(angle), 0))
+        across = Vector((-forward.y, forward.x, 0))
+        # A broad folded shoulder and two narrow leaf tips give the canopy
+        # a broken hanging outline from overhead and at wagon level.
+        for blade in (-1, 1):
+            direction = (forward + across * (blade * 0.23)).normalized()
+            blade_reach = reach * (0.88 + 0.12 * blade)
+            base = len(leaves)
+            for t, w in [
+                (0.0, 0.07),
+                (0.22, 0.78),
+                (0.48, 1.0),
+                (0.71, 0.74),
+                (0.86, 0.41),
+                (1.0, 0.018),
+            ]:
+                curl = 0.09 * math.sin(t * math.pi + phase) * t
+                mid = start + direction * (blade_reach * (1 - (1 - t) ** 2)) + across * curl
+                mid.z += 0.18 * math.sin(t * math.pi) - fall * t**1.52 * (1 + 0.10 * blade)
+                half = width * w
+                for edge in (-1, 0, 1):
+                    point = mid + across * half * edge
+                    point.z += half * (0.34 if edge == 0 else -0.14 * edge * blade)
+                    leaves.append(tuple(point))
+            for row in range(5):
+                for col in range(2):
+                    index = base + 3 * row + col
+                    faces.append((index, index + 3, index + 4, index + 1))
+                    tints.append(tint if col else min(tint + 1, 2))
+                ridge = base + 3 * row
+                faces.append((ridge, ridge + 2, ridge + 5, ridge + 3))
+                tints.append(2)
+
+    for index, (x, y, z) in enumerate(
+        [
+            (-0.50, 0.19, 2.01),
+            (0.50, -0.18, 1.94),
+            (0.05, 0.27, 2.57),
+            (-0.40, -0.29, 1.70),
+            (0.45, 0.38, 2.21),
+            (-0.22, 0.42, 1.61),
+            (0.24, -0.37, 2.28),
+        ]
+    ):
+        crown = Vector((x, y, z))
+        joint = fork.lerp(crown, 0.63) + Vector((0.18 * x, 0.18 * y, -0.25))
+        shaft(root, "Willow limb", fork, joint, 0.075 - 0.004 * index, "willow_bark", 7)
+        shaft(root, "Curving bough", joint, crown, 0.047, "willow_bark", 6)
+        bearing = math.atan2(y, x)
+        for j in range(6):
+            angle = bearing + (j - 2.5) * 0.69 + 0.17 * math.sin(index * 2.4 + j)
+            reach = 0.51 + 0.16 * math.cos(index * 2.1 + j * 1.3)
+            drop = 0.43 + 0.25 * (1 + math.sin(index * 1.9 + j * 3.1))
+            tint = 2 if z < 1.8 else (index + j) % 2
+            spray(crown, angle, reach, drop, 0.12, index + j, tint)
+            if j % 2 == 0:
+                twig = crown + Vector(
+                    (math.cos(angle) * reach * 0.78, math.sin(angle) * reach * 0.78, -0.30 * drop)
+                )
+                spray(twig, angle + 0.39, 0.25, drop * 0.9, 0.073, j, min(tint + 1, 2))
+    canopy = mesh(root, "Weeping leaf fans", leaves, faces, "willow_tip")
+    canopy.data.materials.append(MATERIALS["willow"])
+    canopy.data.materials.append(MATERIALS["willow_shade"])
+    for face, tint in zip(canopy.data.polygons, tints, strict=True):
+        face.material_index = tint
 
 
 def waystone(root):
@@ -1172,7 +1271,46 @@ def waystone(root):
 
 
 def grain_bag(root):
-    sack(root, 0, 0)
+    # A filled hessian sack settles flat on the bed and pinches in at its tie.
+    sides = 14
+    sections = [
+        (0.015, 0.16, 0.14),
+        (0.065, 0.245, 0.21),
+        (0.19, 0.257, 0.235),
+        (0.30, 0.234, 0.205),
+        (0.386, 0.119, 0.105),
+        (0.426, 0.066, 0.059),
+        (0.466, 0.084, 0.07),
+    ]
+    verts = []
+    for layer, (z, rx, ry) in enumerate(sections):
+        for i in range(sides):
+            angle = i * math.tau / sides
+            crease = 1 + math.sin(3 * angle + layer * 0.4) * 0.052
+            verts.append(
+                (
+                    rx * math.cos(angle) * crease + 0.019 * layer / 6,
+                    ry * math.sin(angle) * crease,
+                    z + 0.010 * math.sin(2 * angle + layer),
+                )
+            )
+    faces = [
+        (
+            layer * sides + i,
+            layer * sides + (i + 1) % sides,
+            (layer + 1) * sides + (i + 1) % sides,
+            (layer + 1) * sides + i,
+        )
+        for layer in range(len(sections) - 1)
+        for i in range(sides)
+    ]
+    faces.extend([tuple(reversed(range(sides))), tuple(range(len(verts) - sides, len(verts)))])
+    bag = mesh(root, "Settled sacking", verts, faces, "linen")
+    bag.data.materials.append(MATERIALS["hemp"])
+    for layer in range(4):
+        bag.data.polygons[layer * sides + 4].material_index = 1
+    cone(root, "Sack tie", (0.02, 0, 0.421), 0.028, 0.077, 0.074, "reed_tar", 10)
+    shaft(root, "Dangling tie", (0.067, 0.028, 0.425), (0.112, 0.061, 0.351), 0.009, "hemp", 5)
 
 
 def wood_bundle(root):
@@ -1471,50 +1609,12 @@ def add_assets() -> list[Asset]:
     add("units/guard_squad", "守备队", guard_squad, marker="BannerSocket")
     add("units/freight_handler", "粮车装卸工", freight_handler)
     add("units/draft_mule", "粮车驮骡", draft_mule, controls=["MuleHead", "MuleTail"])
+    for key, label, builder in REGION_MODELS:
+        notes = {}
+        if key in ("landmarks/reed_pontoon", "landmarks/red_arch_gate"):
+            notes["control"] = {"node": "BarrierPivot", "property": "rotation_degrees:z", "closed": 0, "open": 78}
+        add(key, label, builder, **notes)
     return assets
-
-
-def compact_meshes(root) -> None:
-    """Keep the controls as separate nodes and merge the meshes they drive."""
-    groups = [root, *(node for node in root.children_recursive if node.type == "EMPTY")]
-    for node in groups:
-        group = [part for part in node.children if part.type == "MESH"]
-        if not group:
-            continue
-        bpy.ops.object.select_all(action="DESELECT")
-        for part in group:
-            part.select_set(True)
-        bpy.context.view_layer.objects.active = group[0]
-        bpy.ops.object.convert(target="MESH")
-        if len(group) > 1:
-            bpy.ops.object.join()
-        bpy.context.object.name = f"{node.name}Mesh"
-
-
-def bake_palette(root, layer: str) -> None:
-    """Keep the palette with one draw surface for each matte model part."""
-    material = bpy.data.materials.get(layer)
-    if material is None:
-        material = bpy.data.materials.new(layer)
-        material.use_nodes = True
-        tree = material.node_tree
-        shader = tree.nodes.get("Principled BSDF")
-        shader.inputs["Roughness"].default_value = 0.83
-        colors = tree.nodes.new("ShaderNodeVertexColor")
-        colors.layer_name = layer
-        tree.links.new(colors.outputs["Color"], shader.inputs["Base Color"])
-    for part in root.children_recursive:
-        if part.type != "MESH":
-            continue
-        geometry = part.data
-        palette = [entry.diffuse_color[:] for entry in geometry.materials]
-        colors = geometry.color_attributes.new(name=layer, type="FLOAT_COLOR", domain="CORNER")
-        for face in geometry.polygons:
-            tint = palette[face.material_index]
-            for corner in face.loop_indices:
-                colors.data[corner].color = tint
-        geometry.materials.clear()
-        geometry.materials.append(material)
 
 
 def export_kit(assets: list[Asset], destination: Path) -> None:
@@ -1527,9 +1627,11 @@ def export_kit(assets: list[Asset], destination: Path) -> None:
         if item.key in BAKED_PALETTES:
             bake_palette(item.root, "UnitPalette" if item.key.startswith("units/") else "LandscapePalette")
         marker = item.notes.get("marker")
-        if marker:
-            socket = bpy.data.objects[f"{item.root.name}_banner_socket"]
-            source_name, socket.name = socket.name, marker
+        control = item.notes.get("control")
+        if marker or control:
+            suffix = "banner_socket" if marker else "barrier"
+            socket = bpy.data.objects[f"{item.root.name}_{suffix}"]
+            source_name, socket.name = socket.name, marker or control["node"]
         bpy.ops.object.select_all(action="DESELECT")
         for node in (item.root, *item.root.children_recursive):
             node.select_set(True)
@@ -1538,7 +1640,7 @@ def export_kit(assets: list[Asset], destination: Path) -> None:
             filepath=str(target), export_format="GLB",
             use_selection=True, export_animations=False,
         )
-        if marker:
+        if marker or control:
             socket.name = source_name
 
 

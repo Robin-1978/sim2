@@ -8,6 +8,7 @@ import logging
 import os
 import secrets
 import threading
+from contextlib import nullcontext
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,6 +23,7 @@ from ..platform.rts.persistence import Replay
 from ..platform.rts.service import Session
 from ..platform.rts.state import Command, RuleError, require
 from ..world.rts.scenario import Scenario
+from .play_session import rts_save_slot
 
 
 LOG = logging.getLogger(__name__)
@@ -198,6 +200,7 @@ class DesktopRequest(BaseHTTPRequestHandler):
 def add_rts_command(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser("rts", help="run a persistent strategy world for the Godot desktop client")
     parser.add_argument("--world", help="bundled strategy scenario (default for new saves: three_banners)")
+    parser.add_argument("--scoring", choices=("freight", "assurance"), help="season scoring for this scenario")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8788)
     parser.add_argument("--provider", default="rules", help="rules or the name of a configured LLM provider")
@@ -228,10 +231,15 @@ def run_rts(args: argparse.Namespace) -> None:
             report = replay.fork(args.fork_at, args.snapshot, after_input=args.fork_after_input)
         print(json.dumps(report, ensure_ascii=False))
         return
-    scenario = Scenario.from_package(world_path(args.world or "three_banners"))
+    with nullcontext() if args.snapshot else rts_save_slot(args.db):
+        _run_live_rts(args)
+
+
+def _run_live_rts(args: argparse.Namespace) -> None:
+    scenario = Scenario.from_package(world_path(args.world or "three_banners"), scoring=args.scoring)
     if args.snapshot and not args.db.is_file():
         raise SystemExit("--snapshot requires an existing strategy save")
-    session = Session(scenario, args.db, use_saved_scenario=args.world is None)
+    session = Session(scenario, args.db, use_saved_scenario=args.world is None and args.scoring is None)
     runner = Competition(session, rules_enabled=not args.no_opponents)
     try:
         if args.snapshot:

@@ -4,7 +4,7 @@
 
 | 内容 | 位置 |
 | --- | --- |
-| 55 个运行模型 | [models/](models/)，包括三方营地和队伍、木闸桥和石涵、河湾水车坊、渡口信号栈、西谷驮队货廊、南坡引水亭、板岩采石面、林场分料架、集镇公仓、装卸工、烽台和会车台 |
+| 61 个运行模型 | [models/](models/)，包括三方营地、队伍、粮车和货物，以及北岭河谷、芦湾水乡、赤峡驿道的建筑和地貌 |
 | Blender 源文件 | [source/](source/)，`frontier_kit.blend` 为可编辑素材板，`grain_cart.blend` 为可编辑粮车；目录使用 `.gdignore` |
 | 首图地表 | [草坡](textures/alpine_meadow.png)和[板岩](textures/alpine_slate.png)提供地表纹理。河流、北岭和松林沿战区向外围连续展开 |
 | 8 条短音效 | [audio/](audio/)，覆盖车轮、施工、落闸、卸货、到货、拒绝通行、断粮和工程开通 |
@@ -12,12 +12,15 @@
 | 首图坐标、道路与状态 | [frontier.json](map/frontier.json) 对应 GDD 的 8 个地点、9 条开局道路和 3 条工程道路，[preview_states.json](map/preview_states.json) 提供本地预览数据 |
 | Godot 场景 | [game.tscn](../scenes/game.tscn) 连接本机 Python Platform，实时显示队伍和订单。[frontier.tscn](../scenes/frontier.tscn) 用于素材和状态预览 |
 
-![Godot 首图与可点击的地形小地图](preview/frontier.png)
+![Godot 河渡木闸桥与载粮驮车](../../../docs/specs/three-banners/art/ferry-gate.webp)
 
-[烽台施工](preview/states.png) · [交付与木料报酬](preview/delivery.png) · [第二季会车台](preview/passing_bay.png)
+[当前河谷总览](../../../docs/specs/three-banners/art/valley-overview.webp) · [桥闸与烽台三态](../../../docs/specs/three-banners/art/landmark-states.webp) · [实际对局界面](../../../docs/specs/three-banners/art/ferry-orders.webp)
+
+早期预览留有[烽台施工](preview/states.png)、[交付与木料报酬](preview/delivery.png)和[第二季会车台](preview/passing_bay.png)的操作画面。当前模型的各阶段可用文末的素材预览入口切换。
 
 ## 模型挂点
 
+- 芦湾的横舟托起桥面，架空粮栈带装卸梯，浅滩的香蒲生在低岸。赤峡的券石拱跨越沟底，驿站有遮阳廊和登顶木梯，外围用分层丹崖标记峡壁。两座区域桥的通行方向沿 Godot 局部 Z 轴。`BarrierPivot` 绕局部 Z 轴在 0° 落闸、78° 抬闸。
 - 粮车包含 `BannerSocket`、两个 `CargoSlot`、独立轮轴和挂接驮骡的 `HitchSocket`。车轮转角与蹄步由实际显示行程推进，驮骡的头、尾和四蹄独立摆动。货位按确认件数挂粮袋或木捆。授权视图确认装卸工时后，`FreightHandler` 在停靠位等待车厢就位，再做双手搬运姿势。
 - 工队两人、守备三人，每人的胸、头、双髋、双膝、双脚、双肩与双肘独立挂接。支撑脚记住落点，髋膝跟随地表，起落脚平缓加减速。队伍从站位并入道路，原地转向时也会迈步。换路时躯干、鞋底和蹄子共同过渡到新路面。割粮用镰刀，伐木用斧，施工用木槌。守备稳定持矛，披肩随步摆动。暂停固定已显示的位置、朝向和关节，恢复后从该帧继续。朱红燕尾、靛蓝折角、金黄三角分别代表马帮、石工社和灯会。
 - 公用账仓由 `logistics_post` 的遮棚、木台和账桌组成。`DepotWorks` 包含前哨挡板、踏台和仓楣，按建设结果挂接。四个 `StockSlot` 展示实物，`PostBannerSocket` 展示控制方。粮田 `Crops` 可独立显隐。

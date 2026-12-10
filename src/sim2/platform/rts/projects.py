@@ -180,6 +180,8 @@ class Projects:
     def progress(self, unit: Squad, job: Job) -> None:
         project = self.game.state.projects[job.details["project"]]
         project.progress += 1
+        if self.game.scenario.assurance_enabled and unit.faction not in project.work_factions:
+            project.work_factions.append(unit.faction)
 
     def stop(self, unit: Squad, job: Job) -> None:
         game = self.game

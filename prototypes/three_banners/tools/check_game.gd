@@ -68,6 +68,11 @@ func run() -> void:
 	expires = Time.get_ticks_msec() + run_time
 	if not await until(func() -> bool: return not game.view.is_empty(), "No authenticated strategy view"):
 		return
+	var region_index := args.find("--regional-map")
+	if region_index >= 0:
+		if await verify_region(args, String(args[region_index + 1])):
+			await save_output(args, "Regional map and first physical delivery verified.")
+		return
 	if agent_takeover:
 		if await check_agent_takeover():
 			await save_output(args, "Live Godot switched an active Agent faction, audited the late turn, and handed back the same freight.")
@@ -1115,6 +1120,86 @@ func save_output(args: PackedStringArray, result: String) -> void:
 	await process_frame
 	print(result)
 	quit()
+
+
+func verify_region(args: PackedStringArray, map_id: String) -> bool:
+	expires = Time.get_ticks_msec() + 65000
+	await game.take("mabang")
+	if not await until(func() -> bool: return game.view.faction == "mabang", "Regional faction not assigned"):
+		return false
+	if game.view.map_id != map_id or not game.interface.survey.relief:
+		printerr("Map identity or minimap mismatch: ", game.view.map_id, " / ", map_id)
+		quit(1)
+		return false
+	for id in game.view.nodes:
+		if game.topology.nodes[id].name != game.view.nodes[id].name:
+			printerr("Map label mismatch at ", id)
+			quit(1)
+			return false
+	for edge in game.view.edges:
+		if not game.routes.has(edge) or not game.interface.survey.route_points.has(edge):
+			printerr("Missing route in the world or minimap: ", edge)
+			quit(1)
+			return false
+		var road: Curve3D = game.routes[edge]
+		for point in road.get_baked_points():
+			if point.y < -0.24:
+				printerr("A wagon lane runs below the water surface: ", edge, " / ", point)
+				quit(1)
+				return false
+	if "--capture" in args:
+		game.interface.hide()
+		game.reset_map()
+		game.camera.h_offset = 0.0
+		game.camera.size = float(game.topology.get("camera", {}).get("card_size", 52))
+		game.zoom_target = game.camera.size
+		await RenderingServer.frame_post_draw
+		await capture_frame(args, "map")
+		# Use the desktop hardware settings for the exported map card. The live
+		# HUD and order checks continue with the selected adapter's own settings.
+		var light := game.find_children("*", "DirectionalLight3D", false, false)[0] as DirectionalLight3D
+		var shadows := light.shadow_enabled
+		var scale_3d := root.scaling_3d_scale
+		var antialiasing := root.msaa_3d
+		light.shadow_enabled = true
+		root.scaling_3d_scale = 1.0
+		root.msaa_3d = Viewport.MSAA_2X
+		var labels: Array[Node] = []
+		for label: Label3D in game.find_children("*", "Label3D", true, false):
+			if label.visible:
+				label.hide()
+				labels.append(label)
+		var composition: Dictionary = game.topology.card
+		var target := Vector3(composition.target[0], composition.get("height", 0.6), composition.target[1])
+		var offset: Array = composition.offset
+		var previous_basis: Basis = game.camera.basis
+		game.camera.position = target + Vector3(offset[0], offset[1], offset[2])
+		game.camera.look_at(target)
+		game.camera.size = composition.size
+		game.zoom_target = game.camera.size
+		await RenderingServer.frame_post_draw
+		await capture_frame(args, "card")
+		game.camera.basis = previous_basis
+		light.shadow_enabled = shadows
+		root.scaling_3d_scale = scale_3d
+		root.msaa_3d = antialiasing
+		for label in labels:
+			label.show()
+		game.interface.show()
+		game.camera.h_offset = 3.4
+		game.reset_map()
+	game.pick_unit(RIVER_WAGON, false)
+	await game.preview_delivery(RIVER_WAGON, "order:1", "F-C")
+	if not game.freight_preview.get("reachable", false):
+		printerr("Loaded wagon cannot deliver via its region's crossing: ", game.freight_preview)
+		quit(1)
+		return false
+	await game.confirm_delivery()
+	if not await until(func() -> bool: return not queued_for(RIVER_WAGON).is_empty(), "Delivery was not submitted"):
+		return false
+	await game.toggle_clock()
+	return await until(func() -> bool: return game.view.orders["order:1"].state == "delivered",
+		"The regional order was not physically received")
 
 
 func check_wagon_selection() -> bool:

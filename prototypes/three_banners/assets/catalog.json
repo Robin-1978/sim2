@@ -423,6 +423,54 @@
     ]
   },
   {
+    "id": "landmarks/reed_pontoon",
+    "label": "芦湾系缆舟桥",
+    "model": "models/landmarks/reed_pontoon.glb",
+    "source": "source/frontier_kit.blend",
+    "control": {
+      "node": "BarrierPivot",
+      "property": "rotation_degrees:z",
+      "closed": 0,
+      "open": 78
+    }
+  },
+  {
+    "id": "landmarks/reed_granary",
+    "label": "芦湾架空粮栈",
+    "model": "models/landmarks/reed_granary.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/reed_bed",
+    "label": "浅滩水芦",
+    "model": "models/terrain/reed_bed.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/red_arch_gate",
+    "label": "赤峡砂岩拱闸",
+    "model": "models/landmarks/red_arch_gate.glb",
+    "source": "source/frontier_kit.blend",
+    "control": {
+      "node": "BarrierPivot",
+      "property": "rotation_degrees:z",
+      "closed": 0,
+      "open": 78
+    }
+  },
+  {
+    "id": "landmarks/red_posthouse",
+    "label": "赤峡驿站",
+    "model": "models/landmarks/red_posthouse.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/red_buttes",
+    "label": "层蚀丹崖",
+    "model": "models/terrain/red_buttes.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
     "id": "units/grain_cart",
     "label": "粮车",
     "model": "models/units/grain_cart.glb",

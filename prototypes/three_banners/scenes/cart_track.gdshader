@@ -13,13 +13,13 @@ void fragment() {
 	float lateral = abs(UV2.y + (scrub - 0.5) * 0.13);
 	float ruts = 1.0 - smoothstep(0.055, 0.19, abs(lateral - 0.52));
 	float lip = 1.0 - smoothstep(0.035, 0.16, abs(lateral - 0.73));
-	vec3 packed_earth = road_tint.rgb * (0.65 + 0.66 * dust.r + 0.16 * scrub);
+	vec3 packed_earth = road_tint.rgb * (0.78 + 0.64 * dust.r + 0.20 * scrub);
 	packed_earth = mix(packed_earth, packed_earth * vec3(0.93, 1.04, 1.12), stone_content);
 	packed_earth *= 1.0 + stone_content * (grit - 0.29) * 0.48;
 	packed_earth *= 1.0 - ruts * mix(0.22, 0.10, stone_content) + lip * 0.07;
 	float shoulder = smoothstep(0.65, 1.20, lateral);
 	packed_earth *= 0.95 + smoothstep(0.46, 0.79, gravel) * (0.15 + shoulder * 0.24);
-	vec3 verge = mix(vec3(0.083, 0.123, 0.078), packed_earth, 0.30 + 0.31 * grit);
+	vec3 verge = mix(vec3(0.23, 0.25, 0.16), packed_earth, 0.30 + 0.31 * grit);
 	if (COLOR.a < mix(0.045, 0.32, grit)) {
 		discard;
 	}

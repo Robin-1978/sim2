@@ -8,6 +8,7 @@ from hashlib import sha256
 from typing import Callable, Literal
 
 from ...world.rts.scenario import Scenario
+from .assurance import Assurances
 from .commands import Orders
 from .economy import Economy
 from .exchange import ExchangeLedger
@@ -36,6 +37,7 @@ class Game:
         self.economy = Economy(self)
         self.navigation = Navigation(self)
         self.market = Market(self)
+        self.assurances = Assurances(self)
         self.territory = Territory(self)
         self.exchanges = ExchangeLedger(self)
         self.projects = Projects(self)

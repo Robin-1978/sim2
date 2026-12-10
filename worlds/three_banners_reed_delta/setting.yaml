@@ -1,0 +1,6 @@
+name: 夜路三旗 · 芦湾水乡
+genre: 三方物流战略
+locale: zh-CN
+premise: 南岸三营争运稻粮。灯会先到西浅渡，石工可循南岸圩堤增援，也可以先修东堤灯台，将末段运程缩短到九十秒。
+ui_text:
+  travel_choice: 前往 {name}

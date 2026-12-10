@@ -197,7 +197,7 @@ WAKE = {"guard.hungry", "guard.retreated", "guard.low_supply", "road.waiting", "
         "site.occupied", "site.contested", "site.cleared", "site.vacant", "agreement.signed",
         "agreement.breached", "agreement.expired", "order.delivered", "order.expired",
         "project.opened", "project.approved", "project.invested", "project.surveyed", "project.work_stopped",
-        "season.started"}
+        "season.started", "assurance.offered", "assurance.signed", "assurance.fulfilled", "assurance.breached"}
 TRADE_REJECTIONS = {"invalid_permit_terms", "stale_permit", "agreement_start_elapsed", "missing_escrow_wood",
                     "permit_cannot_save_delivery"}
 
@@ -241,6 +241,15 @@ class ModelCommanders:
                  cursor: int = 0) -> None:
         priority = COMMANDER_PRIORITIES.get(context.get("strategy"), "") if role == "commander" else ""
         policy = f"{priority}\n\n{POLICIES[role]}" if priority else POLICIES[role]
+        if role == "commander" and "assurance" in context:
+            policy += ("\nThis season a faction can earn one extra point by guaranteeing a rival's actual delivery "
+                       "after its own first delivery. Only your own entrances count for the stable route and campaign. "
+                       "Read assurance.quotes and assurance.actions. Copy their exact action, object_id and parameters. "
+                       "An accepted guarantee locks one local wood. Compare both deadlines and the carrier's route. "
+                       "A gate guarantee admits that wagon once, a first-use trial pays its carrier upon success. "
+                       "Neither grants priority in the lane. Withdrawing after signing pays the carrier. "
+                       "If your current delivery already uses the guaranteed entrance, accept it and keep that order. "
+                       "A reroute uses only route and an optional requires_permit and can forfeit the guarantee.")
         task = AgentTask(system=policy, context=json.dumps(context, ensure_ascii=False, separators=(",", ":")),
                          role=role, task_type="rts." + role, max_iterations=1,
                          output_schema=SCHEMAS[role])
@@ -299,6 +308,13 @@ class ModelCommanders:
                                            for command in examples],
             "recent_rejections": [e["data"] for e in view["events"] if e["kind"] == "command.rejected"][-4:],
         }
+        assurance = view.get("assurance", {})
+        if assurance.get("enabled"):
+            stripped["assurance"] = {
+                **assurance,
+                "contracts": {key: value for key, value in assurance["contracts"].items()
+                              if value["season"] == view["season"]},
+            }
         return stripped
 
     @staticmethod
@@ -449,6 +465,8 @@ class ModelCommanders:
         settles = pending.second + 1 if settles_at is None else settles_at
         units = {unit["id"]: unit for unit in view["units"]}
         agreements = {item["id"]: item for item in (*view["permits"], *view["exchanges"])}
+        assurance = view.get("assurance", {})
+        terms = [*assurance.get("actions", []), *(q["command"] for q in assurance.get("quotes", []))]
         scoped = {**units, **agreements, **view["projects"], **view["road_map"], **view["nodes"]}
         edges = view["road_map"]
         reverse = {}
@@ -467,6 +485,17 @@ class ModelCommanders:
                 screened.append({"reason": "invalid_draft_shape"})
                 continue
             target = id_, action == "offer_permit"
+            if action in {"offer_assurance", "accept_assurance", "decline_assurance", "withdraw_assurance"}:
+                allowed = next((item for item in terms if (item["action"], item["object_id"], item["parameters"])
+                                == (action, id_, draft.get("parameters", {}))), None)
+                if allowed is None or target in used:
+                    screened.append({"object": id_, "action": action, "reason": "unavailable_assurance_terms"})
+                    continue
+                commands.append(Command(command_id=f"agent:{pending.epoch}:{pending.second}:{index}",
+                                        controller_epoch=pending.epoch, action=action, object_id=id_,
+                                        parameters=allowed["parameters"], if_version=allowed.get("if_version")))
+                used.add(target)
+                continue
             if id_ not in scoped or action in UNIT_ACTIONS and id_ not in units or target in used:
                 screened.append({"object": id_, "action": action, "reason": "unavailable_or_duplicate_object"})
                 continue
@@ -475,6 +504,9 @@ class ModelCommanders:
                 continue
             before = units.get(id_)
             parameters = draft.get("parameters", {})
+            if action == "reroute" and isinstance(parameters, dict) and parameters.keys() - {"route", "requires_permit"}:
+                screened.append({"object": id_, "action": action, "reason": "reroute_accepts_route_and_permit_only"})
+                continue
             if isinstance(parameters, dict):
                 parameters = dict(parameters)
                 for key in ("route", "return_route"):

@@ -178,6 +178,27 @@ class Exchange(Record):
     receipt: int = 0
 
 
+class Assurance(Record):
+    id: str
+    season: int
+    kind: Literal["gate", "trial"]
+    sponsor: str
+    carrier: str
+    order: str
+    unit: str
+    edge: str
+    node: str
+    project: str = ""
+    deadline: int
+    version: int = 1
+    state: Literal["offered", "active", "fulfilled", "breached", "refunded", "withdrawn", "declined"] = "offered"
+    signed: int | None = None
+    settled: int | None = None
+    entry: int = 0
+    receipt: int = 0
+    reason: str = ""
+
+
 class Project(Record):
     id: str
     state: Literal["candidate", "issue", "approved", "building", "open", "adopted"]
@@ -185,6 +206,7 @@ class Project(Record):
     investment: dict[str, int] = Field(default_factory=dict)
     evidence: list[int] = Field(default_factory=list)
     progress: int = 0
+    work_factions: list[str] = Field(default_factory=list)
     built_at: int | None = None
     adopted_receipt: int = 0
     issue_receipt: int = 0
@@ -241,6 +263,7 @@ class Match(Record):
     outposts: dict[str, str] = Field(default_factory=dict)
     blocked_edges: set[str] = Field(default_factory=set)
     permits: dict[str, Permit] = Field(default_factory=dict)
+    assurances: dict[str, Assurance] = Field(default_factory=dict)
     exchanges: dict[str, Exchange] = Field(default_factory=dict)
     exchange_number: int = 0
     orders: dict[str, Order] = Field(default_factory=dict)

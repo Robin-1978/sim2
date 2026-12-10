@@ -22,6 +22,8 @@ const CAUSEWAY_AXIS := Vector2(-0.5045, 0.8634)
 const CAUSEWAY_LEVEL := 0.52
 const CAUSEWAY_DECK := Vector2(2.20, 1.29)
 const FOREST_POST_OFFSET := Vector3(2.9, 0.0, 3.65)
+const COVER_ORIGIN := Vector2(-54, -48)
+const COVER_SIZE := Vector2(108, 88)
 
 var channels := PackedVector3Array()
 var river_cells: Dictionary = {}
@@ -32,11 +34,55 @@ var yards: Array[Rect2] = []
 var planted: Array[Rect2] = []
 var ground_heights := PackedFloat32Array()
 var land := FastNoiseLite.new()
+var soil := ShaderMaterial.new()
+var canopy := Image.create_empty(324, 264, false, Image.FORMAT_L8)
 
 
 func _init(topology: Dictionary) -> void:
 	land.seed = 11987
 	land.frequency = 0.074
+	prepare_watercourses(topology)
+	var pads := {
+		"M": Vector2(0.42, 3.65), "S": Vector2(1.18, 3.6), "L": Vector2(0.40, 4.1),
+		"W": Vector2(0.42, 3.4), "F": Vector2(0.34, 3.5), "T": Vector2(2.48, 3.65),
+		"R": Vector2(1.19, 2.3), "C": Vector2(0.92, 4.65),
+	}
+	for id in pads:
+		var node: Dictionary = topology.nodes[id]
+		var at: Array = node.at
+		var pad: Vector2 = pads[id]
+		clearing(Vector3(at[0], pad.x, at[1]), pad.y)
+		if id != "F" and node.has("offset"):
+			var shift: Array = node.offset
+			clearing(Vector3(float(at[0]) + float(shift[0]), pad.x, float(at[1]) + float(shift[1])),
+				3.6 if id == "C" else 2.8)
+	for id in ["M", "S", "L"]:
+		var at: Array = topology.nodes[id].at
+		var offset := Vector2(2.05, 3.65) if id == "M" else Vector2(-3.5, 2.4)
+		var farm := Vector3(at[0] + offset.x, pads[id].x - 0.07, at[1] + offset.y)
+		farm_sites[id] = farm
+		clearing(farm, 2.1)
+		planted.append(Rect2(Vector2(farm.x, farm.z), Vector2(2.02, 1.78)))
+	var forest: Array = topology.nodes["W"].at
+	var forest_post := Vector3(forest[0], pads["W"].x, forest[1]) + FOREST_POST_OFFSET
+	var post_pads := [forest_post, Vector3(-15.8, 0.34, 6.0),
+		Vector3(3.5, 0.92, -21.8), Vector3(23.75, 2.34, 8.7),
+		Vector3(-2.62, 1.36, -16.8), Vector3(0.8, 1.16, -10.4)]
+	if topology.has("landscape"):
+		post_pads = [forest_post]
+	for prep in post_pads:
+		clearing(prep, 1.52)
+	for detail: Dictionary in topology.get("scenery", []):
+		if detail.has("pad"):
+			clearing(Vector3(detail.at[0], detail.pad[0], detail.at[1]), detail.pad[1])
+	for plot: Dictionary in topology.get("terraces", []):
+		clearing(Vector3(plot.at[0], plot.level, plot.at[1]), 2.16 * float(plot.scale))
+		planted.append(Rect2(Vector2(plot.at[0], plot.at[1]), Vector2(2.05, 1.85) * float(plot.scale)))
+	for yard: Dictionary in topology.get("yards", []):
+		yards.append(Rect2(Vector2(yard.at[0], yard.at[1]), Vector2(yard.spread[0], yard.spread[1])))
+
+
+func prepare_watercourses(_topology: Dictionary) -> void:
 	var river := PackedVector3Array([
 		Vector3(-92, 0, 11.2), Vector3(-75, 0, 7.3), Vector3(-60, 0, 4.3),
 		Vector3(-46, 0, 2.1),
@@ -63,41 +109,6 @@ func _init(topology: Dictionary) -> void:
 				if not river_cells.has(cell):
 					river_cells[cell] = []
 				river_cells[cell].append(index)
-	var pads := {
-		"M": Vector2(0.42, 3.65), "S": Vector2(1.18, 3.6), "L": Vector2(0.40, 4.1),
-		"W": Vector2(0.42, 3.4), "F": Vector2(0.34, 3.5), "T": Vector2(2.48, 3.65),
-		"R": Vector2(1.19, 2.3), "C": Vector2(0.92, 4.65),
-	}
-	for id in pads:
-		var node: Dictionary = topology.nodes[id]
-		var at: Array = node.at
-		var pad: Vector2 = pads[id]
-		clearing(Vector3(at[0], pad.x, at[1]), pad.y)
-		if id != "F" and node.has("offset"):
-			var shift: Array = node.offset
-			clearing(Vector3(float(at[0]) + float(shift[0]), pad.x, float(at[1]) + float(shift[1])),
-				3.6 if id == "C" else 2.8)
-	for id in ["M", "S", "L"]:
-		var at: Array = topology.nodes[id].at
-		var offset := Vector2(2.05, 3.65) if id == "M" else Vector2(-3.5, 2.4)
-		var farm := Vector3(at[0] + offset.x, pads[id].x - 0.07, at[1] + offset.y)
-		farm_sites[id] = farm
-		clearing(farm, 2.1)
-		planted.append(Rect2(Vector2(farm.x, farm.z), Vector2(2.02, 1.78)))
-	var forest: Array = topology.nodes["W"].at
-	var forest_post := Vector3(forest[0], pads["W"].x, forest[1]) + FOREST_POST_OFFSET
-	for prep in [forest_post, Vector3(-15.8, 0.34, 6.0),
-		Vector3(3.5, 0.92, -21.8), Vector3(23.75, 2.34, 8.7),
-		Vector3(-2.62, 1.36, -16.8), Vector3(0.8, 1.16, -10.4)]:
-		clearing(prep, 1.52)
-	for detail: Dictionary in topology.get("scenery", []):
-		if detail.has("pad"):
-			clearing(Vector3(detail.at[0], detail.pad[0], detail.at[1]), detail.pad[1])
-	for plot: Dictionary in topology.get("terraces", []):
-		clearing(Vector3(plot.at[0], plot.level, plot.at[1]), 2.16 * float(plot.scale))
-		planted.append(Rect2(Vector2(plot.at[0], plot.at[1]), Vector2(2.05, 1.85) * float(plot.scale)))
-	for yard: Dictionary in topology.get("yards", []):
-		yards.append(Rect2(Vector2(yard.at[0], yard.at[1]), Vector2(yard.spread[0], yard.spread[1])))
 
 
 func field_position(id: String) -> Vector3:
@@ -178,6 +189,9 @@ func height_at(at: Vector2, margin: float) -> float:
 	height += 6.20 * escarpment(at, Vector2(12.0, -33.4), Vector2(31.9, -21.2), 7.25)
 	height += 5.55 * escarpment(at, Vector2(31.6, -20.9), Vector2(32.2, 1.3), 5.30)
 	height += 2.05 * escarpment(at, Vector2(13.25, 22.4), Vector2(23.9, 25.4), 4.16)
+	# Exposed strata form shelves on the high faces above the settled valley.
+	var bedding := height * 1.16 + at.x * 0.14 + at.y * 0.11 + 0.86 * sin(at.x * 0.52 + at.y * 0.38)
+	height += (smoothstep(0.20, 0.68, fposmod(bedding, 1.0)) - 0.5) * smoothstep(3.0, 7.0, height) * 0.26
 	var foothill := outskirts(at)
 	if foothill > 0.0:
 		var north := 11.2 * mound(at, Vector2(-14.0, -44.5), Vector2(19.0, 9.6))
@@ -283,7 +297,6 @@ func on_bridge(point: Vector3, id: String) -> bool:
 
 
 func draw(parent: Node3D) -> void:
-	var soil := ShaderMaterial.new()
 	soil.shader = FIELD_SHADER
 	soil.set_shader_parameter("meadow", MEADOW)
 	soil.set_shader_parameter("slate", SLATE)
@@ -291,6 +304,30 @@ func draw(parent: Node3D) -> void:
 	water.shader = WATER_SHADER
 	mesh_instance(parent, "PaintedTerrain", terrain_mesh(), soil)
 	mesh_instance(parent, "River", water_mesh(), water)
+
+
+# Static crowns leave cool litter and less grass underneath. Bake their actual
+# placement once so this works at both zoom levels and on shadowless renderers.
+func shade_groves(poses: Array[Transform3D], crown_radius: float) -> void:
+	var pixels_per_unit := Vector2(canopy.get_size()) / COVER_SIZE
+	for pose in poses:
+		var center := (Vector2(pose.origin.x, pose.origin.z) - COVER_ORIGIN) * pixels_per_unit
+		var extent := crown_radius * pixels_per_unit * Vector2(pose.basis.x.length(), pose.basis.z.length())
+		var start := Vector2i((center - extent).floor()).max(Vector2i.ZERO)
+		var end := Vector2i((center + extent).ceil()).min(canopy.get_size() - Vector2i.ONE)
+		for y in range(start.y, end.y + 1):
+			for x in range(start.x, end.x + 1):
+				var offset := (Vector2(x, y) + Vector2(0.5, 0.5) - center) / extent
+				var cover := 1.0 - smoothstep(0.10, 1.0, offset.length_squared())
+				var prior := canopy.get_pixel(x, y).r
+				var density := maxf(prior, cover)
+				canopy.set_pixel(x, y, Color(density, density, density))
+
+
+func finish_ground_cover() -> void:
+	canopy.generate_mipmaps()
+	soil.set_shader_parameter("canopy", ImageTexture.create_from_image(canopy))
+	soil.set_shader_parameter("cover_bounds", Vector4(COVER_ORIGIN.x, COVER_ORIGIN.y, COVER_SIZE.x, COVER_SIZE.y))
 
 
 func mesh_instance(parent: Node3D, id: String, mesh: ArrayMesh, material: Material) -> void:
@@ -320,6 +357,35 @@ func soil_cover(at: Vector2, patches: Array[Rect2], fringe: float) -> float:
 	return cover
 
 
+func ground_color(at: Vector2, height: float, margin: float) -> Color:
+	var ridge := smoothstep(1.1, 5.4, height)
+	var dry := maxf(mound(at, Vector2(18.0, -9.0), Vector2(21.0, 19.0)),
+		mound(at, Vector2(5.0, 21.0), Vector2(11.0, 8.0)))
+	var bank := 1.0 - smoothstep(0.55, 3.5, margin)
+	var forest := mound(at, Vector2(4.0, 4.9), Vector2(14.0, 9.5))
+	var wet := mound(at, Vector2(-6.1, 13.0), Vector2(16.0, 13.0))
+	var scree := mound(at, Vector2(24.8, -11.2), Vector2(8.9, 9.5))
+	var northern_soil := mound(at, Vector2(-2.0, -26.3), Vector2(14.4, 5.2))
+	var growth := smoothstep(-0.32, 0.35, land.get_noise_2dv(at * 1.16))
+	var color := Color("#839260").lerp(Color("#b4ae72"), growth)
+	color = color.lerp(Color("#93a3a1"), ridge * 0.78)
+	color = color.lerp(Color("#d0a278"), dry * 0.86)
+	color = color.lerp(Color("#9ca958"), wet * 0.70)
+	color = color.lerp(Color("#537e67"), forest * 0.87)
+	color = color.lerp(Color("#769672"), bank * 0.84)
+	color = color.lerp(Color("#9b9b86"), northern_soil * 0.70)
+	color = color.lerp(Color("#baad9d"), scree * 0.72)
+	var light := 0.99 + land.get_noise_2dv(at * 0.59) * 0.19
+	color *= Color(light, light, light)
+	var distance := outskirts(at)
+	color = color.lerp(Color("#8d9d88") * light, distance * 0.66)
+	var exposed := smoothstep(-0.23, 0.48, land.get_noise_2dv(at * 1.7)) * ridge
+	exposed = maxf(exposed, scree * smoothstep(0.37, 0.62, ridge) * 0.92)
+	color.a = maxf(exposed * 0.74,
+		(1.0 - smoothstep(0.10, 0.87, margin)) * smoothstep(-0.54, -0.28, height))
+	return color
+
+
 func terrain_mesh() -> ArrayMesh:
 	var geometry := SurfaceTool.new()
 	geometry.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -336,29 +402,7 @@ func terrain_mesh() -> ArrayMesh:
 			var local_row := row - OUTER_ROWS
 			if local_column >= 0 and local_column <= COLS and local_row >= 0 and local_row <= ROWS:
 				ground_heights[local_row * (COLS + 1) + local_column] = height
-			var ridge := smoothstep(1.1, 5.4, height)
-			var dry := maxf(mound(at, Vector2(18.0, -9.0), Vector2(21.0, 19.0)),
-				mound(at, Vector2(5.0, 21.0), Vector2(11.0, 8.0)))
-			var bank := 1.0 - smoothstep(0.55, 3.5, margin)
-			var forest := mound(at, Vector2(4.0, 4.9), Vector2(14.0, 9.5))
-			var wet := mound(at, Vector2(-6.1, 13.0), Vector2(16.0, 13.0))
-			var scree := mound(at, Vector2(24.8, -11.2), Vector2(8.9, 9.5))
-			var northern_soil := mound(at, Vector2(-2.0, -26.3), Vector2(14.4, 5.2))
-			var color := Color("#bbbc9b").lerp(Color("#9caeb1"), ridge)
-			color = color.lerp(Color("#d8b57d"), dry * 0.75)
-			color = color.lerp(Color("#a0c197"), wet * 0.60)
-			color = color.lerp(Color("#678f83"), forest * 0.76)
-			color = color.lerp(Color("#9cb292"), bank * 0.73)
-			color = color.lerp(Color("#b3aaa0"), northern_soil * 0.75)
-			color = color.lerp(Color("#a6a8a2"), scree * 0.52)
-			var light := 0.97 + land.get_noise_2dv(at * 0.47) * 0.37
-			color *= Color(light, light, light)
-			var distance := outskirts(at)
-			color = color.lerp(Color("#819b9b") * light, distance * 0.82)
-			var exposed := smoothstep(-0.23, 0.48, land.get_noise_2dv(at * 1.7)) * ridge
-			exposed = maxf(exposed, scree * smoothstep(0.37, 0.62, ridge) * 0.92)
-			color.a = maxf(exposed * 0.74,
-				(1.0 - smoothstep(0.10, 0.87, margin)) * smoothstep(-0.54, -0.28, height))
+			var color := ground_color(at, height, margin)
 			geometry.set_color(color)
 			geometry.set_uv(at)
 			var fringe := land.get_noise_2dv(at * 2.4) * 0.34
@@ -374,14 +418,18 @@ func terrain_mesh() -> ArrayMesh:
 
 
 func water_mesh() -> ArrayMesh:
+	return river_strip(channels)
+
+
+func river_strip(points: PackedVector3Array, width := -1.0) -> ArrayMesh:
 	var geometry := SurfaceTool.new()
 	geometry.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	var distance := 0.0
-	for index in range(channels.size()):
-		var point := channels[index]
-		var tangent := channels[mini(index + 1, channels.size() - 1)] - channels[maxi(0, index - 1)]
-		var sideways := Vector3(-tangent.z, 0, tangent.x).normalized() * (width_at(point.x) + 0.47)
-		distance += point.distance_to(channels[maxi(0, index - 1)])
+	for index in range(points.size()):
+		var point := points[index]
+		var tangent := points[mini(index + 1, points.size() - 1)] - points[maxi(0, index - 1)]
+		var sideways := Vector3(-tangent.z, 0, tangent.x).normalized() * ((width_at(point.x) if width < 0.0 else width) + 0.47)
+		distance += point.distance_to(points[maxi(0, index - 1)])
 		for side: float in [-1.0, 1.0]:
 			var bank := point + sideways * side
 			bank.x = clampf(bank.x, WEST - OUTER_REACH, EAST + OUTER_REACH)

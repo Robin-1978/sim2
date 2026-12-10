@@ -22,6 +22,12 @@ func setup(world: Node3D, typeface: Font) -> void:
 	custom_minimum_size.y = 151
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	tooltip_text = "点击跳转。实线为开放道路，虚线为工程路线，叉号为受限路段。"
+	if game.terrain:
+		refresh_terrain()
+
+
+func refresh_terrain() -> void:
+	route_points.clear()
 	for id in game.routes:
 		var points := PackedVector2Array()
 		var curve: Curve3D = game.routes[id]
@@ -37,12 +43,18 @@ func setup(world: Node3D, typeface: Font) -> void:
 func bake_relief(terrain: FrontierTerrain) -> ImageTexture:
 	var resolution := Vector2i(178, 142)
 	var map := Image.create_empty(resolution.x, resolution.y, false, Image.FORMAT_RGB8)
+	var plain := Color("#354a42")
+	var high := Color("#7f8270")
+	var region: Dictionary = game.topology.get("landscape", {})
+	if not region.is_empty():
+		plain = Color(region.ground[0]).darkened(0.40)
+		high = Color(region.rock[1]).darkened(0.21)
 	for y in range(resolution.y):
 		for x in range(resolution.x):
 			var at := BOUNDS.position + BOUNDS.size * (Vector2(x, y) + Vector2(0.5, 0.5)) / Vector2(resolution)
 			var height := terrain.surface_height(at)
 			var grade := height - terrain.surface_height(at + Vector2(-0.46, -0.32))
-			var color := Color("#354a42").lerp(Color("#7f8270"), smoothstep(0.0, 9.0, height))
+			var color := plain.lerp(high, smoothstep(0.0, 9.0, height))
 			color *= 0.94 + clampf(grade * 0.48, -0.38, 0.26)
 			if absf(fposmod(height + 0.12, 2.0) - 0.12) < 0.13 and height > 1.0:
 				color = color.darkened(0.15)
@@ -69,6 +81,8 @@ func map_point(world: Vector2) -> Vector2:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if relief == null:
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		var paper := chart()
 		var cursor: Vector2 = event.position

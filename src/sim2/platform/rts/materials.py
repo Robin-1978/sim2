@@ -46,6 +46,9 @@ class MaterialLedger:
         for permit in state.permits.values():
             yield ("permit_fee", permit.id), {"wood": permit.fee_locked}
             yield ("permit_deposit", permit.id), {"wood": permit.deposit_locked}
+        for assurance in state.assurances.values():
+            if assurance.state == "active":
+                yield ("assurance", assurance.id), {"wood": 1}
         for deal in state.exchanges.values():
             if deal.state == "locked":
                 yield ("exchange", deal.id, deal.proposer), deal.give

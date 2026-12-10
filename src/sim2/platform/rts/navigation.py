@@ -68,6 +68,8 @@ class Navigation:
             return Access(False, "gate_contested")
         if not site.controller or site.vacant_since is not None or site.controller == unit.faction:
             return Access(True)
+        if game.state.assurances and game.assurances.passage(unit, edge, origin, at):
+            return Access(True)
         contracts = game.state.permits.values()
         if estimate and assumed_permit is not None:
             contracts = (*contracts, assumed_permit)
@@ -381,8 +383,10 @@ class Navigation:
                 other.leg.shared_from[unit.id] = now
                 unit.leg.shared_from[other.id] = now
             game.visibility_invalidate()
-            game.emit("road.entered", {
+            receipt = game.emit("road.entered", {
                 "unit": unit.id, "faction": unit.faction, "group": [u.id for u in escorts],
                 "edge": edge, "from": origin, "to": spec.other(origin), "arrives": now + spec.seconds,
                 "permit": permit, "order": unit.order_id,
             }, *game.observers_at(origin, unit.faction))
+            if game.state.assurances:
+                game.assurances.entered(unit, edge, origin, receipt)

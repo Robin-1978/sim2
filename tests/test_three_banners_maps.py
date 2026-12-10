@@ -1,0 +1,57 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from sim2.bridge.rts.balance import balance_trial
+from sim2.platform.rts.engine import Game
+from sim2.platform.rts.views import preview
+from sim2.world.rts.scenario import Scenario
+from worlds import world_path
+
+
+MAPS = Path(__file__).resolve().parents[1] / "prototypes/three_banners/assets/map"
+
+
+@pytest.mark.parametrize(("package", "drawing"), [
+    ("three_banners", "frontier"),
+    ("three_banners_reed_delta", "reed_delta"),
+    ("three_banners_red_pass", "red_pass"),
+])
+def test_region_graph_names_and_loaded_first_order(package, drawing):
+    scenario = Scenario.from_package(world_path(package))
+    layout = json.loads((MAPS / f"{drawing}.json").read_text())
+    assert {key: data["name"] for key, data in layout["nodes"].items()} == {
+        key: node.name for key, node in scenario.nodes.items()
+    }
+    assert {key: tuple(data["ends"]) for key, data in layout["edges"].items()} == {
+        key: edge.ends for key, edge in scenario.edges.items()
+    }
+    game = Game(scenario)
+    quote = preview(game, "mabang", "mabang:wagon:1", "C", delivery=True, entrance="F-C", order_id="order:1")
+    assert quote["reachable"] and quote["route"][-1] == "F-C"
+    assert quote["finish"] <= quote["deadline"]
+
+
+def test_regions_change_which_camp_reaches_the_crossing_and_the_available_roads():
+    valley, delta, canyon = [
+        Scenario.from_package(world_path(name)) for name in
+        ("three_banners", "three_banners_reed_delta", "three_banners_red_pass")
+    ]
+    assert delta.edges["L-F"].seconds < valley.edges["L-F"].seconds < delta.edges["M-F"].seconds
+    assert delta.edges["S-L"].shared and "S-L" not in canyon.edges
+    assert canyon.edges["M-T"].seconds < canyon.edges["M-W"].seconds + canyon.edges["W-F"].seconds and "M-T" not in delta.edges
+    assert delta.edges["T-C"].seconds < delta.edges["F-C"].seconds
+    assert canyon.edges["R-C"].seconds < canyon.edges["F-C"].seconds
+    assert canyon.edges["S-W"].seconds + canyon.edges["W-F"].seconds == 240
+    wagon = preview(Game(canyon), "mabang", "mabang:wagon:1", "C", delivery=True, entrance="F-C", order_id="order:1")
+    assert wagon["route"] == ["M-W", "W-F", "F-C"]
+    assert wagon["finish"] == 510
+
+
+@pytest.mark.parametrize("scoring", ["freight", "assurance"])
+def test_stone_can_win_in_the_canyon_by_delivering_through_both_passes(scoring):
+    scenario = Scenario.from_package(world_path("three_banners_red_pass"), scoring=scoring)
+    season = balance_trial(scenario, 74 - scenario.seed, "gdd")
+    assert season["winner"] == "stone"
+    assert set(season["standings"]["stone"]["entrances"]) == {"F-C", "T-C"}

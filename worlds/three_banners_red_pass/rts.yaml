@@ -1,0 +1,117 @@
+map_id: three_banners_red_pass
+assurance_enabled: true
+title: 夜路三旗 · 赤峡驿道
+seed: 71
+season_seconds: 2160
+seconds_per_wall_second: 1.2
+campaign_seasons: 3
+titles_to_win: 2
+distinct_exits_to_win: 2
+min_deliveries: 2
+stable_route_seconds: 120
+ration_seconds: 240
+pressure_seconds: 60
+occupation_seconds: 120
+vacancy_seconds: 60
+transfer_seconds: 60
+permit_seconds: 480
+permit_fee: 1
+surety: 1
+market:
+  node: C
+  owner: market
+  initial_food: 2
+  target_food: 4
+  demand_seconds: 240
+  food_per_order: 2
+  wood_per_order: 1
+  reward_wood: 6
+  order_seconds: 720
+  max_open: 2
+  retry_seconds: 240
+  priority_seconds: 120
+  production_start: 1080
+  production_seconds: 180
+nodes:
+  M: {name: 西驿马营}
+  S: {name: 赤岩石营}
+  L: {name: 风口灯寨}
+  W: {name: 峡底料场, contestable: true, ledger: true, timber: 14}
+  F: {name: 赤峡门, contestable: true, ledger: true}
+  T: {name: 西烽口, contestable: true, ledger: true, defense_project: beacon}
+  R: {name: 折壁垭, ledger: true}
+  C: {name: 丹崖驿站, ledger: true}
+edges:
+  M-W: {ends: [M, W], seconds: 105}
+  S-W: {ends: [S, W], seconds: 105}
+  L-T: {ends: [L, T], seconds: 180}
+  L-F: {ends: [L, F], seconds: 150}
+  W-F: {ends: [W, F], seconds: 135}
+  W-T: {ends: [W, T], seconds: 120}
+  F-C: {ends: [F, C], seconds: 210, shared: true, gate: F}
+  T-C: {ends: [T, C], seconds: 165, gate: T, project: beacon}
+  W-R: {ends: [W, R], seconds: 105, project: ridge, work_trail: true}
+  R-C: {ends: [R, C], seconds: 90, shared: true, project: ridge, widen: passing_bay}
+  M-T: {ends: [M, T], seconds: 90, shared: false}
+factions:
+  mabang:
+    name: 马帮
+    home: M
+    policy: trade
+    preferred_gate: F
+    stock: {M: {grain: 6, wood: 4}}
+    loaded_grain: 2
+  stone:
+    name: 石工社
+    home: S
+    policy: engineering
+    preferred_gate: T
+    stock: {S: {grain: 8, wood: 2}, W: {wood: 2}}
+  lantern:
+    name: 灯会
+    home: L
+    policy: cooperation
+    preferred_gate: T
+    stock: {L: {grain: 8, wood: 3}, T: {wood: 1}}
+units:
+  worker: {name: 工队, capacity: 1, limit: 2, training_seconds: 120, cost: {grain: 2, wood: 1}}
+  guard: {name: 守备队, capacity: 2, limit: 3, training_seconds: 180, cost: {grain: 2, wood: 2}}
+  wagon: {name: 粮车, capacity: 2, limit: 2, training_seconds: 180, cost: {grain: 1, wood: 3}}
+production_seconds: 180
+grain_yield: 2
+camp_wood_yield: 1
+forest_wood_yield: 2
+depot_seconds: 120
+depot_cost: 1
+depot_capacity: 3
+projects:
+  beacon:
+    name: 修复西烽口
+    site: T
+    work_seconds: 180
+    wood: 2
+    initially_approved: true
+  ridge:
+    name: 折壁驿道
+    site: W
+    survey_node: R
+    survey_seconds: 60
+    work_seconds: 240
+    wood: 3
+    trigger: blocked_shipments
+    evidence_window: 720
+    wait_seconds: 120
+    required_evidence: 2
+    adoption_edges: [W-R, R-C]
+  passing_bay:
+    name: 垭口错车台
+    site: R
+    work_seconds: 180
+    wood: 2
+    trigger: lane_queue
+    trigger_edge: R-C
+    requires_adoption: ridge
+    evidence_window: 2160
+    wait_seconds: 120
+    required_evidence: 2
+    adoption_edges: [R-C]

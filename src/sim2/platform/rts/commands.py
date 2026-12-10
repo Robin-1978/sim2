@@ -112,7 +112,11 @@ class Orders:
             unit.version += 1
             return
 
-        if action == "set_gate":
+        if action == "offer_assurance":
+            game.assurances.offer(faction, id_, args.string("edge"), args.string("project"))
+        elif action in {"accept_assurance", "decline_assurance", "withdraw_assurance"}:
+            game.assurances.respond(faction, id_, command.if_version, action)
+        elif action == "set_gate":
             game.territory.set_gate(faction, id_, args.string("mode"))
         elif action == "offer_permit":
             partner = args.string("partner")

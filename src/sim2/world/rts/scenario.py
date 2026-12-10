@@ -127,6 +127,8 @@ class Scenario(Definition):
     plan_lifetime: PositiveInt = 120
     model_timeout: PositiveFloat = 8.0
     priority_offset: int = Field(default=0, ge=0)
+    map_id: str = Field(default="three_banners", pattern=r"^[a-z][a-z0-9_]*$")
+    assurance_enabled: bool = False
 
     @model_validator(mode="after")
     def resolve_references(self) -> Scenario:
@@ -170,12 +172,23 @@ class Scenario(Definition):
 
     @property
     def fingerprint(self) -> str:
-        return sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+        # Preserve the identity stored in saves made before map/rules selection.
+        excluded = set()
+        if self.map_id == "three_banners":
+            excluded.add("map_id")
+        if not self.assurance_enabled:
+            excluded.add("assurance_enabled")
+        return sha256(self.model_dump_json(exclude=excluded).encode("utf-8")).hexdigest()
 
     @classmethod
-    def from_package(cls, package: Path) -> Scenario:
+    def from_package(cls, package: Path, *, scoring: Literal["assurance", "freight"] | None = None) -> Scenario:
         manifest = yaml.safe_load((package / "manifest.yaml").read_text(encoding="utf-8"))
         if (not isinstance(manifest, dict) or manifest.get("runtime") != "rts"
                 or not isinstance(manifest.get("sources"), list) or "rts.yaml" not in manifest["sources"]):
             raise ValueError("The world package does not declare an RTS scenario")
-        return cls.model_validate(yaml.safe_load((package / "rts.yaml").read_text(encoding="utf-8")))
+        scenario = cls.model_validate(yaml.safe_load((package / "rts.yaml").read_text(encoding="utf-8")))
+        if scoring is None:
+            return scenario
+        if scoring not in {"assurance", "freight"}:
+            raise ValueError(f"Unknown scoring rule: {scoring}")
+        return scenario.model_copy(update={"assurance_enabled": scoring == "assurance"})

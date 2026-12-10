@@ -40,6 +40,17 @@ def _try_lock(handle: BinaryIO) -> bool:
 
 
 @contextmanager
+def rts_save_slot(path: Path) -> Iterator[None]:
+    """Keep two live clocks from writing different timelines into the same save."""
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(path.name + ".rts-lock").open("a+b") as handle:
+        if not _try_lock(handle):
+            raise SystemExit("This strategy save is already open in another game")
+        yield
+
+
+@contextmanager
 def play_slot(runtime_root: Path, *, timeout: float = 60) -> Iterator[Path]:
     """Wait for the old play process to close SQLite before opening a save."""
     runtime_root.mkdir(parents=True, exist_ok=True)

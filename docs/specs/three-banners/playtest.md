@@ -1,6 +1,6 @@
 # 《夜路三旗》首轮试玩记录
 
-准备 8 个独立的首季存档，为每位试玩者使用一个代号。前四位从马帮营开局，后四位从灯会营开局。第二场沿用各自的阵营和正常游戏速度，用新的存档。记录玩家是否愿意再玩，以及实操中选择的生产、路权或军粮投入。把游戏入口和分配的阵营给试玩者，观察者保留本页和验收表。
+准备 8 个独立的首季存档，为每位试玩者使用一个代号。三人从马帮开局、三人从灯会开局、两人从石工社开局，三种营地交错排场。第二场沿用各自的阵营、初始条件和正常游戏速度。玩家看完季结后，先让他自行决定继续、重开或离开，并登记当时的选择。随后受邀参加的第二场另记。把游戏入口和分配的阵营给试玩者，观察者保留本页和验收表。
 
 ## 开局及保存
 
@@ -8,18 +8,19 @@
 
 ```sh
 mkdir -p artifacts/three_banners/playtest/P01
-scripts/three-banners play --db artifacts/three_banners/playtest/P01/first.sqlite
+scripts/three-banners play --world three_banners --scoring assurance --db artifacts/three_banners/playtest/P01/first.sqlite
 scripts/three-banners playtest-report --db artifacts/three_banners/playtest/P01/first.sqlite \
     --faction mabang --output artifacts/three_banners/playtest/P01/first.json
 ```
 
-第二场用 `replay.sqlite` 和 `replay.json`。灯会用 `--faction lantern`。每场保留 SQLite，可用回放对照报告中的收据编号。 [GDD 真人试玩门槛](faction-sandbox.md#203-真人试玩与发布检查)
+第二场用 `replay.sqlite` 和 `replay.json`。灯会用 `--faction lantern`，石工社用 `--faction stone`。每场保留 SQLite，可用回放对照报告中的收据编号。[GDD 真人试玩门槛](faction-sandbox.md#203-真人试玩与发布检查)
 
 ## 每场记录
 
 | 观察项 | 记录方式 |
 | --- | --- |
 | 首次实交 | `first_delivery` 给接管后实际卸粮的世界秒、入口与收据 |
+| 地图、规则与保通 | `map_id` 和 `scoring` 标识该档的对照组。`assurances` 逐笔给出接管期间可见的提议、签署、履约、赔木或退押及其收据 |
 | 首次并行指挥 | `first_parallel_jobs` 给两支或以上队伍同时执行玩家命令的秒数及各自指令回执 |
 | 对手造成的调整 | 在 `interruptions`、`player_orders` 中核对受阻和玩家的响应。观察者记玩家当时看见的变化、采用的应对和对应收据 |
 | 季末读图 | 让玩家指出一次受阻的原因，说明获牌或失利原因。记是否独立完成及讲解所点开的地图位置或回执，账本以 `season_result` 为准 |
@@ -30,12 +31,14 @@ scripts/three-banners playtest-report --db artifacts/three_banners/playtest/P01/
 
 世界秒记录模拟时序。实际用时由观察者记录，包含暂停和读图。回放中的 `player` 表示桌面控制权。统计表只纳入有真实试玩观察记录的场次。首场是否读过 GDD、是否有人操作提示或代为操作由观察者登记。
 
+用同一张地图、同一初始布置和两个独立规则存档做对照。一半先体验「仅计自运」，另一半先体验「自运与保通」。两次都让玩家自行决定放谁过去。记录他在按下命令前看了哪辆车、以为谁会得到什么、最后哪方送到了货；空车过桥、己方失单、外方改口卸粮分别核对。试玩者自发想试的另一种部署单独记原话，以及他是否真的重开去做。[首局分支与计分](faction-sandbox.md#night-crossing)
+
 ## 汇总
 
 每行填一个参与代号。记录首场及复玩两份回执报告，并把真人观察记到对应代号下。
 
 | 代号 | 阵营 | 首场分钟 | 首场独立完成并解读受阻、终局 | 复玩实际改变的动作及收据 | 观察记录 |
 | --- | --- | --- | --- | --- | --- |
-| P01–P08 各填一行 | 马帮或灯会 | 实际用时 | 是或否 | 生产、路权、军粮 | 原因和遇到的困难 |
+| P01–P08 各填一行 | 马帮、灯会或石工社 | 实际用时 | 是或否 | 生产、路权、军粮 | 首场后自愿继续／重开／离开；受邀复玩另记 |
 
 首轮对照 GDD 的建议门槛，核对是否有至少 6 人独立完成并解读受阻和终局、至少 5 人真正改变复玩中的策略。附上同一辆车反复手工处理的证据，以及新路、签约或补粮减轻的具体负担。

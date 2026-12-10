@@ -2324,3 +2324,23 @@ Platform 接单、预装和周转共用装车门槛，并通过授权视图提�
 标准开局的 Godot 对局中，灯会看到马帮守备在途，粮车第 241 秒到河渡留车，护送同秒参加争夺。援兵第 481 秒压退马帮，第 601 秒升旗，工队已经复工产粮。原订单第 721 秒到期，实车保留两粮，第 1143 秒在下一张单实卸。同一第 183 秒存档把援兵改去烽台，两名正式规则对手按变化继续行动，第 486 秒河渡和烽台都仍在争夺。主局 39 批输入、219 条事实，对照 16 批输入、82 条事实，均复跑一致。 [Godot 实局和对照](../../artifacts/three_banners/frontline-orders/desktop.json)
 
 暂停到点留车、途中撤销、保留实载和常设调运到期后的恢复均经过定向验证。真实马帮模型在守住河渡后恢复原车，第 425 秒实卸原单。模型探针 10 批输入、42 条事实回放通过。之前的灯会断粮桌面存档也在新版本重新回放一致。客户端预览并列预计卸完和截止，虚拟显示器局中核对了留车实际站位与原单无法赶上的提示。10 项定向规则回归通过。 [定向用例](../../artifacts/three_banners/frontline-orders/regression.log) · [真实恢复原单](../../artifacts/three_banners/frontline-orders/remote.json) · [渲染实局](../../artifacts/three_banners/frontline-orders/desktop-final.json)
+
+### 2026-12-10 《夜路三旗》原稿对读与河渡素材实拍
+
+下载稿与仓库正式 GDD 的 21 章及两份附录逐章对照，补入了侦察后改令、货批交接、协议到期、公共工程受益者和跨季案例。500 局现版规则样本中，有 498 局授牌，427 局的获牌者只从河渡实际交货。新写的保通约采用同一渡口的两辆车做纸面对照，按地图两分钟过桥和一分钟卸货，23 分钟放行的先车在 26 分钟卸完，后车最早 28 分钟。保通成绩仍待原型与真人检验。[原稿差异](../specs/three-banners/design-review.md) · [首局设计](../specs/three-banners/faction-sandbox.md#night-crossing) · [文档校验](../../artifacts/three_banners/landmark-revision/gdd-review.log)
+
+河渡闸桥、烽台三态、河岸柳与秋杨共六份 GLB 已随可编辑 Blender 源重建。预览核对 55 个素材、桥闸开合和状态切换。独立 Xvfb 下的正式桌面场景在第 241 秒留车，第 601 秒升旗，第 1143 秒用保留的两粮完成新单；主局 42 批输入及 229 个事件、改援分支 16 批输入及 82 个事件均复跑一致。RTS 与 CLI 的 212 项测试通过。[同机位前后图](../../artifacts/three_banners/landscape-study/comparison.jpg) · [模型检查](../../artifacts/three_banners/landmark-revision/final-check.log) · [实局回放](../../artifacts/three_banners/landscape-study/after/final.json) · [规则回归](../../artifacts/three_banners/landmark-revision/rts-cli-review.log)
+
+### 2026-12-10 《夜路三旗》三图战役与保通约
+
+北岭河谷、芦湾水乡及赤峡驿道可从同一桌面菜单开局、返回选图、按地图和规则恢复存档。地图分别有 12、12、11 条边。同一支马帮在对手待命的三次独立 Godot 对局中分别于第 301、481、511 秒卸下两粮，均收到一木。三张图各跑三季规则指挥后，三个存档均从零重放到 6480 秒，终态和事件一致。六件新地区素材及重做的粮车、粮袋从 Blender 独立重建核对，Godot 加载通过全部 61 件素材。[地图验收](../specs/three-banners/implementation.md#三张地图的三季对照) · [实景](../../artifacts/three_banners/regional-maps/release-portraits/maps-card-proof.jpg) · [复建核对](../../artifacts/three_banners/region-art/mesh-rebuild-report.txt)
+
+保通约通过正式报价、双边签署和地点库存结算。在桌面整季中，第 1142 秒灯会用原单实交，马帮取得保通分并收回一木。季末账本可从保通回执点回实交，14 批输入、88 条事实重放一致。缩时受控场景中，真实远程灯会指挥于第 24 秒签约，保留原单、第 35 秒交割，12 批输入、75 条事实重放一致。规则回归另覆盖拒签、毁约赔木、并签、第三方争夺后恢复、首趟试运被别人抢走、改走另一入镇口、旧档与季末并列。[桌面](../../artifacts/three_banners/assurance-desktop/rendered.json) · [模型](../../artifacts/three_banners/assurance-remote/20261210-170033/report.json) · [规则回归](../../tests/test_three_banners_assurance.py)
+
+同一第 1790 秒存档中，两方都签署同一保通约。玩家让车，外单 35:02 实交；只撤去停靠令，自家单 34:45 实交、外单逾期退押。Godot 现区分桥上可见车辆的方向与桥外的候道队列，结清时展示实际收款方和原单回执。两条时间线重放均一致。[图形验收与对照](../../artifacts/three_banners/assurance-desktop/traffic/rendered.json) · [让车界面](../specs/three-banners/art/assurance-choice.webp)
+
+三图各 18 对先手及策略分配，两种计分共 108 个完整首季。赤峡石工原先在两组都为 0 胜，石营至料场缩短到 105 秒后两组都为 2 胜；马帮受控直发首单仍在第 511 秒实交。最终三图的固定三季共 430 批输入、3351 条事实全部重放一致；赤峡最终版本第一季马帮获牌、第二季未授牌、第三季灯会获牌。[54 对结果](../specs/three-banners/implementation.md#改动有没有影响胜负) · [赤峡首单](../../artifacts/three_banners/campaign-maps/red-stone/accepted.json)
+
+最终游戏、命令行和新规则回归共 239 项通过。渲染与无窗口菜单都走通了三图新建和续档；另验证了命令行开过的地区存档会出现在对应选图页。发行用 Python wheel 中的三套世界包逐文件与源码一致。[游戏回归](../../artifacts/three_banners/campaign-maps/game-suite.log) · [选图与续档](../../artifacts/three_banners/campaign-maps/direct-menu.log)
+
+开发期间启动的全仓四进程回归共 2386 项通过、5 项失败。其中两项阵营指挥测试曾读到无法 JSON 编码的集合；最终状态将施工阵营保存为列表。这两项单独复跑均通过，也已包含在最终 239 项游戏与 CLI 回归中。另外三项来自《借骨》的停滞窗口、昏迷恢复和停滞信号唤醒；用修改前的独立 Git 快照 d31cce8 复验，三项均以相同原因失败。[全仓回归](../../artifacts/three_banners/campaign-maps/full-suite.log) · [指挥回归复验](../../artifacts/three_banners/campaign-maps/commander-recheck.log) · [原提交复现](../../artifacts/three_banners/campaign-maps/head-liveness.log)

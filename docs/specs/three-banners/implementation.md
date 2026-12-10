@@ -1,10 +1,13 @@
 # 《夜路三旗》实现与验收记录
 
-正式范围是 21 章、附录 A 的五项技术契约、附录 B 的三项平衡校准，以及策划书内的 11 张参考图。桌面首季和三季战役已可运行，离整份规格的发布验收仍有缺口。下文记录规则对局、受控测试、远程模型探针和真人试玩各自的证据。 [正式 GDD](faction-sandbox.md)
+正式范围是 21 章、附录 A 的五项技术契约和附录 B 的三项平衡校准。桌面可选北岭河谷、芦湾水乡、赤峡驿道。每张图均支持三季战役和两套授牌规则。默认可为外方实交作保；继续旧档时沿用原计分方式。下文记录规则对局、受控测试、远程模型探针和真人试玩各自的证据。[正式 GDD](faction-sandbox.md) · [原稿图源](reference-images/README.md)
 
 ```sh
 scripts/three-banners play
 scripts/three-banners play --headless
+scripts/three-banners check-menu
+scripts/three-banners check-live --assurance
+scripts/three-banners check-live --regional-map three_banners_red_pass
 scripts/three-banners check
 scripts/three-banners check-live --movement
 scripts/three-banners check-live --agent-takeover
@@ -25,6 +28,43 @@ python -m pytest -q tests/test_three_banners_rts.py
 
 `check` 与 `check-live` 默认无窗口。指定 `check-live --capture PATH` 时，截图由 Xvfb 的独立显示器渲染。以 `play --headless` 启动的客户端已在没有可用 X 或 Wayland 显示会话的环境中连接到本地 Platform 并取得授权视图。 [启动记录](../../../artifacts/three_banners/selection-responsiveness/headless-launch.log)
 
+## 三张地图的三季对照
+
+每图采用该包的固定种子，选择「自运与保通」，三方规则指挥从第 0 秒连续经营到第 6480 秒。三份存档均从输入重新生成了相同的事实与终态。表中记录每季实际授予的经营牌。[逐季订单、计分与复跑结果](../../../artifacts/three_banners/campaign-maps/three-seasons.json)
+
+| 战场 | 第一季 | 第二季 | 第三季 | 战役与履约 |
+| --- | --- | --- | --- | --- |
+| 北岭河谷 | 马帮 | 石工社 | 灯会 | 三方各一牌，两张保通约履约。复跑 158 批输入、1072 条事实 |
+| 芦湾水乡 | 石工社 | 石工社 | 灯会 | 石工社第二季达成两牌两入口。一张约退押、一份提议撤回。复跑 142 批输入、1152 条事实 |
+| 赤峡驿道 | 马帮 | 未授牌 | 灯会 | 三季结束时无人达成两牌两入口，履约 0 张。复跑 130 批输入、1127 条事实 |
+
+三张图各有一条固定轨迹；胜率、陌生玩家读图与自愿复玩的观察另记。可用下列命令从新路径重跑，例如芦湾。
+
+```sh
+scripts/three-banners simulate --world three_banners_reed_delta --scoring assurance --db /tmp/reed-campaign.sqlite
+python -m sim2.api.cli rts --db /tmp/reed-campaign.sqlite --verify-replay
+```
+
+### 改动有没有影响胜负
+
+每张图用六种策略分配和三种开局优先位组成 18 个开局。同一开局分别用两套计分完整跑首季，共 54 对、108 局。下表每格按马帮、石工社、灯会的顺序记获牌局数。新规中，三家在每张地图都至少拿过一次牌。
+
+| 战场 | 仅计自运 | 自运与保通 | 履约外单 | 改变当季授牌结果的配对 |
+| --- | --- | --- | --- | --- |
+| 北岭河谷 | 7 / 2 / 9 | 8 / 2 / 8 | 4 | 1 / 18 |
+| 芦湾水乡 | 1 / 7 / 10 | 1 / 6 / 11 | 3 | 1 / 18 |
+| 赤峡驿道 | 7 / 2 / 9 | 6 / 2 / 9，另 1 局未授牌 | 4 | 2 / 18 |
+
+赤峡最初把石营到料场定为 150 秒，石工在同批两组都为 0 胜。将这一段调至 105 秒后，种子 74 的石工从峡门和西烽口分别交粮，种子 81 则靠两次峡门实交获牌。保通机会出现与否取决于地图、外方接单和资金位置。54 对中有 4 对改变授牌结果，真人是否愿意为此重新部署需另测。可运行 `scripts/three-banners balance --world three_banners_red_pass --scoring assurance --samples 18` 复验。[北岭逐局](../../../artifacts/three_banners/campaign-maps/three_banners-assurance.json) · [芦湾逐局](../../../artifacts/three_banners/campaign-maps/three_banners_reed_delta-assurance.json) · [赤峡逐局](../../../artifacts/three_banners/campaign-maps/three_banners_red_pass-assurance.json)
+
+## 桌面保通与存档
+
+同一份第 1790 秒存档分出两次结果。双方都签署保通约，马帮选择让车时灯会在第 2102 秒实交；只拿掉停靠令，马帮在第 2085 秒亲自交单，灯会逾期。两局以 16 批 / 94 条和 15 批 / 97 条输入与事实重放一致。[互斥结局与收据](../../../artifacts/three_banners/assurance-desktop/race.json)
+
+另一场桌面受控河渡局中，玩家在同一页面让自家粮车停靠、向灯会提议并切换阵营签约。外车第 1142 秒实卸，履约回执关联原单和退回的一木。季末能查看保通方的自运一单、保通一单与合格线路，14 批输入和 88 条事实重放一致。另一次缩时开局交由真实远程灯会指挥，模型同时有权签署或拒绝。它在第 24 秒签署，第 35 秒原车实交，75 条事实复跑一致。[桌面验收](../../../artifacts/three_banners/assurance-desktop/rendered.json) · [远程指挥回执](../../../artifacts/three_banners/assurance-remote/20261210-170033/report.json)
+
+选图页按地图和计分规则列出存档。「开始新战役」另建文件，「继续存档」恢复原阵营和赛季。三张地图均从菜单进入、离开并恢复过。旧版北岭存档按原规则恢复，覆盖从第 0 秒开始的 219 条事实及直至第五季的 1514 条事实。[选图实景](art/campaign-maps.jpg) · [菜单验证](../../../prototypes/three_banners/tools/check_campaign_menu.gd)
+
 ## 逐章对照
 
 | GDD | 当前交付和依据 | 需要的验证或补充 |
@@ -32,7 +72,7 @@ python -m pytest -q tests/test_three_banners_rts.py
 | [1 产品定位](faction-sandbox.md#ch01) | Godot 实时地图连通三方的工队、粮车、守备、仓储、通行与季授权 | 记录陌生玩家怎样理解经营目标 |
 | [2 核心玩法](faction-sandbox.md#ch02) | 地图调度、接单、指定入镇口、常设返仓、补兵、合资、续季已接入；受控脚本完成两次授牌和两个入口，第三季有新交付 | 真人从开场到季末操作，核对遇阻后能否找得到回路 |
 | [3 阵营设定](faction-sandbox.md#ch03) | 三个营地、原创阵营旗、木粮部署与三种指挥偏好由世界包提供。石工社和灯会会用各自真实库存合资 | 六组策略权重的排序与审计，石工社开局空间 |
-| [4 地图](faction-sandbox.md#ch04) | 8 地点、12 边对应权威 ID 和行车曲线。北岭河谷连续地形连着河渡木栈、石工采石坡、林场锯架与集镇瓦屋。工程改变通车与容量 | 真实玩家读图与其他目标设备性能 |
+| [4 地图](faction-sandbox.md#ch04) | 三图各 8 地点，北岭、芦湾各 12 边，赤峡 11 边，对应权威 ID 和行车曲线。各地区的闸桥、粮埠或驿站在同一地图随工程与控制变化。工程改变通车与容量 | 真实玩家读图与其他目标设备性能 |
 | [5 经济](faction-sandbox.md#ch05) | 营地产粮和木料、林场储量、实体装卸、训练预留、前哨、工地材料和奖木已结算 | 继续核对林场并发、仓储守恒和供给曲线 |
 | [6 单位](faction-sandbox.md#ch06) | 三类队伍轨迹、护送、交接、在途改令及停复工已接入。正常速度实测采粮、出发、行军和暂停续行。有割粮、伐木、施工和守备动作，双足沿坡面落地，粮车轮轴随行程转动 | 护送、前哨与多工队联合任务的真人操作 |
 | [7 运输](faction-sandbox.md#ch07) | 队列、单双线、合法入段、完整通行、调运和中转已接入。实际中断可暂停在途编组，复通继续原行程。Godot 和真实远程指挥分别经烽台救回了另一车的实载订单 | 正常往返的人工干预次数和队列读图 |

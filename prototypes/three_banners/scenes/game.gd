@@ -68,6 +68,29 @@ const ERROR_NAMES := {
 	"return_storage_unavailable": "返仓账本暂不可用",
 	"return_storage_full": "等候前哨腾出库位",
 	"invitation_only": "等候粮单向本方开放",
+	"assurance_disabled": "本档采用仅计自运规则",
+	"requires_open_town_entrance": "需选一条已开通的入镇边",
+	"requires_foreign_active_order": "需选择本季尚在承运且未到期的外方粮单",
+	"requires_visible_carrier": "当前无法看见这辆承运粮车",
+	"assurance_entrance_already_used": "承运粮车已进入约定路段",
+	"requires_own_delivery": "须先完成本季第一笔自运实交",
+	"assurance_slot_used": "该粮单或保通方的本季名额已被签约占用",
+	"requires_unadopted_public_project": "需选择仍可试运的新建公共道路",
+	"requires_project_contribution": "本方须已为这项工程出资或施工",
+	"requires_staffed_gate": "本方须在约定入口持旗驻守",
+	"missing_assurance_wood": "约定入口的本方账仓须备有一木",
+	"carrier_ledger_full": "承运方的入口账仓须腾出一个木料位",
+	"duplicate_assurance_offer": "这份保通提议已在等候答复",
+	"unknown_assurance": "当前无法查看这份保通约",
+	"stale_assurance": "条款状态已变化，请查看最新回执",
+	"cannot_withdraw_assurance": "当前状态下保通方无法撤约",
+	"cannot_answer_assurance": "只有承运方可以答复待签的提议",
+	"grantor_unstaffed_or_changed": "保通方已离岗或失去关口控制",
+	"another_order_adopted": "另一张粮单先完成了这条新路的首趟实交",
+	"different_entrance_or_no_passage": "粮已交付，本单没有按约通过指定入口的记录",
+	"delivery_verified": "承运粮车已按约过边并按期卸粮",
+	"order_closed": "签署前粮单已结案", "sponsor_withdrew": "保通方主动撤约",
+	"carrier_declined": "承运方拒绝签署", "expired": "粮单逾期", "cancelled": "承运方已取消粮单",
 }
 const EVENT_AUDIO := {
 	"order.delivered": "delivery", "cargo.unloading": "unload", "road.waiting": "road_denied",
@@ -120,10 +143,8 @@ var followed_unit := ""
 
 
 func _ready() -> void:
-	topology = read_data("res://assets/map/frontier.json")
 	for record in read_data("res://assets/catalog.json"):
 		catalog[record["id"]] = record
-	build_map(false)
 	build_camera()
 	camera.h_offset = 3.4
 	camera.size = OPENING_ZOOM
@@ -137,7 +158,6 @@ func _ready() -> void:
 	client.received.connect(apply_view)
 	client.activity.connect(interface.report)
 	add_child(client)
-	bay.hide()
 	get_tree().set_auto_accept_quit(false)
 
 
@@ -148,7 +168,24 @@ func _notification(what: int) -> void:
 		get_tree().quit()
 
 
+func choose_map() -> void:
+	if closing:
+		return
+	closing = true
+	await client.close_session()
+	get_tree().change_scene_to_file("res://scenes/campaign_menu.tscn")
+
+
 func apply_view(data: Dictionary) -> void:
+	if topology.is_empty():
+		var id := String(data.get("map_id", "three_banners"))
+		if not load_topology(id):
+			interface.report("本机没有地图 " + id)
+			return
+		build_map(false)
+		position_regional_camera()
+		overview_position = camera.position
+		interface.survey.refresh_terrain()
 	var new_world: bool = view.is_empty() or data.world_epoch != view.world_epoch
 	if not new_world and int(data.revision) < int(view.revision):
 		return
@@ -606,6 +643,8 @@ static func road_admission(leg: Dictionary) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if view.is_empty():
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_SPACE:
 			toggle_clock()
@@ -1194,6 +1233,18 @@ func event_title(event: Dictionary) -> String:
 			return "通行已兑现，路费交割"
 		"agreement.signed":
 			return site + "双方签署路条"
+		"assurance.offered":
+			return faction_name(data.sponsor) + "提议保通" + site
+		"assurance.signed":
+			return site + "保通约签署，已锁一木"
+		"assurance.entered":
+			return faction_name(data.carrier) + "已从" + site + "按约入段"
+		"assurance.withdrawn", "assurance.declined":
+			return site + ("保通提议已关闭" if event.kind == "assurance.withdrawn" else "承运方已拒签")
+		"assurance.fulfilled":
+			return faction_name(data.sponsor) + "保通履约记分"
+		"assurance.breached", "assurance.refunded":
+			return site + ("毁约赔木" if event.kind == "assurance.breached" else "关闭保通约并退押")
 		"agreement.expired":
 			return site + "路条到期"
 		"agreement.withdrawn":

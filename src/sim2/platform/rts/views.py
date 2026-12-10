@@ -53,6 +53,14 @@ def event_view(game: Game, event: Event, faction: str, *, observer: bool, includ
         project_event_details(game, data["event"], data["subject"], viewer)
     else:
         project_event_details(game, event.kind, data, viewer)
+    if event.kind == "assurance.refunded" and data["reason"] in {"expired", "cancelled"}:
+        for receipt in range(event.id - 1, 0, -1):
+            closing = game.event(receipt)
+            if closing.second != event.second:
+                break
+            if closing.kind == "order." + data["reason"] and closing.data["order"] == data["order"]:
+                data["closure"] = receipt
+                break
     return view
 
 
@@ -309,7 +317,8 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
                 outcomes.append(outcome.model_dump())
         plan = {**plan, "season": source.season, "began": source.data["began"], "outcomes": outcomes}
     return {
-        "title": scenario.title, "revision": state.revision, "world_second": state.second,
+        "title": scenario.title, "map_id": scenario.map_id, "revision": state.revision, "world_second": state.second,
+        "assurance": game.assurances.view(faction, observer),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
         "season": state.season, "season_began": state.began, "season_end": game.season_end,
         "campaign_seasons": scenario.campaign_seasons, "titles_to_win": scenario.titles_to_win,

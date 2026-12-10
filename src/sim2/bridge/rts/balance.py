@@ -76,6 +76,7 @@ def _play_trial(rules: Scenario, variant: str, seasons: int, save: Path | None) 
                 first_three = side
         return {
             "seed": rules.seed, "variant": variant,
+            "map_id": rules.map_id, "scoring": "assurance" if rules.assurance_enabled else "freight",
             "assignment": {key: side.policy for key, side in rules.factions.items()},
             "asset_sources": asset_sources(tuple(rules.factions), variant),
             "opening_wagon_grain": {key: side.loaded_grain for key, side in rules.factions.items()},
@@ -124,6 +125,8 @@ def summarize(samples: list[dict]) -> dict:
     entrances = Counter(edge for row in samples for score in row["standings"].values() for edge in score["entrances"])
     return {
         "samples": len(samples), "wins": dict(wins), "strategy_wins": dict(strategy),
+        "first_season_assisted_orders": sum(len(standing.get("assisted_orders", ())) for row in samples
+                                            for standing in row["standings"].values()),
         "no_title_rate": wins[""] / len(samples),
         "first_three_disagrees": sum(row["winner"] != row["first_three"] for row in samples),
         "entrances": dict(entrances), "supply_failures": sum(row["supply_failures"] for row in samples),

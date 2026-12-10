@@ -1,6 +1,10 @@
 # 《夜路三旗》RTS 对象状态接口
 
-首图 RTS 服务已接入 Godot 4.7.2。规则、结算顺序和时钟沿用 [GDD 第十三、十四章](faction-sandbox.md#ch13)。正式运行采用单独的 RTS 时间线，居民世界沿用原有接口。逐项结果见 [实现与验收记录](implementation.md)。
+三张战场共用 Godot 桌面端与 RTS 服务。地图和计分规则随存档保存，授权视图的 `map_id` 决定客户端实际加载的地形、路网和地名。指定新世界或规则时，现有存档会校验场景指纹。只提供 `--db` 即从存档恢复。逐项结果见 [实现与验收记录](implementation.md)。
+
+### 保通约
+
+阵营从 `assurance.quotes` 读取可提议的具名订单和条款，提交报价附带的 `offer_assurance` 命令。另一方从 `assurance.actions` 签署或拒绝，保通方可撤回。回应必须带当前合同版本，签后撤回赔付押木。车首次通过指定入口、卸货、退押和计分各有原始回执。各方只见自己参与的约，观察者可查全场。估时缺少可见行程证据时返回空值。启用保通的账本另含 `score`、`assisted_orders`、`last_score`，自运订单和入口仍按物理交付登记。[胜负条件](faction-sandbox.md#night-crossing)
 
 ## 对象由谁管理
 

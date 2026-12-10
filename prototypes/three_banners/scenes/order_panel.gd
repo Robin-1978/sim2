@@ -137,6 +137,13 @@ func site_info(parent: VBoxContainer, node_id: String) -> void:
 		return
 	var node: Dictionary = view.nodes[node_id]
 	ui.label(parent, node.name, 22, ui.GOLD)
+	if view.get("assurance", {}).get("enabled", false):
+		for edge in view.edges.values():
+			if node_id != view.market.node and node_id in edge.ends and view.market.node in edge.ends:
+				ui.button(parent, "查看本季保通约", func() -> void:
+					ui.tab = "assurance"
+					ui.invalidate())
+				break
 	if node.contested:
 		ui.paragraph(parent, "此处正在争夺。施工与采集暂停，受管制的车辆暂停入段。")
 	elif node.vacant_since != null:
@@ -811,6 +818,113 @@ func cargo_capacity(kind: String) -> int:
 	return int(game.view.get("unit_capacities", {}).get(kind, 1 if kind == "worker" else 2))
 
 
+func assurance(parent: VBoxContainer) -> void:
+	var view: Dictionary = game.view
+	var offers: Dictionary = view.assurance
+	var traffic := assurance_traffic()
+	ui.label(parent, "商路保通约", 23, ui.GOLD)
+	ui.paragraph(parent, "本季自运首单后，可在入口押一木，为一张外方粮单作保。签约用掉本季名额。双方仍按到场次序通行。")
+	for quote: Dictionary in offers.quotes:
+		ui.label(parent, "可为%s作保" % game.faction_name(quote.carrier), 18, ui.GOLD)
+		assurance_terms(parent, quote, traffic)
+		if quote.own_deadline != null:
+			ui.paragraph(parent, "自家 %s 截止 %s" % [quote.own_order, game.time(int(quote.own_deadline))])
+		assurance_button(parent, "向承运方提议", quote.command)
+	var seen := false
+	for contract: Dictionary in offers.contracts.values():
+		if contract.season != view.season:
+			continue
+		seen = true
+		var status: String = {"offered": "待承运方签署", "active": "已签约", "fulfilled": "已履约 · 保通记分",
+			"breached": "毁约 · 押木赔付", "refunded": "结清 · 退押", "withdrawn": "提议已撤",
+			"declined": "已拒签", "suspended": "现场受阻"}.get(contract.get("status", contract.state), contract.state)
+		ui.label(parent, "%s → %s" % [game.faction_name(contract.sponsor), game.faction_name(contract.carrier)], 18, ui.GOLD)
+		ui.paragraph(parent, status)
+		assurance_terms(parent, contract, traffic)
+		for action: Dictionary in offers.actions:
+			if action.object_id != contract.id:
+				continue
+			var title: String = {"accept_assurance": "签署 · 锁定押木", "decline_assurance": "拒签",
+				"withdraw_assurance": "毁约 · 赔一木" if contract.state == "active" else "撤回提议"}[action.action]
+			assurance_button(parent, title, action)
+		var receipt := int(contract.receipt)
+		if receipt:
+			ui.button(parent, "查这份约的回执", func() -> void: game.show_evidence(receipt))
+	if not seen and offers.quotes.is_empty():
+		ui.paragraph(parent, "本季还没有可签的约。留意可见的外方在途粮单，准备入口仓的一木，并驻守关口或参与新路建设。")
+	var wagon := assurance_wagon()
+	if not wagon.is_empty():
+		if wagon.get("held_since") != null:
+			command(parent, "继续运送自家粮单", wagon, "resume", {})
+		else:
+			command(parent, "自家粮车到节点停靠让行", wagon, "hold", {})
+
+
+func assurance_wagon() -> Dictionary:
+	for unit: Dictionary in game.view.units.values():
+		if unit.faction == game.view.faction and unit.kind == "wagon" and not String(unit.order_id).is_empty():
+			return unit
+	return {}
+
+
+func assurance_traffic() -> Dictionary:
+	var view: Dictionary = game.view
+	var traffic := {}
+	for edge: String in view.edges:
+		var road: Dictionary = view.edges[edge]
+		if view.market.node in road.ends:
+			traffic[edge] = {"inbound": 0, "outbound": 0, "waiting": road.queue.size()}
+	for unit: Dictionary in view.units.values():
+		var leg: Variant = unit.get("leg")
+		if leg is Dictionary and traffic.has(leg.edge):
+			var direction := "inbound" if leg.destination == view.market.node else "outbound"
+			traffic[leg.edge][direction] += 1
+	return traffic
+
+
+func assurance_terms(parent: VBoxContainer, terms: Dictionary, traffic: Dictionary) -> void:
+	var site: String = game.node_name(terms.node)
+	ui.paragraph(parent, "%s · %s\n经%s入镇，截止 %s" % [
+		terms.order, permit_unit_name(terms.unit), site, game.time(int(terms.deadline))])
+	var state: String = terms.get("state", "offered")
+	if state not in ["offered", "active"]:
+		if not String(terms.get("reason", "")).is_empty():
+			ui.paragraph(parent, game.reason(terms.reason))
+		if state in ["fulfilled", "refunded", "breached"]:
+			var paid_carrier: bool = state == "breached" or (state == "fulfilled" and terms.kind == "trial")
+			var recipient: String = game.faction_name(terms.carrier if paid_carrier else terms.sponsor)
+			ui.paragraph(parent, "押木结算 · 一木已%s%s在%s的账仓。" % ["付给" if paid_carrier else "退回", recipient, site])
+		else:
+			ui.paragraph(parent, "提议在签署前结束，双方账仓均未扣木。")
+		return
+	if int(terms.get("entry", 0)) > 0:
+		ui.paragraph(parent, "粮车已经按约过边，等待实际卸粮结算。")
+		return
+	var road: Dictionary = game.view.edges[terms.edge]
+	var counts: Dictionary = traffic[terms.edge]
+	ui.paragraph(parent, "过边 %s · 候道 %d 支\n可见在段 %d 支 · 入镇 %d · 出镇 %d" % [
+		game.time(int(road.seconds)), counts.waiting, counts.inbound + counts.outbound, counts.inbound, counts.outbound])
+	if not String(terms.get("suspension", "")).is_empty():
+		ui.paragraph(parent, "%s。恢复通行后，粮车仍须在原截止前卸货。" % game.reason(terms.suspension))
+		return
+	if terms.get("estimated_finish") != null:
+		ui.paragraph(parent, "预计候道 %s，最早卸完 %s · %s" % [game.time(int(terms.queue_seconds)),
+			game.time(int(terms.estimated_finish)), "赶得上" if terms.can_meet_deadline else "将逾期"])
+	else:
+		ui.paragraph(parent, "车程暂不能确认，抵近入口后再估时。")
+	if terms.kind == "trial":
+		ui.paragraph(parent, "按约签署后，本车抢先完成新路首趟实交，承运方在入口仓收一木。")
+	else:
+		var passage := "签署后，这辆车可免费入镇一次。" if state == "offered" else "这辆车可免费入镇一次。"
+		ui.paragraph(parent, passage + "按约交货后，一木退回保通方入口仓。")
+
+
+func assurance_button(parent: VBoxContainer, title: String, draft: Dictionary) -> void:
+	ui.button(parent, title, func() -> void:
+		var version: Variant = int(draft.if_version) if draft.get("if_version") != null else null
+		game.send(draft.action, draft.object_id, version, "", draft.parameters))
+
+
 func market(parent: VBoxContainer) -> void:
 	var view: Dictionary = game.view
 	var wagon := owned("wagon")
@@ -1245,14 +1359,32 @@ func history(parent: VBoxContainer) -> void:
 		ui.label(parent, "实录 #%d" % int(fact.id), 20, ui.GOLD)
 		var text := evidence_title(fact)
 		ui.paragraph(parent, game.time(int(fact.second)) + "　" + (text if not text.is_empty() else fact.kind))
-		var fields := PackedStringArray()
-		for key in ["unit", "object", "recipient", "edge", "order", "project", "permit", "grain", "wood", "reason", "delivery"]:
-			if fact.data.has(key) and not str(fact.data[key]).is_empty():
-				fields.append(str(fact.data[key]))
-		if not fields.is_empty():
-			ui.paragraph(parent, " · ".join(fields))
+		if not fact.kind.begins_with("assurance."):
+			var fields := PackedStringArray()
+			for key in ["unit", "object", "recipient", "edge", "order", "project", "permit", "grain", "wood", "reason", "delivery"]:
+				if fact.data.has(key) and not str(fact.data[key]).is_empty():
+					fields.append(str(fact.data[key]))
+			if not fields.is_empty():
+				ui.paragraph(parent, " · ".join(fields))
 		if fact.kind.begins_with("agreement.") and fact.data.has("starts") and fact.data.starts:
 			ui.paragraph(parent, "签约窗口 %s 至 %s" % [game.time(int(fact.data.starts)), game.time(int(fact.data.ends))])
+		if fact.kind.begins_with("assurance."):
+			var terms: Dictionary = fact.data
+			ui.paragraph(parent, "%s · %s为%s的 %s 作保 · 经%s入镇，截止 %s" % [
+				terms.assurance, game.faction_name(terms.sponsor), permit_unit_name(terms.unit), terms.order,
+				game.node_name(terms.node), game.time(int(terms.deadline))])
+			if not String(terms.get("reason", "")).is_empty():
+				ui.paragraph(parent, game.reason(terms.reason))
+			if fact.kind == "assurance.signed":
+				ui.paragraph(parent, "入口账仓已锁一木")
+			if int(terms.get("wood", 0)) > 0:
+				ui.paragraph(parent, "押木结算 · 一木归%s" % game.faction_name(terms.recipient))
+			if int(terms.get("delivery", 0)) > 0:
+				var delivery := int(terms.delivery)
+				ui.button(parent, "查承运方实交 #%d" % delivery, func() -> void: game.show_evidence(delivery))
+			elif int(terms.get("closure", 0)) > 0:
+				var closure := int(terms.closure)
+				ui.button(parent, "查粮单结案 #%d" % closure, func() -> void: game.show_evidence(closure))
 		if fact.kind == "world.transport_pressure":
 			ui.paragraph(parent, "%s · 持续 %s" % [game.reason(fact.data.reason), game.time(int(fact.data.wait))])
 			if fact.data.get("expired_receipt", 0):
@@ -1301,17 +1433,24 @@ func history(parent: VBoxContainer) -> void:
 			ui.paragraph(parent, game.faction_name(faction) + "完成战役", ui.GOLD)
 		for faction in book.standings:
 			var result: Dictionary = book.standings[faction]
-			var cause := "合格" if result.qualified else "实交不足" if result.reason == "delivery_count" else "终局营业线不足"
-			var last := int(result.last_delivery)
-			var time_note: String = " · 最后一单 " + game.time(last) if result.delivered > 0 else ""
-			ui.paragraph(parent, "%s　实交 %d　%s%s" % [game.faction_name(faction), int(result.delivered), cause, time_note])
+			var cause := "合格" if result.qualified else "成绩不足" if result.reason == "delivery_count" else "终局营业线不足"
+			var last := int(result.get("last_score", result.last_delivery))
+			var time_note := ""
+			if last > 0:
+				time_note = (" · 末次记分 " if result.has("score") else " · 最后一单 ") + game.time(last)
+			var points := "实交 %d" % int(result.delivered)
+			if result.has("score"):
+				points = "%d 分（自运 %d、保通 %d）" % [int(result.score), int(result.delivered), result.assisted_orders.size()]
+			ui.paragraph(parent, "%s　%s　%s%s" % [game.faction_name(faction), points, cause, time_note])
+			for order_id in result.get("assisted_orders", []):
+				ui.paragraph(parent, "保通计分 · " + String(order_id))
 			if (not leader.is_empty() and faction != book.winner and result.qualified
-					and result.delivered == leader.delivered):
-				nearest = minf(nearest, last - int(leader.last_delivery))
+					and result.get("score", result.delivered) == leader.get("score", leader.delivered)):
+				nearest = minf(nearest, last - int(leader.get("last_score", leader.last_delivery)))
 			if faction == view.faction and book.season == view.season:
 				season_rights(parent, result)
 		if nearest < INF:
-			ui.paragraph(parent, "%s在同单量的合格对手中，早 %s 完成最后一单" % [
+			ui.paragraph(parent, "%s在同分的合格对手中，早 %s 完成最后一次记分" % [
 				game.faction_name(book.winner), game.time(int(nearest))])
 	season_handoff(parent)
 	ui.label(parent, "商路纪事", 22, ui.GOLD)
@@ -1415,7 +1554,7 @@ func archive_controls(parent: VBoxContainer) -> void:
 		site.set_item_metadata(site.item_count - 1, id)
 	var object := LineEdit.new()
 	parent.add_child(object)
-	object.placeholder_text = "订单、路条或工程编号"
+	object.placeholder_text = "订单、保通约、路条或工程编号"
 	ui.button(parent, "查询实际事件", func() -> void:
 		game.search_history(season.get_selected_id(), site.get_item_metadata(site.selected), object.text.strip_edges()))
 	if game.archive.is_empty():

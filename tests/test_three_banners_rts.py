@@ -117,6 +117,7 @@ def test_playtest_report_measures_player_jobs_and_actual_deliveries_only(scenari
 
     replay = Replay.read(path)
     report = inspect_playtest(replay, faction)
+    assert (report["map_id"], report["scoring"], report["assurances"]) == ("three_banners", "freight", [])
     assert report["replay"]["verified"]
     assert report["first_delivery"]["receipt"] == delivered["receipt"]
     assert report["first_delivery"]["entrance"] == "F-C" and report["first_control"]["second"] == 0

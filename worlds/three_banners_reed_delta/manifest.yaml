@@ -1,0 +1,13 @@
+world_id: three_banners_reed_delta
+name: 夜路三旗 · 芦湾水乡
+format_version: 2
+content_version: reed_delta-1
+runtime: rts
+kind: world
+order: 27
+time_unit: second
+start_world_minute: 0
+random_seed: 57
+sources:
+- rts.yaml
+- setting.yaml

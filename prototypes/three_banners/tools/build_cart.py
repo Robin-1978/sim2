@@ -1,84 +1,165 @@
-"""Export the editable cart as a neutral chassis with vehicle and cargo pivots."""
+"""Author the two-wheeled freight cart, its neutral hitch and working load sockets."""
 
 import math
 import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Matrix
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kit_geometry import bake_palette, box, compact_meshes, empty, make_materials, mesh, shaft
 
 
-def socket(parent, name: str, origin: tuple[float, float, float]):
-    node = bpy.data.objects.get(name)
-    if node is None:
-        node = bpy.data.objects.new(name, None)
-        bpy.context.collection.objects.link(node)
-    node.parent = parent
-    node.location = origin
-    node.empty_display_size = 0.11
-    return node
+def wheel_ring(parent, name, inner, outer, width, color):
+    segments = 24
+    vertices = [
+        (axle, radius * math.cos(i * math.tau / segments), radius * math.sin(i * math.tau / segments))
+        for axle in (-width / 2, width / 2)
+        for radius in (inner, outer)
+        for i in range(segments)
+    ]
+    faces = []
+    for i in range(segments):
+        j = (i + 1) % segments
+        faces.extend(
+            [
+                (segments + i, segments + j, 3 * segments + j, 3 * segments + i),
+                (2 * segments + i, 2 * segments + j, j, i),
+                (i, j, segments + j, segments + i),
+                (2 * segments + i, 3 * segments + i, 3 * segments + j, 2 * segments + j),
+            ]
+        )
+    mesh(parent, name, vertices, faces, color)
 
 
-def move_reference_parts(root) -> None:
-    reference = bpy.data.objects.get("SourceReference")
-    if reference is None:
-        reference = socket(None, "SourceReference", (0, 0, 0))
-    for name in ("Banner post", "Swallowtail", "Cargo"):
-        original = next((obj for obj in root.children_recursive if obj.name == name), None)
-        if original is None:
-            continue
-        original.parent = reference
-        original.hide_viewport = True
-        original.hide_render = True
-        for child in original.children_recursive:
-            child.hide_viewport = True
-            child.hide_render = True
+def wagon_wheel(root, side, name):
+    wheel = empty(name, root, (side * 0.72, -0.12, 0.44))
+    wheel_ring(wheel, "Oak felloe", 0.334, 0.412, 0.116, "oak")
+    wheel_ring(wheel, "Iron tyre", 0.410, 0.440, 0.129, "iron")
+    for i in range(10):
+        angle = (i + 0.5) * math.tau / 10
+        shaft(
+            wheel,
+            "Dished spoke",
+            (side * 0.038, math.cos(angle) * 0.09, math.sin(angle) * 0.09),
+            (0, math.cos(angle) * 0.354, math.sin(angle) * 0.354),
+            0.025,
+            "ferry_plank",
+            7,
+        )
+    shaft(wheel, "Hub", (-0.12, 0, 0), (0.12, 0, 0), 0.101, "ferry_timber", 12)
+    shaft(wheel, "Axle cap", (side * 0.115, 0, 0), (side * 0.145, 0, 0), 0.068, "iron", 12)
+    shaft(
+        wheel,
+        "Linchpin",
+        (side * 0.142, -0.009, -0.072),
+        (side * 0.142, 0.009, 0.089),
+        0.015,
+        "oak_light",
+        7,
+    )
 
 
-def combine_group(group) -> None:
-    meshes = [obj for obj in group.children if obj.type == "MESH"]
-    if not meshes:
-        raise ValueError(f"No meshes on cart assembly {group.name}")
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in meshes:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = meshes[0]
-    bpy.ops.object.convert(target="MESH")
-    if len(meshes) > 1:
-        bpy.ops.object.join()
-    bpy.context.object.name = f"{group.name}Mesh"
+def wagon_frame(root):
+    frame = empty("Frame", root)
+    shaft(frame, "Through axle", (-0.79, -0.12, 0.44), (0.79, -0.12, 0.44), 0.077, "iron", 10)
+    for x in (-0.39, 0.39):
+        box(frame, "Bolster", (x, 0, 0.51), (0.15, 1.67, 0.20), "ferry_timber", 0.024)
+        shaft(frame, "Draw shaft", (x, -0.59, 0.51), (x * 0.86, -1.91, 0.62), 0.064, "oak", 8)
+        shaft(
+            frame, "Leather trace", (x * 0.86, -1.70, 0.61), (x * 0.86, -1.93, 0.63), 0.068, "reed_tar", 8
+        )
+    for i in range(7):
+        box(
+            frame,
+            "Split bed plank",
+            (-0.45 + i * 0.15, 0.03, 0.622),
+            (0.146, 1.76, 0.082),
+            "ferry_plank" if i % 3 == 0 else "ferry_board",
+            0.009,
+        )
+    for side in (-1, 1):
+        for i in range(3):
+            z = 0.695 + i * 0.090
+            x = side * (0.503 + 0.022 * i)
+            verts = [
+                (x, -0.83, z + 0.040),
+                (x, -0.52, z),
+                (x, 0.47, z),
+                (x, 0.88, z + 0.10),
+                (x + side * 0.017, -0.83, z + 0.12),
+                (x + side * 0.017, -0.52, z + 0.079),
+                (x + side * 0.017, 0.47, z + 0.079),
+                (x + side * 0.017, 0.88, z + 0.18),
+            ]
+            faces = [(k, k + 1, k + 5, k + 4) for k in range(3)]
+            mesh(frame, "Swept side boards", verts, faces, "awning" if i == 1 else "wood", 0.031)
+        for y, z in [(-0.78, 1.01), (-0.20, 0.94), (0.46, 0.94), (0.83, 1.09)]:
+            shaft(
+                frame, "Side stake", (side * 0.50, y, 0.59), (side * 0.57, y, z), 0.034, "ferry_timber", 7
+            )
+        for a, b in [
+            ((-0.84, 1.015), (-0.52, 0.952)),
+            ((-0.52, 0.952), (0.46, 0.952)),
+            ((0.46, 0.952), (0.89, 1.08)),
+        ]:
+            shaft(
+                frame,
+                "Hand rail",
+                (side * 0.565, a[0], a[1]),
+                (side * 0.565, b[0], b[1]),
+                0.038,
+                "oak_light",
+                8,
+            )
+        for y in (-0.78, 0.81):
+            shaft(
+                frame,
+                "Lashing",
+                (side * 0.579, y - 0.055, 0.80),
+                (side * 0.579, y + 0.061, 0.92),
+                0.021,
+                "hemp",
+                6,
+            )
+    box(frame, "Tail board", (0, 0.858, 0.764), (1.03, 0.061, 0.23), "oak", 0.017)
+    box(frame, "Foot board", (0, -0.81, 0.74), (1.01, 0.062, 0.16), "wood", 0.015)
+    # A stowed raincloth identifies this as a freight wagon without masking
+    # either cargo slot or displaying goods on an empty trip.
+    shaft(frame, "Rolled oilcloth", (-0.51, 0.84, 0.97), (0.51, 0.84, 0.97), 0.096, "wool_blue", 12)
+    for x in (-0.40, 0.36):
+        shaft(frame, "Cloth binding", (x - 0.022, 0.84, 0.97), (x + 0.022, 0.84, 0.97), 0.102, "hemp", 11)
 
 
-def main() -> None:
-    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    assets = Path(args[0]).resolve() if args else Path(__file__).resolve().parents[1] / "assets"
-    source = assets / "source" / "grain_cart.blend"
-    if Path(bpy.data.filepath).resolve() != source:
-        bpy.ops.wm.open_mainfile(filepath=str(source))
-    root = bpy.data.objects["GrainCart"]
-    move_reference_parts(root)
-    socket(root, "BannerSocket", (-0.53, -0.76, 0.66))
-    socket(root, "CargoSlot1", (-0.20, -0.40, 0.665))
-    socket(root, "CargoSlot2", (0.18, 0.19, 0.665))
-    socket(root, "HitchSocket", (0.0, 1.74, 0.0))
+def main():
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    assets = (Path(args[0]) if args else Path(__file__).resolve().parents[1] / "assets").resolve()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(filepath=str(source))
-
-    for name in ("Frame", "WheelLeft", "WheelRight"):
-        combine_group(bpy.data.objects[name])
-    # Blender's original chassis faces +Y, while all game rigs face Godot +Z.
-    forward = Matrix.Rotation(math.pi, 4, "Z")
-    for part in root.children:
-        if part.name in ("WheelLeft", "WheelRight"):
-            part.location = forward @ part.location
-            for panel in part.children:
-                panel.matrix_basis = forward @ panel.matrix_basis
-        else:
-            part.matrix_basis = forward @ part.matrix_basis
+    make_materials()
+    root = empty("GrainCart")
+    wagon_frame(root)
+    wagon_wheel(root, 1, "WheelLeft")
+    wagon_wheel(root, -1, "WheelRight")
+    for name, at in [
+        ("BannerSocket", (0.53, 0.76, 0.66)),
+        ("CargoSlot1", (0.20, 0.40, 0.665)),
+        ("CargoSlot2", (-0.18, -0.19, 0.665)),
+        ("HitchSocket", (0, -1.74, 0)),
+    ]:
+        node = empty(name, root, at)
+        # Blender -Y converts to game +Z. The mule also faces this direction.
+        if name != "HitchSocket":
+            node.rotation_euler.z = math.pi
+    (assets / "source").mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(assets / "source" / "grain_cart.blend"))
+    compact_meshes(root)
+    bake_palette(root, "UnitPalette")
     bpy.ops.object.select_all(action="DESELECT")
     for obj in (root, *root.children_recursive):
         obj.select_set(True)
     bpy.context.view_layer.objects.active = root
+    (assets / "models" / "units").mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=str(assets / "models" / "units" / "grain_cart.glb"),
         export_format="GLB",

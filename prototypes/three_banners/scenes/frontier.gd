@@ -1,5 +1,11 @@
 extends Node3D
 
+const RegionalTerrain = preload("res://scenes/regional_terrain.gd")
+const MAP_FILES := {
+	"three_banners": "frontier",
+	"three_banners_reed_delta": "reed_delta",
+	"three_banners_red_pass": "red_pass",
+}
 const PreviewHUD = preload("res://scenes/preview_hud.gd")
 const FrontierTerrain = preload("res://scenes/frontier_terrain.gd")
 const PreviewMotion = preload("res://scenes/unit_motion.gd")
@@ -57,7 +63,13 @@ var water_wheel: Node3D
 
 
 func _ready() -> void:
-	topology = read_data("res://assets/map/frontier.json")
+	var args := OS.get_cmdline_user_args()
+	var index := args.find("--map")
+	var id := String(args[index + 1]) if index >= 0 and index + 1 < args.size() else "three_banners"
+	if not load_topology(id):
+		push_error("找不到地图 " + id)
+		get_tree().quit(1)
+		return
 	states = read_data("res://assets/map/preview_states.json")
 	for record in read_data("res://assets/catalog.json"):
 		catalog[record["id"]] = record
@@ -70,6 +82,13 @@ func _ready() -> void:
 	hud.wagon_selected.connect(select_wagon)
 	add_child(overlay)
 	apply_stage(0, false)
+
+
+func load_topology(id: String) -> bool:
+	if not MAP_FILES.has(id):
+		return false
+	topology = read_data("res://assets/map/%s.json" % MAP_FILES[id])
+	return true
 
 
 func read_data(path: String) -> Variant:
@@ -185,7 +204,7 @@ func map_font() -> SystemFont:
 
 
 func build_map(include_preview := true) -> void:
-	terrain = FrontierTerrain.new(topology)
+	terrain = RegionalTerrain.new(topology) if topology.has("landscape") else FrontierTerrain.new(topology)
 	terrain.draw(self)
 	for id in topology["edges"]:
 		var edge: Dictionary = topology["edges"][id]
@@ -224,7 +243,10 @@ func build_map(include_preview := true) -> void:
 		landmark_labels[id] = label
 
 	build_districts()
-	dress_landscape()
+	if topology.has("landscape"):
+		dress_region()
+	else:
+		dress_landscape()
 	for id in ["M", "S", "L"]:
 		place("landmarks/grain_field", grounded(terrain.field_position(id)), self, 13)
 	storage = place("landmarks/logistics_post", grounded(location("F") + Vector3(4.2, 0, -1.0)), self, 14)
@@ -285,16 +307,25 @@ func build_districts() -> void:
 	var districts := Node3D.new()
 	districts.name = "Districts"
 	add_child(districts)
-	var creek := FrontierTerrain.CAUSEWAY_CENTER
-	var axis := FrontierTerrain.CAUSEWAY_AXIS
-	var causeway := place("props/stone_causeway", Vector3(creek.x, FrontierTerrain.CAUSEWAY_LEVEL - 0.016, creek.y),
-		districts, rad_to_deg(atan2(axis.x, axis.y)))
-	causeway.name = "NorthCreekCauseway"
-	var landing := place("props/river_landing", Vector3(-23.23, 0.162, 4.84), districts, 14.0)
-	landing.name = "FerryLanding"
-	var skiff := place("props/moored_skiff", Vector3(-27.74, FrontierTerrain.WATER_LEVEL + 0.045, 3.69),
-		districts, 79.0)
-	skiff.name = "MooredSkiff"
+	if topology.has("landscape"):
+		for deck: Dictionary in topology.landscape.decks:
+			if deck.edge == "F-C":
+				continue
+			var axis := Vector2(deck.axis[0], deck.axis[1])
+			var bridge := place("props/stone_causeway", xy(deck.at, float(deck.level) - 0.016),
+				roads[deck.edge].get_node("FinishedSurface"), rad_to_deg(atan2(axis.x, axis.y)))
+			bridge.scale.z = float(deck.span) / 2.2
+	else:
+		var creek := FrontierTerrain.CAUSEWAY_CENTER
+		var axis := FrontierTerrain.CAUSEWAY_AXIS
+		var causeway := place("props/stone_causeway", Vector3(creek.x, FrontierTerrain.CAUSEWAY_LEVEL - 0.016, creek.y),
+			districts, rad_to_deg(atan2(axis.x, axis.y)))
+		causeway.name = "NorthCreekCauseway"
+		var landing := place("props/river_landing", Vector3(-23.23, 0.162, 4.84), districts, 14.0)
+		landing.name = "FerryLanding"
+		var skiff := place("props/moored_skiff", Vector3(-27.74, FrontierTerrain.WATER_LEVEL + 0.045, 3.69),
+			districts, 79.0)
+		skiff.name = "MooredSkiff"
 	var batches: Dictionary = {}
 	for detail: Dictionary in topology.get("scenery", []):
 		var at := grounded(xy(detail.at))
@@ -402,9 +433,9 @@ func town_paving(points: PackedVector3Array, width: float) -> MeshInstance3D:
 
 func build_camera() -> void:
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-40, -58, 0)
-	sun.light_energy = 0.88
-	sun.light_color = Color("#ffe0b6")
+	sun.rotation_degrees = Vector3(-36, -58, 0)
+	sun.light_energy = 0.93
+	sun.light_color = Color("#ffe5c5")
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.16
 	sun.shadow_normal_bias = 0.77
@@ -417,10 +448,10 @@ func build_camera() -> void:
 	ambient.environment.background_mode = Environment.BG_COLOR
 	ambient.environment.background_color = Color("#536a75")
 	ambient.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	ambient.environment.ambient_light_color = Color("#becfe4")
-	ambient.environment.ambient_light_energy = 0.62
+	ambient.environment.ambient_light_color = Color("#bfced8")
+	ambient.environment.ambient_light_energy = 0.70
 	ambient.environment.fog_enabled = true
-	ambient.environment.fog_light_color = Color("#708a98")
+	ambient.environment.fog_light_color = Color("#8b9fa6")
 	ambient.environment.fog_mode = Environment.FOG_MODE_DEPTH
 	ambient.environment.fog_depth_begin = 87.0
 	ambient.environment.fog_depth_end = 123.0
@@ -432,12 +463,23 @@ func build_camera() -> void:
 	camera.look_at(Vector3(0, 0, -3.0))
 	camera.set_orthogonal(57.0, 0.1, 200.0)
 	camera.h_offset = 8.2
+	position_regional_camera()
 	camera.make_current()
 	var adapter := RenderingServer.get_video_adapter_name().to_lower()
 	if "llvmpipe" in adapter or "softpipe" in adapter:
 		sun.shadow_enabled = false
 		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 		get_viewport().scaling_3d_scale = 0.84
+
+
+func position_regional_camera() -> void:
+	if not topology.has("camera"):
+		return
+	var layout: Dictionary = topology.camera
+	var target := xy(layout.target)
+	var offset: Array = layout.offset
+	camera.position = target + Vector3(offset[0], offset[1], offset[2])
+	camera.look_at(target)
 
 
 func surface(tint: Color, unlit := false) -> StandardMaterial3D:
@@ -497,6 +539,49 @@ func dirt_road(curve: Curve3D, id: String, widened := false) -> MeshInstance3D:
 	return piece
 
 
+# Each map specifies stands on its own banks and cliff lines. Keep the lane and
+# the playable node clear even where a grove or outcrop extends along a road.
+func dress_region() -> void:
+	var scenery := Node3D.new()
+	scenery.name = "RegionalLandscape"
+	add_child(scenery)
+	var road_points := PackedVector2Array()
+	for path: Curve3D in routes.values():
+		var length := path.get_baked_length()
+		var samples := ceili(length / 1.2)
+		for i in range(samples + 1):
+			var point := path.sample_baked(length * float(i) / samples)
+			road_points.append(Vector2(point.x, point.z))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = topology.landscape.seed
+	var groups := {}
+	for stand: Array in topology.landscape.stands:
+		var asset := String(stand[0])
+		var center := Vector2(stand[1], stand[2])
+		var extent := Vector2(stand[3], stand[4])
+		var occupied := PackedVector2Array()
+		for i in range(int(stand[5]) * 5):
+			if occupied.size() >= int(stand[5]):
+				break
+			var at := center + extent * Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1))
+			var margin := terrain.bank_margin(at)
+			var reed := asset.ends_with("/reed_bed")
+			if (reed and (margin < -0.21 or margin > 1.7)) or (not reed and margin < 0.46):
+				continue
+			var size := rng.randf_range(stand[6], stand[7])
+			if not room_for_detail(at, road_points, 1.75 * size) or not clear_of_points(at, occupied, size * 1.6):
+				continue
+			occupied.append(at)
+			var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * size)
+			var pose := Transform3D(basis, grounded(Vector3(at.x, 0, at.y), -0.06))
+			add_district_instance(groups, asset, pose)
+	for asset: String in groups:
+		scatter_landmark(asset, groups[asset], scenery)
+		if asset.ends_with("grove") or asset.ends_with("willow") or asset.ends_with("pine_cluster"):
+			terrain.shade_groves(groups[asset], 1.9)
+	terrain.finish_ground_cover()
+
+
 func dress_landscape() -> void:
 	var scenery := Node3D.new()
 	scenery.name = "LandscapeDetails"
@@ -519,14 +604,15 @@ func dress_landscape() -> void:
 		Rect2(-33, -28, 11, 27), Rect2(-32, 8, 14, 15), Rect2(6, -31, 24, 21),
 		Rect2(5, 13, 26, 10), Rect2(26, -11, 6, 28), Rect2(-11, 0, 21, 13),
 	]:
-		for attempt in range(49):
+		for attempt in range(78):
 			var at: Vector2 = grove.position + Vector2(rng.randf(), rng.randf()) * grove.size
-			if (terrain.bank_margin(at) < 0.90 or not room_for_detail(at, occupied, 2.65)
-					or not clear_of_points(at, pines, 2.72)):
+			var stand := smoothstep(-0.28, 0.42, terrain.land.get_noise_2dv(at * 1.63))
+			if (stand < 0.16 or terrain.bank_margin(at) < 0.90 or not room_for_detail(at, occupied, 2.85)
+					or not clear_of_points(at, pines, lerpf(4.65, 2.38, stand))):
 				continue
 			pines.append(at)
 			var rotation := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
-			var size := rng.randf_range(0.67, 1.25)
+			var size := rng.randf_range(0.68, 1.05) * lerpf(0.84, 1.23, stand)
 			var width := 0.96 + 0.16 * sin(at.x * 3.91)
 			var proportion := Vector3(width, 1.06 + 0.17 * cos(at.y * 4.54), width)
 			tree_poses.append(Transform3D(rotation.scaled(proportion * size), grounded(Vector3(at.x, 0, at.y), -0.08)))
@@ -559,6 +645,9 @@ func dress_landscape() -> void:
 		var basis := Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size)
 		aspens.append(Transform3D(basis, grounded(Vector3(at.x, 0, at.y), -0.07)))
 	scatter_landmark("terrain/autumn_grove", aspens, scenery)
+	terrain.shade_groves(tree_poses, 2.45)
+	terrain.shade_groves(aspens, 1.76)
+	terrain.finish_ground_cover()
 	var stones := PackedVector2Array()
 	var stone_poses: Array[Transform3D] = []
 	for at: Vector2 in [

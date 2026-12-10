@@ -33,6 +33,7 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
     commands: dict[int, list[Event]] = defaultdict(list)
     interruptions = []
     shipments = []
+    assurances = []
     home = replay.scenario.factions[faction].home
     for event in replay.saved.events[len(replay.base.events):]:
         data = event.data
@@ -57,6 +58,9 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
             interruptions.append(reference(event, "unit", "edge", "order", "reason"))
         elif event.kind == "road.travel_suspended" and faction in event.audience:
             interruptions.append({**reference(event, "unit", "edge", "order", "cause"), "reason": "travel_suspended"})
+        elif event.kind.startswith("assurance.") and faction in event.audience:
+            assurances.append({"event": event.kind, **reference(event, "assurance", "sponsor", "carrier",
+                               "order", "edge", "reason", "wood", "recipient", "delivery")})
         elif event.kind == "season.closed":
             result = {**reference(event, "winner"), "standing": data["standings"][faction]}
 
@@ -66,7 +70,8 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
     if commands:
         simultaneous, handling, returning = inspect_tasks(replay, faction, home, commands, min(ends, replay.saved.second))
     return {
-        "faction": faction, "season": season, "replay": verification,
+        "faction": faction, "season": season, "replay": verification, "map_id": replay.scenario.map_id,
+        "scoring": "assurance" if replay.scenario.assurance_enabled else "freight", "assurances": assurances,
         "first_control": first_control, "first_delivery": first_delivery, "first_parallel_jobs": simultaneous,
         "shipments": shipments, "interruptions": interruptions, "season_result": result,
         "manual_cargo_actions": handling, "manual_return_actions": returning,

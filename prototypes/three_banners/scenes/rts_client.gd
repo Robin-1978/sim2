@@ -11,6 +11,8 @@ var save_path := ""
 var startup_port := 8788
 var autostart := true
 var provider := "rules"
+var world := ""
+var scoring := ""
 var process_id := -1
 var launched := false
 var connecting := false
@@ -23,6 +25,10 @@ var session_prefix := Crypto.new().generate_random_bytes(8).hex_encode()
 
 
 func _ready() -> void:
+	var launch: Dictionary = get_tree().get_meta("campaign_launch", {})
+	save_path = String(launch.get("db", ""))
+	world = String(launch.get("world", ""))
+	scoring = String(launch.get("scoring", ""))
 	var args := OS.get_cmdline_user_args()
 	for i in range(args.size() - 1):
 		match args[i]:
@@ -33,10 +39,23 @@ func _ready() -> void:
 				save_path = args[i + 1]
 			"--provider":
 				provider = args[i + 1]
+			"--world", "--map":
+				world = args[i + 1]
+			"--scoring":
+				scoring = args[i + 1]
+	if save_path.is_empty() and (not world.is_empty() or not scoring.is_empty()):
+		var slot := (world if not world.is_empty() else "three_banners").validate_filename()
+		save_path = ProjectSettings.globalize_path("user://%s-%s.sqlite" % [
+			slot, scoring.validate_filename() if not scoring.is_empty() else "default"])
 	if save_path.is_empty():
 		save_path = ProjectSettings.globalize_path("user://night-roads.sqlite")
 	elif autostart:
-		startup_port = 32000 + posmod(OS.get_process_id(), 15000)
+		var socket := TCPServer.new()
+		if socket.listen(0, "127.0.0.1") == OK:
+			startup_port = socket.get_local_port()
+			socket.stop()
+		else:
+			startup_port = 32000 + posmod(OS.get_process_id(), 15000)
 		url = "http://127.0.0.1:%d/api/v1/rts" % startup_port
 	DirAccess.make_dir_recursive_absolute(save_path.get_base_dir())
 	connect_game()
@@ -68,9 +87,18 @@ func connect_game() -> void:
 			if resumed.get("faction") == resume_faction:
 				activity.emit("已恢复存档中的阵营指挥")
 	else:
+		if launched and process_id > 0 and not OS.is_process_running(process_id):
+			activity.emit("本地服务已退出。请检查此存档是否已在另一窗口打开，以及启动参数是否与存档一致。")
+			connecting = false
+			set_process(false)
+			return
 		if not launched and autostart:
 			launched = true
 			var args := PackedStringArray(["rts", "--db", save_path, "--provider", provider, "--port", str(startup_port)])
+			if not world.is_empty():
+				args.append_array(["--world", world])
+			if not scoring.is_empty():
+				args.append_array(["--scoring", scoring])
 			args.append_array(["--parent-process", str(OS.get_process_id())])
 			if provider == "remote":
 				args = PackedStringArray(["-ic", "exec \"$@\"", "sim2-rts", "sim2"]) + args

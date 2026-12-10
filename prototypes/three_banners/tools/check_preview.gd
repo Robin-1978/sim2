@@ -509,6 +509,8 @@ func check_terrain_and_cart(preview: Node) -> void:
 	expect(rig.draft_feet.size() == 4 and rig.draft.position.is_zero_approx()
 		and wagon.find_child("HitchSocket", true, false).position.z > 1.6,
 		"The skinned cart assembly hitches four independent hooves in front of the draw shafts")
+	expect(wagon.to_local(rig.draft_head.global_position).z > wagon.to_local(rig.draft.global_position).z + 0.6,
+		"The mule faces the direction of travel ahead of the shafts")
 	var consistent := true
 	var route: Curve3D = preview.routes["F-C"]
 	var length := route.get_baked_length()
@@ -580,7 +582,7 @@ func check() -> void:
 	check_terrain_and_cart(preview)
 	expect(preview.topology["nodes"].size() == 8, "Eight sites must be present")
 	expect(preview.routes.size() == 12, "Twelve edge IDs must have visual curves")
-	expect(preview.catalog.size() == 55, "Expected 55 model assets")
+	expect(preview.catalog.size() == 61, "Expected 61 model assets")
 	var wheel: Node3D = preview.water_wheel
 	if wheel:
 		var before := wheel.rotation.z
@@ -591,13 +593,26 @@ func check() -> void:
 	var rill := preview.get_node_or_null("Districts/TerraceRill1") as MeshInstance3D
 	expect(rill != null and rill.mesh.get_aabb().size.z > 5.0,
 		"The southern rill follows the terrace and remains separate from the strategic roads")
-	for asset in ["caravan_yard", "irrigation_head", "ferry_signal", "forest_logyard", "market_weighhouse", "quarry_gallery"]:
-		var model := preview.place("landmarks/" + asset, Vector3.ZERO) as Node3D
+	for asset in ["landmarks/caravan_yard", "landmarks/irrigation_head", "landmarks/ferry_signal",
+			"landmarks/forest_logyard", "landmarks/market_weighhouse", "landmarks/quarry_gallery",
+			"landmarks/reed_pontoon", "landmarks/reed_granary", "terrain/reed_bed",
+			"landmarks/red_arch_gate", "landmarks/red_posthouse", "terrain/red_buttes"]:
+		var model := preview.place(asset, Vector3.ZERO) as Node3D
 		var colored := not model.find_children("*", "MeshInstance3D", true, false).is_empty()
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 			var finish := part.get_active_material(0) as ShaderMaterial
 			colored = colored and finish != null and finish.shader.resource_path.ends_with("landscape_palette.gdshader")
 		expect(colored, "The %s mesh keeps its imported Blender palette" % asset)
+		if asset in ["landmarks/reed_pontoon", "landmarks/red_arch_gate"]:
+			var hinge := model.find_child("BarrierPivot", true, false) as Node3D
+			expect(hinge != null and hinge.get_child_count() > 0, "The %s has an operable barrier" % asset)
+			if hinge:
+				var control: Dictionary = preview.catalog[asset]["control"]
+				var tip := Vector3(3.0, 0, 0)
+				hinge.rotation_degrees.z = control["closed"]
+				var blocked_height := hinge.to_global(tip).y
+				hinge.rotation_degrees.z = control["open"]
+				expect(hinge.to_global(tip).y > blocked_height + 2.5, "The raised %s clears a loaded cart" % asset)
 		model.free()
 	for entry in preview.catalog.values():
 		expect(load("res://assets/" + String(entry["model"])) is PackedScene, entry["id"])

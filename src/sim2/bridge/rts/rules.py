@@ -46,6 +46,10 @@ class RulesCommander:
             return [u for u in workers if not u["leg"] and u["id"] not in used
                     and (not u["job"] or u["job"]["kind"] == "collect")]
 
+        for command in self.assurance_choices(view):
+            send(command["action"], object_id=command["object_id"],
+                 version=command.get("if_version"), **command["parameters"])
+
         for worker in workers:
             if worker["leg"] or worker["replacement"] or not worker["cargo"]:
                 continue
@@ -244,6 +248,32 @@ class RulesCommander:
             elif stock(home, "wood") < 4:
                 send("collect", worker, target=home, resource="wood", repeat=True, until_stock=4)
         return result
+
+    @staticmethod
+    def assurance_choices(view: dict) -> list[dict]:
+        offers = view.get("assurance", {})
+        if not offers.get("enabled"):
+            return []
+        records = offers["contracts"]
+        commands = []
+        for action in offers["actions"]:
+            if action["action"] != "accept_assurance":
+                continue
+            contract = records[action["object_id"]]
+            wagon = view["units"].get(contract["unit"], {})
+            route = (wagon.get("job") or {}).get("route", [])
+            if route and route[-1] == contract["edge"]:
+                commands.append(action)
+                break
+        # Do not keep soliciting a carrier that declined the same terms.
+        tried = {(c["order"], c["edge"], c["project"]) for c in records.values()
+                 if c["sponsor"] == view["faction"]}
+        if not any(c["state"] == "offered" and c["sponsor"] == view["faction"] for c in records.values()):
+            for quote in offers["quotes"]:
+                if (quote["order"], quote["edge"], quote["project"]) not in tried:
+                    commands.append(quote["command"])
+                    break
+        return commands
 
     def _adopted_round_trip(self, view: dict, wagon: dict, town: str,
                             preview: Callable[[str, str, bool, str, str], dict]) -> dict:

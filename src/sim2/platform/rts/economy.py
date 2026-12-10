@@ -56,6 +56,8 @@ class Economy:
         used += sum(sum(u.job.reservation.values()) for u in game.state.squads.values()
                     if u.faction == faction and u.job and u.job.reservation_node == node)
         used += game.exchanges.reserved(faction, node)
+        used += sum(1 for a in game.state.assurances.values() if a.state == "active"
+                    and a.node == node and faction in {a.sponsor, a.carrier})
         used += sum(permit.fee_locked if permit.buyer == faction else permit.deposit_locked
                     for permit in game.state.permits.values() if permit.node == node
                     and faction in {permit.seller, permit.buyer})

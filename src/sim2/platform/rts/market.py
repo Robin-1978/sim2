@@ -294,6 +294,8 @@ class Market:
         order.route = proof
         unit.order_id = ""
         game.projects.record_adoption(unit, order)
+        if state.assurances:
+            game.assurances.settled_order(order)
         game.economy.finish(unit)
         if job.details["return_node"]:
             game.economy.install(unit, "reship", job.command_id, target=str(job.details["return_node"]),
@@ -435,6 +437,8 @@ class Market:
                 game.economy.clear_job(unit)
             unit.version += 1
             game.state.control[order.faction].order_cooldown = game.state.second + game.scenario.market.retry_seconds
+        if game.state.assurances:
+            game.assurances.settled_order(order)
 
     def expire(self) -> None:
         game = self.game
@@ -465,6 +469,10 @@ class Market:
 
     def route_operates(self, wagon: Squad, home: str, route: list[str], *, at: int) -> bool:
         game = self.game
+        # This check is for the next shipment. A pass for the cart's current
+        # guaranteed order cannot establish an ongoing operating route.
+        if wagon.order_id and game.state.assurances:
+            wagon = wagon.model_copy(update={"order_id": ""})
         node = home
         for edge in route:
             if not game.navigation.access(wagon, edge, node, at).allowed:
@@ -497,15 +505,22 @@ class Market:
                                  if route.open_since is not None and route.open_since <= end_window)
                 elif order.open_since is not None and order.open_since <= end_window:
                     paths.append(order.route)
-            qualified = bool(paths) and len(deliveries) >= scenario.min_deliveries
+            assists = [a for a in state.assurances.values()
+                       if a.sponsor == faction and a.state == "fulfilled" and a.season == state.season]
+            score = len(deliveries) + len(assists)
+            qualified = bool(paths) and score >= scenario.min_deliveries
             standings[faction] = {
                 "delivered": len(deliveries), "last_delivery": max((o.delivered for o in deliveries), default=0),
                 "orders": [o.id for o in deliveries], "routes": paths, "qualified": qualified,
                 "entrances": self.delivery_entrances(deliveries),
-                "reason": "" if qualified else "delivery_count" if len(deliveries) < scenario.min_deliveries
+                "reason": "" if qualified else "delivery_count" if score < scenario.min_deliveries
                 else "continuously_operating_route",
             }
-        rank = sorted((-result["delivered"], result["last_delivery"], faction)
+            if scenario.assurance_enabled:
+                standings[faction].update(score=score, assisted_orders=[a.order for a in assists],
+                                          last_score=max([standings[faction]["last_delivery"],
+                                                          *(a.settled for a in assists)]))
+        rank = sorted((-result.get("score", result["delivered"]), result.get("last_score", result["last_delivery"]), faction)
                       for faction, result in standings.items() if result["qualified"])
         draw = len(rank) > 1 and rank[0][:2] == rank[1][:2]
         winner = rank[0][2] if rank and not draw else ""

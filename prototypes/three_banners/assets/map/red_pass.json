@@ -1,0 +1,81 @@
+{
+  "id": "three_banners_red_pass",
+  "name": "赤峡驿道",
+  "card": {"target": [9, -17], "height": 1.0, "offset": [-15, 14, 25], "size": 22},
+  "nodes": {
+    "M": {"name": "西驿马营", "at": [-21, 10], "model": "landmarks/camp_mabang", "offset": [-0.75, -1.74], "wagon_berth": {"at": [0.8, 0.35], "yaw": 102}},
+    "S": {"name": "赤岩石营", "at": [18, 12], "model": "landmarks/camp_stone", "offset": [0.9, -1.8], "wagon_berth": {"at": [1.35, 0.85], "yaw": 81}},
+    "L": {"name": "风口灯寨", "at": [1, 17], "model": "landmarks/camp_lantern", "offset": [0, -1.9], "wagon_berth": {"at": [1.55, -0.35], "yaw": 82}},
+    "W": {"name": "峡底料场", "at": [-4, 5], "model": "landmarks/forest_yard", "offset": [0.15, -1.25], "wood_work": [-6.2, 5.65]},
+    "F": {"name": "赤峡门", "at": [14, 1], "model": "landmarks/red_arch_gate", "offset": [0, -3]},
+    "T": {"name": "西烽口", "at": [-20, -6], "model": "landmarks/beacon_ruined", "offset": [1.7, 0.5]},
+    "R": {"name": "折壁垭", "at": [1, -15], "model": "landmarks/ridge_cut", "offset": [-1.2, 0]},
+    "C": {"name": "丹崖驿站", "at": [16, -24], "model": "landmarks/red_posthouse", "offset": [0.3, -1.33]}
+  },
+  "edges": {
+    "M-W": {"ends": ["M", "W"], "via": [[-16, 5], [-11, 3]]},
+    "S-W": {"ends": ["S", "W"], "via": [[12, 9], [4, 10]]},
+    "L-T": {"ends": ["L", "T"], "via": [[-5, 16], [-12, 12], [-16, 4], [-18, -1]]},
+    "L-F": {"ends": ["L", "F"], "via": [[7, 14], [13, 6]]},
+    "W-F": {"ends": ["W", "F"], "via": [[3, 2], [8, 1]]},
+    "W-T": {"ends": ["W", "T"], "via": [[-8, 1], [-13, -3]]},
+    "F-C": {"ends": ["F", "C"], "via": [[14, -5], [17, -9], [22, -12], [23, -17], [20, -22]]},
+    "T-C": {"ends": ["T", "C"], "via": [[-20, -12], [-18, -19], [-11, -24], [-2, -26], [7, -25]], "project": "beacon"},
+    "W-R": {"ends": ["W", "R"], "via": [[0, 0], [1, -8], [1, -11]], "project": "ridge"},
+    "R-C": {"ends": ["R", "C"], "via": [[4, -19], [11, -21]], "project": "ridge"},
+    "M-T": {"ends": ["M", "T"], "via": [[-25, 7], [-25, 0], [-22, -3]]}
+  },
+  "landscape": {
+    "seed": 7184,
+    "base": 1.0,
+    "roughness": 0.78,
+    "ground": ["#9d6754", "#d0a570", "#ab8664"],
+    "rock": ["#854537", "#d59069"],
+    "hills": [[23, -18, 16, 12, 3.2], [-18, -22, 14, 10, 4.5], [-3, 16, 11, 9, 2.1], [4, -7, 11, 8, 1.3]],
+    "ridges": [[-34, -25, -29, 15, 8, 9.0], [-20, -31, 9, -31, 5, 7.6], [-10, -14, -5, -22, 4, 5.1], [5, -13, 10, -15, 3.2, 4.6], [30, -21, 34, 13, 5, 9.1], [-21, 20, -10, 23, 4.5, 5.5], [12, 20, 27, 23, 5, 4.5]],
+    "rivers": [[[-92, -13], [-43, -14], [-31, -11], [-20, -9], [-14, -8], [-5, -5], [1, -6], [7, -3], [14, -2], [22, -1], [28, 1], [41, 1], [65, 5], [90, 5]]],
+    "river_widths": [0.68],
+    "decks": [{"edge": "F-C", "at": [14, -2], "axis": [0, 1], "span": 3.0, "level": 0.34}, {"edge": "T-C", "at": [-20, -9], "axis": [0, 1], "span": 2.25, "level": 0.56}, {"edge": "W-R", "at": [1, -6], "axis": [0, 1], "span": 2.25, "level": 0.53}],
+    "stands": [["terrain/red_buttes", -30, -9, 4.8, 17, 13, 1.0, 2.0], ["terrain/red_buttes", 29, -11, 4.0, 14, 13, 1.1, 2.1], ["terrain/red_buttes", -10, -16, 3.6, 4, 7, 0.8, 1.55], ["terrain/red_buttes", 7, -13, 4, 3, 5, 0.8, 1.45], ["terrain/red_buttes", -5, 24, 15, 3, 8, 1.0, 1.55], ["terrain/pine_cluster", -21, 18, 9, 4, 10, 0.7, 1.0], ["terrain/autumn_grove", 3, -1, 16, 1.7, 12, 0.61, 0.95], ["terrain/scree_fan", 25, 3, 5, 19, 24, 0.7, 1.55]]
+  },
+  "scenery": [
+    {"model": "landmarks/market_weighhouse", "at": [20, -27], "yaw": -3},
+    {"model": "landmarks/market_homes", "at": [10, -27], "yaw": -18},
+    {"model": "landmarks/market_stalls", "at": [10, -23], "yaw": 22},
+    {"model": "landmarks/quarry_gallery", "at": [24, 9], "yaw": -29},
+    {"model": "landmarks/ferry_shed", "at": [19, 1], "yaw": 15},
+    {"model": "props/market_gate", "at": [11, -21], "yaw": 57},
+    {"model": "landmarks/caravan_yard", "at": [-25, 11], "yaw": 17},
+    {"model": "terrain/red_buttes", "at": [-27, -17], "yaw": 45},
+    {"model": "terrain/red_buttes", "at": [26, -11], "yaw": 27},
+    {"model": "terrain/red_buttes", "at": [-1, -28], "yaw": 123},
+    {"model": "landmarks/quarry_gallery", "at": [-8, -19], "yaw": 60, "scale": 0.82},
+    {"model": "landmarks/market_homes", "at": [18, -28], "yaw": -12, "scale": 0.79},
+    {"model": "props/dry_wall", "at": [12, -22], "yaw": 24, "scale": 1.12},
+    {"model": "props/dry_wall", "at": [10, -21], "yaw": 30, "scale": 0.96},
+    {"model": "terrain/pine_cluster", "at": [-14, -16], "yaw": 95, "scale": 0.7}
+  ],
+  "yards": [
+    {"at": [-21, 10], "spread": [3.5, 2.8]},
+    {"at": [18, 12], "spread": [3.5, 2.8]},
+    {"at": [1, 17], "spread": [3.5, 2.8]},
+    {"at": [-4, 5], "spread": [3.5, 2.8]},
+    {"at": [14, 1], "spread": [3.5, 2.8]},
+    {"at": [-20, -6], "spread": [3.5, 2.8]},
+    {"at": [1, -15], "spread": [3.5, 2.8]},
+    {"at": [16, -24], "spread": [3.5, 2.8]}
+  ],
+  "terraces": [
+    {"at": [-15, 14], "level": 1.36, "scale": 0.83, "yaw": -13.0},
+    {"at": [-9, 17], "level": 1.12, "scale": 0.83, "yaw": -13.0},
+    {"at": [10, 14], "level": 1.3, "scale": 0.83, "yaw": -13.0},
+    {"at": [17, 16], "level": 1.43, "scale": 0.83, "yaw": -13.0}
+  ],
+  "irrigation": [],
+  "footways": [],
+  "camera": {
+    "target": [0, -3],
+    "offset": [16, 48, 54],
+    "card_size": 51
+  }
+}

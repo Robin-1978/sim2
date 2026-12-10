@@ -14,6 +14,8 @@ from sim2.world.rts.scenario import Scenario
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--world", default="three_banners", help="bundled battlefield to compare")
+    parser.add_argument("--scoring", choices=("freight", "assurance"), help="override the world's scoring rule")
     parser.add_argument("--samples", type=int, default=500)
     parser.add_argument("--seed", action="append", type=int, help="repeat to run specific seeds")
     parser.add_argument("--seasons", type=int, default=1)
@@ -23,7 +25,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--trace-dir", type=Path, help="store a verified SQLite replay per seed and variant")
     args = parser.parse_args()
-    results = run_balance(Scenario.from_package(world_path("three_banners")), args.samples, args.workers,
+    results = run_balance(Scenario.from_package(world_path(args.world), scoring=args.scoring), args.samples, args.workers,
                           lanes=args.compare_lanes, assets=args.compare_assets, seeds=args.seed, seasons=args.seasons,
                           trace_dir=args.trace_dir)
     if args.output:

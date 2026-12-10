@@ -1,0 +1,6 @@
+name: 夜路三旗 · 赤峡驿道
+genre: 三方物流战略
+locale: zh-CN
+premise: 赤岩台地的古驿站只收实到的粮。灯会能最快到达峡门，马帮掌握通往西烽口的旧驿道，石工要在料场改道。
+ui_text:
+  travel_choice: 前往 {name}

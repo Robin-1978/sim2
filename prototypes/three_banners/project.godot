@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="夜路三旗"
-run/main_scene="res://scenes/game.tscn"
+run/main_scene="res://scenes/campaign_menu.tscn"
 
 [display]
 window/size/viewport_width=1440
