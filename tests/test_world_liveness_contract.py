@@ -178,3 +178,18 @@ def test_cli_probes_leave_missing_and_partial_worlds_untouched(tmp_path: Path, c
     assert not missing.parent.exists()
     with closing(WorldStore(partial, read_only=True)) as store:
         assert store.repositories.metadata.instance_id() == ""
+
+
+def test_cli_snapshot_reports_damaged_world_without_writing(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    source = tmp_path / "world.sqlite3"
+    source.write_bytes(b"invalid SQLite file")
+    destination = tmp_path / "copy.sqlite3"
+    result = subprocess.run([sys.executable, "-m", "sim2.api.cli", "snapshot", "--db", str(source),
+                             "--destination", str(destination)], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1 and not result.stdout
+    assert result.stderr.splitlines() == ["Cannot open Sim2 world: file is not a database"]
+    assert source.read_bytes() == b"invalid SQLite file"
+    assert set(tmp_path.iterdir()) == {source}

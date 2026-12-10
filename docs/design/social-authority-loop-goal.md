@@ -2364,3 +2364,5 @@ Director 保留合格议题并可暂缓，God 依据工料条件批准或延后�
 三图、两种计分各自从新局连跑六季。36 个无人赛季共完成 170 笔交货，六份存档共 1,734 批输入、13,722 条事实，均从起点重放一致。另有 54 组同开局首季对照，改用另一种计分改变了其中 10 组的赢家。通用世界一周模拟记录 1,392 次居民决策、68 次反思、8 次 God 会话，模型错误和被拒回合均为零。[无人局](../../artifacts/three_banners/remediation/unattended.json) · [首季对照](../../artifacts/three_banners/remediation/balance.json) · [一周模拟](../../artifacts/three_banners/remediation/framework-week.json)
 
 发行前的全仓检查发现 API 直接依赖 SQLite。打开世界和复制策略存档现在由 Platform 转换底层错误，健康和状态查询遇到损坏存档会报告不可用并保留原文件。11 项架构测试、4 项快照检查和 14 项 CLI 检查通过，覆盖了在线复制、并发争同一目标、坏库和缺失存档。[架构约束](../../tests/test_architecture_layers.py) · [健康探针](../../tests/test_world_liveness_contract.py) · [存档快照](../../tests/test_three_banners_rts.py)
+
+独立安装的 wheel 另复现了通用 snapshot 遇坏库会打印堆栈。现已用同一损坏文件走过共用入口的 13 条命令，health、status 返回可解析的不可用状态，其余 11 条以单行错误退出，原件未改且没有产生新文件。CLI、架构和定向回归共 122 项通过。[坏库存档回归](../../tests/test_world_liveness_contract.py)

@@ -524,7 +524,7 @@ def _run_platform_command(args: argparse.Namespace) -> None:
         if args.command in {"health", "status"}:
             print(json.dumps({"status": "unavailable", "error": str(exc)}, ensure_ascii=False))
             raise SystemExit(1) from exc
-        raise
+        raise SystemExit(str(exc)) from exc
     try:
         if args.command == "map":
             print(render_topology_map(platform.map_view(observer=True)))
