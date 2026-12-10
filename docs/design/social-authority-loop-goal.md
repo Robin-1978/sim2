@@ -2362,3 +2362,5 @@ Director 保留合格议题并可暂缓，God 依据工料条件批准或延后�
 赤峡实窗复现了按空格之后世界已开赛、底栏仍报服务中断。客户端现在以同一季的服务器时钟核实开赛和暂停。切换指挥时先等新阵营的授权视图，再开放查询，避免首个视图丢包时把玩家刚填的搜索条件清掉。故障注入分别验证了命令送达、未送达、服务拒绝和授权视图迟到。三图实窗均完成接管、查询和同一存档续读，赤峡又以空格开赛、按钮暂停，核对游戏秒数与底栏。[桌面回归](../../artifacts/three_banners/remediation/lifecycle/takeover-regression.log) · [渲染窗口](../../artifacts/three_banners/remediation/lifecycle/takeover-rendered.log)
 
 三图、两种计分各自从新局连跑六季。36 个无人赛季共完成 170 笔交货，六份存档共 1,734 批输入、13,722 条事实，均从起点重放一致。另有 54 组同开局首季对照，改用另一种计分改变了其中 10 组的赢家。通用世界一周模拟记录 1,392 次居民决策、68 次反思、8 次 God 会话，模型错误和被拒回合均为零。[无人局](../../artifacts/three_banners/remediation/unattended.json) · [首季对照](../../artifacts/three_banners/remediation/balance.json) · [一周模拟](../../artifacts/three_banners/remediation/framework-week.json)
+
+发行前的全仓检查发现 API 直接依赖 SQLite。打开世界和复制策略存档现在由 Platform 转换底层错误，健康和状态查询遇到损坏存档会报告不可用并保留原文件。11 项架构测试、4 项快照检查和 14 项 CLI 检查通过，覆盖了在线复制、并发争同一目标、坏库和缺失存档。[架构约束](../../tests/test_architecture_layers.py) · [健康探针](../../tests/test_world_liveness_contract.py) · [存档快照](../../tests/test_three_banners_rts.py)

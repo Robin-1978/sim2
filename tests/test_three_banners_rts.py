@@ -3715,12 +3715,15 @@ def test_suspended_legacy_campaign_gets_final_factual_reports_once(scenario, tmp
 def test_cli_head_snapshot_refuses_missing_empty_and_other_worlds(tmp_path):
     import sys
     from sim2.platform.instances.service import create_instance
+    from sim2.platform.rts.persistence import snapshot_head
     from worlds import world_path
 
     blank = tmp_path / "empty.sqlite"
     blank.touch()
     malformed = tmp_path / "malformed.sqlite"
     malformed.write_bytes(b"incomplete file")
+    with pytest.raises(RuleError, match="Cannot snapshot strategy save"):
+        snapshot_head(malformed, tmp_path / "malformed.copy")
     other = create_instance(world_path("starter_village"), "other", tmp_path)
     missing = tmp_path / "missing.sqlite"
     for src in (blank, malformed, other, missing):

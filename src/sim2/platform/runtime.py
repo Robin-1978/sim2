@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -34,16 +36,23 @@ class Platform:
     """
 
     def __init__(self, db_path: Path):
-        self.store = WorldStore(db_path, require_instance=True)
+        try:
+            with ExitStack() as cleanup:
+                self.store = WorldStore(db_path, require_instance=True)
+                cleanup.callback(self.store.close)
+                self._initialize_services()
+                cleanup.pop_all()
+        except sqlite3.DatabaseError as exc:
+            raise ValueError(f"Cannot open Sim2 world: {exc}") from exc
+
+    def _initialize_services(self) -> None:
         evolution = self.store.repositories.metadata.get("evolution")
         root = evolution.get("evolution", evolution) if isinstance(evolution, dict) else None
         if evolution is not None and (not isinstance(root, dict) or "roles" in root or not isinstance(root.get("agent_roles"), dict)):
-            self.store.close()
             raise ValueError("This instance predates evolution.agent_roles. Create a new instance from its current world package.")
         roles = (root or {}).get("agent_roles", {})
         if any(not isinstance(role, dict) or ("workflow" in role and not isinstance(role.get("tools"), list))
                for role in roles.values()):
-            self.store.close()
             raise ValueError("This instance predates explicit Agent tool grants. Create a new instance from its current world package.")
         self.view = AgentViewCompiler(self.store)
         self.perception = PerceptionService(self.store)

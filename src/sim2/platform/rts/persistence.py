@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
@@ -137,19 +138,22 @@ def save_new_copy(store: WorldStore, destination: Path) -> Path:
 
 def snapshot_head(path: Path, destination: Path, expected: Scenario | None = None) -> Path:
     """Validate and back up one committed read snapshot without starting or upgrading a game."""
-    with closing(WorldStore(path, read_only=True)) as store, store.read_snapshot():
-        meta = store.repositories.metadata
-        identity = meta.get("rts.identity")
-        require(isinstance(identity, dict) and identity.get("instance") and identity.get("epoch")
-                and identity["instance"] == meta.instance_id(), "save_is_not_rts")
-        require(identity.get("format") in {1, FORMAT} and identity.get("scenario"), "rts_save_format")
-        if expected is not None:
-            require(identity.get("scenario") == expected.fingerprint, "rts_scenario_changed")
-        if identity.get("format") == 1:
-            _read_legacy(store)
-        else:
-            _read_current(store, identity)
-        return save_new_copy(store, destination)
+    try:
+        with closing(WorldStore(path, read_only=True)) as store, store.read_snapshot():
+            meta = store.repositories.metadata
+            identity = meta.get("rts.identity")
+            require(isinstance(identity, dict) and identity.get("instance") and identity.get("epoch")
+                    and identity["instance"] == meta.instance_id(), "save_is_not_rts")
+            require(identity.get("format") in {1, FORMAT} and identity.get("scenario"), "rts_save_format")
+            if expected is not None:
+                require(identity.get("scenario") == expected.fingerprint, "rts_scenario_changed")
+            if identity.get("format") == 1:
+                _read_legacy(store)
+            else:
+                _read_current(store, identity)
+            return save_new_copy(store, destination)
+    except sqlite3.DatabaseError as exc:
+        raise RuleError(f"Cannot snapshot strategy save: {exc}") from exc
 
 
 def open_live(store: WorldStore, expected: Scenario, *, use_saved_scenario: bool) -> tuple[Game, dict, int]:

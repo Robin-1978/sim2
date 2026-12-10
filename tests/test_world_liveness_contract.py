@@ -161,14 +161,20 @@ def test_cli_probes_leave_missing_and_partial_worlds_untouched(tmp_path: Path, c
     from sim2.infra.storage.store import WorldStore
 
     missing = tmp_path / "missing-dir" / "world.sqlite3"
+    corrupt = tmp_path / "corrupt.sqlite3"
+    corrupt.write_bytes(b"invalid SQLite file")
     partial = tmp_path / "partial.sqlite3"
     with closing(WorldStore(partial)):
         pass
-    for path in (missing, partial):
+    for path in (missing, partial, corrupt):
         output = subprocess.run([sys.executable, "-m", "sim2.api.cli", command, "--db", str(path)],
                                 capture_output=True, text=True, timeout=20)
         assert output.returncode == 1
-        assert json.loads(output.stdout)["status"] == "unavailable"
+        result = json.loads(output.stdout)
+        assert result["status"] == "unavailable" and "Traceback" not in output.stderr
+        if path == corrupt:
+            assert "Cannot open Sim2 world" in result["error"]
+    assert corrupt.read_bytes() == b"invalid SQLite file"
     assert not missing.parent.exists()
     with closing(WorldStore(partial, read_only=True)) as store:
         assert store.repositories.metadata.instance_id() == ""

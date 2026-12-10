@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import secrets
-import sqlite3
 import threading
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -263,7 +262,7 @@ def run_rts(args: argparse.Namespace) -> None:
                     if args.world or args.scoring else None)
         try:
             path = snapshot_head(args.db, args.snapshot, expected)
-        except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+        except (OSError, ValueError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps({"snapshot": str(path)}, ensure_ascii=False))
         return

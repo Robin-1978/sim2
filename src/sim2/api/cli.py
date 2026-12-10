@@ -5,7 +5,6 @@ import json
 import logging
 import signal
 import socket
-import sqlite3
 import threading
 from contextlib import ExitStack
 from pathlib import Path
@@ -521,7 +520,7 @@ _PLATFORM_COMMANDS: dict[str, Callable[[Platform, argparse.Namespace], Any]] = {
 def _run_platform_command(args: argparse.Namespace) -> None:
     try:
         platform = Platform(args.db)
-    except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+    except (OSError, ValueError) as exc:
         if args.command in {"health", "status"}:
             print(json.dumps({"status": "unavailable", "error": str(exc)}, ensure_ascii=False))
             raise SystemExit(1) from exc
