@@ -399,6 +399,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
                 "belief": {"type": "string", "description": "The belief statement to create or update."},
                 "statement": {"type": "string"},
                 "previous_statement": {"type": "string", "description": "Copy the existing belief verbatim for any revision. With confidence alone, keep its wording."},
+                "event_ref": {"type": "string", "description": "Optional visible event:<id> that informed your interpretation. Omit for a personal judgment."},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                 "reason": {"type": "string"},
             },

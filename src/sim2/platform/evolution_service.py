@@ -474,6 +474,10 @@ class EvolutionService(PlatformService):
                 if (current.get("plan_id") != plan.get("plan_id") or current.get("status") != "active"
                         or repo.metadata.world_minute() >= int(current["expires_minute"])):
                     return stale
+                plan_id = plan["plan_id"]
+                if task_id == f"world-plan:growth:{plan_id}":
+                    with repo.events.record_commission(plan_id, task_id):
+                        return submit()
             return submit()
 
     def _may_finish_claim(self, task_id: str, claim_token: str | None) -> bool:

@@ -126,7 +126,7 @@ def env(monkeypatch):
 
         def resolve(self, *, instance_id=None, db_path=None):
             log.append(("registry.resolve", instance_id))
-            if instance_id == "missing":
+            if instance_id == "missing" or getattr(env, "empty_registry", False):
                 raise FileNotFoundError("no world instances found")
             return Path("/runtime/resolved.sqlite")
 
@@ -703,12 +703,19 @@ def test_serve_resolves_the_database_from_the_instance_registry(env, monkeypatch
 
 
 def test_serve_without_any_instances_starts_the_launcher(env, monkeypatch, capsys):
-    result = run_cli(monkeypatch, capsys, "serve", "--instance-id", "missing")
-    assert env.log[1] == ("registry.resolve", "missing")
+    env.empty_registry = True
+    result = run_cli(monkeypatch, capsys, "serve")
+    assert env.log[1] == ("registry.resolve", None)
     server = next(entry for entry in env.log if entry[0] == "ControlHTTPServer")
     assert server[2] is None
     assert json.loads(result.out)["launcher"] is True
     assert json.loads(result.out)["db"] is None
+
+
+def test_serve_rejects_an_explicit_missing_instance(env, monkeypatch, capsys):
+    result = run_cli(monkeypatch, capsys, "serve", "--instance-id", "missing")
+    assert isinstance(result.error, FileNotFoundError)
+    assert not any(entry[0] == "ControlHTTPServer" for entry in env.log)
 
 
 def test_serve_without_a_database_uses_the_default_runtime_root(env, monkeypatch, capsys):

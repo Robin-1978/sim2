@@ -76,6 +76,22 @@ agent_roles:
     objective: 依据一次已结算的救援、物件移动或开路，报告当事人、实际地点和可以亲自验证的下一步。
 cadence:
   reflection: 60m
+stagnation:
+  window: 1d
+  max_interval: 7d
+  growth: structural
+  progress_event_types:
+  - bones.guide.arrived
+  - bones.route.built
+  - bones.route.adopted
+  - definition.registered
+wakes:
+- id: expedition_stagnation
+  for: expedition_buildout
+  'on': world.stagnation
+  tools: *id001
+  purpose: 核查远征队在观察窗内是否一直缺少可走的接应路线。
+  result: 依据路网和最近的抵达回执决定是否补充接应手段。没有足够证据就等待。
 contracts:
   god_structural:
     tools: *id001

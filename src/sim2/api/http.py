@@ -383,6 +383,8 @@ class ControlHTTPServer(ThreadingHTTPServer):
                     "instances": self.registry.list(active_db=None),
                 }
             payload = self.control.status()
+            if payload["status"] == "unavailable":
+                return {**payload, "instance": None}
             payload["runtime"] = self.runtime.status()
             payload["instance"] = self.registry.describe(self.database_path)
             return payload
@@ -410,7 +412,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
                     "instance": None,
                 }
             payload = self.runtime.status()
-            payload["instance"] = self.registry.describe(self.database_path)
+            payload["instance"] = None if payload["state"] == "unavailable" else self.registry.describe(self.database_path)
             return payload
 
     def world_catalog(self) -> dict[str, Any]:
@@ -492,7 +494,7 @@ class ControlHTTPServer(ThreadingHTTPServer):
                 )
             except (OSError, ValueError) as exc:
                 return {"status": "rejected", "message": str(exc), "failed_check": "instance"}
-            if target == self.database_path:
+            if target == self.database_path and self.control.status()["status"] != "unavailable":
                 return {"status": "accepted", "already_active": True, "runtime": self.runtime_status()}
             if self._background_runtime_calls:
                 return {"status": "rejected", "message": "Wait for the current world operation to finish.", "failed_check": "runtime_busy"}
@@ -545,7 +547,9 @@ class ControlHTTPServer(ThreadingHTTPServer):
                     "failed_check": "instance_id",
                 }
             try:
-                target = self.registry.resolve(instance_id=instance_id)
+                target = self.registry.db_path(instance_id).resolve()
+                if not target.is_file():
+                    raise FileNotFoundError(f"world instance does not exist: {instance_id}")
             except (OSError, ValueError) as exc:
                 return {"status": "rejected", "message": str(exc), "failed_check": "instance_id"}
             if target == self.database_path:
@@ -1026,6 +1030,8 @@ def serve(
     try:
         resolved: Path | None = db_path or registry.resolve(instance_id=instance_id)
     except FileNotFoundError:
+        if instance_id is not None or db_path is not None:
+            raise
         # Starting with no world is a supported launcher state; the browser
         # creates the first instance from a bundled template.
         resolved = None

@@ -1395,3 +1395,46 @@ def test_browser_view_omits_cached_config_and_defers_handbook_without_mutating_f
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_world_selection_requires_initialized_identity_and_clock(tmp_path: Path):
+    from contextlib import closing
+    from sim2.infra.storage.store import WorldStore
+    from sim2.platform.instances.registry import InstanceRegistry
+    from sim2.platform.runtime import Platform
+    from worlds import world_path
+
+    registry = InstanceRegistry(tmp_path)
+    missing = registry.db_path("typo")
+    with pytest.raises(FileNotFoundError):
+        Platform(missing)
+    assert not missing.parent.exists()
+    valid = create_instance(world_path("starter_village"), "village", tmp_path)
+    partial = registry.db_path("partial")
+    with closing(WorldStore(partial)) as store, store.transaction():
+        store.repositories.metadata.set("instance_id", "partial")
+    with pytest.raises(ValueError, match="identity"):
+        Platform(partial)
+    with pytest.raises(ValueError, match="identity"):
+        registry.mark_active(partial)
+    (tmp_path / "current_instance.json").write_text(json.dumps({"db_path": str(partial)}))
+    assert registry.latest() == valid
+    assert next(row for row in registry.list() if row["instance_id"] == "partial")["runtime_status"] == "error"
+    server = ControlHTTPServer(("127.0.0.1", 0), valid, runtime_root=tmp_path)
+    try:
+        rejected = server.activate_instance({"instance_id": "partial"})
+        assert rejected["failed_check"] == "instance" and server.instance_id == "village"
+        assert server.status_payload()["instance"]["world_id"] == "starter_village"
+        assert server.activate_instance({"instance_id": "typo"})["failed_check"] == "instance"
+        assert not missing.parent.exists()
+        valid.rename(tmp_path / "removed.sqlite3")
+        assert server.status_payload()["status"] == "unavailable"
+        assert server.control.health()["status"] == "degraded"
+        assert server.runtime_status()["state"] == "unavailable"
+        assert server.runtime.start()["failed_check"] == "instance"
+        assert server.runtime.resume()["failed_check"] == "instance"
+        with pytest.raises(FileNotFoundError):
+            server.control.step()
+        assert not valid.exists()
+    finally:
+        server.close_after_serve_forever()

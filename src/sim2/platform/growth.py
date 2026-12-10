@@ -21,7 +21,7 @@ def match_growth_evidence(store: WorldStore, plan: dict, spec: Any) -> GrowthEvi
         growth_evidence_event_types(spec), after=plan.get("event_cursor", 0),
         start=plan["created_minute"], end=plan["expires_minute"],
     )
-    return match_receipts(events, spec)
+    return match_receipts(events, spec, plan_id=plan.get("plan_id", ""))
 
 
 def _canonical_id(store: Any, value: Any) -> str:
@@ -49,28 +49,33 @@ def growth_count(store: Any, cell: str, *, behavior_action: str | None = None, l
     return int((ledger.get("cells", {}).get(cell) or {}).get("count", 0))
 
 
-def growth_outcome_event(store: Any, plan: dict[str, Any]) -> int | None:
+def growth_outcome_evidence(store: WorldStore, plan: dict[str, Any]) -> GrowthEvidence:
     """Find a committed use of content created after this plan opened."""
 
     cell = plan.get("target_cell")
     start = int(plan.get("created_minute", 0) or 0)
     expires = int(plan["expires_minute"])
     cursor = int(plan.get("event_cursor", 0) or 0)
+    plan_id = plan.get("plan_id", "")
     spec = plan.get("evidence", "social_activity" if cell == "social" else None)
     if spec:
-        return match_growth_evidence(store, plan, spec).outcome
+        return match_growth_evidence(store, plan, spec)
     events = store.repositories.events
     if cell == "verb":
-        return events.first_generated_behavior_use(cursor, start, expires, plan.get("behavior_action"))
+        return events.first_generated_behavior_evidence(cursor, start, expires, plan.get("behavior_action"), plan_id)
     if cell == "place":
-        return events.first_generated_location_use(cursor, start, expires)
+        return events.first_generated_location_evidence(cursor, start, expires, plan_id)
     if cell == "resource":
         rules = store.repositories.metadata.rules()
         resource_types = rules.get("resource_entity_types", ["resource", "material"]) or []
-        return events.first_generated_resource_use(cursor, start, expires, resource_types)
+        return events.first_generated_resource_evidence(cursor, start, expires, resource_types, plan_id)
     if cell == "rule":
-        return events.first_observed_rule_use(cursor, start, expires)
-    return None
+        return events.first_observed_rule_evidence(cursor, start, expires, plan_id)
+    return GrowthEvidence()
+
+def growth_outcome_event(store: WorldStore, plan: dict[str, Any]) -> int | None:
+    return growth_outcome_evidence(store, plan).outcome
+
 
 def build_growth_ledger(store: Any) -> dict[str, Any]:
     """Return the current structural surface plus dead or empty content."""

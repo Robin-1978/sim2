@@ -4,7 +4,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Iterator
@@ -402,23 +402,42 @@ def ensure_save_format(connection: sqlite3.Connection, *, allow_empty: bool = Fa
     raise ValueError(f"Unsupported Sim2 save format {version}. Create a fresh instance with sim2 init.")
 
 
+def read_instance_identity(connection: sqlite3.Connection) -> dict[str, Any]:
+    ensure_save_format(connection)
+    keys = ("instance_id", "world_id", "world_minute")
+    rows = connection.execute("SELECT key,value FROM instance_meta WHERE key IN (?,?,?)", keys)
+    metadata = {key: json.loads(value) for key, value in rows}
+    if (not all(isinstance(metadata.get(key), str) and metadata[key].strip() for key in keys[:2])
+            or type(metadata.get("world_minute")) is not int):
+        raise ValueError("Save has no initialized Sim2 world identity or clock.")
+    return metadata
+
+
 class WorldStore:
-    def __init__(self, db_path: Path, *, read_only: bool = False):
+    def __init__(self, db_path: Path, *, read_only: bool = False, require_instance: bool = False):
         self.db_path = Path(db_path)
         self._read_only = read_only
+        self._require_instance = require_instance
         # The control adapter may dispatch read requests on worker threads;
         # Platform still serializes writes through ``transaction``.
-        if read_only:
-            uri = f"{self.db_path.resolve().as_uri()}?mode=ro"
+        if read_only or require_instance:
+            if not self.db_path.is_file():
+                raise FileNotFoundError(f"world database does not exist: {self.db_path}")
+            mode = "ro" if read_only else "rw"
+            uri = f"{self.db_path.resolve().as_uri()}?mode={mode}"
             self._writer = sqlite3.connect(uri, uri=True, check_same_thread=False)
         else:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             self._writer = sqlite3.connect(self.db_path, check_same_thread=False)
         try:
-            initialize = ensure_save_format(self._writer, allow_empty=not read_only)
+            initialize = ensure_save_format(self._writer, allow_empty=not (read_only or require_instance))
+            if require_instance:
+                read_instance_identity(self._writer)
         except (ValueError, sqlite3.Error):
             self._writer.close()
             raise
+        stat = self.db_path.stat()
+        self._opened_file = (stat.st_dev, stat.st_ino)
         self._write_lock = threading.RLock()
         self._read_context = threading.local()
         self._reader: sqlite3.Connection | None = None
@@ -468,8 +487,21 @@ class WorldStore:
         )
 
     @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    @property
     def connection(self) -> sqlite3.Connection:
         return getattr(self._read_context, "connection", self._writer)
+
+    def _require_open_file(self) -> None:
+        stat = self.db_path.stat()
+        if (stat.st_dev, stat.st_ino) != self._opened_file:
+            raise ValueError("The open world database was replaced.")
+
+    def current_instance_identity(self) -> dict[str, Any]:
+        self._require_open_file()
+        return read_instance_identity(self.connection)
 
     def integrity_status(self) -> str:
         return str(self.connection.execute("PRAGMA quick_check").fetchone()[0])
@@ -479,6 +511,8 @@ class WorldStore:
         with self._write_lock:
             if self._read_only:
                 raise RuntimeError("Cannot write to a read-only world store")
+            if self._require_instance and not self._writer.in_transaction:
+                self._require_open_file()
             if self.connection is not self._writer:
                 raise RuntimeError("Cannot start a write inside a read snapshot")
             # Keep one revision for one logical commit.  A nested caller is
@@ -591,16 +625,14 @@ class WorldStore:
     def _checkpoint_passive(self) -> None:
         """Copy committed WAL pages without blocking the simulation writer."""
 
-        connection = sqlite3.connect(self.db_path)
         try:
-            connection.execute("PRAGMA busy_timeout = 5000")
-            connection.execute("PRAGMA wal_checkpoint(PASSIVE)")
+            uri = f"{self.db_path.resolve().as_uri()}?mode=rw"
+            with closing(sqlite3.connect(uri, uri=True)) as connection:
+                connection.execute("PRAGMA busy_timeout = 5000")
+                connection.execute("PRAGMA wal_checkpoint(PASSIVE)")
         except sqlite3.Error:
-            # A later cadence or the final TRUNCATE checkpoint retries it. The
-            # committed WAL remains the source of truth in the meantime.
+            # The next checkpoint retries an unavailable save.
             pass
-        finally:
-            connection.close()
 
     def world_snapshot(self, *, include_agent_revisions: bool = True) -> dict[str, Any]:
         """Return the read-only boundary used by a decision or tick.

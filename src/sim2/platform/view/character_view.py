@@ -11,7 +11,9 @@ from .decision_frame import DecisionFrame
 
 
 def configured_identity(agent: dict[str, Any]) -> dict:
-    return {"traits": agent.get("traits", {}), "beliefs": agent.get("beliefs", []),
+    beliefs = [{"basis": "personal_judgment", **belief} if isinstance(belief, dict) else belief
+               for belief in agent.get("beliefs", [])]
+    return {"traits": agent.get("traits", {}), "beliefs": beliefs,
             "capabilities": agent.get("capabilities", {})}
 
 

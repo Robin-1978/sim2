@@ -48,7 +48,22 @@ def observe_reflection_handoff(handoffs: list[dict], turn: AgentTurn, actor: str
             handoff["in_prompt"] = memory is not None and memory_line(memory) in turn.prompt_history[0]
 
 
-def resident_day(root: Path, provider: str, *, days: int = 1) -> dict:
+def reflection_handoff_summary(handoffs: list[dict]) -> dict:
+    visible = sum(row["in_prompt"] is True for row in handoffs)
+    missing = sum(row["in_prompt"] is False for row in handoffs)
+    pending = len(handoffs) - visible - missing
+    if missing:
+        status = "missing_from_prompt"
+    elif visible:
+        status = "observed"
+    elif pending:
+        status = "awaiting_next_decision"
+    else:
+        status = "no_lessons_recorded"
+    return {"status": status, "visible": visible, "missing": missing, "pending": pending}
+
+
+def resident_day(root: Path, provider: str, *, days: int = 3) -> dict:
     with closing(Platform(create_instance(world_path("gate_town"), "day", root))) as platform:
         expected = {agent["id"] for agent in platform.store.repositories.entities.list_agents()
                     if controller_mode(agent) == "llm"}
@@ -83,10 +98,12 @@ def resident_day(root: Path, provider: str, *, days: int = 1) -> dict:
                       actor: {"starts": starts.get(actor, (0, 0))[0], "linked": starts.get(actor, (0, 0))[1],
                               "completed": completions.get(actor, 0)} for actor in sorted(expected)}}
         result["reflection_handoffs"] = handoffs
+        handoff = result["reflection_handoff"] = reflection_handoff_summary(handoffs)
+        result["passed"] = handoff["status"] == "observed"
         result["director_plans"] = {key: plan.get("status") for key, plan in plan_snapshots(platform.store).items()}
         result["director_errors"] = report.director_errors
         if (report.end_minute != 1440 * days or report.rejected_turns or report.llm_errors
-                or report.director_errors or not expected or any(h["in_prompt"] is False for h in handoffs)
+                or report.director_errors or not expected
                 or any(not row["completed"] or not row["starts"] or row["starts"] != row["linked"]
                        for row in result["residents"].values())):
             raise ValueError(result)
@@ -173,7 +190,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", default="remote")
     parser.add_argument("--case", choices=cases)
-    parser.add_argument("--resident-days", type=int, default=1, help="Duration of the unseeded residents case")
+    parser.add_argument("--resident-days", type=int, default=3, help="Duration of the residents case. The first scheduled reflection occurs after two days.")
     parser.add_argument("--automatic-minutes", type=int, default=360)
     parser.add_argument("--automatic-chunk-minutes", type=int, default=30)
     parser.add_argument("--runtime-dir", type=Path, help="Keep independent probe saves for inspection")

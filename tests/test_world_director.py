@@ -468,3 +468,54 @@ def test_growth_rules_match_character_receipts_without_storage():
     assert (pending.registration, pending.first_use, pending.use_event_ids, pending.outcome) == (1, 4, [4], None)
     settled = match_growth_evidence(iter(records), spec)
     assert (settled.registration, settled.subject, settled.use_event_ids, settled.outcome) == (1, "south", [4, 6], 6)
+
+
+@pytest.mark.parametrize("commissioned", [False, True], ids=["independent", "commissioned"])
+@pytest.mark.parametrize("configured", [False, True], ids=["built-in", "configured"])
+def test_plan_records_whether_used_content_came_from_its_claimed_buildout(tmp_path: Path, commissioned: bool, configured: bool):
+    platform = _town(tmp_path, "buildout-provenance")
+    try:
+        store = platform.store
+        spec = [{"registered": [{"event": "world.location.created", "key": ["entity_id"]}],
+                 "used": [{"event": "site.visited", "key": ["location_id"]}]}]
+        with store.transaction():
+            store.repositories.metadata.set("evolution", normalize_evolution_config({
+                "agent_roles": agent_roles("director", "god"),
+                "director": {"cadence": "1m", "window": "10m", "targets": ["place"],
+                             **({"evidence": {"place": spec}} if configured else {})},
+            }))
+        platform.step()
+        plan = run_director_turn(platform, _DirectorProvider("place"), 1)
+        task_id = f"world-plan:growth:{plan['plan_id']}"
+
+        def open_site():
+            return platform.submit_entity_proposal("god", {
+                "entity_type": "location", "name": "New Landing", "description": "A reachable landing by the square.",
+                "state": {"routes": ["lantern_square"], "route_distances": {"lantern_square": 1}},
+            })
+
+        if commissioned:
+            claim = platform.claim_evolution_task(task_id)
+            site = platform.commit_evolution_intent(task_id, claim["claim_token"], open_site)
+        else:
+            site = open_site()
+        assert site["status"] == "accepted"
+        actor = store.repositories.entities.list_agents()[0]["id"]
+        with store.transaction():
+            event_type = "site.visited" if configured else "behavior.completed"
+            data = {"location_id": site["entity_id"]} if configured else {"outcome": {"delta": {"location": {"after": site["entity_id"]}}}}
+            used = store.repositories.events.append_event(event_type, actor, 2, data)
+        platform.step()
+        closed = store.repositories.metadata.get("last_completed_season_plan")
+        assert closed["outcome_event_id"] == used
+        registration, = store.repositories.events.events_by_ids([closed["registration_event_id"]])
+        if commissioned:
+            assert (closed["attribution"], closed["commission_task_id"]) == ("commissioned_registration_used", task_id)
+            assert registration["commission_plan_id"] == plan["plan_id"]
+        else:
+            assert closed["attribution"] == "observed_outcome" and "commission_task_id" not in closed
+            assert "commission_plan_id" not in registration
+        visit, = store.repositories.events.events_by_ids([used])
+        assert "commission_plan_id" not in visit
+    finally:
+        platform.close()

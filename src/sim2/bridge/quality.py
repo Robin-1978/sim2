@@ -318,7 +318,17 @@ def _reflection_checks(turn: AgentTurn, view: dict[str, Any], name: str, payload
     elif name == "update_belief" or payload.get("intent_type") == "update_belief":
         statement = str(payload.get("statement") or payload.get("belief") or "")
         confidence = payload.get("confidence")
-        checks.append(_check("reflection_belief_is_specific", len(statement.strip()) >= 12, f"statement_length={len(statement)}"))
+        previous = str(payload.get("previous_statement") or "").strip()
+        if previous and not statement.strip():
+            def wording(value: str) -> str:
+                return " ".join(value.split()).casefold()
+
+            visible = view.get("identity", {}).get("beliefs", [])
+            known = any(isinstance(belief, dict) and wording(belief.get("statement", "")) == wording(previous)
+                        for belief in visible)
+            checks.append(_check("reflection_revises_existing_belief", known, "confidence change to a visible belief"))
+        else:
+            checks.append(_check("reflection_belief_is_specific", len(statement.strip()) >= 12, f"statement_length={len(statement)}"))
         checks.append(_check("reflection_belief_confidence_is_valid", isinstance(confidence, (int, float)) and 0 <= confidence <= 1, f"confidence={confidence}"))
     elif name == "propose_behavior" or payload.get("intent_type") == "propose_behavior":
         actions = payload.get("action_ids") or payload.get("actions")

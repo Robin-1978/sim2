@@ -31,7 +31,7 @@ class ArtworkJob:
 
 class ArtworkService:
     def __init__(self, db_path: Path):
-        self._store = WorldStore(db_path)
+        self._store = WorldStore(db_path, require_instance=True)
 
     def close(self) -> None:
         self._store.close()

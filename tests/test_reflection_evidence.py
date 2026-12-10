@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from sim2.bridge.intent_gateway import AgentIntentGateway
 from sim2.platform.memory.reflection import MEANINGFUL_REFLECTION_EVENTS
 from sim2.bridge.tool_executor import AgentToolExecutor
@@ -137,3 +139,66 @@ def test_belief_revision_preserves_identity_across_model_entry_points(tmp_path: 
         assert all(item["belief_id"] == original for item in event if item["event_type"] == "belief.updated")
     finally:
         platform.close()
+
+
+def test_beliefs_distinguish_a_visible_source_from_a_personal_judgment(tmp_path: Path) -> None:
+    world = Path(__file__).parents[1] / "worlds" / "starter_village"
+    platform = Platform(create_instance(world, "belief-basis", tmp_path))
+    try:
+        actor = "lu_xingzhou"
+        events = platform.store.repositories.events
+        with platform.store.transaction():
+            visible = events.append_event("behavior.completed", actor, 0, {"result": "Sample taken."})
+            hidden = events.append_event("behavior.completed", "fei_lan", 0, {"result": "Different result."})
+        tool = AgentToolExecutor(platform, role="agent_reflection", actor_id=actor)
+        judgment = {"statement": "The well probably needs testing.", "confidence": 0.9}
+        for source in (f"event:{hidden}", "behavior.completed", "event:9999999"):
+            assert tool.execute("update_belief", {**judgment, "event_ref": source})["failed_check"] == "belief_source"
+        accepted = tool.execute("update_belief", {**judgment, "event_ref": f"event:{visible}"})
+        assert accepted["status"] == "accepted"
+        belief_id = platform.store.repositories.entities.get_agent(actor)["beliefs"][-1]["id"]
+
+        def belief():
+            rows = platform.view.build_decision_view(actor, role="agent_reflection")["identity"]["beliefs"]
+            return next(b for b in rows if b["id"] == belief_id)
+
+        assert (belief()["basis"], belief()["source_event_id"]) == ("cited_event", visible)
+        tool.execute("update_belief", {"previous_statement": judgment["statement"], "confidence": 0.6})
+        assert belief()["source_event_id"] == visible
+        tool.execute("update_belief", {"previous_statement": judgment["statement"], "statement": "I prefer the river.", "confidence": 1.0})
+        assert belief()["basis"] == "personal_judgment" and "source_event_id" not in belief()
+        revised = next(e for e in events.recent_events(limit=10) if e["event_type"] == "belief.updated")
+        assert revised["basis"] == "personal_judgment" and "source_event_id" not in revised
+    finally:
+        platform.close()
+
+
+@pytest.mark.parametrize("via_tool", [False, True], ids=["intent", "tool"])
+def test_belief_alias_and_confidence_only_revision_have_consistent_feedback(tmp_path: Path, via_tool: bool):
+    from contextlib import closing
+    from sim2.agents.session import AgentTurn
+    from sim2.bridge.quality import evaluate_turn
+    from worlds import world_path
+
+    actor = "mei_lan"
+    with closing(Platform(create_instance(world_path("three_lanterns_town"), "belief-alias", tmp_path))) as platform:
+        tool = AgentToolExecutor(platform, role="agent_reflection", actor_id=actor)
+        gateway = AgentIntentGateway(platform)
+
+        def update(args):
+            if via_tool:
+                return tool.execute("update_belief", args)
+            return gateway.submit("agent_reflection", actor, {"intent_type": "update_belief", **args})
+
+        assert update({"belief": "先查账", "confidence": 0.5})["status"] == "accepted"
+        view = platform.view.build_decision_view(actor, role="agent_reflection")
+        revision = {"previous_statement": "先查账", "confidence": 0.8}
+        result = update(revision)
+        assert result["status"] == "accepted"
+        assert update({**revision, "previous_statement": "未知判断"})["failed_check"] == "previous_statement"
+        step = ({"step": "tool", "name": "update_belief", "arguments": revision} if via_tool else
+                {"step": "intent", "response": {"intent_type": "update_belief", **revision}})
+        turn = AgentTurn("agent_reflection", "daily_reflection", {}, result, 1, [{**step, "result": result}],
+                         initial_context={**view, "prompt_profile": "agent_reflection"})
+        quality = evaluate_turn(turn, view)
+        assert quality["passed"] and any(check["name"] == "reflection_revises_existing_belief" for check in quality["checks"])

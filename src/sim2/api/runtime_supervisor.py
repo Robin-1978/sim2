@@ -115,6 +115,10 @@ class RuntimeSupervisor:
 
     def status(self) -> dict[str, Any]:
         world_status = self.service.status()
+        if world_status["status"] == "unavailable":
+            return {"state": "unavailable", "running": False, "thread_alive": self.running,
+                    "world_runtime_status": "unavailable", "world_minute": None,
+                    "last_error": world_status.get("error", ""), "history": list(self._history)}
         usage = self._usage()
         platform = self.service.platform
         evolution = platform.evolution_config()
@@ -198,6 +202,9 @@ class RuntimeSupervisor:
         with self._lock:
             if self.running:
                 return {"status": "rejected", "failed_check": "already_running", **self.status()}
+            world_status = self.service.status()
+            if world_status["status"] == "unavailable":
+                return {"status": "rejected", "failed_check": "instance", "message": world_status["error"]}
             limit = None if max_world_minutes in {None, 0} else max(1, int(max_world_minutes))
             call_limit = None if max_llm_calls in {None, 0} else max(1, int(max_llm_calls))
             self._provider_name = str(provider).strip() if provider else None
@@ -207,7 +214,7 @@ class RuntimeSupervisor:
                 self._last_error = str(exc)
                 self._state = "failed"
                 return {"status": "rejected", "failed_check": "provider", "message": str(exc), **self.status()}
-            start = int(self.service.platform.status().get("world_minute", 0))
+            start = int(world_status.get("world_minute", 0))
             target = start + limit if limit is not None else None
             return self._launch(providers=providers, target_minute=target, max_llm_calls=call_limit, new_run=True)
 
@@ -265,13 +272,16 @@ class RuntimeSupervisor:
         with self._lock:
             if self.running:
                 return {"status": "rejected", "failed_check": "already_running", **self.status()}
+        world_status = self.service.status()
+        if world_status["status"] == "unavailable":
+            return {"status": "rejected", "failed_check": "instance", "message": world_status["error"]}
         remaining_calls = (self._max_llm_calls - self._calls_this_run()) if self._max_llm_calls is not None else None
         if remaining_calls is not None and remaining_calls <= 0:
             self._stop_reason = "llm_call_budget_reached"
             self._state = "paused_budget"
             return {"status": "rejected", "failed_check": "llm_budget_exhausted", **self.status()}
         remaining_minutes = (
-            self._target_minute - int(self.service.status().get("world_minute", 0))
+            self._target_minute - int(world_status.get("world_minute", 0))
             if self._target_minute is not None else None
         )
         if remaining_minutes is not None and remaining_minutes <= 0:

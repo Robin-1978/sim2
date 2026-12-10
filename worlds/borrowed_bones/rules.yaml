@@ -1,4 +1,8 @@
 vital_attribute: integrity
+incapacitation:
+  recovery:
+    after_minutes: 120
+    vital_fraction: 0.25
 decision_policy:
   empty_catalog_retry_minutes: 30
   wait_backoff_minutes: [15, 30, 60]

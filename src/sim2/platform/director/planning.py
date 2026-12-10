@@ -23,7 +23,7 @@ from ...world.evolution.model_task import ModelTask
 from ...world.evolution.agent_roles import growth_task, planning_role, role_tools, workflow_profile
 from ...world.evolution.observation import observation_receipts
 
-from ..growth import build_growth_ledger, growth_count, growth_outcome_event
+from ..growth import build_growth_ledger, growth_count, growth_outcome_evidence
 from ...world.growth_evidence import GrowthEvidence
 from ..growth import match_growth_evidence
 from ..service import PlatformService
@@ -133,18 +133,23 @@ class DirectorService(PlatformService):
                     metadata.set("season_plan", plan)
                 if complete:
                     plan["use_event_ids"] = receipts
-            elif growth and plan.get("evidence"):
-                evidence = match_growth_evidence(store, plan, plan["evidence"])
+            elif growth:
+                evidence = growth_outcome_evidence(store, plan)
                 outcome_event = evidence.outcome
             else:
-                outcome_event = growth_outcome_event(store, plan) if growth else None
+                outcome_event = None
             review = self._plan_followup(config, plan)
             if review and evidence and not outcome_event and self._first_use_window_due(plan, review, evidence):
                 plan["first_use_event_id"] = evidence.first_use
                 plan["expires_minute"] = max(plan["expires_minute"], evidence.first_use_minute + review["observe_after_first_use"])
                 metadata.set("season_plan", plan)
             if outcome_event:
-                plan.update(status="completed", completed_minute=minute, outcome_event_id=outcome_event)
+                plan.update(status="completed", completed_minute=minute, outcome_event_id=outcome_event,
+                            attribution="observed_outcome")
+                if evidence and evidence.commission_task_id:
+                    attribution = ("commissioned_rule_observed" if target == "rule" and not plan.get("evidence")
+                                   else "commissioned_registration_used")
+                    plan.update(attribution=attribution, commission_task_id=evidence.commission_task_id)
                 if evidence:
                     plan.update(registration_event_id=evidence.registration, first_use_event_id=evidence.first_use,
                                 use_event_ids=evidence.use_event_ids)
@@ -156,6 +161,8 @@ class DirectorService(PlatformService):
                         "director.plan.completed", plan.get("role") or planning_role(metadata.get("evolution", {})), minute,
                         {
                             "plan_id": plan["plan_id"], "target_cell": target, "outcome_event_id": outcome_event, **plan["mainline"],
+                            "attribution": plan["attribution"],
+                            **{key: plan[key] for key in ("commission_task_id", "registration_event_id") if key in plan},
                             **{key: outcome[key] for key in ("summary", "location_id", "paid", "units") if key in outcome},
                         },
                         wake="configured",

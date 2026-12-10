@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Literal
 
-from ..store import json_dumps
+from ..store import json_dumps, read_instance_identity
 
 
 class MetadataRepository:
@@ -25,6 +25,14 @@ class MetadataRepository:
         self._config_documents: dict[str, tuple[bytes, dict]] = {}
 
     @staticmethod
+    def read_saved_identity(db_path: Path) -> dict[str, Any]:
+        try:
+            with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+                return read_instance_identity(connection)
+        except sqlite3.DatabaseError as exc:
+            raise ValueError(f"Cannot read Sim2 world identity: {db_path}") from exc
+
+    @staticmethod
     def read_saved_fields(db_path: Path, *fields: str) -> dict[str, Any]:
         """Read a saved identity without opening the writable runtime store."""
 
@@ -39,6 +47,7 @@ class MetadataRepository:
     def read_saved_metadata(db_path: Path) -> dict[str, Any]:
         """Read the JSON metadata of a saved instance."""
         with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+            read_instance_identity(connection)
             return {key: json.loads(value) for key, value in connection.execute("SELECT key,value FROM instance_meta")}
 
     def config_fields(self, key: Literal["rules", "setting"], *names: str) -> dict[str, Any]:

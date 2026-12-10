@@ -34,7 +34,7 @@ class Platform:
     """
 
     def __init__(self, db_path: Path):
-        self.store = WorldStore(db_path)
+        self.store = WorldStore(db_path, require_instance=True)
         evolution = self.store.repositories.metadata.get("evolution")
         root = evolution.get("evolution", evolution) if isinstance(evolution, dict) else None
         if evolution is not None and (not isinstance(root, dict) or "roles" in root or not isinstance(root.get("agent_roles"), dict)):

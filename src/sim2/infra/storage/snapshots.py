@@ -50,7 +50,7 @@ class SnapshotRepository:
             "llm_calls": rows("SELECT * FROM llm_call ORDER BY call_id"),
         }
 
-    def snapshot(self, destination: Path) -> Path:
+    def snapshot(self, destination: Path, *, overwrite: bool = True) -> Path:
         destination = Path(destination)
         if destination.exists() and destination.samefile(self.store.db_path):
             raise ValueError("the snapshot destination is the active save")
@@ -59,11 +59,14 @@ class SnapshotRepository:
         with TemporaryDirectory(prefix=".snapshot-", dir=destination.parent) as directory:
             staged = Path(directory) / destination.name
             with closing(sqlite3.connect(staged)) as backup, self.store.read_transaction() as connection:
-                if connection.in_transaction:
+                if connection.in_transaction and not self.store.read_only:
                     raise ValueError("cannot snapshot from inside a world transaction")
                 connection.backup(backup)
                 backup.execute("PRAGMA journal_mode=DELETE")
-            staged.replace(destination)
+            if overwrite:
+                staged.replace(destination)
+            else:
+                destination.hardlink_to(staged)
         return destination
 
     def restore(self, source: Path) -> None:

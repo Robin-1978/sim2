@@ -97,6 +97,7 @@ class GrowthEvidence:
     registration: int | None = None
     registered_minute: int = 0
     subject: str = ""
+    commission_task_id: str = ""
     outcome: int | None = None
     first_use: int | None = None
     first_use_minute: int = 0
@@ -118,7 +119,7 @@ def growth_evidence_event_types(spec: Any) -> tuple[str, ...]:
                                for phase in ("used", "registered") for selector in rule[phase]))
 
 
-def match_growth_evidence(events: Iterable[GrowthEvent], spec: Any) -> GrowthEvidence:
+def match_growth_evidence(events: Iterable[GrowthEvent], spec: Any, *, plan_id: str = "") -> GrowthEvidence:
     """Match an ordered stream of receipts from a plan's observation window."""
 
     # Use is matched before registration so an event cannot prove its own adoption.
@@ -140,10 +141,14 @@ def match_growth_evidence(events: Iterable[GrowthEvent], spec: Any) -> GrowthEvi
                 continue
             unit = (index, key)
             if phase == "registered":
+                commissioned = data.get("commission_plan_id")
+                if commissioned and plan_id and commissioned != plan_id:
+                    continue
                 if unit not in registered and unit not in new:
                     label = _field(data, selector.get("label", "summary"))
                     new[unit] = GrowthEvidence(
                         registration=event.event_id, registered_minute=event.world_minute,
+                        commission_task_id=str(data.get("commission_task_id") or "") if commissioned == plan_id else "",
                         subject=str(label) if isinstance(label, (str, int, float)) else "",
                     )
                 continue

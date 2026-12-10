@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
-from ....world.growth_evidence import GrowthEvent
+from ....world.growth_evidence import GrowthEvent, GrowthEvidence
 from ....world.visibility import PARTICIPANT_FIELDS, PRIVATE_EVENT_FIELDS, PRIVATE_EVENT_PREFIXES
 from ..store import json_dumps
 
@@ -38,6 +41,15 @@ class EventsRepository:
 
     def __init__(self, store: Any) -> None:
         self.store = store
+        self._commission = ContextVar("sim2_commission", default=None)
+
+    @contextmanager
+    def record_commission(self, plan_id: str, task_id: str) -> Iterator[None]:
+        token = self._commission.set((plan_id, task_id))
+        try:
+            yield
+        finally:
+            self._commission.reset(token)
 
     def iter_records(
         self, event_types: list[str] | tuple[str, ...] = (), *, after: int | None = None,
@@ -113,68 +125,96 @@ class EventsRepository:
         ).fetchone()
         return int(row["event_id"]) if row else None
 
-    def first_generated_behavior_use(self, cursor: int, start: int, expires: int, action_id: str | None) -> int | None:
+    @staticmethod
+    def _growth_evidence(row: sqlite3.Row | None) -> GrowthEvidence:
+        if row is None:
+            return GrowthEvidence()
+        return GrowthEvidence(
+            registration=row["registration"], registered_minute=row["registered_minute"],
+            commission_task_id=row["commission_task_id"] or "", outcome=row["outcome"],
+            first_use=row["outcome"], first_use_minute=row["observed_minute"], use_event_ids=[row["outcome"]],
+        )
+
+    def first_generated_behavior_evidence(self, cursor: int, start: int, expires: int, action_id: str | None, plan_id: str) -> GrowthEvidence:
         row = self.store.connection.execute(
-            """SELECT used.event_id FROM event_log AS created
+            """SELECT created.event_id AS registration, created.world_minute AS registered_minute,
+                      json_extract(created.data_json,'$.commission_task_id') AS commission_task_id,
+                      used.event_id AS outcome, used.world_minute AS observed_minute FROM event_log AS created
                JOIN event_log AS used ON used.event_type='behavior.completed' AND used.event_id>created.event_id
                  AND json_extract(used.data_json,'$.behavior_id')=json_extract(created.data_json,'$.definition_id')
                WHERE created.event_type='definition.registered'
+                 AND (?1='' OR COALESCE(json_extract(created.data_json,'$.commission_plan_id'),?1)=?1)
                  AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
                  AND json_extract(created.data_json,'$.definition_type')='behavior'
+                 AND used.actor_id IN (SELECT id FROM agent_state)
                  AND (? IS NULL OR EXISTS (
                    SELECT 1 FROM event_log AS action WHERE action.event_type='action.completed'
                      AND json_extract(action.data_json,'$.execution_id')=json_extract(used.data_json,'$.execution_id')
                      AND json_extract(action.data_json,'$.action_id')=?
                  )) ORDER BY used.event_id LIMIT 1""",
-            (cursor, start, expires, action_id, action_id),
+            (plan_id, cursor, start, expires, action_id, action_id),
         ).fetchone()
-        return int(row["event_id"]) if row else None
+        return self._growth_evidence(row)
 
-    def first_generated_location_use(self, cursor: int, start: int, expires: int) -> int | None:
+    def first_generated_location_evidence(self, cursor: int, start: int, expires: int, plan_id: str) -> GrowthEvidence:
         row = self.store.connection.execute(
-            """SELECT used.event_id FROM event_log AS created
+            """SELECT created.event_id AS registration, created.world_minute AS registered_minute,
+                      json_extract(created.data_json,'$.commission_task_id') AS commission_task_id,
+                      used.event_id AS outcome, used.world_minute AS observed_minute FROM event_log AS created
                JOIN event_log AS used ON used.event_type='behavior.completed' AND used.event_id>created.event_id
                  AND json_extract(used.data_json,'$.outcome.delta.location.after')=json_extract(created.data_json,'$.entity_id')
                WHERE created.event_type='entity.created'
+                 AND (?1='' OR COALESCE(json_extract(created.data_json,'$.commission_plan_id'),?1)=?1)
                  AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
-                 AND json_extract(created.data_json,'$.entity_type')='location' AND used.actor_id IS NOT NULL
+                 AND json_extract(created.data_json,'$.entity_type')='location' AND used.actor_id IN (SELECT id FROM agent_state)
                ORDER BY used.event_id LIMIT 1""",
-            (cursor, start, expires),
+            (plan_id, cursor, start, expires),
         ).fetchone()
-        return int(row["event_id"]) if row else None
+        return self._growth_evidence(row)
 
-    def first_generated_resource_use(self, cursor: int, start: int, expires: int, resource_types: list[str]) -> int | None:
+    def first_generated_resource_evidence(self, cursor: int, start: int, expires: int, resource_types: list[str], plan_id: str) -> GrowthEvidence:
         row = self.store.connection.execute(
-            """SELECT completed.event_id FROM event_log AS created
+            """SELECT created.event_id AS registration, created.world_minute AS registered_minute,
+                      json_extract(created.data_json,'$.commission_task_id') AS commission_task_id,
+                      completed.event_id AS outcome, completed.world_minute AS observed_minute FROM event_log AS created
                JOIN event_log AS changed ON changed.event_type='resource.changed' AND changed.event_id>created.event_id
                  AND json_extract(changed.data_json,'$.resource_id')=json_extract(created.data_json,'$.entity_id')
                JOIN event_log AS completed ON completed.event_type='behavior.completed' AND completed.event_id>changed.event_id
                  AND completed.actor_id=changed.actor_id
                  AND json_extract(completed.data_json,'$.execution_id')=json_extract(changed.data_json,'$.execution_id')
                WHERE created.event_type='entity.created'
+                 AND (?1='' OR COALESCE(json_extract(created.data_json,'$.commission_plan_id'),?1)=?1)
                  AND created.event_id>? AND created.world_minute>=? AND completed.world_minute<=?
                  AND json_extract(created.data_json,'$.entity_type') IN (SELECT value FROM json_each(?))
                  AND json_extract(changed.data_json,'$.before')<>json_extract(changed.data_json,'$.after')
+                 AND completed.actor_id IN (SELECT id FROM agent_state)
                ORDER BY completed.event_id LIMIT 1""",
-            (cursor, start, expires, json.dumps(resource_types)),
+            (plan_id, cursor, start, expires, json.dumps(resource_types)),
         ).fetchone()
-        return int(row["event_id"]) if row else None
+        return self._growth_evidence(row)
 
-    def first_observed_rule_use(self, cursor: int, start: int, expires: int) -> int | None:
+    def first_observed_rule_evidence(self, cursor: int, start: int, expires: int, plan_id: str) -> GrowthEvidence:
         row = self.store.connection.execute(
-            """SELECT used.event_id FROM event_log AS created
+            """SELECT created.event_id AS registration, created.world_minute AS registered_minute,
+                      json_extract(created.data_json,'$.commission_task_id') AS commission_task_id,
+                      used.event_id AS outcome, used.world_minute AS observed_minute FROM event_log AS created
                JOIN event_log AS used ON used.event_type='world.proposal.evaluated' AND used.event_id>created.event_id
                  AND json_extract(used.data_json,'$.proposal_id')=json_extract(created.data_json,'$.proposal_id')
                WHERE created.event_type='world.change.rule'
+                 AND (?1='' OR COALESCE(json_extract(created.data_json,'$.commission_plan_id'),?1)=?1)
                  AND created.event_id>? AND created.world_minute>=? AND used.world_minute<=?
                  AND json_extract(used.data_json,'$.status')='observed'
                ORDER BY used.event_id LIMIT 1""",
-            (cursor, start, expires),
+            (plan_id, cursor, start, expires),
         ).fetchone()
-        return int(row["event_id"]) if row else None
+        return self._growth_evidence(row)
 
     def append_event(self, event_type: str, actor_id: str | None, world_minute: int, data: dict[str, Any]) -> int:
         data = dict(data)
+        data.pop("commission_plan_id", None)
+        data.pop("commission_task_id", None)
+        if commission := self._commission.get():
+            data["commission_plan_id"], data["commission_task_id"] = commission
         metadata = self.store.repositories.metadata
         data["world_instance_id"] = metadata.instance_id()
         data.setdefault("world_revision", int(self.store.repositories.metadata.get("world_revision", 0) or 0))

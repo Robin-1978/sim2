@@ -17,7 +17,7 @@ def saved_snapshots(root: Path) -> list[dict[str, Any]]:
             continue
         try:
             stat = path.stat()
-            metadata = MetadataRepository.read_saved_fields(path, "instance_id", "world_id")
+            metadata = MetadataRepository.read_saved_identity(path)
         except (OSError, ValueError, sqlite3.Error):
             continue
         items.append({"snapshot_id": path.stem, "path": str(path), "size": stat.st_size, "modified_at": stat.st_mtime,
@@ -54,6 +54,7 @@ class InstanceRegistry:
             value = json.loads(marker.read_text(encoding="utf-8"))
             selected = Path(str(value.get("db_path") or "")).expanduser().resolve()
             if selected.is_relative_to(self.instances_root) and selected.is_file():
+                MetadataRepository.read_saved_identity(selected)
                 return selected
         except (OSError, TypeError, ValueError, json.JSONDecodeError):
             pass
@@ -62,14 +63,19 @@ class InstanceRegistry:
             key=lambda item: item.stat().st_mtime,
             reverse=True,
         ) if self.instances_root.is_dir() else []
-        if not candidates:
-            raise FileNotFoundError(f"no world instances found under {self.instances_root}")
-        return candidates[0].resolve()
+        for candidate in candidates:
+            try:
+                MetadataRepository.read_saved_identity(candidate)
+            except (OSError, ValueError, sqlite3.Error):
+                continue
+            return candidate.resolve()
+        raise FileNotFoundError(f"no initialized world instances found under {self.instances_root}")
 
     def mark_active(self, path: Path) -> None:
         selected = Path(path).expanduser().resolve()
         if not selected.is_relative_to(self.instances_root):
             return
+        MetadataRepository.read_saved_identity(selected)
         marker = self.runtime_root / "current_instance.json"
         self.runtime_root.mkdir(parents=True, exist_ok=True)
         temporary = marker.with_suffix(".json.tmp")
@@ -124,11 +130,13 @@ class InstanceRegistry:
             path = Path(db_path).expanduser().resolve()
             if not path.is_file():
                 raise FileNotFoundError(f"world database does not exist: {path}")
+            MetadataRepository.read_saved_identity(path)
             return path
         if instance_id:
             path = self.db_path(instance_id)
             if not path.is_file():
                 raise FileNotFoundError(f"world instance does not exist: {instance_id}")
+            MetadataRepository.read_saved_identity(path)
             return path.resolve()
         return self.latest()
 

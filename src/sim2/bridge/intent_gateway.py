@@ -448,10 +448,11 @@ class AgentIntentGateway:
         return self.platform.submit_belief_update(
             call.actor_id,
             "",
-            str(data.get("statement") or ""),
+            str(data.get("statement") or data.get("belief") or ""),
             float(data.get("confidence", 0.0)),
             str(data.get("reason") or ""),
             previous_statement=str(data.get("previous_statement") or ""),
+            event_ref=str(data.get("event_ref") or ""),
         )
 
     def _update_goal(self, call: IntentCall) -> dict[str, Any]:

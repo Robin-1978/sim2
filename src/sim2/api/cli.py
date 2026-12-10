@@ -5,6 +5,7 @@ import json
 import logging
 import signal
 import socket
+import sqlite3
 import threading
 from contextlib import ExitStack
 from pathlib import Path
@@ -423,6 +424,8 @@ def _run_serve(
         try:
             db_path = InstanceRegistry(args.runtime_root).resolve(instance_id=args.instance_id)
         except FileNotFoundError:
+            if args.instance_id is not None:
+                raise
             # No world exists yet.  The server still starts and serves the
             # launcher, where the first world is created from a browser.
             db_path = None
@@ -516,13 +519,21 @@ _PLATFORM_COMMANDS: dict[str, Callable[[Platform, argparse.Namespace], Any]] = {
 
 
 def _run_platform_command(args: argparse.Namespace) -> None:
-    platform = Platform(args.db)
+    try:
+        platform = Platform(args.db)
+    except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+        if args.command in {"health", "status"}:
+            print(json.dumps({"status": "unavailable", "error": str(exc)}, ensure_ascii=False))
+            raise SystemExit(1) from exc
+        raise
     try:
         if args.command == "map":
             print(render_topology_map(platform.map_view(observer=True)))
             return
         result = _PLATFORM_COMMANDS[args.command](platform, args)
         print(json.dumps(result, ensure_ascii=False))
+        if args.command in {"health", "status"} and result.get("status") in {"degraded", "unavailable"}:
+            raise SystemExit(1)
     finally:
         platform.close()
 

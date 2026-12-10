@@ -233,3 +233,14 @@ def test_resident_probe_checks_each_lesson_in_its_authors_next_planning_prompt()
     plan.prompt_history[0] = "The prompt was shortened."
     observe_reflection_handoff(handoffs, plan, "keeper", 5770)
     assert [(row["next_decision_minute"], row["in_prompt"]) for row in handoffs] == [(2900, True), (5770, False)]
+
+
+def test_resident_probe_requires_an_observed_handoff_to_pass():
+    from scripts.verify_all_agents import reflection_handoff_summary
+
+    assert reflection_handoff_summary([])["status"] == "no_lessons_recorded"
+    pending = [{"in_prompt": None}]
+    assert reflection_handoff_summary(pending)["status"] == "awaiting_next_decision"
+    sample = pending + [{"in_prompt": True}]
+    assert reflection_handoff_summary(sample) == {"status": "observed", "visible": 1, "missing": 0, "pending": 1}
+    assert reflection_handoff_summary(sample + [{"in_prompt": False}])["status"] == "missing_from_prompt"

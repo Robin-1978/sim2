@@ -149,3 +149,26 @@ def test_windward_runner_delivers_the_named_stagnation_task_without_a_plan(tmp_p
         assert not platform.ready_evolution_tasks()
     finally:
         platform.close()
+
+
+@pytest.mark.parametrize("command", ["health", "status"])
+def test_cli_probes_leave_missing_and_partial_worlds_untouched(tmp_path: Path, command: str) -> None:
+    import json
+    import subprocess
+    import sys
+    from contextlib import closing
+
+    from sim2.infra.storage.store import WorldStore
+
+    missing = tmp_path / "missing-dir" / "world.sqlite3"
+    partial = tmp_path / "partial.sqlite3"
+    with closing(WorldStore(partial)):
+        pass
+    for path in (missing, partial):
+        output = subprocess.run([sys.executable, "-m", "sim2.api.cli", command, "--db", str(path)],
+                                capture_output=True, text=True, timeout=20)
+        assert output.returncode == 1
+        assert json.loads(output.stdout)["status"] == "unavailable"
+    assert not missing.parent.exists()
+    with closing(WorldStore(partial, read_only=True)) as store:
+        assert store.repositories.metadata.instance_id() == ""

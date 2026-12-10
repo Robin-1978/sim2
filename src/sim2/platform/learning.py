@@ -307,7 +307,7 @@ class LearningService(PlatformService):
         return result
 
 
-    def submit_belief_update(self, actor_id: str, belief_id: str, statement: str, confidence: float, reason: str, *, previous_statement: str = "") -> dict[str, Any]:
+    def submit_belief_update(self, actor_id: str, belief_id: str, statement: str, confidence: float, reason: str, *, previous_statement: str = "", event_ref: str = "") -> dict[str, Any]:
         statement = statement.strip()
         data = {"belief_id": belief_id, "statement": statement, "confidence": confidence, "reason": reason}
         if previous_statement:
@@ -321,6 +321,17 @@ class LearningService(PlatformService):
         with self.store.transaction():
             agent = self.store.repositories.entities.get_agent(actor_id)
             beliefs = list(agent.get("beliefs", []))
+            source = None
+            if event_ref:
+                data["event_ref"] = event_ref
+                if event_ref.startswith("event:"):
+                    source = self._resolve_experience_source(actor_id, event_ref)
+                if source is None:
+                    return record_rejected_intent(
+                        self.store, intent_id, actor_id, "update_belief", data,
+                        {"status": "rejected", "failed_check": "belief_source", "retryable": True,
+                         "message": "Cite an exact visible event:<id>, or omit the source for a personal judgment."},
+                    )
 
             def wording(text: str) -> str:
                 return " ".join(text.split()).casefold()
@@ -339,12 +350,19 @@ class LearningService(PlatformService):
                 beliefs.append(match)
             else:
                 statement = statement or match.get("statement", "")
+                if wording(match.get("statement", "")) != wording(statement):
+                    match.pop("source_event_id", None)
                 duplicate_keys = {wording(match.get("statement", "")), wording(statement)}
                 beliefs = [belief for belief in beliefs if belief is match or wording(belief.get("statement", "")) not in duplicate_keys]
                 match["statement"] = statement
             data["statement"] = statement
             match["id"] = match.get("id") or belief_id or f"belief_{uuid4().hex[:8]}"
             data["belief_id"] = match["id"]
+            if source:
+                match["source_event_id"] = source["event_id"]
+            if match.get("source_event_id"):
+                data["source_event_id"] = match["source_event_id"]
+            data["basis"] = match["basis"] = "cited_event" if match.get("source_event_id") else "personal_judgment"
             match["confidence"] = confidence
             match["updated_world_minute"] = world_minute
             agent["beliefs"] = beliefs

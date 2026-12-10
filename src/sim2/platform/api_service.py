@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import hashlib
 import re
 import secrets
+import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from uuid import uuid4
@@ -41,16 +42,21 @@ class RuntimeApiService(PlatformService):
 
     def status(self) -> dict[str, Any]:
         with self.store.read_transaction():
-            meta = self.store.repositories.metadata
-            return {"status": meta.get("runtime_status", "running"), "world_minute": meta.world_minute(),
-                    "instance_id": meta.get("instance_id")}
+            try:
+                identity = self.store.current_instance_identity()
+            except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+                return {"status": "unavailable", "world_minute": None, "instance_id": None, "error": str(exc)}
+            return {"status": self.store.repositories.metadata.get("runtime_status", "running"),
+                    "world_minute": identity["world_minute"], "instance_id": identity["instance_id"]}
 
     def health(self) -> dict[str, Any]:
         """Return a read-only liveness check for external process probes."""
 
         with self.store.read_transaction():
-            database = self.store.integrity_status()
             status = self.status()
+            if status["status"] == "unavailable":
+                return {**status, "status": "degraded", "database": "unavailable", "runtime": "unavailable"}
+            database = self.store.integrity_status()
             return {"status": "ok" if database == "ok" else "degraded", "database": database,
                     "runtime": status["status"], "world_minute": status["world_minute"], "instance_id": status["instance_id"],
                     "memory_retrieval": self.memory.status()}
