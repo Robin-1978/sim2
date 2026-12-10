@@ -136,6 +136,7 @@ var road_right_request := 0
 var archive: Dictionary = {}
 var archive_params := "?season=0"
 var archive_request := 0
+var clock_confirmation: Dictionary = {}
 var scene_controls: Array[Node] = []
 var initial_camera: Transform3D
 var zoom_target := OPENING_ZOOM
@@ -160,6 +161,9 @@ func _ready() -> void:
 	panel.setup(self)
 	client.received.connect(apply_view)
 	client.activity.connect(interface.report)
+	client.view_recovered.connect(func() -> void:
+		if interface.message.text == RTSClient.RECONNECTING:
+			interface.report("世界服务连接已恢复"))
 	add_child(client)
 	scene_controls = get_children()
 	initial_camera = camera.transform
@@ -220,6 +224,8 @@ func apply_view(data: Dictionary) -> void:
 	var new_world: bool = view.is_empty() or changed_map or data.world_epoch != view.world_epoch
 	if not new_world and int(data.revision) < int(view.revision):
 		return
+	if clock_confirmation.get("waiting_for_view", false):
+		confirm_clock(data)
 	if (not new_world and data.revision == view.revision and data.faction == view.faction
 			and data.world_second == view.world_second and data.handoff == view.handoff):
 		return
@@ -1046,12 +1052,47 @@ func take(faction: String) -> void:
 		interface.report("正在观战" if faction.is_empty() else "已接管" + faction_name(faction))
 
 
-func toggle_clock() -> void:
-	if view.is_empty() or view.intermission:
+func confirm_clock(data: Dictionary) -> void:
+	var intent := clock_confirmation
+	clock_confirmation = {}
+	if data.get("world_epoch") != intent.get("world_epoch") or data.get("season") != intent.get("season"):
 		return
-	var result: Dictionary = await client.query("/clock", {"paused": not view.paused})
-	if result.has("error"):
-		interface.report(reason(result.error))
+	if data.paused == intent.paused:
+		interface.report("赛季已暂停" if data.paused else "赛季进行中")
+	else:
+		interface.report("赛季仍暂停，可按空格开赛" if data.paused else "赛季仍在进行，可按空格暂停")
+
+
+func toggle_clock() -> void:
+	if view.is_empty() or view.intermission or not clock_confirmation.is_empty():
+		return
+	var intent := {"world_epoch": view.world_epoch, "season": view.season, "paused": not view.paused}
+	clock_confirmation = intent
+	# Setting an explicit state is idempotent. Check the world before repeating a lost reply.
+	for attempt in 2:
+		var result: Dictionary = await client.query("/clock", {"paused": intent.paused})
+		if view.world_epoch != intent.world_epoch or view.season != intent.season:
+			clock_confirmation = {}
+			return
+		if result.get("error") != "network":
+			if result.has("error"):
+				clock_confirmation = {}
+				interface.report(reason(result.error))
+			else:
+				confirm_clock({"world_epoch": intent.world_epoch, "season": result.season, "paused": result.paused})
+			return
+		if view.paused == intent.paused:
+			confirm_clock(view)
+			return
+		var observed: Dictionary = await client.query("/view")
+		if not observed.has("world_epoch"):
+			clock_confirmation.waiting_for_view = true
+			interface.report("正在等待世界服务确认赛季状态")
+			return
+		if (observed.world_epoch != intent.world_epoch or observed.season != intent.season
+				or observed.paused == intent.paused or attempt == 1):
+			confirm_clock(observed)
+			return
 
 
 func next_season() -> void:

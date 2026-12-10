@@ -8,14 +8,19 @@ func _initialize() -> void:
 
 
 func until(predicate: Callable, explanation: String) -> bool:
-	var end := Time.get_ticks_msec() + 18000
-	while Time.get_ticks_msec() < end:
-		if predicate.call():
-			return true
+	# A cold renderer may spend a frame building the map. Allow two ten-second HTTP
+	# attempts plus service launch and rendering, then check the actual UI condition.
+	var end := Time.get_ticks_msec() + (30000 if DisplayServer.get_name() == "headless" else 45000)
+	while not predicate.call():
+		if Time.get_ticks_msec() >= end:
+			printerr(explanation)
+			if current_scene != null and current_scene.scene_file_path.ends_with("/game.tscn"):
+				printerr("Map=", current_scene.view.get("map_id", ""), " faction=", current_scene.view.get("faction", ""),
+					" switching=", current_scene.client.switching, " footer=", current_scene.interface.message.text)
+			quit(1)
+			return false
 		await create_timer(0.08).timeout
-	printerr(explanation)
-	quit(1)
-	return false
+	return true
 
 
 func at_menu() -> bool:
@@ -109,7 +114,27 @@ func verify() -> void:
 			return
 		if not await verify_spectator(game, map_name):
 			return
+		if index == 2:
+			var space := InputEventKey.new()
+			space.keycode = KEY_SPACE
+			space.pressed = true
+			Input.parse_input_event(space)
+			await process_frame
+			space.pressed = false
+			Input.parse_input_event(space)
+			if not await until(func() -> bool: return (game.view.world_second > 0 and not game.view.paused
+					and game.interface.message.text == "赛季进行中"), "Canyon clock advanced without confirming the start on the HUD"):
+				return
+			game.interface.clock_button.pressed.emit()
+			if not await until(func() -> bool: return (game.view.paused and game.interface.message.text == "赛季已暂停"),
+					"Canyon pause was not confirmed on the HUD"):
+				return
+			print("Verified canyon spectator spacebar start and button pause against authoritative time and the footer.")
 		await game.take("stone")
+		if game.view.faction != "stone":
+			printerr("Takeover completed before the stone faction's authorized view arrived")
+			quit(1)
+			return
 		if index == 0:
 			first_view = game.view.duplicate(true)
 		elif index == 2:

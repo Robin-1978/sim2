@@ -2,7 +2,9 @@ extends Node
 
 signal received(view: Dictionary)
 signal activity(message: String)
+signal view_recovered
 
+const RECONNECTING := "世界服务连接中断，正在重试"
 const ENDPOINT := "http://127.0.0.1:8788/api/v1/rts"
 
 var url := ENDPOINT
@@ -17,6 +19,7 @@ var process_id := -1
 var launched := false
 var connecting := false
 var switching := false
+var view_interrupted := false
 var view_generation := 0
 var closed := false
 var last_poll_msec := 0
@@ -112,20 +115,25 @@ func connect_game() -> void:
 	connecting = false
 
 
-func observe() -> void:
+func observe() -> Dictionary:
 	var generation := view_generation
 	connecting = true
 	last_poll_msec = Time.get_ticks_msec()
 	var data: Dictionary = await query("/view")
 	if generation != view_generation:
-		return
+		return {"error": "view_changed"}
 	if data.has("world_second"):
+		if view_interrupted:
+			view_interrupted = false
+			view_recovered.emit()
 		received.emit(data)
 	elif data.get("error") == "session_required":
 		token = ""
-	else:
-		activity.emit("世界服务连接中断，正在重试")
+	elif not view_interrupted:
+		view_interrupted = true
+		activity.emit(RECONNECTING)
 	connecting = false
+	return data
 
 
 func change_control(faction: String) -> Dictionary:
@@ -135,16 +143,26 @@ func change_control(faction: String) -> Dictionary:
 	var result: Dictionary = await query("/control", body)
 	if result.get("error") == "network":
 		result = await query("/control", body)
-	await observe()
+	var authorized := await observe()
+	# A control response does not replace the data visible to the former seat.
+	while authorized.get("error") == "network" and not closed:
+		await get_tree().create_timer(0.5).timeout
+		authorized = await observe()
 	switching = false
-	return result
+	if result.has("error") and result.error != "network":
+		return result
+	if authorized.has("error"):
+		return authorized
+	if authorized.get("faction") == faction:
+		return {"faction": faction, "controller": authorized.get("control", {})}
+	return {"error": "view_changed"}
 
 
 func query(path: String, body: Variant = null) -> Dictionary:
+	if switching and path not in ["/control", "/view", "/disconnect"]:
+		return {"error": "view_changed"}
 	if body != null:
 		return await _request(path, body)
-	if switching and path != "/view":
-		return {"error": "view_changed"}
 	var generation := view_generation
 	var result: Dictionary = await _request(path, body)
 	if generation == view_generation and result.get("error") == "network" and not closed:
@@ -156,7 +174,7 @@ func _request(path: String, body: Variant) -> Dictionary:
 	if closed:
 		return {"error": "disconnected"}
 	var request := HTTPRequest.new()
-	request.timeout = 2.5
+	request.timeout = 10.0
 	request.use_threads = true
 	add_child(request)
 	var headers := PackedStringArray(["Accept: application/json"])

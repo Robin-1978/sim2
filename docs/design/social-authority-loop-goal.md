@@ -2356,3 +2356,9 @@ Director 保留合格议题并可暂缓，God 依据工料条件批准或延后�
 通用运行环境现在区分缺失、空库和有效实例。借骨停滞信号、身体恢复、反思交接状态、成长归因和并发快照均做了定向复查。Gate Town 在远程模型上实际完成一次委托，写入的经验出现在该居民后续决策中。[通用框架验证](../../artifacts/three_banners/remediation/framework.json)
 
 会车台采用之后，集镇可按上季实际货流发布分流悬赏。种子 72 的七季无人对局在第 13501 秒出现首笔合格实交，石工社领到集镇货位的一木。基础报酬照常装车，额外一木不计季分。真实远程马帮也曾看到候选报价并提交改走脊地的运单。[七季存档核算](../../artifacts/three_banners/remediation/late-market.json) · [远程指挥的分流选择](../../artifacts/three_banners/remediation/remote-bounty.json)
+
+### 2026-12-10 《夜路三旗》发行包实窗与无人世界
+
+赤峡实窗复现了按空格之后世界已开赛、底栏仍报服务中断。客户端现在以同一季的服务器时钟核实开赛和暂停。切换指挥时先等新阵营的授权视图，再开放查询，避免首个视图丢包时把玩家刚填的搜索条件清掉。故障注入分别验证了命令送达、未送达、服务拒绝和授权视图迟到。三图实窗均完成接管、查询和同一存档续读，赤峡又以空格开赛、按钮暂停，核对游戏秒数与底栏。[桌面回归](../../artifacts/three_banners/remediation/lifecycle/takeover-regression.log) · [渲染窗口](../../artifacts/three_banners/remediation/lifecycle/takeover-rendered.log)
+
+三图、两种计分各自从新局连跑六季。36 个无人赛季共完成 170 笔交货，六份存档共 1,734 批输入、13,722 条事实，均从起点重放一致。另有 54 组同开局首季对照，改用另一种计分改变了其中 10 组的赢家。通用世界一周模拟记录 1,392 次居民决策、68 次反思、8 次 God 会话，模型错误和被拒回合均为零。[无人局](../../artifacts/three_banners/remediation/unattended.json) · [首季对照](../../artifacts/three_banners/remediation/balance.json) · [一周模拟](../../artifacts/three_banners/remediation/framework-week.json)

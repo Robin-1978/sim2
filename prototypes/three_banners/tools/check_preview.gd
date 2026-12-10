@@ -22,6 +22,35 @@ class DelayedClient extends RTSClient:
 			return {"faction": "", "world_second": 24}
 		return {"faction": "mabang", "world_second": 24}
 
+class TakeoverClient extends RTSClient:
+	var view_attempts := 0
+	var fetched_history := 0
+
+	func _ready() -> void:
+		set_process(false)
+
+	func _request(path: String, body: Variant) -> Dictionary:
+		if path == "/control":
+			return {"faction": body.faction}
+		if path == "/view":
+			view_attempts += 1
+			if view_attempts <= 2:
+				return {"error": "network"}
+			return {"faction": "stone", "world_second": 0}
+		fetched_history += 1
+		return {"events": [], "before": 0}
+
+
+class ClockClient extends RTSClient:
+	var replies: Array = []
+	var orders: Array = []
+
+	func _request(path: String, body: Variant) -> Dictionary:
+		if path == "/clock":
+			orders.append(body.paused)
+		return replies.pop_front()
+
+
 var failures := 0
 
 
@@ -48,6 +77,72 @@ func check_control_refresh() -> void:
 		"A delayed observer response must not replace the controlled faction after takeover")
 	expect(evidence == [{"error": "view_changed"}], "An in-flight evidence read belongs to the former faction")
 	client.free()
+
+
+func capture_takeover(client: RTSClient, results: Array) -> void:
+	results.append(await client.change_control("stone"))
+
+
+func check_takeover_search() -> void:
+	var client := TakeoverClient.new()
+	root.add_child(client)
+	var views: Array = []
+	var results: Array = []
+	var connection_updates: Array = []
+	client.received.connect(func(view: Dictionary) -> void: views.append(view.faction))
+	client.activity.connect(func(message: String) -> void: connection_updates.append(message))
+	client.view_recovered.connect(func() -> void: connection_updates.append("recovered"))
+	capture_takeover(client, results)
+	expect(results.is_empty() and client.switching, "A control acknowledgement cannot stand in for its first authorized view")
+	var early: Dictionary = await client.query("/history?object=order%3A1")
+	expect(early.get("error") == "view_changed" and client.fetched_history == 0, "Reads wait for the confirmed viewpoint")
+	await create_timer(0.8).timeout
+	expect(views == ["stone"] and results.size() == 1 and results[0].get("faction") == "stone",
+		"The requested seat becomes ready after a lost initial view is recovered")
+	expect(connection_updates == [RTSClient.RECONNECTING, "recovered"],
+		"A recovered view clears the outage notice once")
+	var history: Dictionary = await client.query("/history?object=order%3A1")
+	expect(history.has("events") and client.fetched_history == 1, "History from the confirmed seat is delivered exactly once")
+	client.free()
+
+
+func check_clock_acknowledgement() -> void:
+	var game := Game.new()
+	game.client.free()
+	var client := ClockClient.new()
+	game.client = client
+	game.interface.message = Label.new()
+	game.interface.add_child(game.interface.message)
+	for child: Node in [client, game.interface, game.camera, game.overlay, game.cue]:
+		game.add_child(child)
+	game.view = {"world_epoch": "valley", "season": 1, "paused": true, "intermission": false}
+	var running := {"world_epoch": "valley", "season": 1, "paused": false}
+	var lost := {"error": "network"}
+	client.replies = [lost, running]
+	await game.toggle_clock()
+	expect(client.orders == [false] and game.interface.message.text == "赛季进行中",
+		"A committed clock change with a lost response is confirmed by its view without another POST")
+	client.orders.clear()
+	client.replies = [lost, game.view, {"season": 1, "paused": false}]
+	await game.toggle_clock()
+	expect(client.orders == [false, false] and game.interface.message.text == "赛季进行中",
+		"An unapplied request can repeat the same explicit state without toggling twice")
+	client.orders.clear()
+	client.replies = [lost, game.view, lost, game.view]
+	await game.toggle_clock()
+	expect(client.orders == [false, false] and game.interface.message.text == "赛季仍暂停，可按空格开赛",
+		"Two missed writes must leave an accurate, actionable status")
+	client.replies = [{"error": "requires_local_operator"}]
+	await game.toggle_clock()
+	expect(game.interface.message.text == game.reason("requires_local_operator"),
+		"A real server refusal still reaches the operator")
+	client.replies = [lost, lost, lost]
+	await game.toggle_clock()
+	expect(game.clock_confirmation.get("waiting_for_view", false), "A disconnected clock request waits for the next view")
+	game.confirm_clock(running)
+	expect(game.interface.message.text == "赛季进行中" and game.clock_confirmation.is_empty(),
+		"A later authoritative view clears an uncertain result")
+	game.free()
 
 
 func read_old_evidence(client: RTSClient, result: Array[Dictionary]) -> void:
@@ -568,6 +663,8 @@ func check_terrain_and_cart(preview: Node) -> void:
 
 func check() -> void:
 	await check_control_refresh()
+	await check_takeover_search()
+	await check_clock_acknowledgement()
 	var preview = load("res://scenes/frontier.tscn").instantiate()
 	root.add_child(preview)
 	check_clock()
