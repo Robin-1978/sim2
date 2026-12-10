@@ -18,7 +18,18 @@ def reference(event: Event, *fields: str) -> dict:
             **{key: event.data[key] for key in fields if key in event.data}}
 
 
-def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
+def previous_pressure(active: dict[tuple[str, str], Event], order: Event) -> Event | None:
+    terms = order.data["parameters"]
+    targets = [("unit", order.data["object"])]
+    targets.extend(("node", terms[key]) for key in ("source", "target", "return_node") if terms.get(key))
+    targets.extend(("edge", edge) for key in ("route", "return_route") for edge in terms.get(key, []) or [])
+    if terms.get("edge"):
+        targets.append(("edge", terms["edge"]))
+    return max((fact for target in targets if (fact := active.get(target)) and fact.id > order.id),
+               key=lambda fact: fact.id, default=None)
+
+
+def inspect_playtest(replay: Replay, faction: str, season: int = 1, *, repeat_context: str = "unrecorded") -> dict:
     if faction not in replay.scenario.factions or not 1 <= season <= replay.saved.season:
         raise ValueError("Choose a faction and a season present in the save")
     duration = replay.scenario.season_seconds
@@ -34,6 +45,12 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
     interruptions = []
     shipments = []
     assurances = []
+    valley = {"first_pair_progress": None, "first_foreign_use": None, "orders_after_pressure": [],
+              "season_honors": None, "player_controlled_at_close": None,
+              "repeat_context": repeat_context} if replay.scenario.valley else None
+    pressure: dict[tuple[str, str], Event] = {}
+    accepted = {e.data["command"]: e for e in replay.base.events if valley is not None
+                and e.kind == "command.accepted" and e.data["faction"] == faction}
     home = replay.scenario.factions[faction].home
     for event in replay.saved.events[len(replay.base.events):]:
         data = event.data
@@ -41,11 +58,35 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
             break
         if event.kind == "faction.controller" and data["faction"] == faction:
             player = data["controller"] == "player"
-        if event.season != season or not player:
+            pressure.clear()
+        prior = None
+        if valley is not None and event.kind == "command.accepted" and data["faction"] == faction:
+            prior = accepted.get(data.get("replaces"))
+            accepted[data["command"]] = event
+        closing_played_season = valley is not None and first_control is not None and event.kind == "season.closed"
+        if event.season != season or (not player and not closing_played_season):
             continue
         if first_control is None:
             own_takeover = event.kind == "faction.controller" and data["faction"] == faction
             first_control = reference(event) if own_takeover else {"second": began}
+        if valley is not None and (not event.audience or faction in event.audience):
+            if event.kind == "works.benefit" and data["steward"] == faction and valley["first_foreign_use"] is None:
+                valley["first_foreign_use"] = {"receipt": event.id, "season": event.season,
+                    **{key: data[key] for key in ("edge", "beneficiary", "category")}}
+            if event.kind in {"guard.hungry", "road.waiting", "road.travel_suspended"}:
+                pressure["unit", data["unit"]] = event
+            elif event.kind == "site.contested":
+                pressure["node", data["node"]] = event
+            elif event.kind in {"works.worn", "road.obstructed"}:
+                pressure["edge", data["edge"]] = event
+            if event.kind == "season.closed":
+                valley["season_honors"] = {key: data[key] for key in ("edition", "honors", "honor_receipts", "campaign")}
+                valley["player_controlled_at_close"] = player
+            if prior and data["source"] == "player" and (problem := previous_pressure(pressure, prior)):
+                valley["orders_after_pressure"].append({
+                    "preceding_event": {"kind": problem.kind, **reference(problem, "node", "edge", "unit", "reason")},
+                    "accepted_order": reference(event, "object", "action", "parameters", "replaces"),
+                    "elapsed_seconds": event.second - problem.second})
         if event.kind == "command.accepted" and data["faction"] == faction and data["source"] == "player":
             commands[event.second].append(event)
         elif event.kind == "order.delivered" and data["faction"] == faction:
@@ -67,11 +108,14 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
     simultaneous = None
     handling = []
     returning = []
-    if commands:
-        simultaneous, handling, returning = inspect_tasks(replay, faction, home, commands, min(ends, replay.saved.second))
+    if commands or (valley is not None and first_control):
+        simultaneous, handling, returning = inspect_tasks(
+            replay, faction, home, commands, min(ends, replay.saved.second), season=season, valley=valley)
+
     return {
         "faction": faction, "season": season, "replay": verification, "map_id": replay.scenario.map_id,
-        "scoring": "assurance" if replay.scenario.assurance_enabled else "freight", "assurances": assurances,
+        "scoring": "valley" if valley is not None else "assurance" if replay.scenario.assurance_enabled else "freight",
+        "assurances": assurances, **({"valley": valley} if valley is not None else {}),
         "first_control": first_control, "first_delivery": first_delivery, "first_parallel_jobs": simultaneous,
         "shipments": shipments, "interruptions": interruptions, "season_result": result,
         "manual_cargo_actions": handling, "manual_return_actions": returning,
@@ -81,9 +125,9 @@ def inspect_playtest(replay: Replay, faction: str, season: int = 1) -> dict:
 
 
 def inspect_tasks(replay: Replay, faction: str, home: str, commands: dict[int, list[Event]],
-                  through: int) -> tuple[dict | None, list[dict], list[dict]]:
+                  through: int, *, season: int, valley: dict | None) -> tuple[dict | None, list[dict], list[dict]]:
     by_id = {event.data["command"]: event for batch in commands.values() for event in batch}
-    first_command = min(commands)
+    first_command = min(commands, default=through + 1)
     timeline = iter(replay.inputs)
     upcoming = next(timeline, None)
     game = Game(replay.scenario, replay.base.model_copy(deep=True))
@@ -92,6 +136,14 @@ def inspect_tasks(replay: Replay, faction: str, home: str, commands: dict[int, l
     returning = []
     while True:
         now = game.state.second
+        if (valley is not None and valley["first_pair_progress"] is None and game.state.season == season
+                and game.state.control[faction].kind == "player"):
+            defense = game.state.valley["defense"][faction]
+            for node, pair in defense["pairs"].items():
+                if pair["seconds"]:
+                    valley["first_pair_progress"] = {"second": now, "main": game.state.valley["main_post"],
+                        "other": node, "seconds": pair["seconds"], "meal_receipt": pair["meal"] or None}
+                    break
         # A control transfer recorded at this second follows the settled tick.
         if now >= first_command and game.state.control[faction].kind == "player":
             if simultaneous is None:
@@ -124,6 +176,8 @@ def main() -> None:
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--faction", required=True)
     parser.add_argument("--season", type=int, default=1)
+    parser.add_argument("--repeat-context", choices=("unrecorded", "first_run", "self_initiated", "invited"),
+                        default="unrecorded", help="Observer-recorded replay context from the playtest interview")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not args.db.is_file():
@@ -131,7 +185,7 @@ def main() -> None:
     if args.output and args.output.is_file() and args.output.samefile(args.db):
         parser.error("The output path must differ from the save database")
     try:
-        report = inspect_playtest(Replay.read(args.db), args.faction, args.season)
+        report = inspect_playtest(Replay.read(args.db), args.faction, args.season, repeat_context=args.repeat_context)
     except (RuleError, ValueError) as error:
         parser.error(str(error))
     encoded = json.dumps(report, ensure_ascii=False, indent=2) + "\n"

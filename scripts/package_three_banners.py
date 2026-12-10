@@ -20,10 +20,10 @@ BUNDLE = "three-banners-linux-x86_64"
 WORLDS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass")
 
 
-def run_godot(godot: Path, source: Path, *args: str | Path) -> None:
+def run_godot(godot: Path, source: Path, *args: str | Path, env: dict[str, str]) -> None:
     # Godot can exit successfully after a failed resource import.
     result = subprocess.run([godot, "--headless", "--path", source, *args],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     errors = [line for line in result.stdout.splitlines() if "ERROR:" in line]
     if result.returncode or errors:
         raise SystemExit("\n".join(errors[:15]) or result.stdout[-2500:])
@@ -35,15 +35,16 @@ def check_player(bundle: Path, work: Path) -> None:
     clean = {"HOME": str(home), "PATH": os.defpath, "LANG": "C.UTF-8",
              "THREE_BANNERS_SERVER": str(bundle / "server/sim2"),
              "FONTCONFIG_FILE": str(bundle / "fonts/fonts.conf")}
-    # Load the exported PCK, start all three bundled worlds and reopen a saved
-    # command seat. The driver lives outside the distributed player.
+    # The external driver opens all three worlds and reads a completed valley
+    # edition through the exported player and its bundled service.
     result = subprocess.run([bundle / "runtime/godot", "--headless", "--main-pack", bundle / "game.pck",
                              "--audio-driver", "Dummy", "--script", PROJECT / "tools/check_campaign_menu.gd",
-                             "--", "--menu"], cwd=home, env=clean,
+                             "--", "--menu", "--valley-settlement"], cwd=home, env=clean,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if result.returncode or "ERROR:" in result.stdout or "Verified three map cards" not in result.stdout:
+    if (result.returncode or "ERROR:" in result.stdout or "Verified three map cards" not in result.stdout
+            or "Verified public third-season receipts" not in result.stdout):
         raise SystemExit(result.stdout[-3500:])
-    print("Verified the exported player, three maps and commander resume.")
+    print("Verified three exported maps, commander resume and the valley edition rollover.")
 
 
 def system_libraries(bundle: Path) -> None:
@@ -81,6 +82,8 @@ def build(output: Path, godot: Path, font: Path, font_license: Path) -> None:
         raise SystemExit("Build the Linux x86_64 player on Linux x86_64.")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
+        godot_env = {**os.environ, "XDG_CONFIG_HOME": str(work / "config"),
+                     "XDG_DATA_HOME": str(work / "data"), "XDG_CACHE_HOME": str(work / "cache")}
         source, bundle = work / "project", work / BUNDLE
         source.mkdir()
         for filename in ("project.godot", "export_presets.cfg"):
@@ -93,8 +96,8 @@ def build(output: Path, godot: Path, font: Path, font_license: Path) -> None:
         shutil.copy2(PROJECT / "assets/catalog.json", source / "assets")
         for dirname in ("runtime", "fonts", "licenses"):
             (bundle / dirname).mkdir(parents=True)
-        run_godot(godot, source, "--import")
-        run_godot(godot, source, "--export-pack", "Linux", bundle / "game.pck")
+        run_godot(godot, source, "--import", env=godot_env)
+        run_godot(godot, source, "--export-pack", "Linux", bundle / "game.pck", env=godot_env)
         shutil.copy2(godot, bundle / "runtime/godot")
         # Ask this very binary for its compiled-in notices, including third-party components.
         notice_script = work / "notices.gd"
@@ -104,7 +107,7 @@ def build(output: Path, godot: Path, font: Path, font_license: Path) -> None:
                                  '\tprint(JSON.stringify(Engine.get_license_info(), "  "))\n\tquit()\n')
         with (bundle / "licenses/Godot.txt").open("w") as notices:
             subprocess.run([godot, "--headless", "--path", source, "--script", notice_script],
-                           stdout=notices, check=True)
+                           stdout=notices, check=True, env=godot_env)
         freeze = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--name", "sim2",
                   "--distpath", str(work / "dist"), "--workpath", str(work / "freeze"),
                   "--specpath", str(work), "--paths", str(ROOT / "src"), "--paths", str(ROOT)]

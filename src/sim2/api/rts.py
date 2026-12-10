@@ -181,7 +181,8 @@ class DesktopRequest(BaseHTTPRequestHandler):
                                              dispatch=query.get("dispatch") == ["1"],
                                              min_grain=int(query.get("min_grain", ["2"])[0]),
                                              max_fee=int(query.get("max_fee", ["1"])[0]),
-                                             order_id=query.get("order", [""])[0])
+                                             order_id=query.get("order", [""])[0],
+                                             after_repair=query.get("after_repair", [""])[0])
             if path == PREFIX + "/evidence":
                 receipt = int(query.get("id", ["0"])[0])
                 return 200, session.evidence(faction, receipt, observer=not faction)
@@ -224,7 +225,7 @@ class DesktopRequest(BaseHTTPRequestHandler):
 def add_rts_command(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser("rts", help="run a persistent strategy world for the Godot desktop client")
     parser.add_argument("--world", help="bundled strategy scenario (default for new saves: three_banners)")
-    parser.add_argument("--scoring", choices=("freight", "assurance"), help="season scoring for this scenario")
+    parser.add_argument("--scoring", choices=("freight", "assurance", "valley"), help="season scoring for this scenario")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8788)
     parser.add_argument("--provider", default="rules", help="rules or the name of a configured LLM provider")

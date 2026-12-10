@@ -9,6 +9,7 @@ const MAPS := [
 const GOLD := Color("#e8c68c")
 const IVORY := Color("#f4eddc")
 const MUTED := Color("#b5c5bd")
+const MODES := ["assurance", "freight", "valley"]
 const LEGACY := "user://night-roads.sqlite"
 
 var selected := 0
@@ -75,7 +76,8 @@ func _ready() -> void:
 	setup.add_child(rules)
 	rules.add_item("自运与保通")
 	rules.add_item("仅计自运")
-	rules.select(clampi(int(preferences.get_value("menu", "rule", 0)), 0, 1))
+	rules.add_item("河谷战役")
+	rules.select(clampi(int(preferences.get_value("menu", "rule", 2)), 0, MODES.size() - 1))
 	rules.item_selected.connect(func(_index: int) -> void: refresh())
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -155,14 +157,15 @@ func build_card(parent: HBoxContainer, index: int) -> void:
 
 
 func save_dir() -> String:
-	return "user://campaigns/%s/%s" % [MAPS[selected][0], "assurance" if rules.selected == 0 else "freight"]
+	return "user://campaigns/%s/%s" % [MAPS[selected][0], MODES[rules.selected]]
 
 
 func refresh() -> void:
 	for i in cards.size():
 		for state in ["normal", "hover", "pressed"]:
 			cards[i].add_theme_stylebox_override(state, card_style(i == selected or state == "hover"))
-	description.text = String(MAPS[selected][3])
+	description.text = ("三季争胜 · 经营商牌、守住双岗、营造公路皆可得功。%s" % MAPS[selected][3]
+		if rules.selected == 2 else String(MAPS[selected][3]))
 	var previous: String = str(saves.get_item_metadata(saves.selected)) if saves.selected >= 0 else ""
 	saves.clear()
 	var directory := save_dir()
@@ -176,7 +179,7 @@ func refresh() -> void:
 			saves.add_item(name.get_basename().get_slice("_", 0).replace("T", " ").replace(".", ":"))
 			saves.set_item_metadata(saves.item_count - 1, directory.path_join(name))
 	var map_id := String(MAPS[selected][0])
-	var mode := "assurance" if rules.selected == 0 else "freight"
+	var mode: String = MODES[rules.selected]
 	var direct_saves := ["user://%s-%s.sqlite" % [map_id, mode]]
 	if mode == ("freight" if map_id == "three_banners" else "assurance"):
 		direct_saves.append("user://%s-default.sqlite" % map_id)
@@ -214,6 +217,6 @@ func launch(fresh: bool) -> void:
 	preferences.save("user://campaign-menu.cfg")
 	get_tree().set_meta("campaign_launch", {
 		"db": ProjectSettings.globalize_path(save), "world": MAPS[selected][0] if fresh else "",
-		"scoring": ("assurance" if rules.selected == 0 else "freight") if fresh else "",
+		"scoring": (MODES[rules.selected]) if fresh else "",
 	})
 	get_tree().change_scene_to_file(GAME)

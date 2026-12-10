@@ -79,10 +79,12 @@ class Economy:
             self.adjust(unit.faction, job.reservation_node, key, amount, pieces=pieces)
         job.reservation.clear()
 
-    def consume_reservation(self, unit: Squad, job: Job) -> None:
+    def consume_reservation(self, unit: Squad, job: Job) -> list[MaterialLot]:
+        pieces = []
         for key, amount in job.reservation.items():
-            self.game.materials.take(("reservation", unit.id), key, amount)
+            pieces.extend(self.game.materials.take(("reservation", unit.id), key, amount))
         job.reservation.clear()
+        return pieces
 
     def load_reserved(self, unit: Squad, job: Job, receipt: int) -> None:
         for resource, amount in job.reservation.items():
@@ -147,16 +149,21 @@ class Economy:
                     game.emit("guard.hungry", {"unit": unit.id, "node": unit.node}, unit.faction)
                 continue
             if unit.cargo.get("grain"):
-                self.cargo(unit, "grain", -1)
+                pieces = self.cargo(unit, "grain", -1)
                 source = "cargo"
             else:
-                self.adjust(unit.faction, unit.node, "grain", -1)
+                pieces = self.adjust(unit.faction, unit.node, "grain", -1)
                 source = "outpost"
+            due = unit.next_ration
             unit.next_ration = now + game.scenario.ration_seconds
             unit.hungry = False
             unit.version += 1
-            game.emit("guard.ration", {"unit": unit.id, "node": unit.node, "source": source,
-                                      "grain": -1}, unit.faction)
+            details = {"unit": unit.id, "node": unit.node, "source": source, "grain": -1}
+            if game.scenario.valley:
+                details.update(due=due, supply_arrivals=game.works.supply_arrivals(unit, pieces, source))
+            receipt = game.emit("guard.ration", details, unit.faction)
+            if game.scenario.valley and unit.node != game.scenario.factions[unit.faction].home and not unit.leg:
+                game.works.terminal("meal", f"{unit.id}:{due}", unit.faction, pieces, receipt)
 
     def clear_job(self, unit: Squad, *, abandon: bool = False) -> None:
         game = self.game
@@ -324,8 +331,10 @@ class Economy:
             self.fail(unit, "depot_site_lost")
             return
         game.state.outposts[unit.node] = unit.faction
-        self.consume_reservation(unit, job)
-        game.emit("depot.built", {"unit": unit.id, "faction": unit.faction, "node": unit.node})
+        pieces = self.consume_reservation(unit, job)
+        receipt = game.emit("depot.built", {"unit": unit.id, "faction": unit.faction, "node": unit.node})
+        if game.scenario.valley:
+            game.works.terminal("depot", str(receipt), unit.faction, pieces, receipt)
         self.finish(unit)
 
     def _haul_here(self, unit: Squad, job: Job) -> None:
@@ -476,6 +485,9 @@ class Economy:
             if unit.leg or job is None or unit.replacement:
                 continue
             if unit.held_since is not None and job.finish is None:
+                continue
+            if job.kind in {"inspect", "maintain"} and unit.node == job.target:
+                game.works.advance(unit, job)
                 continue
             if job.kind == "build" and game.state.projects[job.details["project"]].state in {"open", "adopted"}:
                 self.finish(unit)

@@ -11,7 +11,7 @@ from ...world.rts.scenario import Resource, Scenario, UnitKind
 UNIT_ACTIONS = {
     "move", "guard", "retreat", "escort", "detach", "collect", "train", "load", "unload",
     "transfer", "haul", "claim", "dispatch", "build", "survey", "depot", "cancel", "reroute",
-    "hold", "resume",
+    "hold", "resume", "inspect", "maintain",
 }
 ROUTABLE_JOBS = frozenset({"move", "delivery", "haul", "reship", "retreat", "guard"})
 MAX_PERMIT_FEE = 4
@@ -284,6 +284,7 @@ class Match(Record):
     team_numbers: dict[str, int] = Field(default_factory=dict)
     open_market_invite: bool = False
     diversion: dict[str, Any] = Field(default_factory=dict)
+    valley: dict[str, Any] = Field(default_factory=dict)
     market_reserve: int = 0
     town_reserve: int = 0
     unmet_food: int = 0
@@ -307,7 +308,7 @@ def initial_match(scenario: Scenario) -> Match:
                 unit.cargo["grain"] = faction.loaded_grain
             squads[unit.id] = unit
     return Match(
-        rules_protocol=2, squads=squads,
+        rules_protocol=3 if scenario.valley else 2, squads=squads,
         sites={key: Site(timber=spec.timber) for key, spec in scenario.nodes.items()},
         control={key: Control() for key in scenario.factions},
         stocks=stock,

@@ -91,6 +91,19 @@ class ProjectSpec(Definition):
     adoption_edges: tuple[str, ...] = ()
 
 
+class ValleySpec(Definition):
+    defense_order: tuple[str, str, str]
+    gate_order: tuple[str, str, str]
+    frontage_seconds: PositiveInt = 360
+    steward_seconds: PositiveInt = 60
+    inspection_seconds: PositiveInt = 60
+    repair_seconds: PositiveInt = 120
+    repair_wood: PositiveInt = 1
+    wear_uses: PositiveInt = 4
+    wear_delay: PositiveInt = 60
+    use_cap: PositiveInt = 2
+
+
 class Scenario(Definition):
     title: str
     seed: int
@@ -129,6 +142,7 @@ class Scenario(Definition):
     priority_offset: int = Field(default=0, ge=0)
     map_id: str = Field(default="three_banners", pattern=r"^[a-z][a-z0-9_]*$")
     assurance_enabled: bool = False
+    valley: ValleySpec | None = None
 
     @model_validator(mode="after")
     def resolve_references(self) -> Scenario:
@@ -160,6 +174,12 @@ class Scenario(Definition):
             self.require_projects((project.requires_adoption,))
             if any(edge and edge not in self.edges for edge in (*project.adoption_edges, project.trigger_edge)):
                 raise ValueError("A project references an unknown edge")
+        if self.valley:
+            posts = {node for node, spec in self.nodes.items() if spec.contestable}
+            gates = {edge for edge, spec in self.edges.items() if self.market.node in spec.ends}
+            if (len(self.factions) != 3 or len(posts) != 3 or posts != set(self.valley.defense_order)
+                    or len(gates) != 3 or gates != set(self.valley.gate_order)):
+                raise ValueError("The valley campaign requires three factions, defense posts and market entrances")
         return self
 
     def require_nodes(self, refs: tuple[str, ...]) -> None:
@@ -174,6 +194,8 @@ class Scenario(Definition):
     def fingerprint(self) -> str:
         # Preserve the identity stored in saves made before map/rules selection.
         excluded = set()
+        if self.valley is None:
+            excluded.add("valley")
         if self.map_id == "three_banners":
             excluded.add("map_id")
         if not self.assurance_enabled:
@@ -181,14 +203,19 @@ class Scenario(Definition):
         return sha256(self.model_dump_json(exclude=excluded).encode("utf-8")).hexdigest()
 
     @classmethod
-    def from_package(cls, package: Path, *, scoring: Literal["assurance", "freight"] | None = None) -> Scenario:
+    def from_package(cls, package: Path, *, scoring: Literal["assurance", "freight", "valley"] | None = None) -> Scenario:
         manifest = yaml.safe_load((package / "manifest.yaml").read_text(encoding="utf-8"))
         if (not isinstance(manifest, dict) or manifest.get("runtime") != "rts"
                 or not isinstance(manifest.get("sources"), list) or "rts.yaml" not in manifest["sources"]):
             raise ValueError("The world package does not declare an RTS scenario")
-        scenario = cls.model_validate(yaml.safe_load((package / "rts.yaml").read_text(encoding="utf-8")))
-        if scoring is None:
-            return scenario
-        if scoring not in {"assurance", "freight"}:
+        data = yaml.safe_load((package / "rts.yaml").read_text(encoding="utf-8"))
+        if scoring not in {None, "assurance", "freight", "valley"}:
             raise ValueError(f"Unknown scoring rule: {scoring}")
-        return scenario.model_copy(update={"assurance_enabled": scoring == "assurance"})
+        if scoring == "valley":
+            if not data.get("valley"):
+                raise ValueError("The world package does not define a valley campaign")
+        else:
+            data.pop("valley", None)
+        if scoring is not None:
+            data["assurance_enabled"] = scoring != "freight"
+        return cls.model_validate(data)

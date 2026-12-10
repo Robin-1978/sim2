@@ -139,7 +139,9 @@ deployment authentication and CORS controls. Gate Town release builds, HTTPS dep
 
 **夜路三旗 (Night Roads, Three Banners)** is a desktop strategy game. Run
 `scripts/three-banners play` to choose a battlefield, command a faction, and
-compete for two trading rights over three seasons. Each campaign keeps its own
+compete across three seasons. In 河谷战役, a faction can win by supplying two garrisons,
+operating a road that both rivals actually use, or earning trading rights. The fourth
+season opens a new championship on the same map with its roads, troops and stores. Each campaign keeps its own
 save and scoring rules. [Game design](docs/specs/three-banners/faction-sandbox.md) · [Commands and playthroughs](docs/specs/three-banners/implementation.md)
 The Linux x86_64 desktop archive includes the local simulation, Godot runtime, and Chinese font.
 Extract it and run `./three-banners`. To rebuild the archive from source, install the project and PyInstaller 6

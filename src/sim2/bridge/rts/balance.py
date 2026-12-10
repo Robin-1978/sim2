@@ -76,7 +76,7 @@ def _play_trial(rules: Scenario, variant: str, seasons: int, save: Path | None) 
                 first_three = side
         return {
             "seed": rules.seed, "variant": variant,
-            "map_id": rules.map_id, "scoring": "assurance" if rules.assurance_enabled else "freight",
+            "map_id": rules.map_id, "scoring": "valley" if rules.valley else "assurance" if rules.assurance_enabled else "freight",
             "assignment": {key: side.policy for key, side in rules.factions.items()},
             "asset_sources": asset_sources(tuple(rules.factions), variant),
             "opening_wagon_grain": {key: side.loaded_grain for key, side in rules.factions.items()},

@@ -59,13 +59,55 @@ def command_source(game: Game, data: dict) -> str:
     return source
 
 
+def season_time(record: dict, season: int, game: Game) -> None:
+    record.update(time_scope="season", season=season, second=(season - 1) * game.scenario.season_seconds)
+
+
+def honor_reasons(book: dict) -> dict:
+    scores = book["works_result"]["scores"].values()
+    eligible = any(row["qualified"] for row in book["standings"].values())
+    return {"commerce": "awarded" if book["winner"] else "tied_rank" if eligible else "no_qualified_side",
+            "defense": "awarded" if book["honors"]["defense"] else "no_qualified_holder",
+            "works": "awarded" if book["honors"]["works"] else "tied_rank" if max(scores, default=0)
+            else "needs_two_beneficiaries"}
+
+
+def honor_evidence(game: Game, event: Event, viewer: str | None) -> list[int]:
+    track, winner = event.data["track"], event.data["faction"]
+    sources = list(event.data["sources"])
+    if track == "works":
+        book = next((row for row in game.state.books if row["season"] == event.season), None)
+        if book:
+            sources = game.works.honor_sources(book)
+    elif track == "commerce" and winner:
+        sources.extend(a.receipt for a in game.state.assurances.values()
+                       if a.season == event.season and a.sponsor == winner and a.state == "fulfilled")
+    return visible_receipts([game.event(receipt) for receipt in sorted(set(sources))], viewer)
+
+
 def event_view(game: Game, event: Event, faction: str, *, observer: bool, include_audience: bool = False) -> dict:
     view = event.model_dump() if include_audience else event.model_dump(exclude={"audience"})
     viewer = None if observer else faction
     data = view["data"]
+    if event.kind == "works.benefit" and not observer and faction != data["beneficiary"]:
+        season_time(view, event.season, game)
+    if event.kind == "season.closed" and "honors" in data:
+        data["honor_reasons"] = honor_reasons(data)
+    if event.kind == "defense.qualified" and (observer or data["faction"] == faction) and event.id > 1:
+        proof = game.event(event.id - 1)
+        if proof.kind == "defense.supply_proven" and proof.data["faction"] == data["faction"]:
+            data["evidence"] = [proof.id]
+    if event.kind == "defense.supply_proven":
+        data["evidence"] = [data["meal"], *data["arrivals"]]
+    if event.kind == "valley.honor":
+        data["evidence"] = honor_evidence(game, event, viewer)
     if event.kind in {"command.accepted", "command.rejected"}:
         data["source"] = command_source(game, data)
     if event.kind == "story.recorded":
+        if (data["event"] == "works.benefit" and not observer and faction != data["subject"]["beneficiary"]):
+            season = data["subject"]["season"]
+            season_time(data, season, game)
+            season_time(view, season, game)
         project_event_details(game, data["event"], data["subject"], viewer)
         present_report(game, data)
     else:
@@ -226,6 +268,14 @@ def season_handoff(game: Game, faction: str, observer: bool) -> dict:
 
 def campaign_progress(game: Game, faction: str) -> dict:
     state, scenario = game.state, game.scenario
+    if scenario.valley:
+        edition = game.valley.edition
+        books = [book for book in state.books if book.get("edition") == edition]
+        row = game.valley.standings()[faction]
+        return {"titles": row["seasons"], "titles_needed": scenario.titles_to_win,
+                "used_entrances": sorted({edge for book in books for edge in book["standings"][faction]["entrances"]}),
+                "entrances_needed": 0, "last_season": edition * scenario.campaign_seasons,
+                "won": any(faction in book["campaign"] for book in books)}
     books = [book for book in state.books if book["season"] <= scenario.campaign_seasons]
     entrances = {edge for book in books for edge in book["standings"][faction]["entrances"]}
     if state.season <= scenario.campaign_seasons and not state.intermission:
@@ -305,7 +355,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
                 result = game.navigation.access(wagon, id_, node, state.second)
                 access[node] = {"allowed": result.allowed, "reason": result.reason, "permit": result.permit}
         edges[id_] = {
-            "ends": edge.ends, "seconds": edge.seconds, "gate": edge.gate, "project": edge.project,
+            "ends": edge.ends, "seconds": game.navigation.duration(id_), "gate": edge.gate, "project": edge.project,
             "open": game.navigation.physical(id_), "shared": game.navigation.shared(id_), "access": access,
             "obstructed": id_ in state.blocked_edges, "obstruction_receipt": interruptions.get(id_, 0),
             "queue": [unit.id for unit in queued if unit.queued_edge == id_],
@@ -319,6 +369,8 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     notes = [note for note in state.notes.values() if observer or not note["audience"] or faction in note["audience"]]
     reports = deepcopy(notes[-24:])
     for report in reports:
+        if report["event"] == "works.benefit" and not observer and faction != report["subject"]["beneficiary"]:
+            season_time(report, report["subject"]["season"], game)
         project_event_details(game, report["event"], report["subject"], None if observer else faction)
         present_report(game, report)
     controls = {id_: {"kind": control.kind, "epoch": control.epoch,
@@ -335,6 +387,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     return {
         "title": scenario.title, "map_id": scenario.map_id, "revision": state.revision, "world_second": state.second,
         "assurance": game.assurances.view(faction, observer),
+        **({"valley": game.valley.view(faction, observer)} if scenario.valley else {}),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
         "season": state.season, "season_began": state.began, "season_end": game.season_end,
         "campaign_seasons": scenario.campaign_seasons, "titles_to_win": scenario.titles_to_win,
@@ -352,7 +405,10 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
             scenario.market.owner, scenario.market.node, "grain"), "reward_wood": state.market_reserve,
             "missed": state.unmet_food, "diversion": deepcopy(state.diversion) if state.diversion.get("season") == state.season else {}},
         "units": units, "sightings": past, "visible_nodes": sorted(visible), "edges": edges,
-        "nodes": {id_: {**site.model_dump(), "name": scenario.nodes[id_].name,
+        "nodes": {id_: {**site.model_dump(),
+                        **({"secure_side": "", "secure_since": 0, "advantage_side": "", "advantage_since": 0}
+                           if scenario.valley and id_ not in visible else {}),
+                        "name": scenario.nodes[id_].name,
                         "contestable": scenario.nodes[id_].contestable,
                         "stock_available": bool(faction and game.economy.can_stock(faction, id_)),
                         "ledger": scenario.nodes[id_].ledger, "outpost": state.outposts.get(id_, "")}
@@ -368,7 +424,8 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
             for key, receipt in list(state.receipts.items())[-150:]
             if faction and key.startswith(faction + "/")
         },
-        "books": deepcopy(state.books), "handoff": season_handoff(game, faction, observer),
+        "books": [{**deepcopy(book), **({"honor_reasons": honor_reasons(book)} if "honors" in book else {})}
+                  for book in state.books], "handoff": season_handoff(game, faction, observer),
         "events": list(reversed(events)), "reports": reports,
         "plan": deepcopy(plan),
     }
@@ -377,10 +434,17 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
 def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[str] | None = None,
             delivery: bool = False, entrance: str = "", return_node: str | None = None,
             return_exit: str = "", dispatch: bool = False, min_grain: int = 2, max_fee: int = 1,
-            order_id: str = "") -> dict:
+            order_id: str = "", after_repair: str = "") -> dict:
     unit = game.state.squads.get(unit_id)
     require(unit and unit.faction == faction, "unknown_owned_unit")
     require(target in game.scenario.nodes, "unknown_node")
+    require(not after_repair or game.scenario.valley and after_repair in game.scenario.valley.gate_order
+            and not dispatch, "invalid_repair_entrance")
+    if after_repair:
+        require(target == game.scenario.market.node and entrance in ("", after_repair)
+                and (route is None or route and route[-1] == after_repair), "invalid_repair_entrance")
+        if route is None:
+            entrance = after_repair
     require(not entrance or route is None and entrance in game.navigation.adjacent[target], "invalid_entrance")
     return_site = game.scenario.factions[faction].home if return_node is None else return_node
     require(not return_site or return_site in game.scenario.nodes, "unknown_node")
@@ -431,13 +495,15 @@ def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[
         start += game.scenario.transfer_seconds
     seen = game.visible_nodes(faction)
     unit_scope = {other.id for other in game.state.squads.values() if other.faction == faction or other.node in seen}
-    reachable = game.navigation.route(unit, target, start=start, explicit=route, visible_units=unit_scope, entrance=entrance)
+    reachable = game.navigation.route(unit, target, start=start, explicit=route, visible_units=unit_scope,
+                                      entrance=entrance, after_repair=after_repair)
     if reachable:
         finish = reachable.arrival + (game.scenario.transfer_seconds if delivery else 0)
         returning = (game.navigation.route(unit, return_site, origin=target, start=finish, visible_units=unit_scope,
                                            departure=return_exit) if return_site else None)
         origin = unit.leg.destination if unit.leg else unit.node
-        tolls = game.market.route_tolls(unit, reachable.edges, start, origin=origin, visible_units=unit_scope)
+        tolls = game.market.route_tolls(unit, reachable.edges, start, origin=origin, visible_units=unit_scope,
+                                       after_repair=after_repair)
         if delivery and returning:
             tolls.update(game.market.route_tolls(unit, returning.edges, finish, origin=target,
                                                  visible_units=unit_scope))

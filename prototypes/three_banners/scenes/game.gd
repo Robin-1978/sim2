@@ -2,6 +2,8 @@ extends "res://scenes/frontier.gd"
 
 const RTSClient = preload("res://scenes/rts_client.gd")
 const GameHUD = preload("res://scenes/game_hud.gd")
+const ValleyMap = preload("res://scenes/valley_map.gd")
+const ValleyPanel = preload("res://scenes/valley_panel.gd")
 const OrderPanel = preload("res://scenes/order_panel.gd")
 const PresentationClock = preload("res://scenes/presentation_clock.gd")
 const UnitMotion = preload("res://scenes/unit_motion.gd")
@@ -15,10 +17,12 @@ const FACTION_PARKING := {"mabang": -1.7, "stone": 0.0, "lantern": 1.7}
 const ACTION_NAMES := {
 	"move": "行军", "guard": "驻守", "retreat": "撤回补给", "survey": "勘察", "build": "施工",
 	"collect": "生产", "train": "培训", "delivery": "交粮", "haul": "调运", "reship": "返仓周转",
-	"depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
+	"inspect": "巡检", "maintain": "养护", "depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
 }
 const ERROR_NAMES := {
-	"busy": "车道排队", "gate_contested": "关口争夺中", "permit_required": "需要路条",
+	"worksite_occupied": "工位已占，请等待或改派", "requires_facility_steward": "巡检须由署名方进行",
+	"already_inspected": "本季巡检已生效", "facility_unavailable": "设施尚未通车",
+	"maintenance_unnecessary": "路面目前无需养护", "busy": "车道排队", "gate_contested": "关口争夺中", "permit_required": "需要路条",
 	"road_unbuilt_or_blocked": "道路未开通或中断", "site_contested": "现场争夺中",
 	"travel_suspended": "本路段中断，复通后才继续行进",
 	"awaiting_stock": "等候物资到场", "awaiting_relief": "等待接济",
@@ -102,6 +106,8 @@ const EVENT_AUDIO := {
 var client := RTSClient.new()
 var interface := GameHUD.new()
 var panel := OrderPanel.new()
+var valley := ValleyPanel.new()
+var valley_map: ValleyMap
 var presentation := PresentationClock.new()
 var view: Dictionary = {}
 var figures: Dictionary = {}
@@ -159,6 +165,10 @@ func _ready() -> void:
 	add_child(interface)
 	interface.start(self, map_font())
 	panel.setup(self)
+	valley.setup(self)
+	valley_map = ValleyMap.new()
+	valley_map.game = self
+	add_child(valley_map)
 	client.received.connect(apply_view)
 	client.activity.connect(interface.report)
 	client.view_recovered.connect(func() -> void:
@@ -230,6 +240,9 @@ func apply_view(data: Dictionary) -> void:
 			and data.world_second == view.world_second and data.handoff == view.handoff):
 		return
 	if new_world or data.faction != view.faction:
+		valley.reset()
+		if new_world:
+			interface.tab = "projects" if data.has("valley") else "command"
 		road_right_request += 1
 		road_right.clear()
 		panel.reset_permit_editor()
@@ -255,7 +268,8 @@ func apply_view(data: Dictionary) -> void:
 		clear_freight_preview()
 		plans.clear()
 	elif not view.is_empty() and data.season != view.season:
-		interface.tab = "command"
+		interface.tab = "projects" if data.has("valley") else "command"
+		valley.reset()
 		interface.report("新一季已开市，仓储、工程和队伍从上季继续")
 	var previous_units: Dictionary = view.get("units", {})
 	var previous_edges: Dictionary = view.get("edges", {})
@@ -327,6 +341,7 @@ func apply_view(data: Dictionary) -> void:
 			basis = Color("#a38550")
 		var road: MeshInstance3D = roads[id].get_node("FinishedSurface")
 		(road.material_override as ShaderMaterial).set_shader_parameter("road_tint", basis)
+	valley_map.refresh()
 	for id in view.nodes:
 		update_marker(id, view.nodes[id])
 	update_sightings()
@@ -415,7 +430,8 @@ func work_place(unit: Dictionary, index: float) -> Dictionary:
 		aim = xy(topology.nodes["W"].wood_work)
 		offset = Vector3(-0.24, 0.0, 0.77)
 		activity = "chop"
-	elif activity == "build":
+	elif activity in ["build", "inspect", "maintain"]:
+		activity = "build"
 		aim = landmark_origin(unit.node)
 		offset = Vector3(-0.66, 0.0, 2.18)
 	elif activity == "depot" and posts.has(unit.node):
@@ -466,6 +482,8 @@ func update_marker(id: String, node: Dictionary) -> void:
 	elif not String(node.secure_side).is_empty():
 		here = "占位 · " + faction_name(node.secure_side)
 	var lines: Array[String] = []
+	if view.get("valley", {}).get("main_post", "") == id:
+		lines.append("主防地")
 	if not here.is_empty():
 		lines.append(here)
 	if node.contestable:
@@ -790,6 +808,8 @@ func select_at(at: Vector2, toggle: bool) -> void:
 			if receipt:
 				show_evidence(receipt)
 				return
+	if valley_map.select_marker(at):
+		return
 	var node := closest_node(at)
 	if not node.is_empty():
 		pick_node(node, false)
@@ -832,6 +852,8 @@ func pick_unit(id: String, center: bool) -> void:
 
 
 func pick_node(id: String, center: bool) -> void:
+	if view.has("valley") and interface.tab == "projects":
+		valley.focus_site()
 	focused_node = id
 	indicated = id
 	plans.clear()
@@ -1278,7 +1300,14 @@ func travel_status(leg: Dictionary) -> String:
 		"待复通 · 始于 " + time(int(leg.blocked_since)))
 
 
+func event_time(event: Dictionary) -> String:
+	return "第 %d 季" % int(event.season) if event.get("time_scope") == "season" else time(int(event.second))
+
+
 func event_title(event: Dictionary) -> String:
+	var valley_title := valley.event_title(event)
+	if not valley_title.is_empty():
+		return valley_title
 	var data: Dictionary = event.data
 	var site := node_name(data.get("node", ""))
 	match event.kind:

@@ -302,6 +302,7 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 	var own := String(view["faction"])
 	region_label.text = String(game.topology.get("name", "北岭河谷"))
 	var guarantees: Dictionary = view.get("assurance", {})
+	tab_buttons.projects.text = "河谷" if view.has("valley") else "工程"
 	tab_buttons.assurance.visible = guarantees.get("enabled", false)
 	var invitations := 0
 	var assists := 0
@@ -339,6 +340,13 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 	if not own.is_empty() and guarantees.get("enabled", false):
 		stock_label.text = stock_label.text.replace("实交 %d" % delivered, "自运 %d　保通 %d" % [delivered, assists])
 
+	if view.has("valley"):
+		var v: Dictionary = view.valley
+		var standing: Dictionary = v.standings.get(own, {})
+		stock_label.text = "第 %d 届 · 第 %d/3 季　主防地 %s" % [int(v.edition), int(v.season_in_edition), game.node_name(v.main_post)]
+		if not own.is_empty():
+			stock_label.text += "　功季 %d　粮 %d　木 %d" % [int(standing.get("seasons", 0)), inventory.get("grain", 0), inventory.get("wood", 0)]
+
 	var roster: Array = []
 	for unit in view.units.values():
 		if own.is_empty() or unit.faction == own:
@@ -364,7 +372,7 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		if guarantees.get("enabled", false):
 			threshold = "授牌须满 %d 分，至少一单自运" % int(view.min_deliveries)
 		route_note = "%s，并在季末保持商路。\n当前有效实交路径 %d。" % [threshold, open_routes.size()]
-	readout.text = route_note
+	readout.text = "本届每季可争经营、守土、工务三项荣誉。" if view.has("valley") else route_note
 	var event_id := int(view.events.back().id) if not view.events.is_empty() else 0
 	if event_id != last_event:
 		last_event = event_id
@@ -377,7 +385,7 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 			if text.is_empty() or new_count == 3:
 				continue
 			var point: String = event.data.get("node", "")
-			var row := button(history, game.time(int(event.second)) + "  " + text, func() -> void:
+			var row := button(history, game.event_time(event) + "  " + text, func() -> void:
 				if not point.is_empty():
 					game.pick_node(point, true))
 			row.add_theme_font_size_override("font_size", 13)
@@ -392,6 +400,9 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		content = game.panel.command_display()
 		if spectating:
 			content.append(spectator_facts(view))
+	elif tab == "projects" and view.has("valley"):
+		content = [view.valley, view.units, view.get("guard_relief", {}), view.projects, view.orders, view.stocks,
+			view.nodes, selected_ids, node, game.valley.section, game.valley.draft, game.valley.quotes]
 	elif tab == "market":
 		content = game.panel.market_display()
 	elif tab == "assurance":
@@ -420,7 +431,9 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 			child.queue_free()
 	match tab:
 		"command":
-			if spectating:
+			if view.has("valley") and (spectating or show_opening):
+				game.valley.overview(detail)
+			elif spectating:
 				spectator_brief(view)
 			elif show_opening:
 				opening_brief(view, own)
@@ -431,7 +444,10 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		"assurance":
 			game.panel.assurance(detail)
 		"projects":
-			game.draw_projects(detail)
+			if view.has("valley"):
+				game.valley.draw(detail)
+			else:
+				game.draw_projects(detail)
 		"history":
 			game.draw_history(detail)
 
@@ -443,8 +459,9 @@ func spectator_facts(view: Dictionary) -> Array:
 		var report: Dictionary = view.reports[index]
 		if report.event in ["project.issue", "project.opened", "project.adopted", "project.review_deferred",
 				"site.occupied", "agreement.paid", "assurance.fulfilled", "season.closed", "campaign.completed",
-				"order.delivered", "road.obstructed", "road.reopened"]:
-			recent = {"title": report.title, "body": report.body, "second": report.second, "receipt": report.sources.back()}
+				"order.delivered", "road.obstructed", "road.reopened", "works.benefit", "defense.qualified", "valley.honor"]:
+			recent = {"title": report.title, "body": report.body, "second": report.second, "season": report.get("season", view.season),
+				"time_scope": report.get("time_scope", ""), "receipt": report.sources.back()}
 			break
 	if recent.is_empty():
 		for index in range(view.events.size() - 1, -1, -1):
@@ -471,7 +488,7 @@ func spectator_brief(view: Dictionary) -> void:
 	button(detail, "看" + gate, func() -> void: game.pick_node("F", true))
 	var report: Dictionary = facts[3]
 	if not report.is_empty():
-		label(detail, "%s　%s" % [game.time(int(report.second)), report.title], 15, GOLD)
+		label(detail, "%s　%s" % [game.event_time(report), report.title], 15, GOLD)
 		paragraph(detail, report.body)
 		var fact := int(report.receipt)
 		button(detail, "查看这件事的记录", func() -> void: game.show_evidence(fact))

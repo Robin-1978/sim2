@@ -2366,3 +2366,23 @@ Director 保留合格议题并可暂缓，God 依据工料条件批准或延后�
 发行前的全仓检查发现 API 直接依赖 SQLite。打开世界和复制策略存档现在由 Platform 转换底层错误，健康和状态查询遇到损坏存档会报告不可用并保留原文件。11 项架构测试、4 项快照检查和 14 项 CLI 检查通过，覆盖了在线复制、并发争同一目标、坏库和缺失存档。[架构约束](../../tests/test_architecture_layers.py) · [健康探针](../../tests/test_world_liveness_contract.py) · [存档快照](../../tests/test_three_banners_rts.py)
 
 独立安装的 wheel 另复现了通用 snapshot 遇坏库会打印堆栈。现已用同一损坏文件走过共用入口的 13 条命令，health、status 返回可解析的不可用状态，其余 11 条以单行错误退出，原件未改且没有产生新文件。CLI、架构和定向回归共 122 项通过。[坏库存档回归](../../tests/test_world_liveness_contract.py)
+
+### 2026-12-10 《夜路三旗》河谷战役
+
+三图各自完成一届守土和一届工务的零自运独胜。每局在关键发令前复制同一存档，分别改派主防粮车或改走另一条运木路线，原赢家都失冠。十二份存档逐秒重放通过。双岗第 359 秒、实际接济前一秒、外方终端用途前一秒、第一季与第三季封账前一秒均已实档重启比对，续到下一届榜重开、历史仍可读。两种旧制整季档及三张地图的原存档共五份重放通过。[守土](../../scripts/check_three_banners_valley_defense.py) · [工务](../../scripts/check_three_banners_civic_campaign.py) · [跨边界恢复](../../scripts/check_three_banners_valley_resume.py)
+
+真实远程北岭灯会下令训练、驻守和循环补粮，最终拿到守土功。芦湾石工社改派工队运木续建，烽台得到马帮、灯会的真实使用，取得工务功。远程 Director 用真实受阻记录立题、God 暂缓并复审批准、Story 依据公开季功写入战报。受益方能沿记录查用料和通行，敌方收到的用餐受益摘要按季显示。[远程验证](../../scripts/check_three_banners_remote_valley.py) · [权限与封账回归](../../tests/test_three_banners_valley.py)
+
+### 2026-12-10 《夜路三旗》河谷季末回执与续工
+
+已入工程的养护木随施工台账保留。本方工队能按地点视图接手剩余工时，外方未目击时仍只得到完整用料要求。季末工务回执指向赢家取得最高工务分的工程版本；经营保通凭证按签约方权限展开。试玩导出用原指令匹配受影响的路线、地点或队伍，交回指挥后也能读取结算并区分托管。定向退场、养护、回执及保通回归共 47 项通过。[回归](../../artifacts/three_banners/valley-final/focused.log)
+
+正常的 Story 派工附带河谷规则，季末先选有得主的荣誉。实际远程回放中，Director 登记两车受阻的议题，God 暂缓后复核批准，Story 将第 248 号经营商牌与三笔交货写进第 253 号战报。角色落账指向该战报，34 批输入、255 条事件重放一致。[远程回执](../../artifacts/three_banners/valley-final/role-award.json) · [派工回归](../../tests/test_three_banners_valley.py)
+
+北岭种子 36 的第三季，灯会已有一条避开河渡的合格商路，在封账前派守备争主防地。第 6397 秒进入争夺，河渡守土功空缺，灯会仍获商牌并独胜。同一起点的旧指挥策略由灯会和马帮并列。新版整局 55 批输入、816 条事件重放一致。定向回归也核对了己方只靠河渡营业时保住原商路的决策。[整局回放](../../artifacts/three_banners/valley-final/contest.json) · [指挥回归](../../tests/test_three_banners_valley_commanders.py)
+
+54 对三季自由开局已配齐。三种获功路线均有进入三张图冠军榜的场次，守土和工务均有零自运独胜及实际失冠分支。三图默认开局后六季共交 81 单，主入口份额由旧制 75/81 降到新版 35/81。工地可从工程页进入并完成养护或巡检的授权发令。最终 49 项定向测试和 67 件素材预览通过，隔离发行包走通三图、第三季凭证与第四季续档，并核对四种外方用途的中文标签。八人真人盲测尚无观察记录。 [配对](../../artifacts/three_banners/valley-final/paired-comparison.json) · [定向回归](../../artifacts/three_banners/valley-final/focused-final.log) · [包体验证](../../artifacts/three_banners/valley-final/release-final.log) · [真人记录](../specs/three-banners/playtest.md#河谷战役)
+
+最终的策略世界、CLI 和分层回归共 319 项通过。用发行虚拟环境推进 Starter Village 至第 10080 分钟，完成 1392 次居民决策、68 次反思和 8 次 God 会话，模型错误和拒绝回合为零。千居民非模型步进在同时运行其它验收的标准命令中测得 P95 301.0 毫秒，同核复测为 196.2 毫秒，同条件原提交为 211.9 毫秒。 [回归](../../artifacts/three_banners/valley-final/release-regressions.log) · [一周模拟](../../artifacts/three_banners/valley-final/first-week.json) · [并行验收实测](../../artifacts/three_banners/valley-final/benchmark.json) · [同核复测](../../artifacts/three_banners/valley-final/benchmark-current-affinity.json) · [原提交对照](../../artifacts/three_banners/valley-final/benchmark-head-affinity.json)
+
+全仓四进程发布门完成，四组分别通过 730、548、514 和 692 项，共 2484 项。`src` 和 `scripts` 编译检查通过。 [全仓日志](../../artifacts/three_banners/valley-final/full-suite.log)

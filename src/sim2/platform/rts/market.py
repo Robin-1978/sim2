@@ -164,12 +164,16 @@ class Market:
 
     def route_tolls(
         self, unit: Squad, edges: list[str], depart: int, *, origin: str | None = None,
-        visible_units: set[str] | None = None, assumed_permit: Permit | None = None,
+        visible_units: set[str] | None = None, assumed_permit: Permit | None = None, after_repair: str = "",
     ) -> dict[str, int]:
         game = self.game
         node, time = origin if origin is not None else unit.node, depart
         fees: dict[str, int] = {}
         for edge in edges:
+            if edge == after_repair:
+                finish = game.works.repair_eta(game.works.state["facilities"][edge], visible_units)
+                require(finish is not None, "no_repair_estimate")
+                time = max(time, finish)
             available = game.navigation.lane_time(unit, edge, node, time, visible_units)
             time = game.navigation.planned_entry(unit, edge, node, available, False, assumed_permit)
             require(time is not None, "route_no_longer_available")
@@ -179,7 +183,7 @@ class Market:
                             else game.state.permits[permission.permit])
                 fees[contract.id] = 0 if contract.paid else contract.fee
             node = game.scenario.edges[edge].other(node)
-            time += game.scenario.edges[edge].seconds
+            time += game.navigation.duration(edge, time, visible_units)
         return fees
 
     def arrive(self, unit: Squad, job: Job) -> None:
@@ -282,6 +286,8 @@ class Market:
             proof, proof_events = self.proven_route(unit)
             loads = unit.load_events
         receipt = game.emit("order.delivered", delivery)
+        if game.scenario.valley:
+            game.works.terminal("order", order.id, unit.faction, grain, receipt)
         game.economy.adjust(spec.owner, spec.node, "grain", order.food, pieces=grain, receipt=receipt)
         game.economy.cargo(unit, "wood", order.reward, pieces=wood, receipt=receipt)
         manifest = game.emit("order.manifest", {
@@ -531,7 +537,9 @@ class Market:
         book = {"season": state.season, "winner": winner, "standings": standings, "campaign": [],
                 "title": f"title:{state.season}" if winner else ""}
         state.books.append(book)
-        if state.season <= scenario.campaign_seasons:
+        if scenario.valley:
+            game.valley.settle_season(book)
+        elif state.season <= scenario.campaign_seasons:
             for faction in scenario.factions:
                 held = sum(entry["winner"] == faction for entry in state.books)
                 entrances = {edge for entry in state.books for edge in entry["standings"][faction]["entrances"]}
@@ -559,6 +567,8 @@ class Market:
         state.town_reserve -= wood_to_market
         state.revision += 1
         receipt = game.emit("season.started", {"season": state.season, "second": state.second})
+        if game.scenario.valley:
+            game.valley.next_season()
         game.materials.move(NEXT_REWARDS, MARKET_REWARDS, "wood", wood_to_market, receipt=receipt)
         self.publish()
         diversion.offer(game)

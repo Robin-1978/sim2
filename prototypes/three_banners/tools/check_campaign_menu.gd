@@ -92,7 +92,7 @@ func verify() -> void:
 		if root.get_texture().get_image().save_jpg(args[output + 1], 0.9) != OK:
 			quit(1)
 			return
-	for index in 3:
+	for index in (0 if "--valley-only" in args else 3):
 		menu = current_scene
 		menu.cards[index].pressed.emit()
 		var map_id: String = menu.MAPS[index][0]
@@ -220,5 +220,123 @@ func verify() -> void:
 				printerr("Picker cannot discover the direct map launch")
 				quit(1)
 				return
-	print("Verified three map cards, both scoring modes, independent saves and commander restoration.")
+	for index in 3:
+		if not await verify_valley(index, args):
+			return
+	print("Verified three map cards, all three scoring modes, isolated valley campaigns and commander restoration.")
 	quit()
+
+func require_ui(condition: bool, message: String) -> bool:
+	if not condition:
+		printerr(message)
+		quit(1)
+	return condition
+
+
+func verify_valley(index: int, args: PackedStringArray) -> bool:
+	var menu: Node = current_scene
+	menu.cards[index].pressed.emit()
+	menu.rules.select(2)
+	menu.rules.item_selected.emit(2)
+	if not require_ui(menu.save_dir().ends_with("/valley") and not menu.resume.visible, "Legacy saves leaked into valley picker"):
+		return false
+	menu.create.pressed.emit()
+	if not await until(at_game, "Valley map did not open"):
+		return false
+	var game: Node = current_scene
+	var main_post: String = ["F", "W", "T"][index]
+	if not require_ui(game.view.get("valley", {}).get("main_post") == main_post and game.interface.tab == "projects"
+			and game.map_labels[main_post].text.contains("主防地"), "Wrong opening defense objective"):
+		return false
+	if index == 0:
+		var uses := {"order": "交粮", "meal": "接济用餐", "depot": "建成前哨", "project": "完成工程"}
+		for category: String in uses:
+			var fact := {"kind": "works.benefit", "data": {"edge": "T-C", "steward": "lantern",
+				"beneficiary": "stone", "category": category}}
+			if not require_ui(game.event_title(fact).ends_with(uses[category]), "Missing civic use label for " + category):
+				return false
+	var snapshot := args.find("--valley-capture")
+	if snapshot >= 0 and index == 0:
+		await RenderingServer.frame_post_draw
+		if not require_ui(root.get_texture().get_image().save_png(args[snapshot + 1]) == OK, "Could not capture valley HUD"):
+			return false
+	var works := spectator_action(game, "工务功 · 查看三条入镇路")
+	if not require_ui(works != null, "The opening does not show the public works path"):
+		return false
+	works.pressed.emit()
+	if not require_ui(game.view.valley.works.facilities.size() == 3, "Missing town entrances"):
+		return false
+	game.valley.choose("overview")
+	await game.take("mabang")
+	var guard := spectator_action(game, "守土功 · " + game.node_name(main_post))
+	if not require_ui(guard != null, "The opening does not show the defense path"):
+		return false
+	guard.pressed.emit()
+	var jump := spectator_action(game, "主防地 · " + game.node_name(main_post))
+	if not require_ui(jump != null, "No route from defense standings to its post"):
+		return false
+	jump.pressed.emit()
+	var travel := spectator_action(game, "驻守 · 派守备 1")
+	if not require_ui(travel != null and game.focused_node == main_post, "No dispatch from the selected site"):
+		return false
+	travel.pressed.emit()
+	if not await until(func() -> bool: return spectator_action(game, "确认驻守") != null, "Missing authoritative arrival preview"):
+		return false
+	spectator_action(game, "确认驻守").pressed.emit()
+	if not await until(func() -> bool: return not game.waiting_receipts.is_empty(), "Guard order was not submitted"):
+		return false
+	await game.toggle_clock()
+	if not await until(func() -> bool: return game.view.units["mabang:guard:1"].get("job") != null, "Guard order did not execute"):
+		return false
+	await game.toggle_clock()
+	var order: Dictionary = game.view.units["mabang:guard:1"].job
+	if not require_ui(order.kind == "guard" and order.target == main_post, "The guard order changed in transit"):
+		return false
+	var db: String = game.client.save_path
+	var epoch: String = game.view.world_epoch
+	await game.choose_map()
+	if not await until(at_menu, "Cannot leave valley"):
+		return false
+	menu = current_scene
+	menu.resume.pressed.emit()
+	if not await until(at_game, "Cannot reopen valley") or not await until(
+			func() -> bool: return current_scene.view.faction == "mabang", "Valley commander was lost"):
+		return false
+	game = current_scene
+	if not require_ui(game.client.save_path == db and game.view.world_epoch == epoch
+			and game.view.units["mabang:guard:1"].job.target == main_post, "Valley restore lost its guard or map"):
+		return false
+	await game.choose_map()
+	if not await until(at_menu, "Cannot leave restored valley"):
+		return false
+	print("Verified live valley map ", index + 1, ", post ", main_post, ", player guard, works and resume.")
+	if index == 0 and "--valley-settlement" in args:
+		var server := OS.get_environment("THREE_BANNERS_SERVER")
+		if server.is_empty():
+			server = "sim2"
+		var output := []
+		var status := OS.execute(server, ["rts", "--db", db, "--seasons", "3"], output, true)
+		if not require_ui(status == 0, "Could not settle three audited seasons: " + str(output).right(900)):
+			return false
+		menu = current_scene
+		menu.resume.pressed.emit()
+		if not await until(at_game, "Cannot reopen the third-season book"):
+			return false
+		game = current_scene
+		if not require_ui(game.view.intermission and game.view.books.size() == 3 and game.interface.tab == "history", "Third season settlement was lost"):
+			return false
+		var last: Dictionary = game.view.books.back()
+		var record := spectator_action(game, "查看守土功记录 #%d" % int(last.honor_receipts.defense))
+		if not require_ui(record != null, "Cannot inspect the settled defense result"):
+			return false
+		record.pressed.emit()
+		if not await until(func() -> bool: return game.detail_evidence.get("kind") == "valley.honor", "The result did not open its actual receipt"):
+			return false
+		await game.next_season()
+		if not await until(func() -> bool: return game.view.valley.edition == 2 and game.view.season == 4, "The next edition did not inherit the world"):
+			return false
+		await game.choose_map()
+		if not await until(at_menu, "Next edition cannot be saved"):
+			return false
+		print("Verified public third-season receipts, next edition and retained world.")
+	return true

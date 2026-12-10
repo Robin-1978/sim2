@@ -11,6 +11,10 @@ if TYPE_CHECKING:
 
 def related_facts(game: Game, fact: Event) -> list[Event]:
     """Only explicit milestones of this project or receipt-linked delivery can enter a public note."""
+    if fact.kind == "valley.honor" or fact.kind == "season.closed" and "honors" in fact.data:
+        sources = (fact.data.get("sources") if fact.kind == "valley.honor"
+                   else fact.data["honor_receipts"].values())
+        return [game.event(i) for i in dict.fromkeys(sources) if i < fact.id and not game.event(i).audience][-5:]
     project = fact.data.get("project")
     if not project or fact.kind not in {"project.opened", "project.adopted"}:
         return []
@@ -40,6 +44,20 @@ def report_text(game: Game, kind: str, data: dict) -> tuple[str, str]:
     key = data.get("project", "")
     project = name(scenario.projects, key)
     order = str(data.get("order", "")).removeprefix("order:")
+    honor_names = {"commerce": "经营商牌", "defense": "守土功", "works": "工务功"}
+    if kind == "defense.qualified":
+        return f"{faction}双岗达标", f"{node}与{name(scenario.nodes, data['other'])}连续同守 {data['seconds']} 秒，守军已吃到前线接济。"
+    if kind == "valley.honor":
+        honor = honor_names[data["track"]]
+        return f"第 {data['season']} 季{honor}", f"{faction}获得{honor}。" if faction else f"本季{honor}空缺。"
+    if kind == "works.benefit":
+        owner = name(scenario.factions, data["steward"])
+        user = name(scenario.factions, data["beneficiary"])
+        return f"{user}实际使用{road(data['edge'])}", f"{owner}主理的设施记录了{user}的一项已完成用途。"
+    if kind in {"works.signed", "works.inspected", "works.worn", "works.repaired"}:
+        label = {"works.signed": "登记署名", "works.inspected": "巡检完成",
+                 "works.worn": "路面待修", "works.repaired": "养护完工"}[kind]
+        return f"{road(data['edge'])}{label}", f"{road(data['edge'])}已登记{label}。"
     if kind == "market.diversion_offered":
         return "集镇出木招分流", f"上季有 {data['orders']} 单经{road(data['avoid'])}入镇，集镇押出 1 木征集其他入口的实交粮单。"
     if kind == "market.diversion_paid":
@@ -49,9 +67,15 @@ def report_text(game: Game, kind: str, data: dict) -> tuple[str, str]:
     if kind == "order.delivered":
         return f"{faction}交付粮单 {order}", f"粮单 {order} · 卸下 {data.get('grain', 0)} 粮，领取 {data.get('wood', 0)} 木报酬。"
     if kind == "project.review_deferred":
-        reason = "现场木料不足" if data["reason"] == "await_site_wood" else "工队尚未到场"
+        reason = {"await_site_wood": "现场木料不足", "site_contested": "工地仍在争夺",
+                  "worksite_occupied": "养护工队仍占用工位"}.get(data["reason"], "工队尚未到场")
         return f"{project}暂缓复核", f"{reason}，第 {data['revisit']} 秒起可再审。"
     if kind == "project.issue":
+        if wear := data.get("wear"):
+            return f"{project}立题", (f"第 {wear['season']} 季有 {wear['uses']} 项实际用途经{road(wear['edge'])}，"
+                                    f"入口进入待修名单，已登记替代路线工程。")
+        if loads := data.get("contested_loads"):
+            return f"{project}立题", f"{road(data['edge'])}因争夺阻住了 {loads} 批实物运输，已登记替代路线工程。"
         if usage := data.get("concentration"):
             return f"{project}立题", (f"第{usage['season']}季全镇实交 {usage['total']} 单，"
                     f"其中 {usage['orders']} 单经{road(usage['edge'])}。各家可出资另建{project}。")
@@ -71,6 +95,10 @@ def report_text(game: Game, kind: str, data: dict) -> tuple[str, str]:
     if kind == "project.adopted":
         return f"{project}首次实交", f"{faction}经{project}交付粮单 {order}，工程首次采用已登记。"
     if kind == "season.closed":
+        if "honors" in data:
+            awards = "，".join(f"{honor_names[key]}{name(scenario.factions, winner) or '空缺'}"
+                              for key, winner in data["honors"].items())
+            return f"第 {data['season']} 季封账", f"{awards}。"
         winner = data.get("winner", "")
         details = "；".join(f"{name(scenario.factions, actor)}实交 {row['delivered']} 单"
                            + (f"、得 {row['score']} 分" if "score" in row else "")
@@ -78,6 +106,9 @@ def report_text(game: Game, kind: str, data: dict) -> tuple[str, str]:
         award = f"{name(scenario.factions, winner)}获授经营牌" if winner else "本季无人获授经营牌"
         return f"第 {data['season']} 季结算", f"{award}。{details}。"
     if kind == "campaign.completed":
+        if "edition" in data:
+            result = "并列夺冠" if len(data["winners"]) > 1 else "夺冠"
+            return f"{faction}第 {data['edition']} 届{result}", f"本届共 {data['seasons']} 个获功季，取得 {data['honors']} 项荣誉。"
         entrances = "、".join(road(edge) for edge in data.get("entrances", []))
         return f"{faction}完成战役", f"{faction}取得 {data.get('titles', 0)} 枚经营牌，实交入口为{entrances}。"
     if kind == "site.occupied":

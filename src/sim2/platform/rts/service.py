@@ -18,6 +18,7 @@ from .views import event_view, preview, snapshot
 
 T = TypeVar("T")
 STORY_MILESTONES = {"project.issue", "project.opened", "project.adopted", "season.closed", "campaign.completed"}
+VALLEY_MILESTONES = {"defense.qualified", "works.benefit", "works.signed", "works.worn", "works.repaired", "valley.honor"}
 
 
 class Session:
@@ -89,7 +90,12 @@ class Session:
         with self.lock:
             event = self.game.event(receipt)
             require(observer or not event.audience or faction in event.audience, "unknown_receipt")
-            return event_view(self.game, event, faction, observer=observer)
+            view = event_view(self.game, event, faction, observer=observer)
+            if event.kind == "works.benefit":
+                proof = self.game.works.benefit_detail(receipt, faction, observer)
+                if proof:
+                    view["data"]["evidence"] = [proof["terminal"], *proof["passages"]]
+            return view
 
     def history(self, faction: str, *, season: int = 0, node: str = "", object_id: str = "",
                 before: int = 0, observer: bool = False) -> dict:
@@ -121,11 +127,11 @@ class Session:
     def forecast(self, faction: str, unit: str, target: str, *, route: list[str] | None = None,
                  delivery: bool = False, entrance: str = "", return_node: str | None = None,
                  return_exit: str = "", dispatch: bool = False, min_grain: int = 2, max_fee: int = 1,
-                 order_id: str = "") -> dict:
+                 order_id: str = "", after_repair: str = "") -> dict:
         with self.lock:
             return preview(self.game, faction, unit, target, route=route, delivery=delivery, entrance=entrance,
                            return_node=return_node, return_exit=return_exit, dispatch=dispatch,
-                           min_grain=min_grain, max_fee=max_fee, order_id=order_id)
+                           min_grain=min_grain, max_fee=max_fee, order_id=order_id, after_repair=after_repair)
 
     def submit(self, faction: str, source: CommandSource, command: Command) -> Receipt:
         return self.submit_many(faction, source, [command])[0]
@@ -174,7 +180,13 @@ class Session:
         with self.lock:
             game = self.game
             if role in {"director", "god"}:
-                return game.projects.review_work(role)
+                work = game.projects.review_work(role)
+                if work and self.scenario.valley:
+                    facilities = game.works.view("", False)["facilities"]
+                    work["valley"] = {"main_post": game.state.valley["main_post"],
+                                     "worn_entrances": [{"edge": f["edge"], "extra_seconds": f["delay"]}
+                                                        for f in facilities if f["worn"]]}
+                return work
             elif role == "story":
                 used = {note["sources"][-1] for note in game.state.notes.values()}
                 recent = None
@@ -183,7 +195,9 @@ class Session:
                         break
                     if event.audience or event.kind not in game.reportable_kinds() or event.id in used:
                         continue
-                    if event.kind in STORY_MILESTONES:
+                    valley_milestone = self.scenario.valley and event.kind in VALLEY_MILESTONES and (
+                        event.kind != "valley.honor" or bool(event.data["faction"]))
+                    if event.kind in STORY_MILESTONES or valley_milestone:
                         recent = event
                         break
                     if offset < 50 and recent is None:
@@ -192,7 +206,8 @@ class Session:
                     return {"fact": event_view(game, recent, "", observer=False),
                             "related": [event_view(game, fact, "", observer=False) for fact in related_facts(game, recent)],
                             "places": {key: value.name for key, value in self.scenario.nodes.items()},
-                            "factions": {key: value.name for key, value in self.scenario.factions.items()}}
+                            "factions": {key: value.name for key, value in self.scenario.factions.items()},
+                            **({"valley": True} if self.scenario.valley else {})}
             return {}
 
     def submit_role(self, role: str, began: int, work: dict, result: dict) -> int:

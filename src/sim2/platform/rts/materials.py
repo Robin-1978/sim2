@@ -53,6 +53,9 @@ class MaterialLedger:
             if deal.state == "locked":
                 yield ("exchange", deal.id, deal.proposer), deal.give
                 yield ("exchange", deal.id, deal.partner), deal.take
+        for edge, facility in state.valley.get("works", {}).get("facilities", {}).items():
+            if work := facility["repair"]:
+                yield ("maintenance", edge), {"wood": sum(work["wood"].values())}
         for project in state.projects.values():
             if project.state in {"approved", "building"}:
                 for owner, quantity in project.investment.items():

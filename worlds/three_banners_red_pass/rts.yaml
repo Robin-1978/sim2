@@ -32,6 +32,7 @@ market:
   priority_seconds: 120
   production_start: 1080
   production_seconds: 180
+valley: {defense_order: [T, W, F], gate_order: [F-C, T-C, R-C]}
 nodes:
   M: {name: 西驿马营}
   S: {name: 赤岩石营}

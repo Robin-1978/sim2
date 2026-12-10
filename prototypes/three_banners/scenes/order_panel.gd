@@ -146,6 +146,8 @@ func site_info(parent: VBoxContainer, node_id: String) -> void:
 		return
 	var node: Dictionary = view.nodes[node_id]
 	ui.label(parent, node.name, 22, ui.GOLD)
+	if view.has("valley") and node.contestable:
+		ui.button(parent, "部署守备与工务", func() -> void: game.valley.open_site(node_id))
 	if view.get("assurance", {}).get("enabled", false):
 		for edge in view.edges.values():
 			if node_id != view.market.node and node_id in edge.ends and view.market.node in edge.ends:
@@ -1413,7 +1415,7 @@ func history(parent: VBoxContainer) -> void:
 	if not fact.is_empty():
 		ui.label(parent, "实录 #%d" % int(fact.id), 20, ui.GOLD)
 		var text := evidence_title(fact)
-		ui.paragraph(parent, game.time(int(fact.second)) + "　" + (text if not text.is_empty() else fact.kind))
+		ui.paragraph(parent, game.event_time(fact) + "　" + (text if not text.is_empty() else fact.kind))
 		if not fact.kind.begins_with("assurance."):
 			var fields := PackedStringArray()
 			for key in ["unit", "object", "recipient", "edge", "order", "project", "permit", "grain", "wood", "reason", "delivery"]:
@@ -1477,7 +1479,8 @@ func history(parent: VBoxContainer) -> void:
 				if links is Array:
 					for value in links:
 						var receipt := int(value)
-						ui.button(parent, "查凭证 #%d" % receipt, func() -> void: game.show_evidence(receipt))
+						var title := "查用途或通行" if fact.kind == "works.benefit" else "查凭证"
+						ui.button(parent, "%s #%d" % [title, receipt], func() -> void: game.show_evidence(receipt))
 		ui.button(parent, "收起实录", func() -> void:
 			game.detail_evidence.clear()
 			ui.invalidate())
@@ -1486,11 +1489,15 @@ func history(parent: VBoxContainer) -> void:
 	if not books.is_empty():
 		ui.label(parent, "赛季账本", 23, ui.GOLD)
 	for book in books:
+		if book.has("honors"):
+			game.valley.season_book(parent, book)
 		var outcome: String = "本季未授牌" if book.winner.is_empty() else game.faction_name(book.winner) + "获牌"
 		ui.label(parent, "第 %d 季 · %s" % [int(book.season), outcome], 17, ui.GOLD)
 		var leader: Dictionary = book.standings.get(book.winner, {})
 		var nearest := INF
 		for faction: String in book.campaign:
+			if book.has("honors"):
+				break
 			ui.paragraph(parent, game.faction_name(faction) + "完成战役", ui.GOLD)
 		for faction in book.standings:
 			var result: Dictionary = book.standings[faction]
@@ -1523,7 +1530,7 @@ func history(parent: VBoxContainer) -> void:
 		if title.is_empty():
 			title = report.title
 		var point := String(report.node)
-		var entry: Button = ui.button(parent, game.time(int(report.second)) + "　" + title, func() -> void:
+		var entry: Button = ui.button(parent, game.event_time(report) + "　" + title, func() -> void:
 			if not point.is_empty():
 				game.pick_node(point, true))
 		entry.clip_text = true
@@ -1632,7 +1639,7 @@ func archive_controls(parent: VBoxContainer) -> void:
 		var title := evidence_title(event)
 		if title.is_empty():
 			title = event.kind
-		ui.button(parent, "%s  %s #%d" % [game.time(int(event.second)), title, receipt], func() -> void:
+		ui.button(parent, "%s  %s #%d" % [game.event_time(event), title, receipt], func() -> void:
 			game.show_evidence(receipt))
 	if game.archive.before:
 		ui.button(parent, "更早的事件", func() -> void: game.load_history(int(game.archive.before)))

@@ -1,6 +1,6 @@
 # 《夜路三旗》实现与验收记录
 
-正式范围是 21 章、附录 A 的五项技术契约和附录 B 的三项平衡校准。桌面可选北岭河谷、芦湾水乡、赤峡驿道。每张图均支持三季战役和两套授牌规则。默认可为外方实交作保；继续旧档时沿用原计分方式。下文记录规则对局、受控测试、远程模型探针和真人试玩各自的证据。[正式 GDD](faction-sandbox.md) · [原稿图源](reference-images/README.md)
+正式范围是 21 章、附录 A 的五项技术契约和附录 B 的三项平衡校准。桌面可选北岭河谷、芦湾水乡、赤峡驿道。每张图均支持三种模式。河谷战役中三季为一届，玩家可以靠守地、营造或经营争冠。已有存档沿用建档规则。 [河谷战役设计与复测](river-valley-campaign.md) · [正式 GDD](faction-sandbox.md) · [原稿图源](reference-images/README.md)
 
 ```sh
 scripts/three-banners play
@@ -27,6 +27,14 @@ python -m pytest -q tests/test_three_banners_rts.py
 ```
 
 `check` 与 `check-live` 默认无窗口。指定 `check-live --capture PATH` 时，截图由 Xvfb 的独立显示器渲染。以 `play --headless` 启动的客户端已在没有可用 X 或 Wayland 显示会话的环境中连接到本地 Platform 并取得授权视图。 [启动记录](../../../artifacts/three_banners/selection-responsiveness/headless-launch.log)
+
+## 河谷战役桌面验收
+
+三张图分别从独立窗口的新档进入河谷战役，接管马帮，用地点面板的到场预览下令驻守，然后退出续档。北岭在第三季封账后从守土行打开真实凭证，再进入第四季，地图、队伍和历史账仍可查询。 [实窗日志](../../../artifacts/three_banners/valley-final/rendered-menu.log) · [局中界面](../../../artifacts/three_banners/valley-final/valley-hud.png)
+
+从两岗同守第 359 秒、接济消费前、外方终端用途前、第一及第三季封账前分别冷读，再推进一秒，与原时间线逐字段一致。两种旧制整季档和三份旧地图档也已回放核对。 [冷读与换届](../../../artifacts/three_banners/valley-final/resume.json) · [旧档复验](../../../artifacts/three_banners/valley-final/legacy-replay.json)
+
+Linux x86_64 桌面包在独立用户目录用包内服务验证三种模式。解压运行 `./three-banners` 后即可选图。图上从工程页打开烽台工地，石工社实际提交养护，灯会实际提交巡检。第三季账本可追溯外方交粮、接济用餐、建成前哨和完成工程。真人盲测按八人门槛另记。 [桌面包](../../../artifacts/three_banners/valley-final/release/three-banners-linux-x86_64.tar.gz) · [包体验证](../../../artifacts/three_banners/valley-final/release-final.log) · [养护实窗](../../../artifacts/three_banners/valley-final/maintenance-site.png) · [巡检日志](../../../artifacts/three_banners/valley-final/inspection-site-final.log)
 
 ## 无人世界的实测
 

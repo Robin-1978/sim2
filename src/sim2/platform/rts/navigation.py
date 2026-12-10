@@ -34,6 +34,12 @@ class Navigation:
             for node in spec.ends:
                 self.adjacent[node].append(edge)
 
+    def duration(self, edge: str, at: int | None = None, visible_units: set[str] | None = None) -> int:
+        seconds = self.game.scenario.edges[edge].seconds
+        if self.game.scenario.valley:
+            seconds += self.game.works.delay(edge, at, visible_units)
+        return seconds
+
     def physical(self, edge: str, *, at: int | None = None, survey: bool = False) -> bool:
         game = self.game
         spec = game.scenario.edges[edge]
@@ -110,7 +116,9 @@ class Navigation:
                         and self.access(other, edge, other.node, game.state.second,
                                         survey=self.surveying(other)).allowed):
                     queued += 1
-        return max(at, available + queued * game.scenario.edges[edge].seconds)
+        for _ in range(queued):
+            available += self.duration(edge, available, visible_units)
+        return max(at, available)
 
     def planned_entry(self, unit: Squad, edge: str, origin: str, at: int, survey: bool,
                       assumed_permit: Permit | None = None) -> int | None:
@@ -138,7 +146,7 @@ class Navigation:
         self, unit: Squad, destination: str, *, origin: str | None = None,
         start: int | None = None, strict: bool = True, explicit: list[str] | None = None,
         survey: bool = False, queue: bool = True, visible_units: set[str] | None = None,
-        entrance: str = "", departure: str = "", assumed_permit: Permit | None = None,
+        entrance: str = "", departure: str = "", assumed_permit: Permit | None = None, after_repair: str = "",
     ) -> Route | None:
         game = self.game
         if origin is None:
@@ -154,12 +162,19 @@ class Navigation:
             spec = game.scenario.edges.get(edge)
             if not spec or node not in spec.ends:
                 return None
-            enter = self.lane_time(unit, edge, node, time, visible_units) if queue else time
+            ready = time
+            if after_repair and edge == after_repair:
+                facility = game.works.state["facilities"].get(edge) if game.scenario.valley else None
+                eta = game.works.repair_eta(facility, visible_units) if facility else None
+                if eta is None:
+                    return None
+                ready = max(ready, eta)
+            enter = self.lane_time(unit, edge, node, ready, visible_units) if queue else ready
             if strict:
                 enter = self.planned_entry(unit, edge, node, enter, survey, assumed_permit)
                 if enter is None:
                     return None
-            return enter + spec.seconds, enter - time
+            return enter + self.duration(edge, enter, visible_units), enter - time
 
         if explicit is not None:
             edges = explicit
@@ -278,6 +293,7 @@ class Navigation:
                 "unit": unit.id, "faction": unit.faction, "edge": leg.edge, "from": leg.origin,
                 "to": leg.destination, "entered": leg.entered, "order": unit.order_id,
                 "permit": leg.permit, "crossing_with": leg.shared_with, "crossing_from": leg.shared_from,
+                **(game.works.passed(unit) if game.scenario.valley else {}),
             }, unit.faction)
             unit.trip.append(leg.edge)
             unit.trip_events.append(receipt)
@@ -366,6 +382,7 @@ class Navigation:
                 if other.leg and other.leg.edge == edge and other.leg.destination == origin
                 and other.id == other.leg.group and other.kind == "wagon" and unit.kind == "wagon"
             ]
+            arrives = now + self.duration(edge)
             for member in [unit, *escorts]:
                 if origin == game.scenario.factions[member.faction].home:
                     member.trip = []
@@ -375,7 +392,9 @@ class Navigation:
                         game.economy.supply_for_departure(member)
                 self._clear_wait(member)
                 member.leg = Leg(edge=edge, origin=origin, destination=spec.other(origin),
-                                 entered=now, arrives=now + spec.seconds, permit=permit, group=unit.id)
+                                 entered=now, arrives=arrives, permit=permit, group=unit.id)
+                if game.scenario.valley:
+                    game.works.entered(member, edge)
                 member.version += 1
             for other in opposite:
                 other.leg.shared_with.append(unit.id)
@@ -385,7 +404,7 @@ class Navigation:
             game.visibility_invalidate()
             receipt = game.emit("road.entered", {
                 "unit": unit.id, "faction": unit.faction, "group": [u.id for u in escorts],
-                "edge": edge, "from": origin, "to": spec.other(origin), "arrives": now + spec.seconds,
+                "edge": edge, "from": origin, "to": spec.other(origin), "arrives": arrives,
                 "permit": permit, "order": unit.order_id,
             }, *game.observers_at(origin, unit.faction))
             if game.state.assurances:

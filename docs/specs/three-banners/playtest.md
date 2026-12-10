@@ -35,6 +35,21 @@ scripts/three-banners playtest-report --db artifacts/three_banners/playtest/P01/
 
 用同一张地图、同一初始布置和两个独立规则存档做对照。一半先体验「仅计自运」，另一半先体验「自运与保通」。两次都让玩家自行决定放谁过去。记录他在按下命令前看了哪辆车、以为谁会得到什么、最后哪方送到了货；空车过桥、己方失单、外方改口卸粮分别核对。试玩者自发想试的另一种部署单独记原话，以及他是否真的重开去做。[首局分支与计分](faction-sandbox.md#night-crossing)
 
+## 河谷战役
+
+在选图页选择「河谷战役」，让玩家自行选择经营、守地或营造。记录第一次读到主防地、首个可用工地和外方使用凭证的时刻。希望守地的玩家可从双岗查看接济是否实际用餐；希望营造的玩家可从工务回执逐一确认受益阵营。季末记录玩家用哪一条证据解释所得或所失的荣誉。 [河谷战役真人门槛](river-valley-campaign.md#七交给实现者的工作单)
+
+从普通桌面入口单独建档并生成首场记录。
+
+```sh
+mkdir -p artifacts/three_banners/playtest/P01
+scripts/three-banners play --map three_banners --scoring valley --db artifacts/three_banners/playtest/P01/valley-first.sqlite
+scripts/three-banners playtest-report --db artifacts/three_banners/playtest/P01/valley-first.sqlite \
+    --faction mabang --repeat-context first_run --output artifacts/three_banners/playtest/P01/valley-first.json
+```
+
+`valley.first_pair_progress` 记录双岗首次实际计时，`first_foreign_use` 记录首次外方终端用途，`season_honors` 给出季末荣誉和对应回执。`player_controlled_at_close` 说明季末由谁掌握指挥权。`orders_after_pressure` 按改令所替换的原命令核对受影响的路线、地点或队伍。观察者另记玩家是否看见这一变化，以及为什么改变计划。第二场由观察者填写 `--repeat-context self_initiated` 或 `--repeat-context invited`。
+
 ## 汇总
 
 每行填一个参与代号。记录首场及复玩两份回执报告，并把真人观察记到对应代号下。

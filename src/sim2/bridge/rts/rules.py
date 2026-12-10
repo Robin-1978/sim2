@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Callable
 
+from .valley import valley_commands, valley_freight_plan
+
 
 MAX_FREIGHT_FEE = 2
 CAMP_GRAIN_TARGET = 10
@@ -103,7 +105,11 @@ class RulesCommander:
                                   and entry["finish"] <= min(entry["deadline"], plan["finish"] + 240)]
                     if candidates:
                         plan = min(candidates, key=lambda entry: entry["finish"])
-                public_service = self._adopted_round_trip(view, freight, town, preview)
+                if view.get("valley"):
+                    plan = valley_freight_plan(view, freight, town, plan, preview, MAX_FREIGHT_FEE)
+                    public_service = {}
+                else:
+                    public_service = self._adopted_round_trip(view, freight, town, preview)
                 if public_service:
                     plan = public_service
                 bounty = view["market"].get("diversion", {})
@@ -255,7 +261,7 @@ class RulesCommander:
                 send("collect", worker, target=home, resource="grain", repeat=True, until_stock=CAMP_GRAIN_TARGET)
             elif stock(home, "wood") < 4:
                 send("collect", worker, target=home, resource="wood", repeat=True, until_stock=4)
-        return result
+        return valley_commands(view, result) if view.get("valley") else result
 
     @staticmethod
     def assurance_choices(view: dict) -> list[dict]:

@@ -22,6 +22,7 @@ from .freight import (
     route_work, valid_freight_route,
 )
 from .rules import RulesCommander
+from .valley import valley_goal
 
 
 INTS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 6, "uniqueItems": True}
@@ -184,6 +185,30 @@ such as contributions, opening and first delivery; otherwise return []. Give a s
 Public quantities, names, road changes and winners are rendered from the authoritative receipts.
 Never invent character actions, ownership, supplies, dialogue or unseen events. Output JSON.""",
 }
+VALLEY_POLICIES = {
+    "commander": """Command this faction in a three-season river valley strategy game. Reply in Simplified Chinese.
+Use the scoped valley facts, units, time left, prior_plan.outcomes and available_command_examples. Any faction
+may change goals. Win honors in at least two seasons. As a tiebreaker, maximize total honors. A third-season
+leader can still be overtaken. Commerce requires a stable route and two points. Defense and works can independently
+win a season or the campaign without a single own sale. The suggested opening reflects logistics and preferred
+strategy. Reassess when a rival captures a post, a crew changes the signed facility or a road wears out.
+For defense, train a second guard, hold the published main and one other post uncontested for 360 consecutive seconds.
+During that same segment one guard must actually consume delivered grain. Keep the main actively held at closing.
+Send guards and train in parallel; keep independent grain circuits with haul, recipient, repeat and return_node, and a
+producer at home. A hungry guard can recover by receiving grain at the post. For works, fund and build an approved
+facility, or maintain a worn facility with one local wood. On later seasons inspect your signed facility at its site.
+Two different rival factions must complete real downstream uses on this season's eligible signed facility. A shipment
+is not a use until delivery, guard consumption, or completion. Do not invent results. Choose executable commands
+by copying the exact draft fields and preserve replaces for an active job. Coordinate independent units in one response.
+Use the condition that would make you switch paths for alternative. Only submit commands worth starting now.""",
+    "director": POLICIES["director"] + " In valley campaigns consider the supplied public evidence of contention, "
+                "congestion or wear when reviewing this concrete project. Final honors are settled by Platform.",
+    "god": POLICIES["god"] + " In the valley examine the listed actual site, material and authority constraints. "
+           "Deferral is a valid decision. Never grant honors or invent resources.",
+    "story": POLICIES["story"] + " Valley uses and honors are public only when supplied as receipts. "
+             "For a rival's benefit cite the steward, beneficiary and purpose supplied. Keep private cargo and units out.",
+}
+
 COMMANDER_PRIORITIES = {
     "trade": """Your faction earns from a staffed crossing. Make opening guard and stage_toll_wood
 at your preferred crossing your first commitments alongside the wagon's first food sale. Fund
@@ -250,6 +275,8 @@ class ModelCommanders:
                  cursor: int = 0) -> None:
         priority = COMMANDER_PRIORITIES.get(context.get("strategy"), "") if role == "commander" else ""
         policy = f"{priority}\n\n{POLICIES[role]}" if priority else POLICIES[role]
+        if "valley" in context:
+            policy = VALLEY_POLICIES[role]
         if role == "commander" and "assurance" in context:
             policy += ("\nThis season a faction can earn one extra point by guaranteeing a rival's actual delivery "
                        "after its own first delivery. Only your own entrances count for the stable route and campaign. "
@@ -329,6 +356,19 @@ class ModelCommanders:
                 "contracts": {key: value for key, value in assurance["contracts"].items()
                               if value["season"] == view["season"]},
             }
+        if valley := view.get("valley"):
+            stripped["valley"] = valley
+            if valley_goal(view) != "commerce":
+                for field in ("road_service", "road_offers", "freight_choices", "permit_terms"):
+                    stripped.pop(field, None)
+            stripped["season_goal"] = {**stripped["season_goal"], "scoring": "valley", "suggested_path": valley_goal(view),
+                                       "qualifying_seasons": 2, "edition_length": 3}
+            stripped["campaign"] = {"edition": valley["edition"], "season_in_edition": valley["season_in_edition"],
+                                    "standings": valley["standings"]}
+            stripped["available_command_examples"] = [
+                {k: draft[k] for k in ("action", "object_id", "parameters", "replaces") if draft.get(k)}
+                for draft in examples
+            ]
         return stripped
 
     @staticmethod
@@ -380,6 +420,8 @@ class ModelCommanders:
         kind, data = event["kind"], event["data"]
         if kind == "job.completed":
             return data.get("kind") == "survey"
+        if kind.startswith(("valley.", "works.", "defense.")):
+            return True
         return kind in WAKE and not (kind == "road.waiting" and data.get("reason") == "busy")
 
     def _can_request(self, key: str) -> bool:
@@ -437,6 +479,8 @@ class ModelCommanders:
             if not self._can_request(role) or now - prior < self.session.scenario.replanning_seconds:
                 continue
             if work := self.session.role_work(role):
+                if role == "story" and getattr(self.session.scenario, "valley", None):
+                    work = {**work, "valley": True}
                 self._request(role, role, now, work)
 
     def _complete(self, key: str, pending: Planning) -> None:

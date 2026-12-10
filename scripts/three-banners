@@ -53,6 +53,7 @@ scripts/three-banners check-menu         从选图进入三张战场、保存并
 scripts/three-banners check-live [参数]   核验 Godot 对局，可加 --full-season、--forward-depot、--relayed-freight 或 --movement
 scripts/three-banners check-live --regional-map WORLD [--capture PATH]  核对指定地图、小地图和实交，可生成实景总览
 scripts/three-banners check-live --assurance [--capture PATH] [--trace PATH]  核对同一渡口让车和自运两种结局
+scripts/three-banners check-live --valley-worksite inspect|maintain --db SAVE --edge F-C --faction ID [--capture PNG]
 scripts/three-banners check-live --river-season   实测同局护送拆队、守渡补粮、往返粮运与季末授牌
 scripts/three-banners check-live --frontline      实测同一开局的到点留车、护送分队、两处部署对照与原粮接单
 scripts/three-banners check-live --agent-takeover  实测三个远程指挥的接管、暂停和交回
@@ -146,6 +147,44 @@ case "$subcommand" in
         ;;
     check-live)
         godot --headless --import
+        if [[ ${1:-} == --valley-worksite ]]; then
+            if [[ ${2:-} != inspect && ${2:-} != maintain ]]; then
+                echo "Choose inspect or maintain." >&2
+                exit 2
+            fi
+            worksite_mode=$2
+            shift 2
+            worksite_db=
+            worksite_edge=
+            worksite_side=
+            worksite_capture=
+            while (( $# >= 2 )); do
+                case "$1" in
+                    --db) worksite_db=$2 ;;
+                    --edge) worksite_edge=$2 ;;
+                    --faction) worksite_side=$2 ;;
+                    --capture) worksite_capture=$(realpath -m -- "$2") ;;
+                    *) echo "Unknown worksite option: $1" >&2; exit 2 ;;
+                esac
+                shift 2
+            done
+            if (( $# )) || [[ ! -f "$worksite_db" || -z "$worksite_edge" || -z "$worksite_side" ]]; then
+                echo "Provide --db SAVE --edge EDGE --faction ID for a prepared valley save." >&2
+                exit 2
+            fi
+            worksite_dir=$(mktemp -d)
+            trap 'rm -rf -- "$worksite_dir"' EXIT
+            python -m sim2.api.cli rts --db "$worksite_db" --snapshot "$worksite_dir/site.sqlite" >/dev/null
+            check_args=(--script res://tools/check_valley_worksite.gd -- --db "$worksite_dir/site.sqlite"
+                        --valley-worksite "$worksite_mode" --edge "$worksite_edge" --faction "$worksite_side")
+            if [[ -n "$worksite_capture" ]]; then
+                xvfb-run -a -s '-screen 0 1600x1000x24' "$(godot_path)" --path "$project" --audio-driver Dummy \
+                    "${check_args[@]}" --capture "$worksite_capture"
+            else
+                godot --headless --audio-driver Dummy "${check_args[@]}"
+            fi
+            exit
+        fi
         for arg in "$@"; do
             if [[ "$arg" == "--season-boundary" ]]; then
                 exec python "$repo/scripts/check_three_banners_rollover.py" --godot "$(godot_path)" "$@"

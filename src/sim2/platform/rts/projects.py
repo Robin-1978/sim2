@@ -45,12 +45,52 @@ class Projects:
                     and self._blocked(key, unit)):
                 self._remember_pressure(key, unit, order, expired_receipt=receipt)
 
+    def observe_civic_pressure(self, key: str) -> None:
+        """Two genuinely loaded teams held at the same contested gate can petition for a bypass."""
+        game = self.game
+        spec = game.scenario.projects[key]
+        if spec.trigger != "blocked_shipments" or key in game.state.review_evidence:
+            return
+        by_edge: dict[str, list[Squad]] = {}
+        for unit in game.state.squads.values():
+            edge = unit.blocked_edge
+            if (unit.kind == "guard" or unit.leg or not unit.job or unit.blocked_reason != "gate_contested"
+                    or edge not in game.scenario.valley.gate_order or not unit.cargo
+                    or game.state.second - unit.blocked_since < spec.wait_seconds):
+                continue
+            road = game.scenario.edges[edge]
+            if road.project == key or not road.gate or not game.state.sites[road.gate].contested:
+                continue
+            by_edge.setdefault(edge, []).append(unit)
+        for edge, units in sorted(by_edge.items()):
+            # Splitting one material lot between several carriers cannot create a second load.
+            used, sources = set(), []
+            for unit in sorted(units, key=lambda u: u.id):
+                lots = {lot.number for resource in unit.cargo
+                        for lot in game.materials.lots(("cargo", unit.id), resource)}
+                if lots and lots.isdisjoint(used):
+                    used.update(lots)
+                else:
+                    continue
+                sources.append(unit)
+            if len(sources) < spec.required_evidence:
+                continue
+            for unit in sources:
+                game.emit("world.cargo_delayed", {"project": key, "edge": edge, "unit": unit.id,
+                          "wait": game.state.second - unit.blocked_since, "cargo": dict(unit.cargo)}, unit.faction)
+            evidence = game.emit("world.contested_freight", {"project": key, "edge": edge,
+                                 "loads": len(sources), "wait": spec.wait_seconds})
+            game.state.review_evidence[key] = [evidence]
+            break
+
     def observe(self) -> None:
         game = self.game
         for key in game.state.projects:
             if not self.accepting_pressure(key):
                 continue
             spec = game.scenario.projects[key]
+            if game.scenario.valley:
+                self.observe_civic_pressure(key)
             sources = game.state.growth_samples.setdefault(key, [])
             known = {(event.data["order"], event.data["edge"]) for event in (game.event(id_) for id_ in sources)
                      if not event.data.get("expired_receipt")}
@@ -117,12 +157,28 @@ class Projects:
                         "season": book.season, "book": book.id}
         return {}
 
+    def worn_entrance(self, book: Event) -> dict:
+        if not self.game.scenario.valley or book.kind != "season.closed":
+            return {}
+        report = book.data.get("works_result", {})
+        edge = report.get("next_wear", "")
+        uses = report.get("usage", {}).get(edge, {})
+        if not edge or len(uses) < 2 or sum(uses.values()) < self.game.scenario.valley.wear_uses:
+            return {}
+        return {"edge": edge, "uses": sum(uses.values()), "beneficiaries": sorted(uses),
+                "season": book.season, "book": book.id}
+
     def review_season(self, book: Event) -> None:
         game = self.game
-        if game.state.rules_protocol < 2 or not self.concentrated_freight(book):
+        if game.state.rules_protocol < 2:
+            return
+        wear = self.worn_entrance(book)
+        freight = self.concentrated_freight(book)
+        if not (wear or freight):
             return
         for key, spec in game.scenario.projects.items():
-            if spec.trigger == "blocked_shipments" and self.accepting_pressure(key):
+            if (spec.trigger == "blocked_shipments" and self.accepting_pressure(key)
+                    and (freight or game.scenario.edges[wear["edge"]].project != key)):
                 # A prior petition keeps its place even if a later book uses a different entrance.
                 game.state.review_evidence.setdefault(key, self.candidates(key) or [book.id])
 
@@ -130,7 +186,7 @@ class Projects:
         event = self.game.event(receipt)
         fact = event.model_dump(exclude={"audience"})
         if event.kind == "season.closed":
-            fact["data"] = self.concentrated_freight(event)
+            fact["data"] = self.concentrated_freight(event) or self.worn_entrance(event)
         return fact
 
     def review_work(self, role: str) -> dict:
@@ -159,6 +215,12 @@ class Projects:
                     reasons.append("await_site_wood")
                 if not crew_on_site:
                     reasons.append("await_site_crew")
+                if game.scenario.valley:
+                    if state.sites[spec.site].contested:
+                        reasons.append("site_contested")
+                    facility = game.works.facility_for(key)
+                    if facility and facility["repair"] and game.scenario.edges[facility["edge"]].widen == key:
+                        reasons.append("worksite_occupied")
             return {"project": key, "name": spec.name, "site": spec.site, "issue": project.issue_receipt,
                     "facts": [self.review_fact(id_) for id_ in ids],
                     "wood": spec.wood, "site_wood": site_wood, "crew_on_site": crew_on_site,
@@ -192,12 +254,20 @@ class Projects:
         require(project and project.state == "candidate", "unknown_or_open_issue")
         spec = game.scenario.projects[key]
         retained = game.state.review_evidence.get(key)
-        concentration = {}
+        concentration, wear, contest = {}, {}, {}
         if spec.trigger == "blocked_shipments" and len(evidence) == 1 and retained == evidence:
-            concentration = self.concentrated_freight(game.event(evidence[0]))
+            fact = game.event(evidence[0])
+            concentration = self.concentrated_freight(fact)
+            wear = self.worn_entrance(fact)
+            if fact.kind == "world.contested_freight" and game.scenario.valley and fact.data["project"] == key:
+                contest = fact.data
         if concentration:
             basis = {"edge": concentration["edge"], "order_count": concentration["orders"],
                      "concentration": concentration}
+        elif wear and game.scenario.edges[wear["edge"]].project != key:
+            basis = {"edge": wear["edge"], "wear": wear}
+        elif contest:
+            basis = {"edge": contest["edge"], "contested_loads": contest["loads"]}
         else:
             require(spec.trigger and len(evidence) == len(set(evidence)) == spec.required_evidence,
                     "invalid_issue_evidence")
@@ -275,6 +345,10 @@ class Projects:
         require(project.state in {"approved", "building"}, "project_unavailable")
         require(project.surveyed or not spec.survey_node, "survey_required")
         require(not game.state.sites[unit.node].contested, "site_contested")
+        if game.scenario.valley:
+            facility = game.works.facility_for(key)
+            if facility and game.scenario.edges[facility["edge"]].widen == key:
+                require(not facility["repair"], "worksite_occupied")
         crew = self.active_crew(key)
         require(crew is None or crew is unit, "another_crew_building")
         deficit = self.wood_needed(key)
@@ -291,6 +365,8 @@ class Projects:
     def progress(self, unit: Squad, job: Job) -> None:
         project = self.game.state.projects[job.details["project"]]
         project.progress += 1
+        if self.game.scenario.valley:
+            self.game.works.labor(job.details["project"], unit.faction)
         if self.game.scenario.assurance_enabled and unit.faction not in project.work_factions:
             project.work_factions.append(unit.faction)
 
@@ -320,14 +396,17 @@ class Projects:
             job.route.clear()
             job.route_locked = False
             return
+        pieces = []
         for investor, wood in project.investment.items():
-            game.materials.take(("project", key, investor), "wood", wood)
+            pieces.extend(game.materials.take(("project", key, investor), "wood", wood))
         project.state = "open"
         project.built_at = game.state.second
         project.built_receipt = game.emit("project.opened", {
             "project": key, "node": unit.node, "unit": unit.id, "work": project.progress,
             "investors": dict(project.investment), "edges": list(spec.adoption_edges),
         })
+        if game.scenario.valley:
+            game.works.completed_project(key, pieces, project.built_receipt)
         game.visibility_invalidate()
         game.economy.finish(unit)
 

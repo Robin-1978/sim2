@@ -102,6 +102,13 @@ func _draw() -> void:
 	draw_camera(paper)
 	for id in route_points:
 		draw_road(id)
+	var valley: Dictionary = game.view.get("valley", {})
+	for faction: String in valley.get("defense", {}):
+		for site: String in valley.defense[faction].get("pairs", {}):
+			if int(valley.defense[faction].pairs[site].seconds) > 0:
+				var first: Array = game.topology.nodes[valley.main_post].at
+				var other: Array = game.topology.nodes[site].at
+				draw_dashed_line(map_point(Vector2(first[0], first[1])), map_point(Vector2(other[0], other[1])), FLAGS[faction], 1.7, 4, true, true)
 	for id in game.topology.nodes:
 		var node: Dictionary = game.view.get("nodes", {}).get(id, {})
 		var at: Array = game.topology.nodes[id].at
@@ -109,7 +116,9 @@ func _draw() -> void:
 		var tint: Color = FLAGS.get(node.get("controller", ""), Color("#ede0b8"))
 		draw_circle(point, 4.6, Color("#263436"))
 		draw_circle(point, 2.65, tint)
-		if id in ["F", "T", "R", "C"]:
+		if id == valley.get("main_post", ""):
+			draw_arc(point, 6.8, 0, TAU, 18, Color("#f5d28e"), 1.3, true)
+		if id in ["F", "T", "R", "C"] or id == valley.get("main_post"):
 			var label_at := point + Vector2(5, -4) if id != "T" else point + Vector2(-11, 15)
 			draw_string_outline(ink, label_at, game.topology.nodes[id].name, HORIZONTAL_ALIGNMENT_LEFT,
 				-1, 11, 3, Color("#263436"))

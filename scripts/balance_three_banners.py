@@ -15,7 +15,7 @@ from sim2.world.rts.scenario import Scenario
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--world", default="three_banners", help="bundled battlefield to compare")
-    parser.add_argument("--scoring", choices=("freight", "assurance"), help="override the world's scoring rule")
+    parser.add_argument("--scoring", choices=("freight", "assurance", "valley"), help="override the world's scoring rule")
     parser.add_argument("--samples", type=int, default=500)
     parser.add_argument("--seed", action="append", type=int, help="repeat to run specific seeds")
     parser.add_argument("--seasons", type=int, default=1)

@@ -9,6 +9,7 @@ from typing import Callable, Literal
 
 from ...world.rts.scenario import Scenario
 from .assurance import Assurances
+from .civic_works import CivicWorks
 from .commands import Orders
 from .economy import Economy
 from .exchange import ExchangeLedger
@@ -19,6 +20,7 @@ from .projects import Projects
 from .reports import related_facts, report_text
 from .state import Command, Event, Match, Pending, Receipt, RuleError, initial_match, require
 from .territory import Territory
+from .valley import ValleyCampaign
 
 ControllerKind = Literal["player", "rules", "agent"]
 CommandSource = Literal["player", "rules", "agent", "rules_fallback"]
@@ -48,6 +50,8 @@ class Game:
         self.exchanges = ExchangeLedger(self)
         self.projects = Projects(self)
         self.orders = Orders(self)
+        self.works = CivicWorks(self)
+        self.valley = ValleyCampaign(self)
         self._visible_nodes: dict[str, set[str]] = {}
         if state is None:
             self.materials.seed()
@@ -239,6 +243,7 @@ class Game:
         return self.state.second
 
     def _tick(self) -> None:
+        first_event = len(self.state.events)
         self.state.second += 1
         self.state.started = True
         self.state.revision += 1
@@ -258,6 +263,8 @@ class Game:
         self.market.expire()
         self.territory.expire()
         self.exchanges.expire()
+        if self.scenario.valley:
+            self.valley.tick(first_event)
         if self.state.second == self.season_end:
             for request in self.state.pending:
                 self._resolve(self.key(request.faction, request.command.command_id), request, "rejected", "season_finished")
@@ -276,6 +283,9 @@ class Game:
             self.record_settlement_reports()
 
     def reportable_kinds(self) -> set[str]:
+        if self.scenario.valley:
+            return CURRENT_REPORTABLE | {"defense.qualified", "works.signed", "works.inspected",
+                                        "works.benefit", "works.worn", "works.repaired", "valley.honor"}
         if self.state.rules_protocol < 2:
             return REPORTABLE
         return CURRENT_REPORTABLE

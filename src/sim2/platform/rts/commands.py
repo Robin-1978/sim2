@@ -78,6 +78,8 @@ class Orders:
         game = self.game
         action, id_ = command.action, command.object_id
         args = Parameters(command.parameters)
+        if action in {"inspect", "maintain"}:
+            require(game.scenario.valley, "unknown_action")
         if action in UNIT_ACTIONS:
             unit = game.state.squads.get(id_)
             require(unit and unit.faction == faction, "unknown_owned_unit")
@@ -327,6 +329,9 @@ class Orders:
             return
         if action in {"claim", "dispatch"}:
             self._freight(unit, action, id_, args)
+            return
+        if action in {"inspect", "maintain"}:
+            game.works.order(unit, action, args.string("edge"), id_)
             return
         if action == "depot":
             require(unit.kind == "worker", "requires_worker")

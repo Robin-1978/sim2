@@ -123,6 +123,23 @@ def test_gate_guarantee_uses_real_last_entrance_and_one_physical_deposit(scenari
             assert resumed.history("stone", **filters)["events"] == []
 
 
+def test_valley_commerce_honor_links_fulfilled_guarantee_only_for_its_parties(scenario):
+    package = Path(__file__).parents[1] / "worlds" / "three_banners"
+    valley = Scenario.from_package(package, scoring="valley").valley
+    with closing(Session(scenario.model_copy(update={"valley": valley}), None)) as session:
+        gate_opening(session)
+        apply_visible(session, "lantern", "accept_assurance")
+        session.advance(200)
+        game = session.game
+        book = game.state.books[0]
+        assert book["honors"]["commerce"] == "mabang"
+        contract, = game.state.assurances.values()
+        own = game.state.orders["order:1"].receipt
+        honor = book["honor_receipts"]["commerce"]
+        assert session.evidence("mabang", honor)["data"]["evidence"] == [own, contract.receipt]
+        assert session.evidence("stone", honor)["data"]["evidence"] == [own]
+
+
 @pytest.mark.parametrize("first_user", ["lantern", "stone"])
 def test_first_public_trial_pays_carrier_only_when_bound_order_adopts_the_works(scenario, tmp_path, first_user):
     config = scenario.model_dump()
