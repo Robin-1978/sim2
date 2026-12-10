@@ -60,7 +60,7 @@ factions:
     home: M
     policy: trade
     preferred_gate: F
-    stock: {M: {grain: 6, wood: 4}}
+    stock: {M: {grain: 6, wood: 3}, F: {wood: 1}}
     loaded_grain: 2
   stone:
     name: 石工社

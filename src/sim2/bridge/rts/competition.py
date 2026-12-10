@@ -51,7 +51,8 @@ class Competition:
                             controller_epoch=authority["epoch"], **proposal)
                     for index, proposal in enumerate(proposals)]
         try:
-            self.session.submit_many(faction, authority["kind"], commands)
+            source = "rules_fallback" if authority["kind"] == "agent" else "rules"
+            self.session.submit_many(faction, source, commands)
         except RuleError as error:
             LOG.info("Commander %s no longer has its planning turn (%s)", faction, error)
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export THREE_BANNERS_SERVER="$base/server/sim2"
+export FONTCONFIG_FILE="$base/fonts/fonts.conf"
+if [ "${1:-}" = "--headless" ]; then
+    shift
+    exec "$base/runtime/godot" --main-pack "$base/game.pck" --headless --audio-driver Dummy -- "$@"
+fi
+exec "$base/runtime/godot" --main-pack "$base/game.pck" -- "$@"

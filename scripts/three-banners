@@ -44,6 +44,7 @@ usage() {
     cat <<'HELP'
 scripts/three-banners doctor             检查本地工具版本
 scripts/three-banners play [--headless] [游戏参数]   选择战场，也可用 --map 包名、--db 存档或 --server 直连
+scripts/three-banners package            构建含本地服务与中文字体的 Linux 桌面包
 scripts/three-banners editor             打开 Godot 工程
 scripts/three-banners preview [--map WORLD]   打开所选地图的 3D 素材预览
 scripts/three-banners assets             用 Blender 重建 GLB 与短音效，再导入 Godot
@@ -103,6 +104,9 @@ case "$subcommand" in
         done
         godot --headless --quiet --import
         exec "$(godot_path)" --path "$project" "${godot_options[@]}" -- "${game_args[@]}"
+        ;;
+    package)
+        exec python "$repo/scripts/package_three_banners.py" --godot "$(godot_path)" "$@"
         ;;
     editor)
         exec "$(godot_path)" --path "$project" --editor "$@"

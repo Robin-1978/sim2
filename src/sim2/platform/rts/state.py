@@ -234,7 +234,7 @@ class Command(Record):
 
 class Pending(Record):
     faction: str
-    source: Literal["player", "rules", "agent"]
+    source: Literal["player", "rules", "agent", "rules_fallback"]
     command: Command
 
 
@@ -272,6 +272,10 @@ class Match(Record):
     requests: dict[str, str] = Field(default_factory=dict)
     books: list[dict[str, Any]] = Field(default_factory=list)
     notes: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    rules_protocol: int = 1
+    review_evidence: dict[str, list[int]] = Field(default_factory=dict)
+    review_attempts: dict[str, int] = Field(default_factory=dict)
+    review_deferred: dict[str, int] = Field(default_factory=dict)
     story_cursor: int = 0
     sightings: dict[str, dict[str, dict[str, Any]]] = Field(default_factory=dict)
     events: list[Event] = Field(default_factory=list)
@@ -279,6 +283,7 @@ class Match(Record):
     permit_number: int = 0
     team_numbers: dict[str, int] = Field(default_factory=dict)
     open_market_invite: bool = False
+    diversion: dict[str, Any] = Field(default_factory=dict)
     market_reserve: int = 0
     town_reserve: int = 0
     unmet_food: int = 0
@@ -302,7 +307,7 @@ def initial_match(scenario: Scenario) -> Match:
                 unit.cargo["grain"] = faction.loaded_grain
             squads[unit.id] = unit
     return Match(
-        squads=squads,
+        rules_protocol=2, squads=squads,
         sites={key: Site(timber=spec.timber) for key, spec in scenario.nodes.items()},
         control={key: Control() for key in scenario.factions},
         stocks=stock,

@@ -269,7 +269,7 @@ def red_arch_gate(root):
                 (i * math.pi / parts, 2.98, 1.80),
             ]:
                 vertices.append((x, math.cos(angle) * r_y, -1.92 + math.sin(angle) * r_z))
-        color = ("red_earth", "burnt_siena", "red_earth", "sunwashed_clay")[i % 4]
+        color = ("chalk", "sunwashed_clay", "delta_lime", "chalk")[i % 4]
         if i == parts // 2:
             color = "chalk"
         mesh(

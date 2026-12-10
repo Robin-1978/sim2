@@ -34,6 +34,7 @@ class Projects:
             "reason": unit.blocked_reason, **({"expired_receipt": expired_receipt} if expired_receipt else {}),
         }, *game.observers_at(unit.node, unit.faction))
         game.state.growth_samples.setdefault(key, []).append(receipt)
+        self.retain_candidate(key)
 
     def observe_expiration(self, unit: Squad, order: Order, receipt: int) -> None:
         if unit.leg or not unit.blocked_edge or unit.cargo.get("grain", 0) < order.food:
@@ -64,7 +65,7 @@ class Projects:
                     continue
                 self._remember_pressure(key, unit, order)
                 known.add(sample)
-            if game.state.growth_mode == "rules" and (evidence := self.candidates(key)):
+            if game.state.growth_mode == "rules" and (evidence := game.state.review_evidence.get(key) or self.candidates(key)):
                 self.open_issue(key, evidence)
 
     def pressure_groups(self, key: str, viewer: str | None = None) -> list[list[Event]]:
@@ -87,23 +88,130 @@ class Projects:
                 return sorted(event.id for event in group)[:required]
         return []
 
+    def retain_candidate(self, key: str) -> None:
+        state = self.game.state
+        if state.rules_protocol >= 2 and state.growth_mode == "agent" and key not in state.review_evidence:
+            if facts := self.candidates(key):
+                state.review_evidence[key] = facts
+
+    def concentrated_freight(self, book: Event) -> dict:
+        """An alternate trade road is worth debating when several suppliers depend on one entrance."""
+        if book.kind != "season.closed":
+            return {}
+        entrances: dict[str, list[str]] = {}
+        total = 0
+        for faction, row in book.data["standings"].items():
+            for order_id in row["orders"]:
+                order = self.game.state.orders[order_id]
+                delivery = self.game.event(order.receipt)
+                total += 1
+                # One relayed order may arrive through several gates. It cannot
+                # establish dependence on a single gate.
+                used = delivery.data.get("entrances", [delivery.data["entrance"]])
+                if len(used) == 1 and used[0]:
+                    entrances.setdefault(used[0], []).append(faction)
+        for edge, trips in entrances.items():
+            suppliers = sorted(set(trips))
+            if len(trips) >= 4 and len(trips) * 4 >= 3 * total and len(suppliers) >= 2:
+                return {"edge": edge, "orders": len(trips), "total": total, "suppliers": suppliers,
+                        "season": book.season, "book": book.id}
+        return {}
+
+    def review_season(self, book: Event) -> None:
+        game = self.game
+        if game.state.rules_protocol < 2 or not self.concentrated_freight(book):
+            return
+        for key, spec in game.scenario.projects.items():
+            if spec.trigger == "blocked_shipments" and self.accepting_pressure(key):
+                # A prior petition keeps its place even if a later book uses a different entrance.
+                game.state.review_evidence.setdefault(key, self.candidates(key) or [book.id])
+
+    def review_fact(self, receipt: int) -> dict:
+        event = self.game.event(receipt)
+        fact = event.model_dump(exclude={"audience"})
+        if event.kind == "season.closed":
+            fact["data"] = self.concentrated_freight(event)
+        return fact
+
+    def review_work(self, role: str) -> dict:
+        game = self.game
+        state = game.state
+        for key in sorted(state.projects, key=lambda project: (state.review_attempts.get(f"{role}:{project}", -1), project)):
+            token = f"{role}:{key}"
+            if state.review_deferred.get(token, 0) > state.second:
+                continue
+            project = state.projects[key]
+            if role == "director" and project.state == "candidate":
+                ids = state.review_evidence.get(key) or self.candidates(key)
+            elif role == "god" and project.state == "issue":
+                ids = project.evidence
+            else:
+                continue
+            if not ids:
+                continue
+            spec = game.scenario.projects[key]
+            site_wood = sum(stock.get("wood", 0) for stock in state.stocks[spec.site].values())
+            crew_on_site = any(unit.kind == "worker" and unit.node == spec.site and not unit.leg
+                               for unit in state.squads.values())
+            reasons = []
+            if token not in state.review_deferred:
+                if site_wood < self.wood_needed(key):
+                    reasons.append("await_site_wood")
+                if not crew_on_site:
+                    reasons.append("await_site_crew")
+            return {"project": key, "name": spec.name, "site": spec.site, "issue": project.issue_receipt,
+                    "facts": [self.review_fact(id_) for id_ in ids],
+                    "wood": spec.wood, "site_wood": site_wood, "crew_on_site": crew_on_site,
+                    "work_seconds": spec.work_seconds, "survey": spec.survey_node,
+                    "opens": [edge for edge, road in game.scenario.edges.items() if road.project == key],
+                    "widens": [edge for edge, road in game.scenario.edges.items() if road.widen == key],
+                    "edges": list(spec.adoption_edges), "requires_opposing_meeting": spec.trigger == "lane_queue",
+                    "defer_reasons": reasons, "review_seconds": game.scenario.replanning_seconds}
+        return {}
+
+    def defer_review(self, role: str, work: dict, reason: str) -> int:
+        game = self.game
+        key = work["project"]
+        current = self.review_work(role)
+        require(current.get("project") == key and reason in current["defer_reasons"], "review_condition_changed")
+        if role == "director":
+            require({fact["id"] for fact in work["facts"]} == {fact["id"] for fact in current["facts"]},
+                    "director_evidence_outside_work_item")
+        else:
+            require(work["issue"] == current["issue"], "god_proposal_outside_work_item")
+        token = f"{role}:{key}"
+        revisit = game.state.second + game.scenario.replanning_seconds
+        game.state.review_deferred[token] = revisit
+        game.state.review_attempts[token] = game.state.second
+        return game.emit("project.review_deferred", {"role": role, "project": key, "node": current["site"],
+                         "reason": reason, "revisit": revisit, "issue": current["issue"]})
+
     def open_issue(self, key: str, evidence: list[int]) -> int:
         game = self.game
         project = game.state.projects.get(key)
         require(project and project.state == "candidate", "unknown_or_open_issue")
         spec = game.scenario.projects[key]
-        require(spec.trigger and len(set(evidence)) == spec.required_evidence, "invalid_issue_evidence")
-        sources = set(game.state.growth_samples.get(key, ()))
-        require(set(evidence) <= sources, "unknown_issue_evidence")
-        events = [game.event(receipt) for receipt in evidence]
-        require(len({event.data["order"] for event in events}) == spec.required_evidence
-                and len({(event.data["edge"], bool(event.data.get("expired_receipt"))) for event in events}) == 1
-                and all(game.state.second - event.second <= spec.evidence_window for event in events),
-                "no_shared_pressure")
+        retained = game.state.review_evidence.get(key)
+        concentration = {}
+        if spec.trigger == "blocked_shipments" and len(evidence) == 1 and retained == evidence:
+            concentration = self.concentrated_freight(game.event(evidence[0]))
+        if concentration:
+            basis = {"edge": concentration["edge"], "order_count": concentration["orders"],
+                     "concentration": concentration}
+        else:
+            require(spec.trigger and len(evidence) == len(set(evidence)) == spec.required_evidence,
+                    "invalid_issue_evidence")
+            require(set(evidence) <= set(game.state.growth_samples.get(key, ())), "unknown_issue_evidence")
+            events = [game.event(receipt) for receipt in evidence]
+            require(len({event.data["order"] for event in events}) == spec.required_evidence
+                    and len({(event.data["edge"], bool(event.data.get("expired_receipt"))) for event in events}) == 1
+                    and (all(game.state.second - event.second <= spec.evidence_window for event in events)
+                         or retained == sorted(evidence)), "no_shared_pressure")
+            basis = {"edge": events[0].data["edge"], "order_count": spec.required_evidence}
+        game.state.review_evidence.pop(key, None)
         project.state, project.evidence = "issue", sorted(evidence)
         project.issue_receipt = game.emit("project.issue", {
-            "project": key, "node": spec.site, "edge": events[0].data["edge"],
-            "order_count": spec.required_evidence, "evidence": project.evidence,
+            "project": key, "node": spec.site, **basis, "evidence": project.evidence,
         })
         return project.issue_receipt
 
@@ -155,6 +263,10 @@ class Projects:
         game.materials.add(("project", key, faction), "wood", wood, pieces=pieces, receipt=receipt)
         return receipt
 
+    def active_crew(self, key: str) -> Squad | None:
+        return next((unit for unit in self.game.state.squads.values() if unit.job and unit.job.kind == "build"
+                     and unit.job.details["project"] == key and unit.job.finish is not None), None)
+
     def start(self, unit: Squad, job: Job) -> None:
         game = self.game
         key = job.details["project"]
@@ -163,9 +275,8 @@ class Projects:
         require(project.state in {"approved", "building"}, "project_unavailable")
         require(project.surveyed or not spec.survey_node, "survey_required")
         require(not game.state.sites[unit.node].contested, "site_contested")
-        require(not any(other is not unit and other.job and other.job.kind == "build"
-                        and other.job.details["project"] == key and other.job.finish is not None
-                        for other in game.state.squads.values()), "another_crew_building")
+        crew = self.active_crew(key)
+        require(crew is None or crew is unit, "another_crew_building")
         deficit = self.wood_needed(key)
         if deficit:
             require(not job.details.get("funded_only"), "awaiting_project_wood")

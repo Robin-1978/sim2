@@ -56,6 +56,10 @@ var bay: Node3D
 var ridge_surface: MeshInstance3D
 var narrow_surface: Mesh
 var widened_surface: Mesh
+var work_sites: Dictionary = {}
+var ferry_signal: Node3D
+var daylight: DirectionalLight3D
+var sky_light: Environment
 var gate_tween: Tween
 var cloths: Dictionary = {}
 var breeze := 0.0
@@ -195,6 +199,19 @@ func mount(parent: Node3D, id: String, asset: String, scale_value := 1.0) -> voi
 		place(asset, Vector3.ZERO, point).scale = Vector3.ONE * scale_value
 
 
+func dress_unit(body: Node3D, kind: String, faction: String) -> void:
+	mount(body, "BannerSocket", "banners/" + faction, 0.85)
+	if kind == "wagon":
+		var rig := place("units/" + faction + "_rig", Vector3.ZERO, body)
+		rig.name = "FreightRig_" + faction
+
+
+func show_ferry_signal(closed: bool, waiting: bool) -> void:
+	anchor(ferry_signal, "FairwayOpen").visible = not closed and not waiting
+	anchor(ferry_signal, "WaitTurn").visible = waiting and not closed
+	anchor(ferry_signal, "GateClosed").visible = closed
+
+
 func map_font() -> SystemFont:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray([
@@ -242,6 +259,12 @@ func build_map(include_preview := true) -> void:
 		add_child(label)
 		landmark_labels[id] = label
 
+	ferry_signal = place("props/ferry_daymark", landmark_origin("F") + Vector3(2.15, 0.04, 1.58))
+	show_ferry_signal(false, false)
+	place("props/roadside_lamp", grounded(location("C") + Vector3(-2.50, 0, 1.80)))
+	for site in ["W", "R", "T"]:
+		work_sites[site] = place("props/survey_camp", grounded(location(site) + Vector3(-2.04, 0, 1.72)), self, 24.0)
+		work_sites[site].hide()
 	build_districts()
 	if topology.has("landscape"):
 		dress_region()
@@ -261,13 +284,13 @@ func build_map(include_preview := true) -> void:
 		return
 	crew = place("units/work_crew", grounded(location("T") + Vector3(0.6, 0, 3.24), 0.04))
 	crew_motion = PreviewMotion.new(crew, "worker")
-	mount(crew, "BannerSocket", "banners/lantern", 0.62)
+	dress_unit(crew, "worker", "lantern")
 	keeper = place("units/guard_squad", grounded(location("F") + Vector3(-1.85, 0, 1.1), 0.04))
 	keeper_motion = PreviewMotion.new(keeper, "guard")
-	mount(keeper, "BannerSocket", "banners/mabang", 0.62)
+	dress_unit(keeper, "guard", "mabang")
 	for key in TEAM_FLAGS:
 		var wagon := place("units/grain_cart", location("F"))
-		mount(wagon, "BannerSocket", "banners/" + String(TEAM_FLAGS[key]), 0.47)
+		dress_unit(wagon, "wagon", TEAM_FLAGS[key])
 		wagons[key] = wagon
 		wagon_motions[key] = PreviewMotion.new(wagon, "wagon")
 
@@ -433,8 +456,9 @@ func town_paving(points: PackedVector3Array, width: float) -> MeshInstance3D:
 
 func build_camera() -> void:
 	var sun := DirectionalLight3D.new()
+	daylight = sun
 	sun.rotation_degrees = Vector3(-36, -58, 0)
-	sun.light_energy = 0.93
+	sun.light_energy = 1.03
 	sun.light_color = Color("#ffe5c5")
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.16
@@ -445,17 +469,18 @@ func build_camera() -> void:
 	add_child(sun)
 	var ambient := WorldEnvironment.new()
 	ambient.environment = Environment.new()
+	sky_light = ambient.environment
 	ambient.environment.background_mode = Environment.BG_COLOR
 	ambient.environment.background_color = Color("#536a75")
 	ambient.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	ambient.environment.ambient_light_color = Color("#bfced8")
-	ambient.environment.ambient_light_energy = 0.70
+	ambient.environment.ambient_light_energy = 0.67
 	ambient.environment.fog_enabled = true
 	ambient.environment.fog_light_color = Color("#8b9fa6")
 	ambient.environment.fog_mode = Environment.FOG_MODE_DEPTH
-	ambient.environment.fog_depth_begin = 87.0
-	ambient.environment.fog_depth_end = 123.0
-	ambient.environment.fog_density = 0.32
+	ambient.environment.fog_depth_begin = 100.0
+	ambient.environment.fog_depth_end = 148.0
+	ambient.environment.fog_density = 0.19
 	add_child(ambient)
 
 	add_child(camera)
@@ -469,7 +494,17 @@ func build_camera() -> void:
 	if "llvmpipe" in adapter or "softpipe" in adapter:
 		sun.shadow_enabled = false
 		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-		get_viewport().scaling_3d_scale = 0.84
+		get_viewport().scaling_3d_scale = 0.92
+
+
+func set_season_light(fraction: float) -> void:
+	# A long dusk marks the closing freight window. Keep the ground and crews legible.
+	var dusk := smoothstep(0.60, 0.96, fraction)
+	daylight.light_color = Color("#ffe5c5").lerp(Color("#ffbd86"), dusk)
+	daylight.light_energy = lerpf(1.03, 0.81, dusk)
+	daylight.rotation_degrees.x = lerpf(-36.0, -23.0, dusk)
+	sky_light.ambient_light_color = Color("#bfced8").lerp(Color("#a9bdd7"), dusk)
+	sky_light.fog_light_color = Color("#8b9fa6").lerp(Color("#9d868e"), dusk)
 
 
 func position_regional_camera() -> void:
@@ -501,7 +536,7 @@ func dirt_road(curve: Curve3D, id: String, widened := false) -> MeshInstance3D:
 	material.set_shader_parameter("road_tint", ROAD_TINTS.get(id, ROAD_EARTH))
 	material.set_shader_parameter("stone_content", ROAD_STONE.get(id, 0.18))
 	var bands := PackedFloat32Array([-1.27, -1.10, -0.80, -0.53, -0.32, 0.0, 0.32, 0.53, 0.80, 1.10, 1.27])
-	var tones := PackedFloat32Array([0.55, 0.72, 0.82, 0.96, 0.83, 0.72, 0.83, 0.96, 0.82, 0.72, 0.55])
+	var tones := PackedFloat32Array([0.84, 0.87, 0.92, 0.99, 0.94, 0.92, 0.94, 0.99, 0.92, 0.87, 0.84])
 	var extent := curve.get_baked_length()
 	var steps := ceili(extent / 0.44)
 	var previous := curve.sample_baked(0.0)
@@ -513,6 +548,8 @@ func dirt_road(curve: Curve3D, id: String, widened := false) -> MeshInstance3D:
 		var sideways := Vector3(-tangent.z, 0, tangent.x).normalized()
 		var worn := 0.92 + 0.033 * sin(point.x * 2.27 + point.z * 1.18) + 0.019 * sin(along * 4.1)
 		var width := float(ROAD_WIDTHS.get(id, 1.0)) * (1.0 + 0.052 * sin(along * 0.76) + 0.018 * cos(along * 2.76))
+		if topology.id == "three_banners_reed_delta" and id in ["M-W", "S-W", "S-T"]:
+			width *= 0.78
 		if widened:
 			width *= passing_width(float(index) / steps)
 		for band in range(bands.size()):
@@ -874,12 +911,15 @@ func apply_stage(index: int, animate := true) -> void:
 	var ridge_finished: bool = state["ridge"] in ["open", "passing_bay"]
 	landmarks["R"].visible = not ridge_finished
 	show_passing_bay(state["ridge"] == "passing_bay")
+	work_sites["W"].visible = state["ridge"] == "building"
+	work_sites["T"].visible = state["tower"] == "scaffolded"
 	show_road("T-C", state["tower"] == "restored")
 	show_road("W-R", ridge_finished)
 	show_road("R-C", ridge_finished)
 
 	var hinge := anchor(landmarks["F"], "BarrierPivot")
 	var angle := 78.0 if state["gate_open"] else 0.0
+	show_ferry_signal(not state["gate_open"], state["cart_l"]["path"] == "blocked")
 	if gate_tween:
 		gate_tween.kill()
 	if animate:

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, NamedTuple
 
 from ...world.rts.scenario import Resource
+from . import diversion
 from .freight import delivery_traces
 from .materials import MARKET_REWARDS, NEXT_REWARDS
 from .state import Job, OperatingRoute, Order, Permit, RuleError, Squad, require
@@ -294,6 +295,8 @@ class Market:
         order.route = proof
         unit.order_id = ""
         game.projects.record_adoption(unit, order)
+        if state.diversion.get("state") == "open":
+            diversion.settle(game, order, extra_manifest.get("batches", []))
         if state.assurances:
             game.assurances.settled_order(order)
         game.economy.finish(unit)
@@ -491,6 +494,7 @@ class Market:
     def review_season(self) -> None:
         game = self.game
         state, scenario = game.state, game.scenario
+        diversion.expire(game)
         end_window = game.season_end - scenario.stable_route_seconds
         standings: dict[str, dict] = {}
         for faction in scenario.factions:
@@ -538,7 +542,8 @@ class Market:
                                                      "entrances": sorted(entrances)})
         state.intermission = True
         state.paused = True
-        game.emit("season.closed", book)
+        receipt = game.emit("season.closed", book)
+        game.projects.review_season(game.event(receipt))
 
     def next_season(self) -> None:
         game = self.game
@@ -556,3 +561,4 @@ class Market:
         receipt = game.emit("season.started", {"season": state.season, "second": state.second})
         game.materials.move(NEXT_REWARDS, MARKET_REWARDS, "wood", wood_to_market, receipt=receipt)
         self.publish()
+        diversion.offer(game)

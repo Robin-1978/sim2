@@ -60,6 +60,8 @@ class MaterialLedger:
         for order in state.orders.values():
             if order.state in {"open", "claimed"}:
                 yield ("reward", order.id), {"wood": order.reward}
+        if state.diversion.get("state") == "open":
+            yield ("diversion", str(state.diversion["season"])), {"wood": 1}
         yield MARKET_REWARDS, {"wood": state.market_reserve}
         yield NEXT_REWARDS, {"wood": state.town_reserve}
 

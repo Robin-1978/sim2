@@ -7,11 +7,12 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import threading
-from contextlib import nullcontext
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import monotonic
 from urllib.parse import parse_qs, urlparse
 
 from pydantic import ValidationError
@@ -19,7 +20,7 @@ from worlds import world_path
 
 from ..bridge.rts.competition import Competition
 from ..platform.rts.engine import ControllerKind
-from ..platform.rts.persistence import Replay
+from ..platform.rts.persistence import Replay, snapshot_head
 from ..platform.rts.service import Session
 from ..platform.rts.state import Command, RuleError, require
 from ..world.rts.scenario import Scenario
@@ -32,20 +33,26 @@ PREFIX = "/api/v1/rts"
 
 class DesktopServer(ThreadingHTTPServer):
     daemon_threads = True
+    # A desktop normally polls every 250 ms. Allow full scene imports and
+    # transient outages before parking an abandoned controller.
+    lease_seconds = 30
 
     def __init__(self, port: int, session: Session, *, opponent: ControllerKind = "rules", managed: bool = False):
         self.session = session
         self.opponent = opponent
         self.managed = managed
         self.tokens: dict[str, str] = {}
+        self.last_seen: dict[str, float] = {}
         self.operator = ""
         self.auth_lock = threading.RLock()
         super().__init__(("127.0.0.1", port), DesktopRequest)
 
     def connect(self) -> dict:
         with self.auth_lock:
+            self.expire_sessions()
             key = secrets.token_urlsafe(32)
             self.tokens[key] = ""
+            self.last_seen[key] = monotonic()
             data = {"token": key, "factions": list(self.session.scenario.factions), "title": self.session.scenario.title}
             if self.managed and not self.operator:
                 data["resume_faction"] = self.session.player_faction()
@@ -53,6 +60,7 @@ class DesktopServer(ThreadingHTTPServer):
 
     def switch(self, key: str, faction: str) -> dict:
         with self.auth_lock:
+            require(key in self.tokens, "session_required")
             require(not faction or not self.operator or self.operator == key, "another_commander_connected")
             if faction or self.operator == key:
                 self.session.take_control(faction, self.opponent)
@@ -69,6 +77,23 @@ class DesktopServer(ThreadingHTTPServer):
                     self.session.take_control("", self.opponent)
                 self.operator = ""
             self.tokens.pop(key, None)
+            self.last_seen.pop(key, None)
+
+    def expire_sessions(self) -> None:
+        with self.auth_lock:
+            cutoff = monotonic() - self.lease_seconds
+            for key in [key for key, seen in self.last_seen.items() if seen <= cutoff]:
+                self.disconnect(key)
+
+    def service_actions(self) -> None:
+        self.expire_sessions()
+
+    def authenticate(self, key: str) -> str | None:
+        with self.auth_lock:
+            self.expire_sessions()
+            if key in self.tokens:
+                self.last_seen[key] = monotonic()
+            return self.tokens.get(key)
 
 
 class DesktopRequest(BaseHTTPRequestHandler):
@@ -124,8 +149,7 @@ class DesktopRequest(BaseHTTPRequestHandler):
                 self.send_data(400, {"error": str(error)})
             return
         key = self.headers.get("Authorization", "").removeprefix("Bearer ")
-        with self.server.auth_lock:
-            faction = self.server.tokens.get(key)
+        faction = self.server.authenticate(key)
         if faction is None:
             self.send_data(401, {"error": "session_required"})
             return
@@ -187,6 +211,7 @@ class DesktopRequest(BaseHTTPRequestHandler):
                 return 202, session.submit(faction, "player", Command.model_validate(body)).model_dump()
         if path == PREFIX + "/clock" or path == PREFIX + "/next-season":
             with self.server.auth_lock:
+                require(key in self.server.tokens, "session_required")
                 require(not self.server.operator or self.server.operator == key, "requires_local_operator")
                 if path.endswith("/clock"):
                     require(type(body.get("paused")) is bool, "invalid_clock_state")
@@ -231,20 +256,26 @@ def run_rts(args: argparse.Namespace) -> None:
             report = replay.fork(args.fork_at, args.snapshot, after_input=args.fork_after_input)
         print(json.dumps(report, ensure_ascii=False))
         return
-    with nullcontext() if args.snapshot else rts_save_slot(args.db):
+    if args.snapshot:
+        if not args.db.is_file():
+            raise SystemExit("--snapshot requires an existing strategy save")
+        expected = (Scenario.from_package(world_path(args.world or "three_banners"), scoring=args.scoring)
+                    if args.world or args.scoring else None)
+        try:
+            path = snapshot_head(args.db, args.snapshot, expected)
+        except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps({"snapshot": str(path)}, ensure_ascii=False))
+        return
+    with rts_save_slot(args.db):
         _run_live_rts(args)
 
 
 def _run_live_rts(args: argparse.Namespace) -> None:
     scenario = Scenario.from_package(world_path(args.world or "three_banners"), scoring=args.scoring)
-    if args.snapshot and not args.db.is_file():
-        raise SystemExit("--snapshot requires an existing strategy save")
     session = Session(scenario, args.db, use_saved_scenario=args.world is None and args.scoring is None)
     runner = Competition(session, rules_enabled=not args.no_opponents)
     try:
-        if args.snapshot:
-            print(json.dumps({"snapshot": str(session.save_copy(args.snapshot))}, ensure_ascii=False))
-            return
         if args.seasons:
             if args.seasons < 1 or args.provider != "rules":
                 raise SystemExit("--seasons requires a positive count and the rules provider")

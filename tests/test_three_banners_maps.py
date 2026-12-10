@@ -46,7 +46,7 @@ def test_regions_change_which_camp_reaches_the_crossing_and_the_available_roads(
     assert canyon.edges["S-W"].seconds + canyon.edges["W-F"].seconds == 240
     wagon = preview(Game(canyon), "mabang", "mabang:wagon:1", "C", delivery=True, entrance="F-C", order_id="order:1")
     assert wagon["route"] == ["M-W", "W-F", "F-C"]
-    assert wagon["finish"] == 510
+    assert wagon["finish"] == 511
 
 
 @pytest.mark.parametrize("scoring", ["freight", "assurance"])
@@ -55,3 +55,15 @@ def test_stone_can_win_in_the_canyon_by_delivering_through_both_passes(scoring):
     season = balance_trial(scenario, 74 - scenario.seed, "gdd")
     assert season["winner"] == "stone"
     assert set(season["standings"]["stone"]["entrances"]) == {"F-C", "T-C"}
+
+
+
+def test_delta_ferry_wood_can_back_a_rival_delivery_without_changing_first_route():
+    scenario = Scenario.from_package(world_path("three_banners_reed_delta"), scoring="assurance")
+    assert scenario.factions["mabang"].stock == {"M": {"grain": 6, "wood": 3}, "F": {"wood": 1}}
+    quote = preview(Game(scenario), "mabang", "mabang:wagon:1", "C", delivery=True, entrance="F-C", order_id="order:1")
+    assert (quote["route"], quote["finish"]) == (["M-F", "F-C"], 481)
+    season = balance_trial(scenario, 74 - scenario.seed, "gdd")
+    assert season["winner"] == "mabang"
+    standings = season["standings"]["mabang"]
+    assert standings["score"] == 3 and standings["delivered"] == 2

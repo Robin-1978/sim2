@@ -1,5 +1,8 @@
 # 《夜路三旗》首局 3D 素材
 
+当前运行目录包含 67 个模型和 8 个音效。三套可拆卸的阵营车装保留可见的装货位。渡口灯标按实际路况切换号形，工地马架随施工显示，集镇货仓的灯为夜路标定入口。[车装与渡口同镜头对照](../../../docs/specs/three-banners/art/freight-daymarks.webp)
+
+
 制作路线为 **Blender 5.2.2 → GLB → Godot 4.7.2 3D**。素材是原创低多边形风格，首图使用固定斜俯视的正交镜头、可变的道路和 2D 状态界面。对象的运行值遵循 [RTS 对象状态接口](../../../docs/specs/three-banners/rts-state-contract.md)。
 
 | 内容 | 位置 |

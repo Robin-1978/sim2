@@ -82,7 +82,7 @@ const ERROR_NAMES := {
 	"carrier_ledger_full": "承运方的入口账仓须腾出一个木料位",
 	"duplicate_assurance_offer": "这份保通提议已在等候答复",
 	"unknown_assurance": "当前无法查看这份保通约",
-	"stale_assurance": "条款状态已变化，请查看最新回执",
+	"stale_assurance": "条款状态已变化，请查看最新签约记录",
 	"cannot_withdraw_assurance": "当前状态下保通方无法撤约",
 	"cannot_answer_assurance": "只有承运方可以答复待签的提议",
 	"grantor_unstaffed_or_changed": "保通方已离岗或失去关口控制",
@@ -134,7 +134,10 @@ var detail_evidence: Dictionary = {}
 var road_right: Dictionary = {}
 var road_right_request := 0
 var archive: Dictionary = {}
-var archive_params := ""
+var archive_params := "?season=0"
+var archive_request := 0
+var scene_controls: Array[Node] = []
+var initial_camera: Transform3D
 var zoom_target := OPENING_ZOOM
 var zoom_cursor := Vector2.ZERO
 var title_pixel_size := 0.016
@@ -158,6 +161,8 @@ func _ready() -> void:
 	client.received.connect(apply_view)
 	client.activity.connect(interface.report)
 	add_child(client)
+	scene_controls = get_children()
+	initial_camera = camera.transform
 	get_tree().set_auto_accept_quit(false)
 
 
@@ -176,17 +181,43 @@ func choose_map() -> void:
 	get_tree().change_scene_to_file("res://scenes/campaign_menu.tscn")
 
 
+func clear_map() -> void:
+	if gate_tween:
+		gate_tween.kill()
+	for child in get_children():
+		if child not in scene_controls:
+			remove_child(child)
+			child.queue_free()
+	clear_children(overlay)
+	for cache: Dictionary in [routes, roads, landmarks, landmark_labels, posts, work_sites, cloths, figures, motions,
+			freight_handlers, berths, work_places, cargo_keys, post_keys, seen_labels, map_labels,
+			obstruction_markers, selection_halos]:
+		cache.clear()
+	water_wheel = null
+	tower_stage = ""
+	gate_angle = -1
+	camera.transform = initial_camera
+	camera.size = OPENING_ZOOM
+	zoom_target = OPENING_ZOOM
+
+
 func apply_view(data: Dictionary) -> void:
-	if topology.is_empty():
-		var id := String(data.get("map_id", "three_banners"))
-		if not load_topology(id):
-			interface.report("本机没有地图 " + id)
+	var map_id := String(data.get("map_id", "three_banners"))
+	var changed_map: bool = not view.is_empty() and map_id != String(view.get("map_id", "three_banners"))
+	if topology.is_empty() or changed_map:
+		if not MAP_FILES.has(map_id):
+			interface.report("本机没有地图 " + map_id)
+			return
+		if changed_map:
+			clear_map()
+		if not load_topology(map_id):
+			interface.report("本机没有地图 " + map_id)
 			return
 		build_map(false)
 		position_regional_camera()
 		overview_position = camera.position
 		interface.survey.refresh_terrain()
-	var new_world: bool = view.is_empty() or data.world_epoch != view.world_epoch
+	var new_world: bool = view.is_empty() or changed_map or data.world_epoch != view.world_epoch
 	if not new_world and int(data.revision) < int(view.revision):
 		return
 	if (not new_world and data.revision == view.revision and data.faction == view.faction
@@ -196,7 +227,15 @@ func apply_view(data: Dictionary) -> void:
 		road_right_request += 1
 		road_right.clear()
 		panel.reset_permit_editor()
-	if not view.is_empty() and data.faction != view.faction:
+	if not view.is_empty() and (new_world or data.faction != view.faction):
+		client.view_generation += 1
+		archive_request += 1
+		archive_params = "?season=0"
+		panel.reset_archive_editor()
+		interface.last_event = -1
+		last_event = -1
+		focused_node = ""
+		indicated = ""
 		selected_ids.clear()
 		plans.clear()
 		clear_freight_preview()
@@ -215,6 +254,7 @@ func apply_view(data: Dictionary) -> void:
 	var previous_units: Dictionary = view.get("units", {})
 	var previous_edges: Dictionary = view.get("edges", {})
 	view = data
+	set_season_light(float(data.world_second - data.season_began) / maxi(1, int(data.season_end - data.season_began)))
 	presentation.observe(int(data.world_second), float(data.speed), data.paused or data.intermission, new_world)
 	var active: Dictionary = view.units
 	for id in figures.keys():
@@ -235,7 +275,7 @@ func apply_view(data: Dictionary) -> void:
 		work_places[id] = work_place(unit, berth_index)
 		if not figures.has(id):
 			var body := place(KIND_MODELS[unit.kind], berths[id].at)
-			mount(body, "BannerSocket", "banners/" + String(unit.faction), 0.53)
+			dress_unit(body, unit.kind, unit.faction)
 			var halo := MeshInstance3D.new()
 			halo.mesh = ImmediateMesh.new()
 			halo.material_override = selection_material
@@ -251,10 +291,14 @@ func apply_view(data: Dictionary) -> void:
 			var identity := hash(cargo)
 			if cargo_keys.get(id) != identity:
 				cargo_keys[id] = identity
-				var kind := "grain" if cargo.has("grain") else "wood"
+				var grain := int(cargo.get("grain", 0))
 				for index in [1, 2]:
-					var asset := cargo_model(kind) if cargo.get(kind, 0) >= index else ""
-					mount(figures[id], "CargoSlot" + str(index), asset, 0.83)
+					var asset := ""
+					if index <= grain:
+						asset = cargo_model("grain")
+					elif index <= grain + int(cargo.get("wood", 0)):
+						asset = cargo_model("wood")
+					mount(figures[id], "CargoSlot" + str(index), asset, 0.98)
 	for id in view.edges:
 		var edge: Dictionary = view.edges[id]
 		var obstructed: bool = edge.get("obstructed", false)
@@ -292,9 +336,16 @@ func apply_view(data: Dictionary) -> void:
 		tower_stage = desired
 	show_passing_bay(view.projects.get("passing_bay", {}).get("state") in ["open", "adopted"])
 	landmarks["R"].visible = view.projects.get("ridge", {}).get("state") not in ["open", "adopted"]
+	for marker in work_sites.values():
+		marker.hide()
+	for project: Dictionary in view.projects.values():
+		if project.state == "building" and work_sites.has(project.site):
+			work_sites[project.site].show()
 	var gate: Dictionary = view.nodes["F"]
 	var angle := 0.0 if gate.contested or (
 		gate.mode != "open" and gate.vacant_since == null) else 78.0
+	var crossing: Dictionary = view.edges["F-C"]
+	show_ferry_signal(angle == 0.0 or crossing.get("obstructed", false), not crossing.queue.is_empty())
 	if angle != gate_angle:
 		var hinge := anchor(landmarks["F"], "BarrierPivot")
 		if gate_tween:
@@ -1040,7 +1091,11 @@ func search_history(season: int, node: String, object_id: String) -> void:
 
 
 func load_history(before: int) -> void:
+	archive_request += 1
+	var requested := archive_request
 	var result: Dictionary = await client.query("/history" + archive_params + "&before=" + str(before))
+	if requested != archive_request:
+		return
 	if result.has("error"):
 		interface.report(reason(result.error))
 		return
@@ -1186,6 +1241,9 @@ func event_title(event: Dictionary) -> String:
 	var data: Dictionary = event.data
 	var site := node_name(data.get("node", ""))
 	match event.kind:
+		"order.published":
+			return "%s发布粮单 %s，收 %d 粮，酬 %d 木。" % [
+				site, String(data.order).get_slice(":", 1), int(data.grain), int(data.reward_wood)]
 		"dispatch.waiting":
 			return "粮车 · " + reason(String(data.reason))
 		"freight.held":
@@ -1223,6 +1281,15 @@ func event_title(event: Dictionary) -> String:
 				"暂停行进" if event.kind == "road.travel_suspended" else "继续行进"]
 		"world.transport_pressure":
 			return site + ("有载货运单因受限过期" if data.get("expired_receipt", 0) else "有载货车持续等待")
+		"market.diversion_offered":
+			return "%s悬赏 1 木，征集改走其他入口的粮单" % site
+		"market.diversion_paid":
+			return "%s领得 1 木分流悬赏" % faction_name(data.faction)
+		"market.diversion_expired":
+			return "%s收回未兑现的 1 木分流悬赏" % site
+		"project.review_deferred":
+			var cause := "现场待木料" if data.get("reason") == "await_site_wood" else "工队还未到场"
+			return "%s暂缓复核 · %s，%s 后再议" % [view.projects.get(data.project, {}).get("name", data.project), cause, time(int(data.revisit))]
 		"project.issue":
 			return site + "有新的道路议题"
 		"project.opened":

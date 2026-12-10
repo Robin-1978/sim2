@@ -384,31 +384,45 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 			new_count += 1
 	var no_selection: bool = (tab == "command" and selected_ids.is_empty() and node.is_empty() and plans.is_empty()
 		and view.handoff.is_empty())
-	var show_opening: bool = no_selection and view.season == 1 and delivered == 0 and not view.intermission
+	var spectating: bool = no_selection and own.is_empty()
+	var show_opening: bool = no_selection and not spectating and view.season == 1 and delivered == 0 and not view.intermission
 	var content: Array
 	var show_handoff: bool = not view.handoff.is_empty() and selected_ids.is_empty() and node.is_empty()
 	if tab == "command" and not show_handoff:
 		content = game.panel.command_display()
+		if spectating:
+			content.append(spectator_facts(view))
 	elif tab == "market":
 		content = game.panel.market_display()
 	elif tab == "assurance":
 		content = [guarantees, game.panel.assurance_wagon(), game.panel.assurance_traffic()]
+	elif tab == "history":
+		content = [view.reports, view.books, view.handoff, game.detail_evidence, game.archive]
+		if not view.handoff.is_empty():
+			content.append_array([view.orders, view.projects, view.units])
 	else:
 		content = [selected_ids, node, roster, view.orders, view.permits, view.projects, view.stocks,
 			view.nodes, view.reports, view.books, view.handoff, view.exchanges, game.freight_preview]
-	var key := hash([view.world_epoch, view.season, own, tab, no_selection, show_opening, content])
+	var key := hash([view.world_epoch, view.season, own, tab, no_selection, show_opening, spectating, content])
 	if key == detail_signature:
 		return
 	detail_signature = key
-	action_scroll.visible = not no_selection or show_opening
+	action_scroll.visible = not no_selection or show_opening or spectating
 	command_panel.anchor_bottom = 0.0 if no_selection else 1.0
-	command_panel.offset_bottom = 420.0 if show_opening else 147.0 if no_selection else -98.0
+	command_panel.offset_bottom = 420.0 if show_opening or spectating else 147.0 if no_selection else -98.0
 	for name in tab_buttons:
 		tab_buttons[name].add_theme_color_override("font_color", GOLD if tab == name else INK)
-	_clear(detail)
+	for child in detail.get_children():
+		if child == game.panel.archive_editor:
+			child.visible = tab == "history"
+		else:
+			detail.remove_child(child)
+			child.queue_free()
 	match tab:
 		"command":
-			if show_opening:
+			if spectating:
+				spectator_brief(view)
+			elif show_opening:
 				opening_brief(view, own)
 			else:
 				game.draw_orders(detail)
@@ -420,3 +434,46 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 			game.draw_projects(detail)
 		"history":
 			game.draw_history(detail)
+
+func spectator_facts(view: Dictionary) -> Array:
+	var gate: Dictionary = view.nodes.F
+	var edge: Dictionary = view.edges["F-C"]
+	var recent: Dictionary = {}
+	for index in range(view.reports.size() - 1, -1, -1):
+		var report: Dictionary = view.reports[index]
+		if report.event in ["project.issue", "project.opened", "project.adopted", "project.review_deferred",
+				"site.occupied", "agreement.paid", "assurance.fulfilled", "season.closed", "campaign.completed",
+				"order.delivered", "road.obstructed", "road.reopened"]:
+			recent = {"title": report.title, "body": report.body, "second": report.second, "receipt": report.sources.back()}
+			break
+	if recent.is_empty():
+		for index in range(view.events.size() - 1, -1, -1):
+			var event: Dictionary = view.events[index]
+			if event.kind == "order.published":
+				recent = {"title": "集镇发单", "body": game.event_title(event), "second": event.second, "receipt": event.id}
+				break
+	var access: String = {"open": "开放", "closed": "封关", "restricted": "凭路条通行"}.get(gate.mode, "开放")
+	if not edge.open:
+		access = "道路中断"
+	elif gate.contested:
+		access = "正在争夺"
+	elif gate.vacant_since != null:
+		access = "守备已离岗"
+	return [gate.controller, access, edge.queue.size(), recent]
+
+
+func spectator_brief(view: Dictionary) -> void:
+	var facts := spectator_facts(view)
+	var gate: String = game.node_name("F")
+	var owner: String = game.faction_name(facts[0]) if facts[0] else "尚无控旗方"
+	label(detail, region_label.text + "局势", 21, GOLD)
+	paragraph(detail, "%s · %s · %s，%d 队候道" % [gate, owner, facts[1], facts[2]])
+	button(detail, "看" + gate, func() -> void: game.pick_node("F", true))
+	var report: Dictionary = facts[3]
+	if not report.is_empty():
+		label(detail, "%s　%s" % [game.time(int(report.second)), report.title], 15, GOLD)
+		paragraph(detail, report.body)
+		var fact := int(report.receipt)
+		button(detail, "查看这件事的记录", func() -> void: game.show_evidence(fact))
+	if view.world_second == 0:
+		button(detail, "选择指挥阵营", role_selector.show_popup)

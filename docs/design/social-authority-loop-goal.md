@@ -2344,3 +2344,15 @@ Platform 接单、预装和周转共用装车门槛，并通过授权视图提�
 最终游戏、命令行和新规则回归共 239 项通过。渲染与无窗口菜单都走通了三图新建和续档；另验证了命令行开过的地区存档会出现在对应选图页。发行用 Python wheel 中的三套世界包逐文件与源码一致。[游戏回归](../../artifacts/three_banners/campaign-maps/game-suite.log) · [选图与续档](../../artifacts/three_banners/campaign-maps/direct-menu.log)
 
 开发期间启动的全仓四进程回归共 2386 项通过、5 项失败。其中两项阵营指挥测试曾读到无法 JSON 编码的集合；最终状态将施工阵营保存为列表。这两项单独复跑均通过，也已包含在最终 239 项游戏与 CLI 回归中。另外三项来自《借骨》的停滞窗口、昏迷恢复和停滞信号唤醒；用修改前的独立 Git 快照 d31cce8 复验，三项均以相同原因失败。[全仓回归](../../artifacts/three_banners/campaign-maps/full-suite.log) · [指挥回归复验](../../artifacts/three_banners/campaign-maps/commander-recheck.log) · [原提交复现](../../artifacts/three_banners/campaign-maps/head-liveness.log)
+
+### 2026-12-10 《夜路三旗》无人经营、角色和桌面复核
+
+集镇在季末逐单核对实际入镇口。当至少两家合计四单以上依赖同一入口，且达到全季实交的四分之三，各方可以提议另开商路。单家垄断、两口分流和跨两口拼单已有反例。芦湾无人开局第一季维持两口分流，第二季五单全部走东堤，第三季工队投入三木、施工 240 秒，再由粮车经新路交货。该机制和原有的双车受阻工程分别接受检验。[集镇回归](../../tests/test_three_banners_trade_growth.py) · [工程规则](../specs/three-banners/faction-sandbox.md#ch11)
+
+Director 保留合格议题并可暂缓，God 依据工料条件批准或延后，Story 从可公开的事件还原地名、路段和赢家。真实模型从两笔河渡受阻开始，经历立题、God 暂缓、再次复核与批准。季末停表照样生成战报，重开旧档避免重复。两种计分分别用新局验证实际模型命令。桌面现在标出规则补位，能按授权范围查回真正下令者。[角色记录](../specs/three-banners/rts-state-contract.md) · [定向回归](../../tests/test_three_banners_rts.py)
+
+施工占用、侦察时机、接单截止、装粮中的保通预计和自动路线的保通选择均补了回归。真实窗口测过指挥崩溃后重连、双观众退一人、切换战场重建地图、记事搜索焦点及选图页重新取得焦点时刷新存档。65 个模型的第一轮复核后又增加现场丈杆和货栈路灯，最终预览核过 67 个模型。三图分别从正式窗口完成首笔交货及回放。[窗口与存档验证](../../artifacts/three_banners/remediation/lifecycle/) · [实机车装和灯标](../specs/three-banners/art/freight-daymarks.webp)
+
+通用运行环境现在区分缺失、空库和有效实例。借骨停滞信号、身体恢复、反思交接状态、成长归因和并发快照均做了定向复查。Gate Town 在远程模型上实际完成一次委托，写入的经验出现在该居民后续决策中。[通用框架验证](../../artifacts/three_banners/remediation/framework.json)
+
+会车台采用之后，集镇可按上季实际货流发布分流悬赏。种子 72 的七季无人对局在第 13501 秒出现首笔合格实交，石工社领到集镇货位的一木。基础报酬照常装车，额外一木不计季分。真实远程马帮也曾看到候选报价并提交改走脊地的运单。[七季存档核算](../../artifacts/three_banners/remediation/late-market.json) · [远程指挥的分流选择](../../artifacts/three_banners/remediation/remote-bounty.json)

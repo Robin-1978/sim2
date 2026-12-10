@@ -16,10 +16,12 @@ from .market import Market
 from .materials import MaterialLedger
 from .navigation import Navigation
 from .projects import Projects
+from .reports import related_facts, report_text
 from .state import Command, Event, Match, Pending, Receipt, RuleError, initial_match, require
 from .territory import Territory
 
 ControllerKind = Literal["player", "rules", "agent"]
+CommandSource = Literal["player", "rules", "agent", "rules_fallback"]
 Checkpoint = tuple[Match, list[Event], int]
 TickObserver = Callable[[Match], None]
 REPORTABLE = {
@@ -27,6 +29,10 @@ REPORTABLE = {
     "project.adopted", "season.closed", "agreement.paid", "agreement.breached", "campaign.completed",
     "exchange.settled", "road.obstructed", "road.reopened",
 }
+
+CURRENT_REPORTABLE = REPORTABLE | {"project.approved", "project.review_deferred", "assurance.fulfilled",
+                                  "assurance.breached", "exchange.completed", "market.diversion_offered",
+                                  "market.diversion_paid", "market.diversion_expired"}
 
 
 class Game:
@@ -73,8 +79,9 @@ class Game:
     def visible_nodes(self, faction: str) -> set[str]:
         if faction not in self._visible_nodes:
             nodes = {unit.node for unit in self.state.squads.values() if unit.faction == faction}
-            nodes.update(unit.leg.destination for unit in self.state.squads.values()
-                         if unit.faction == faction and unit.leg)
+            if self.state.rules_protocol < 2:
+                nodes.update(unit.leg.destination for unit in self.state.squads.values()
+                             if unit.faction == faction and unit.leg)
             visible = set(nodes)
             for node in nodes:
                 visible.update(self.scenario.edges[edge].other(node) for edge in self.navigation.adjacent[node]
@@ -94,6 +101,44 @@ class Game:
             for unit in self.state.squads.values():
                 if unit.faction != faction and unit.node in visible:
                     sightings[unit.id] = public_unit(unit, self.state.second)
+
+    def upgrade_sightings(self) -> None:
+        # Recheck the last sighting at its original second. A unit that has
+        # since returned home should retain the memory of places it reached.
+        remembered = sorted(((value["observed"], faction, unit, value["node"])
+                             for faction, sightings in self.state.sightings.items()
+                             for unit, value in sightings.items()), reverse=True)
+        positions = {faction: {u.id: u.node for u in self.state.squads.values() if u.faction == faction}
+                     for faction in self.scenario.factions}
+        blocked = set(self.state.blocked_edges)
+        cursor = len(self.state.events)
+        for second, faction, unit, node in remembered:
+            while cursor and self.state.events[cursor - 1].second > second:
+                cursor -= 1
+                event = self.state.events[cursor]
+                data = event.data
+                if event.kind == "road.passed":
+                    positions[data["faction"]][data["unit"]] = data["from"]
+                elif event.kind == "unit.trained":
+                    squad = self.state.squads[data["unit"]]
+                    positions[squad.faction].pop(squad.id, None)
+                elif event.kind == "road.obstructed":
+                    blocked.discard(data["edge"])
+                elif event.kind == "road.reopened":
+                    blocked.add(data["edge"])
+            own = set(positions[faction].values())
+            if node in own:
+                continue
+            for edge in self.navigation.adjacent[node]:
+                road = self.scenario.edges[edge]
+                project = self.state.projects.get(road.project)
+                if (edge not in blocked and road.other(node) in own
+                        and (project is None or project.built_at is not None and project.built_at <= second)):
+                    break
+            else:
+                del self.state.sightings[faction][unit]
+        self.visibility_invalidate()
+        self.observe()
 
     def checkpoint(self) -> Checkpoint:
         events = self.state.events
@@ -129,11 +174,12 @@ class Game:
     def key(faction: str, command_id: str) -> str:
         return f"{faction}/{command_id}"
 
-    def enqueue(self, faction: str, source: ControllerKind, command: Command) -> Receipt:
+    def enqueue(self, faction: str, source: CommandSource, command: Command) -> Receipt:
         state = self.state
         control = state.control.get(faction)
         require(control is not None, "unknown_faction")
-        require(control.kind == source, "controller_not_authorized")
+        authority = "agent" if source == "rules_fallback" else source
+        require(control.kind == authority, "controller_not_authorized")
         key = self.key(faction, command.command_id)
         raw = json.dumps(command.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
         digest = sha256(raw.encode("utf-8")).hexdigest()
@@ -159,7 +205,8 @@ class Game:
             saved = self.checkpoint()
             try:
                 control = self.state.control[faction]
-                require(control.kind == request.source and control.epoch == command.controller_epoch,
+                authority = "agent" if request.source == "rules_fallback" else request.source
+                require(control.kind == authority and control.epoch == command.controller_epoch,
                         "stale_controller_epoch")
                 self.orders.issue(faction, command)
             except RuleError as error:
@@ -225,14 +272,31 @@ class Game:
         self.observe()
         if self.state.growth_mode == "rules":
             self._record_reports()
+        elif self.state.rules_protocol >= 2 and self.state.intermission:
+            self.record_settlement_reports()
+
+    def reportable_kinds(self) -> set[str]:
+        if self.state.rules_protocol < 2:
+            return REPORTABLE
+        return CURRENT_REPORTABLE
+
+    def record_settlement_reports(self) -> None:
+        if not self.state.intermission:
+            return
+        used = {note["sources"][-1] for note in self.state.notes.values()}
+        settlement = [fact for fact in self.state.events if fact.season == self.state.season
+                      and fact.kind in {"season.closed", "campaign.completed"} and fact.id not in used]
+        for fact in settlement:
+            self.record_report(fact.kind, "", [fact.id])
 
     def _record_reports(self) -> None:
-        visible = [event for event in self.state.events[self.state.story_cursor:] if event.kind in REPORTABLE]
+        visible = [event for event in self.state.events[self.state.story_cursor:] if event.kind in self.reportable_kinds()]
         if visible:
             reported = {source for note in self.state.notes.values() for source in note["sources"]}
             for event in visible:
                 if event.id not in reported:
-                    self.record_report(event.kind, "", [event.id], event.audience)
+                    related = related_facts(self, event) if self.state.rules_protocol >= 2 else []
+                    self.record_report(event.kind, "", [*(e.id for e in related), event.id], event.audience)
         self.state.story_cursor = len(self.state.events)
 
     def record_report(self, headline: str, body: str, sources: list[int], audience: tuple[str, ...] = ()) -> int:
@@ -244,6 +308,11 @@ class Game:
         key = ",".join(str(source) for source in sorted(sources))
         require(key not in self.state.notes, "story_already_recorded")
         latest = self.event(sources[-1])
+        if self.state.rules_protocol >= 2:
+            require(all(note["sources"][-1] != latest.id for note in self.state.notes.values()), "story_already_recorded")
+            title, facts = report_text(self, latest.kind, latest.data)
+            if title:
+                headline, body = title, facts
         record = {"title": headline, "body": body, "sources": sources, "node": latest.data.get("node", ""),
                   "subject": latest.data, "event": latest.kind, "audience": list(audience),
                   "second": self.state.second}

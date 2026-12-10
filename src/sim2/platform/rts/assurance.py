@@ -211,6 +211,18 @@ class Assurances:
             ready = wagon.leg.arrives
         elif wagon.node == node:
             ready = game.state.second + 1
+            if observer or viewer == wagon.faction:
+                if wagon.job and wagon.job.details.get("phase") == "load" and wagon.job.finish is not None:
+                    ready = max(ready, wagon.job.finish)
+            else:
+                # Claim time is public. Until a full loading interval has elapsed, a
+                # stationary foreign cart's private cargo cannot confirm departure.
+                earliest = game.state.second - game.scenario.transfer_seconds
+                for event in reversed(game.state.events):
+                    if event.second <= earliest:
+                        break
+                    if event.kind == "order.claimed" and event.data["order"] == wagon.order_id:
+                        return unknown
         else:
             return unknown
         entry = game.navigation.lane_time(wagon, edge, node, ready, traffic)

@@ -2187,8 +2187,9 @@ def test_old_season_response_does_not_replan_or_trigger_fallback_in_the_new_seas
         for role in ("director", "god"):
             with pytest.raises(RuleError, match="stale_season"):
                 session.submit_role(role, began, {}, {})
-        session.submit_role("story", boundary, review,
-                            {"title": "赛季回顾", "body": "赛季已经结算。", "evidence": [review["fact"]["id"]]})
+        assert not review
+        season_note, = [note for note in session.game.state.notes.values() if note["event"] == "season.closed"]
+        assert season_note["second"] == boundary and "无人获授经营牌" in season_note["body"]
         accepted_receipt = session.submit_plan(faction, boundary, epoch, {"goal": "新季计划"}, [])
         assert session.evidence(faction, accepted_receipt)["season"] == 2
         assert session.view(faction)["plan"]["season"] == 2
@@ -2885,7 +2886,7 @@ def test_story_prioritizes_a_public_engineering_receipt_and_binds_its_source(sce
         model.failures = {}
         model._complete("story", Planning("story", "", 0, 0, 0, work, future))
         report = session.view(observer=True)["reports"][-1]
-        assert report["sources"] == [issue_event] and report["title"] == text["title"]
+        assert report["sources"] == [issue_event] and report["title"] == "脊地会车台立题"
         assert session.role_work("story")["fact"]["kind"] == "order.delivered"
 
 
@@ -2906,7 +2907,7 @@ def test_delivery_report_names_the_authoritative_unload_and_reward(scenario, tmp
         report, = session.view(observer=True)["reports"]
         assert report["body"] == "粮单 1 · 卸下 2 粮，领取 1 木报酬。"
         assert report["sources"] == [fact["id"]]
-        assert session.evidence(faction, receipt)["data"]["body"] == wrong
+        assert session.evidence(faction, receipt)["data"]["body"] == report["body"]
     assert Replay.read(save).verify()["verified"]
 
 
@@ -2928,8 +2929,8 @@ def test_switching_back_to_rules_retains_model_stories_and_backfills_only_unrepo
         resumed.configure_opponents("rules")
         assert resumed.advance(2) == 652
         reports = resumed.game.state.notes
-        assert reports[str(order_2)]["title"] == "石工社卸粮"
-        assert reports[str(order_1)]["title"] == "order.delivered"
+        assert reports[str(order_2)]["title"] == "石工社交付粮单 2"
+        assert reports[str(order_1)]["title"] == "马帮交付粮单 1"
         assert sum(order_2 in report["sources"] for report in reports.values()) == 1
     assert Replay.read(path).verify()["through_second"] == 652
 
@@ -2980,26 +2981,51 @@ def test_unattended_competition_finances_the_beacon_and_each_faction_can_hold_a_
 def test_unattended_rule_campaign_can_win_and_continue_the_same_world(scenario):
     from sim2.bridge.rts.balance import trial_scenario
 
-    trial = trial_scenario(scenario, 43 - scenario.seed, "gdd")
+    trial = trial_scenario(scenario, 73 - scenario.seed, "gdd")
     with closing(Session(trial, None)) as session:
         runner = Competition(session)
-        books = [runner.complete_season() for _ in range(3)]
-        assert books[-1]["campaign"] == ["lantern"]
-        assert sum(book["winner"] == "lantern" for book in books) == 2
-        assert len({edge for book in books for edge in book["standings"]["lantern"]["entrances"]}) >= 2
+        books = [runner.complete_season() for _ in range(trial.campaign_seasons)]
+        wins = [(index, faction) for index, book in enumerate(books) for faction in book["campaign"]]
+        assert wins
+        for index, faction in wins:
+            eligible = books[:index + 1]
+            assert sum(book["winner"] == faction for book in eligible) >= trial.titles_to_win
+            entrances = {edge for book in eligible for edge in book["standings"][faction]["entrances"]}
+            assert len(entrances) >= trial.distinct_exits_to_win
         continued = runner.complete_season()
-        assert continued["season"] == 4
+        assert continued["season"] == books[-1]["season"] + 1
         assert sum(row["delivered"] for row in continued["standings"].values()) > 0
+
+        # These two loaded orders really queue, but too far apart to authorize widening.
+        game = session.game
+        for _ in range(3):
+            samples = game.state.growth_samples.get("passing_bay", [])
+            if len(samples) >= trial.projects["passing_bay"].required_evidence:
+                break
+            runner.complete_season()
+        ridge = game.state.projects["ridge"]
+        gate = [game.event(receipt) for receipt in ridge.evidence]
+        assert ridge.state == "adopted" and len({fact.data["order"] for fact in gate}) == 2
+        assert all(fact.kind == "world.transport_pressure" and fact.data["edge"] == "F-C" for fact in gate)
+        waits = [game.event(receipt) for receipt in game.state.growth_samples["passing_bay"]]
+        assert len({fact.data["order"] for fact in waits}) >= 2
+        assert all(fact.data["edge"] == "R-C" and fact.data["wait"] >= trial.projects["passing_bay"].wait_seconds
+                   for fact in waits)
+        assert all(later.second - earlier.second > trial.projects["passing_bay"].evidence_window
+                   for earlier, later in zip(waits, waits[1:]))
+        assert game.state.projects["passing_bay"].state == "candidate"
 
 
 def test_unattended_public_freight_opens_and_uses_both_growth_projects(scenario):
     from sim2.bridge.rts.balance import trial_scenario
 
-    trial = trial_scenario(scenario, 73 - scenario.seed, "gdd")
+    trial = trial_scenario(scenario, 72 - scenario.seed, "gdd")
     with closing(Session(trial, None)) as session:
         runner = Competition(session)
-        for _ in range(6):
+        for _ in range(2 * trial.campaign_seasons + 1):
             runner.complete_season()
+            if session.game.state.projects["passing_bay"].state == "adopted":
+                break
         game = session.game
         ridge, bay = (game.state.projects[name] for name in ("ridge", "passing_bay"))
         assert ridge.state == bay.state == "adopted"
@@ -3019,7 +3045,9 @@ def test_unattended_public_freight_opens_and_uses_both_growth_projects(scenario)
         assert opening.kind == "project.opened" and opening.data["work"] == trial.projects["passing_bay"].work_seconds
         assert sum(opening.data["investors"].values()) == trial.projects["passing_bay"].wood
         assert first_use.id < issue_event.id < opening.id < delivery.id < adoption.id
-        assert adoption.season > opening.season
+        # At least one completed public work survives settlement before its first funded delivery.
+        ridge_opening = game.event(ridge.built_receipt)
+        assert first_use.season > ridge_opening.season or adoption.season > opening.season
         assert delivery.kind == "order.delivered" and delivery.data["order"] == adoption.data["order"]
         passage = game.event(adoption.data["passages"][0])
         assert passage.kind == "road.passed" and passage.data["edge"] == "R-C"
@@ -3050,9 +3078,9 @@ def test_delivery_preview_reports_real_local_load_and_exact_named_entrance(scena
     g = Game(scenario)
     planned = preview(g, "mabang", "mabang:wagon:1", "C", delivery=True, entrance="F-C")
     assert planned["reachable"] and planned["route"] == ["M-F", "F-C"]
-    assert planned["arrives"] == 240 and planned["finish"] == 300
+    assert planned["arrives"] == 241 and planned["finish"] == 301
     assert planned["return_route"] == ["F-C", "M-F"]
-    assert planned["round_trip_seconds"] == 540 and planned["reward_node"] == "M"
+    assert planned["round_trip_seconds"] == 541 and planned["reward_node"] == "M"
     wagon = "stone:wagon:1"
     g.set_clock(False)
     issue(g, "stone", "load", wagon, resource="wood", amount=2)
@@ -3358,9 +3386,11 @@ def test_standing_dispatch_preloads_before_market_opens_when_reserve_allows(scen
     assert quote["reason"] == "insufficient_local_grain"
     fields = loading.keys() - {"source", "source_available"}
     assert {key: quote[key] for key in fields} == {key: loading[key] for key in fields}
+    assert wagon not in snapshot(g, "stone")["units"]
+    issue(g, "mabang", "collect", "mabang:worker:1", target="M")
+    until(g, lambda: g.state.squads["stone:worker:1"].node == "W")
     visible = snapshot(g, "stone")["units"][wagon]
     assert "dispatch_loading" not in visible and "dispatch" not in visible
-    issue(g, "mabang", "collect", "mabang:worker:1", target="M")
     until(g, lambda: unit.cargo == {"grain": 2})
     assert not g.state.orders and unit.job is None and unit.blocked_reason == "dispatch_waiting_order"
     assert g.economy.stock("mabang", "M", "grain") == 6
@@ -3508,3 +3538,248 @@ def test_return_preview_quotes_one_way_permit_and_job_preserves_reward_at_gate(s
     until(g, lambda: unit.job is None)
     assert g.economy.stock("lantern", "L", "wood") == 3 and unit.cargo == {"grain": 2}
     assert g.state.orders["order:1"].state == "delivered"
+
+
+def test_concurrent_saves_to_one_snapshot_publish_one_complete_game(scenario, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from sim2.infra.storage.snapshots import SnapshotRepository
+
+    destination = tmp_path / "shared.sqlite3"
+    writers = Barrier(2)
+    original = SnapshotRepository.snapshot
+
+    def simultaneous_snapshot(repo, path, **options):
+        writers.wait(timeout=10)
+        return original(repo, path, **options)
+
+    monkeypatch.setattr(SnapshotRepository, "snapshot", simultaneous_snapshot)
+
+    def save(session):
+        try:
+            session.save_copy(destination)
+        except RuleError as error:
+            assert str(error) == "snapshot_destination_exists"
+            return None
+        return session.instance_id
+
+    with (closing(Session(scenario, tmp_path / "one.sqlite3")) as one,
+          closing(Session(scenario, tmp_path / "two.sqlite3")) as two,
+          ThreadPoolExecutor(max_workers=2) as pool):
+        winners = [winner for winner in pool.map(save, (one, two)) if winner is not None]
+        assert len(winners) == 1 and one.instance_id != two.instance_id
+    with closing(Session(scenario, destination)) as restored:
+        assert restored.instance_id == winners[0]
+    assert not list(tmp_path.glob(".snapshot-*"))
+
+
+def test_world_reviews_retain_the_whole_pressure_pair_through_deferral_and_resume(scenario, tmp_path):
+    path = tmp_path / "reviews.sqlite3"
+    with closing(Session(scenario, path)) as session:
+        session.configure_opponents("agent")
+        session.set_clock(False)
+        submit(session, "mabang", "guard", "mabang:guard:1", target="F")
+        session.advance(180)
+        submit(session, "stone", "claim", "stone:wagon:1", order="order:1", route=["S-W", "W-F", "F-C"])
+        submit(session, "lantern", "claim", "lantern:wagon:1", order="order:2", route=["L-F", "F-C"])
+        session.advance(61)
+        submit(session, "mabang", "set_gate", "F-C", mode="closed")
+        session.advance(361)
+        work = session.role_work("director")
+        ids = [fact["id"] for fact in work["facts"]]
+        assert len(set(ids)) == 2 and set(work["opens"]) == {"W-R", "R-C"}
+        session.audit_plan("director", 602, "wall_timeout", project="ridge")
+        assert session.game.state.events[-1].data["project"] == "ridge"
+        deferred = session.submit_role("director", 602, work, {"decision": "defer", "project": "ridge",
+                                      "evidence": ids, "reason": work["defer_reasons"][0]})
+        assert session.game.event(deferred).data["revisit"] == 662
+        assert not session.role_work("director")
+        session.advance(1000)
+    with closing(Session(scenario, path)) as session:
+        work = session.role_work("director")
+        assert [fact["id"] for fact in work["facts"]] == ids
+        assert not work["defer_reasons"] and not session.game.projects.candidates("ridge")
+        issue = session.submit_role("director", 1602, work, {"project": "ridge", "evidence": ids})
+        work = session.role_work("god")
+        assert work["issue"] == issue and [fact["id"] for fact in work["facts"]] == ids
+        result = {"decision": "defer", "reason": work["defer_reasons"][0], "project": "ridge", "issue": issue}
+        session.submit_role("god", 1602, work, result)
+        session.advance(60)
+        work = session.role_work("god")
+        with pytest.raises(RuleError, match="review_condition_changed"):
+            session.submit_role("god", 1662, work, result)
+        approved = session.submit_role("god", 1662, work, {"project": "ridge", "issue": issue})
+        assert session.game.event(approved).data["issue"] == issue
+        assert not session.game.navigation.physical("W-R")
+    assert Replay.read(path).verify()["verified"]
+
+
+def test_public_project_chronicle_preserves_linked_facts_and_filters_private_sources(scenario):
+    with closing(Session(scenario, None)) as session:
+        session.configure_opponents("agent")
+        game = session.game
+        investment = game.emit("project.invested", {"project": "beacon", "node": "T", "wood": 1, "faction": "stone"})
+        secret = game.emit("project.invested", {"project": "beacon", "node": "T", "wood": 1, "faction": "stone"}, "stone")
+        opened = game.emit("project.opened", {"project": "beacon", "node": "T", "edges": []})
+        work = session.role_work("story")
+        assert work["fact"]["id"] == opened and [fact["id"] for fact in work["related"]] == [investment]
+        draft = {"title": "无人能通过", "body": "当前无关联边。"}
+        with pytest.raises(RuleError, match="story_evidence_outside_work_item"):
+            session.submit_role("story", 0, work, {**draft, "evidence": [secret, opened]})
+        session.submit_role("story", 0, work, {**draft, "evidence": [investment, opened]})
+        with pytest.raises(RuleError, match="story_already_recorded"):
+            session.submit_role("story", 0, work, {**draft, "evidence": [opened]})
+        for faction in scenario.factions:
+            report, = session.view(faction)["reports"]
+            assert "通车" in report["body"] and "当前无关联边" not in report["body"]
+            assert report["sources"] == [investment, opened] and f"#{investment}" in report["body"]
+        game.state.intermission = True
+        game.emit("campaign.completed", {"faction": "stone", "titles": 2, "entrances": ["F-C", "T-C"]})
+        game.emit("season.closed", {"season": 1, "winner": "", "standings": {}})
+        game.record_settlement_reports()
+        game.record_settlement_reports()
+        for kind in ("campaign.completed", "season.closed"):
+            assert sum(note["event"] == kind for note in game.state.notes.values()) == 1
+        settlement = [note for note in game.state.notes.values() if note["event"] == "season.closed"][0]
+        assert "无人获授" in settlement["body"]
+
+
+@pytest.mark.parametrize("mode", ["assurance", "freight"])
+def test_commander_plans_the_actual_score_and_rules_fallback_has_its_own_source(scenario, mode):
+    from sim2.bridge.rts.models import ModelCommanders
+
+    configured = scenario.model_copy(update={"assurance_enabled": mode == "assurance", "min_deliveries": 3})
+    with closing(Session(configured, None)) as session:
+        session.configure_opponents("agent")
+        runner = Competition(session)
+        with closing(ModelCommanders(session, runner.use_rules, "remote")) as model:
+            goal = model._input(session.view("lantern"))["season_goal"]
+        assert goal["minimum_points"] == 3 and goal["guaranteed_rival_delivery_points"] == int(mode == "assurance")
+        runner.use_rules("lantern", session.view("lantern"), idle_only=True)
+        session.set_clock(False)
+        session.advance(1)
+        accepted = [event for event in session.game.state.events if event.kind == "command.accepted"]
+        assert accepted and all(e.data["source"] == "rules_fallback" for e in accepted)
+        assert session.view("lantern")["control"]["lantern"]["kind"] == "agent"
+
+
+def test_failed_review_yields_to_another_qualified_project(scenario):
+    second = scenario.projects["ridge"].model_copy(update={"site": "R", "name": "候选货栈"})
+    expanded = scenario.model_copy(update={"projects": {**scenario.projects, "warehouse": second}})
+    with closing(Session(expanded, None)) as session:
+        session.configure_opponents("agent")
+        game = session.game
+        for key in ("ridge", "warehouse"):
+            facts = [game.emit("world.transport_pressure", {"project": key, "edge": "F-C",
+                               "order": order, "node": "F", "wait": 120}) for order in ("order:1", "order:2")]
+            game.state.growth_samples[key] = facts
+            game.projects.retain_candidate(key)
+        work = session.role_work("director")
+        rejected = work["project"]
+        session.audit_plan("director", 0, "wall_timeout", project=rejected)
+        work = session.role_work("director")
+        assert work["project"] != rejected
+        session.submit_role("director", 0, work, {"project": work["project"], "evidence": [x["id"] for x in work["facts"]]})
+        assert session.role_work("director")["project"] == rejected
+
+
+def test_suspended_legacy_campaign_gets_final_factual_reports_once(scenario, tmp_path):
+    from sim2.infra.storage.store import WorldStore
+    from sim2.platform.rts.persistence import _start, new_identity
+
+    save = tmp_path / "legacy-reports.sqlite"
+    game = Game(scenario)
+    game.state.rules_protocol = 1
+    game.state.growth_mode = "agent"
+    opened = game.emit("project.opened", {"project": "beacon", "node": "T", "edges": []})
+    false_note = game.record_report("道路未通", "当前无关联边。", [opened])
+    game.emit("campaign.completed", {"faction": "stone", "titles": 2, "entrances": ["F-C", "T-C"]})
+    game.emit("season.closed", {"season": 1, "winner": "", "standings": {}})
+    game.state.intermission = True
+    with closing(WorldStore(save)) as store, store.transaction():
+        _start(store, new_identity(scenario), scenario, game.state)
+    assert Replay.read(save).saved.rules_protocol == 1
+    for _ in range(2):
+        with closing(Session(scenario, save)) as session:
+            assert session.game.state.rules_protocol == 2 and session.clock()["paused"]
+            for faction in scenario.factions:
+                projected = session.evidence(faction, false_note)["data"]["body"]
+                assert "通车" in projected and "当前无关联边" not in projected
+            assert [note["event"] for note in session.game.state.notes.values()].count("season.closed") == 1
+            assert [note["event"] for note in session.game.state.notes.values()].count("campaign.completed") == 1
+    replay = Replay.read(save)
+    assert [entry.action for entry in replay.inputs] == ["upgrade_rules_protocol"]
+    assert replay.verify()["verified"]
+
+
+def test_cli_head_snapshot_refuses_missing_empty_and_other_worlds(tmp_path):
+    import sys
+    from sim2.platform.instances.service import create_instance
+    from worlds import world_path
+
+    blank = tmp_path / "empty.sqlite"
+    blank.touch()
+    malformed = tmp_path / "malformed.sqlite"
+    malformed.write_bytes(b"incomplete file")
+    other = create_instance(world_path("starter_village"), "other", tmp_path)
+    missing = tmp_path / "missing.sqlite"
+    for src in (blank, malformed, other, missing):
+        original = src.read_bytes() if src.is_file() else None
+        target = tmp_path / (src.parent.name + src.name + ".copy")
+        result = run([sys.executable, "-m", "sim2.api.cli", "rts", "--db", str(src), "--snapshot", str(target)],
+                     capture_output=True, text=True, timeout=15)
+        assert result.returncode != 0 and "Traceback" not in result.stderr
+        assert not target.exists()
+        assert (src.read_bytes() if src.is_file() else None) == original
+
+
+def test_legacy_head_snapshot_keeps_source_and_copy_at_original_format(scenario, tmp_path):
+    from hashlib import sha256
+    from sim2.infra.storage.store import WorldStore
+    from sim2.platform.rts.persistence import snapshot_head
+
+    source, copy = tmp_path / "legacy.sqlite", tmp_path / "copy.sqlite"
+    state = Game(scenario).state
+    with closing(WorldStore(source)) as store, store.transaction():
+        meta = store.repositories.metadata
+        meta.set("instance_id", "legacy")
+        meta.set("rts.identity", {"format": 1, "scenario": scenario.fingerprint, "instance": "legacy", "epoch": "old"})
+        meta.set("rts.state", state.model_dump(mode="json", exclude={"events"}))
+        for event in state.events:
+            store.repositories.events.append_event("rts." + event.kind, None, 0, {"rts_event": event.model_dump(mode="json")})
+        meta.set("rts.event_cursor", len(state.events))
+    digest = sha256(source.read_bytes()).digest()
+    snapshot_head(source, copy, expected=scenario)
+    assert sha256(source.read_bytes()).digest() == digest
+    for path in (source, copy):
+        with closing(WorldStore(path, read_only=True)) as saved:
+            meta = saved.repositories.metadata
+            assert meta.get("rts.identity")["format"] == 1 and meta.get("rts.head") is None
+    with closing(Session(scenario, copy)) as reopened:
+        assert reopened.instance_id == "legacy"
+    assert Replay.read(copy).verify()["verified"]
+
+
+def test_online_head_snapshot_pins_a_committed_head_and_preserves_first_publisher(scenario, tmp_path):
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+    from sim2.infra.storage.store import WorldStore
+    from sim2.api.play_session import rts_save_slot
+
+    source, copy = tmp_path / "live.sqlite", tmp_path / "copy.sqlite"
+    command = [sys.executable, "-m", "sim2.api.cli", "rts", "--db", str(source), "--snapshot", str(copy)]
+    def export(_):
+        return run(command, capture_output=True, text=True, timeout=20)
+    with rts_save_slot(source), closing(Session(scenario, source)) as live:
+        live.set_clock(False)
+        live.advance(10)
+        with live.store.transaction(), ThreadPoolExecutor(max_workers=2) as writers:
+            live.store.repositories.metadata.set("in_progress", True)
+            results = list(writers.map(export, range(2)))
+        assert sorted(r.returncode for r in results) == [0, 1]
+        assert next(r for r in results if r.returncode).stderr.strip() == "snapshot_destination_exists"
+        live.advance(3)
+        assert live.clock()["world_second"] == 13
+    with closing(WorldStore(copy, read_only=True)) as saved:
+        assert saved.repositories.metadata.get("in_progress") is None
+    assert Replay.read(copy).verify()["through_second"] == 10

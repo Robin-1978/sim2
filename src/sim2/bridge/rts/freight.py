@@ -351,7 +351,9 @@ def freight_choices(session: Session, view: dict, forecasts: dict[str, dict],
                                     "return_route": returning, "max_fee": max(MAX_FREIGHT_FEE, quote["fee_wood"]),
                                 }}}
             entrances = {}
-            for edge in sorted(unused_entrances):
+            bounty = view["market"].get("diversion", {})
+            bounty_entrances = set(bounty["alternatives"]) if bounty.get("state") == "open" else set()
+            for edge in sorted(unused_entrances | bounty_entrances):
                 road = view["edges"][edge]
                 if town not in road["ends"] or not road["open"]:
                     continue
@@ -369,8 +371,12 @@ def freight_choices(session: Session, view: dict, forecasts: dict[str, dict],
                             "order": claimable[0], "route": alternative["route"], "return_node": home,
                             "return_route": alternative["return_route"], "max_fee": MAX_FREIGHT_FEE}},
                     }
-            if entrances:
-                options["unused_entrances"] = entrances
+            new_entrances = {edge: quote for edge, quote in entrances.items() if edge in unused_entrances}
+            if new_entrances:
+                options["unused_entrances"] = new_entrances
+            bounty_quotes = {edge: quote for edge, quote in entrances.items() if edge in bounty_entrances}
+            if bounty_quotes:
+                options["diversion_quotes"] = bounty_quotes
         if unit["node"] != home and unit["cargo"].get("grain", 0) >= session.scenario.market.food_per_order and (
                 not unit["leg"] and not unit["job"] and not unit["replacement"] and not unit["dispatch"]):
             interval = session.scenario.market.demand_seconds

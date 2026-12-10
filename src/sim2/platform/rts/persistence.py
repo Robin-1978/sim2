@@ -10,11 +10,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from ...infra.storage.snapshots import SnapshotRepository
 from ...infra.storage.store import WorldStore, json_dumps
 from ...world.rts.scenario import Scenario
 from .engine import Game
 from .inputs import TimelineInput, apply_input
-from .state import Event, Match, require
+from .state import Event, Match, RuleError, require
 
 
 FORMAT = 2
@@ -104,14 +105,51 @@ def _read_current(store: WorldStore, identity: dict) -> tuple[Scenario, Match, t
 
 
 def _resume(store: WorldStore, game: Game, identity: dict, cursor: int) -> tuple[Game, dict, int]:
+    upgrades = []
     if not game.materials.enabled:
+        upgrades.append("start_material_tracking")
+    if game.state.rules_protocol < 2:
+        upgrades.append("upgrade_rules_protocol")
+    for action in upgrades:
         old_cursor = len(game.state.events)
-        entry = TimelineInput(sequence=cursor + 1, second=game.state.second,
-                              action="start_material_tracking", arguments={})
+        entry = TimelineInput(sequence=cursor + 1, second=game.state.second, action=action, arguments={})
         apply_input(game, entry)
         cursor = commit(store, game.state, old_cursor=old_cursor, input_cursor=cursor, entry=entry)
     game.materials.validate()
     return game, identity, cursor
+
+
+def _read_legacy(store: WorldStore) -> Match:
+    meta = store.repositories.metadata
+    state = Match.model_validate(meta.get("rts.state"))
+    state.events, inputs = _logs(store)
+    require(not inputs and len(state.events) == meta.get("rts.event_cursor", len(state.events)), "rts_event_log_mismatch")
+    return state
+
+
+def save_new_copy(store: WorldStore, destination: Path) -> Path:
+    require(not destination.exists(), "snapshot_destination_exists")
+    try:
+        return SnapshotRepository(store).snapshot(destination, overwrite=False)
+    except FileExistsError as exc:
+        raise RuleError("snapshot_destination_exists") from exc
+
+
+def snapshot_head(path: Path, destination: Path, expected: Scenario | None = None) -> Path:
+    """Validate and back up one committed read snapshot without starting or upgrading a game."""
+    with closing(WorldStore(path, read_only=True)) as store, store.read_snapshot():
+        meta = store.repositories.metadata
+        identity = meta.get("rts.identity")
+        require(isinstance(identity, dict) and identity.get("instance") and identity.get("epoch")
+                and identity["instance"] == meta.instance_id(), "save_is_not_rts")
+        require(identity.get("format") in {1, FORMAT} and identity.get("scenario"), "rts_save_format")
+        if expected is not None:
+            require(identity.get("scenario") == expected.fingerprint, "rts_scenario_changed")
+        if identity.get("format") == 1:
+            _read_legacy(store)
+        else:
+            _read_current(store, identity)
+        return save_new_copy(store, destination)
 
 
 def open_live(store: WorldStore, expected: Scenario, *, use_saved_scenario: bool) -> tuple[Game, dict, int]:
@@ -127,10 +165,7 @@ def open_live(store: WorldStore, expected: Scenario, *, use_saved_scenario: bool
     if identity["format"] == 1 or not use_saved_scenario:
         require(identity["scenario"] == expected.fingerprint, "rts_scenario_changed")
     if identity["format"] == 1:
-        state = Match.model_validate(meta.get("rts.state"))
-        state.events, inputs = _logs(store)
-        require(not inputs and len(state.events) == meta.get("rts.event_cursor", len(state.events)),
-                "rts_event_log_mismatch")
+        state = _read_legacy(store)
         identity = {**identity, "format": FORMAT}
         _start(store, identity, expected, state, old_cursor=len(state.events))
         meta.delete("rts.event_cursor")

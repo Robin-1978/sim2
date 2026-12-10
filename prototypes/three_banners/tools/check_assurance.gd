@@ -8,6 +8,19 @@ func run() -> void:
 	expires = Time.get_ticks_msec() + 85000
 	if not await until(func() -> bool: return not game.view.is_empty(), "Missing assurance scenario"):
 		return
+	var report: Dictionary = {}
+	for row: Dictionary in game.view.reports:
+		if not row.body.is_empty() and panel_has(row.body) and panel_has("%s　%s" % [game.time(int(row.second)), row.title]):
+			report = row
+	await capture_frame(args, "spectator")
+	if report.is_empty() or not press("查看这件事的记录"):
+		printerr("The spectator did not show a report from its current authorized view")
+		quit(1)
+		return
+	if not await until(func() -> bool: return (game.detail_evidence.get("id") == report.sources.back()
+			and game.detail_evidence.get("kind") == report.event), "The spectator link opened a different event"):
+		return
+	print("Verified spectator report ", report.event, " #", int(report.sources.back()), " at ", int(game.view.world_second))
 	await game.take("mabang")
 	if not await until(func() -> bool: return game.view.faction == "mabang", "Sponsor takeover failed"):
 		return
@@ -43,7 +56,7 @@ func run() -> void:
 		return
 	if not await until(func() -> bool: return panel_has("已履约"), "The signed carrier did not deliver"):
 		return
-	if not press("查这份约的回执"):
+	if not press("查看保通约记录"):
 		return
 	if not await until(func() -> bool: return (panel_has("押木结算 · 一木归马帮") and panel_has("order:2")
 			and panel_has("灯会 粮车1") and panel_has("已按约过边并按期卸粮") and not panel_has("delivery_verified")),

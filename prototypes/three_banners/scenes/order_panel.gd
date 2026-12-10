@@ -1,6 +1,6 @@
 extends RefCounted
 
-const COMMAND_SOURCES := {"agent": "阵营 Agent", "rules": "规则指挥", "player": "玩家"}
+const COMMAND_SOURCES := {"agent": "阵营 Agent", "rules_fallback": "规则补位", "rules": "规则指挥", "player": "玩家"}
 const PERMIT_NAMES := {
 	"offered": "议价中", "scheduled": "已签 · 待生效", "active": "可用",
 	"suspended": "暂停入段", "expired": "已到期", "breached": "已违约", "withdrawn": "已撤回",
@@ -10,6 +10,8 @@ var game: Node
 var ui: CanvasLayer
 var permit_drafts: Dictionary = {}
 var permit_partners: Dictionary = {}
+var archive_editor: VBoxContainer
+var archive_season: OptionButton
 
 
 func setup(world: Node) -> void:
@@ -20,6 +22,13 @@ func setup(world: Node) -> void:
 func reset_permit_editor() -> void:
 	permit_drafts.clear()
 	permit_partners.clear()
+
+
+func reset_archive_editor() -> void:
+	if is_instance_valid(archive_editor):
+		archive_editor.get_parent().remove_child(archive_editor)
+		archive_editor.queue_free()
+	archive_editor = null
 
 
 func owned(kind: String = "") -> Dictionary:
@@ -187,7 +196,7 @@ func site_info(parent: VBoxContainer, node_id: String) -> void:
 func obstruction_button(parent: Control, edge: String) -> void:
 	var receipt := int(game.view.edges[edge].get("obstruction_receipt", 0))
 	if receipt:
-		ui.button(parent, "查看中断回执", func() -> void: game.show_evidence(receipt))
+		ui.button(parent, "查看道路中断记录", func() -> void: game.show_evidence(receipt))
 
 
 func exchanges(parent: VBoxContainer, node: String) -> void:
@@ -321,7 +330,7 @@ func permit_summary(parent: VBoxContainer, permit: Dictionary, staffed: bool) ->
 		ui.paragraph(parent, "%s · 托管担保 %d 木" % [payment, int(permit.deposit_locked)])
 	var wagon := selected_wagon() if permit.buyer == faction else ""
 	var shown: bool = game.road_right.get("id") == id
-	var button_text := "估算来回和季末" if permit.buyer == faction else "查看路条回执"
+	var button_text := "估算来回和季末" if permit.buyer == faction else "查看路条记录"
 	ui.button(parent, "更新路条明细" if shown else button_text, func() -> void: game.show_road_right(id, wagon))
 	if shown:
 		if proposed and staffed and permit.proposed_by != faction and game.road_right.version == permit.version:
@@ -638,7 +647,7 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 	var origin: Dictionary = unit.get("job_origin", {})
 	if not origin.is_empty():
 		var receipt := int(origin.evidence)
-		ui.button(parent, "查看指令回执 · %s" % COMMAND_SOURCES.get(origin.source, origin.source),
+		ui.button(parent, "查看命令结果 · %s" % COMMAND_SOURCES.get(origin.source, origin.source),
 			func() -> void: game.show_evidence(receipt))
 	ui.paragraph(parent, "携带　粮 %d　木 %d" % [goods.get("grain", 0), goods.get("wood", 0)])
 	var recovery: Dictionary = unit.get("missed_relief_return", {})
@@ -849,7 +858,7 @@ func assurance(parent: VBoxContainer) -> void:
 			assurance_button(parent, title, action)
 		var receipt := int(contract.receipt)
 		if receipt:
-			ui.button(parent, "查这份约的回执", func() -> void: game.show_evidence(receipt))
+			ui.button(parent, "查看保通约记录", func() -> void: game.show_evidence(receipt))
 	if not seen and offers.quotes.is_empty():
 		ui.paragraph(parent, "本季还没有可签的约。留意可见的外方在途粮单，准备入口仓的一木，并驻守关口或参与新路建设。")
 	var wagon := assurance_wagon()
@@ -908,10 +917,14 @@ func assurance_terms(parent: VBoxContainer, terms: Dictionary, traffic: Dictiona
 		ui.paragraph(parent, "%s。恢复通行后，粮车仍须在原截止前卸货。" % game.reason(terms.suspension))
 		return
 	if terms.get("estimated_finish") != null:
+		var wagon: Dictionary = game.view.units.get(terms.unit, {})
+		var work: Variant = wagon.get("job")
+		if work is Dictionary and work.get("details", {}).get("phase") == "load" and work.get("finish") != null:
+			ui.paragraph(parent, "装粮至 %s，随后可候道。" % game.time(int(work.finish)))
 		ui.paragraph(parent, "预计候道 %s，最早卸完 %s · %s" % [game.time(int(terms.queue_seconds)),
 			game.time(int(terms.estimated_finish)), "赶得上" if terms.can_meet_deadline else "将逾期"])
 	else:
-		ui.paragraph(parent, "车程暂不能确认，抵近入口后再估时。")
+		ui.paragraph(parent, "装粮进度或到达入口的时间尚未确认，暂无法估时。")
 	if terms.kind == "trial":
 		ui.paragraph(parent, "按约签署后，本车抢先完成新路首趟实交，承运方在入口仓收一木。")
 	else:
@@ -925,12 +938,43 @@ func assurance_button(parent: VBoxContainer, title: String, draft: Dictionary) -
 		game.send(draft.action, draft.object_id, version, "", draft.parameters))
 
 
+func market_time(second: int) -> String:
+	return game.time(second - int(game.view.season_began))
+
+
+func diversion_gate(edge: String) -> String:
+	var view: Dictionary = game.view
+	var ends: Array = view.edges[edge].ends
+	return game.node_name(String(ends[0] if ends[1] == view.market.node else ends[1]))
+
+
+func diversion_offer(parent: VBoxContainer, offer: Dictionary) -> void:
+	if offer.is_empty():
+		return
+	ui.label(parent, "集镇分流悬赏", 18, ui.GOLD)
+	if offer.state == "open":
+		var eligible := PackedStringArray()
+		for edge in offer.alternatives:
+			eligible.append(diversion_gate(String(edge)))
+		ui.paragraph(parent, "上季 %d / %d 单从%s入镇。每批粮都改从%s入镇，首张实交单另领 1 木，存入本方集镇货位。悬赏不计季分。" % [
+			int(offer.orders), int(offer.total), diversion_gate(String(offer.avoid)), "或".join(eligible)])
+	elif offer.state == "paid":
+		ui.paragraph(parent, "%s的粮单 %s 率先达成，1 木已存入本方集镇货位。" % [
+			game.faction_name(offer.winner), String(offer.order).get_slice(":", 1)])
+	else:
+		ui.paragraph(parent, "本季悬赏已结束，1 木退回集镇储备。")
+	ui.button(parent, "查上季货运账 #%d" % int(offer.book), func() -> void: game.show_evidence(int(offer.book)))
+	if offer.has("receipt"):
+		ui.button(parent, "查悬赏结算 #%d" % int(offer.receipt), func() -> void: game.show_evidence(int(offer.receipt)))
+
+
 func market(parent: VBoxContainer) -> void:
 	var view: Dictionary = game.view
 	var wagon := owned("wagon")
 	ui.label(parent, "集镇粮单", 23, ui.GOLD)
 	ui.paragraph(parent, "库粮 %d　剩余报酬木 %d　欠供 %d" % [
 		int(view.market.grain), int(view.market.reward_wood), int(view.market.missed)])
+	diversion_offer(parent, view.market.get("diversion", {}))
 	if wagon.is_empty() and not view.faction.is_empty():
 		ui.paragraph(parent, "从左侧选一辆粮车，查看各张粮单的卸货时间和回仓路线。")
 	elif not wagon.is_empty():
@@ -953,7 +997,7 @@ func market(parent: VBoxContainer) -> void:
 		if order.state == "open":
 			var detail := "交 %d 粮　报酬 %d 木" % [int(order.food), int(order.reward)]
 			if order.exclusive_until > view.world_second:
-				detail += "\n%s优先至 %s" % [game.faction_name(order.exclusive_for), game.time(int(order.exclusive_until))]
+				detail += "\n%s优先至本季 %s" % [game.faction_name(order.exclusive_for), market_time(int(order.exclusive_until))]
 			ui.paragraph(parent, detail)
 			var blocker := String(order.get("claim_blocker", ""))
 			if not blocker.is_empty():
@@ -975,8 +1019,8 @@ func market(parent: VBoxContainer) -> void:
 						game.preview_delivery(wagon_id, selected_order, entry))
 		else:
 			ui.paragraph(parent, game.faction_name(order.faction) + (
-				"　实交 " + game.time(int(order.delivered)) if order.delivered != null else
-				"　截止 " + game.time(int(order.deadline)) if order.deadline != null else ""))
+				"　实交 " + market_time(int(order.delivered)) if order.delivered != null else
+				"　截止 " + market_time(int(order.deadline)) if order.deadline != null else ""))
 		if not order.get("route", []).is_empty():
 			ui.paragraph(parent, "已实交线路　" + freight_path(order.route, order.faction))
 		var manifest := int(order.get("manifest", 0))
@@ -1084,7 +1128,7 @@ func dispatch_plan(parent: VBoxContainer, plan: Dictionary) -> void:
 		ui.paragraph(parent, "到仓路费 %d 木" % int(plan.setup_fee_wood))
 	if plan.reachable:
 		ui.paragraph(parent, "实交预计 %s · 回仓 %s · 往返路费 %d 木" % [
-			game.time(int(plan.finish)), game.time(int(plan.return_arrives)), int(plan.fee_wood)])
+			market_time(int(plan.finish)), market_time(int(plan.return_arrives)), int(plan.fee_wood)])
 	if not String(plan.reason).is_empty():
 		ui.paragraph(parent, game.reason(plan.reason), Color("#eb9a70"))
 	if not plan.range_known:
@@ -1109,14 +1153,21 @@ func freight_plan(parent: VBoxContainer, plan: Dictionary) -> void:
 		ui.paragraph(parent, game.reason(plan.reason), Color("#eb9a70"))
 		return
 	ui.paragraph(parent, "去程  " + freight_path(plan.route, view.faction, wagon.node))
+	var bounty: Dictionary = view.market.get("diversion", {})
+	if bounty.get("state") == "open" and not plan.route.is_empty():
+		if int(plan.get("diversion_wood_if_first", 0)) == 1:
+			ui.paragraph(parent, "此路线可争首单分流悬赏。全批货物按实际入镇口查验，满足后另存 1 木到集镇货位。")
+		else:
+			ui.paragraph(parent, "此路线走上季主要入口。可选择其他入镇口，比较到货时刻与 1 木分流悬赏。")
+
 	if plan.finish > plan.deadline:
 		ui.paragraph(parent, "现有车道等候会错过卸货截止", Color("#eb9a70"))
 		return
-	ui.paragraph(parent, "卸完 %s · 截止 %s · 去程等候 %s" % [game.time(int(plan.finish)),
-		game.time(int(plan.deadline)), game.time(int(plan.queue_seconds))])
+	ui.paragraph(parent, "卸完 %s · 截止 %s · 去程等候 %s" % [market_time(int(plan.finish)),
+		market_time(int(plan.deadline)), game.time(int(plan.queue_seconds))])
 	if plan.return_arrives != null:
 		ui.paragraph(parent, "返程  %s\n抵达 %s · 等候 %s" % [freight_path(plan.return_route, view.faction, view.market.node),
-			game.time(int(plan.return_arrives)), game.time(int(plan.return_queue_seconds))])
+			market_time(int(plan.return_arrives)), game.time(int(plan.return_queue_seconds))])
 	elif not String(plan.return_node).is_empty():
 		ui.paragraph(parent, "暂时无合法回程，车将在集镇一侧等待。", Color("#eb9a70"))
 	var cost := "报酬木送至%s" % game.node_name(plan.reward_node)
@@ -1161,7 +1212,7 @@ func projects(parent: VBoxContainer) -> void:
 			sum_wood += amount
 			investors.append("%s %d 木" % [game.faction_name(faction), amount])
 		ui.paragraph(parent, "%s　已出资 %d/%d 木\n施工 %s/%s" % [
-			{"issue": "发现受阻证据", "approved": "批准", "building": "施工", "open": "已通车",
+			{"issue": "已立题", "approved": "批准", "building": "施工", "open": "已通车",
 			"adopted": "运营采用"}.get(stage, stage), sum_wood, int(project.wood),
 			game.time(int(project.progress)), game.time(int(project.work_seconds))])
 		project_road_details(parent, project.road_effect, stage in ["open", "adopted"])
@@ -1174,7 +1225,7 @@ func projects(parent: VBoxContainer) -> void:
 			ui.button(parent, "查道路议题 #%d" % receipt, func() -> void: game.show_evidence(receipt))
 		if project.built_receipt:
 			var receipt := int(project.built_receipt)
-			ui.button(parent, "查通车回执 #%d" % receipt, func() -> void: game.show_evidence(receipt))
+			ui.button(parent, "查看通车记录 #%d" % receipt, func() -> void: game.show_evidence(receipt))
 			project_dispatch(parent, project)
 		if project.adopted_receipt:
 			var receipt := int(project.adopted_receipt)
@@ -1185,6 +1236,9 @@ func projects(parent: VBoxContainer) -> void:
 			var active: Dictionary = worker.job if worker.job != null else {}
 			if active.get("details", {}).get("project", "") == project.id:
 				ui.paragraph(parent, "所选工队 · " + game.unit_state(worker))
+				continue
+			if project.get("construction_active", false):
+				ui.paragraph(parent, "已有工队在场施工")
 				continue
 			var work: Dictionary = project.get("funding", {}).get("work", {}).get(worker.id, {})
 			if not work.is_empty():
@@ -1270,6 +1324,7 @@ func show_pressure(parent: VBoxContainer, pressure: Dictionary) -> void:
 	var condition := "共享路段的载货车须排队满 %s" % game.time(int(pressure.wait))
 	if pressure.trigger == "blocked_shipments":
 		condition = "同一关口须有实载车受限满 %s，或期限内无法通过" % game.time(int(pressure.wait))
+		ui.paragraph(parent, "季账也能立题：若至少两家合计四单以上经同一入口，且占全镇实交的四分之三，各方可商议另开商路。")
 	ui.paragraph(parent, "%s。近 %s 须有 %d 张不同运单。" %
 		[condition, game.time(int(pressure.window)), int(pressure.required)])
 	if pressure.groups.is_empty():
@@ -1332,7 +1387,7 @@ func season_handoff(parent: VBoxContainer) -> void:
 	for id: String in handoff.get("completed_projects", []):
 		var project: Dictionary = view.projects[id]
 		var receipt := int(project.built_receipt)
-		ui.button(parent, "%s · 查通车回执 #%d" % [project.name, receipt], func() -> void: game.show_evidence(receipt))
+		ui.button(parent, "%s · 查看通车记录 #%d" % [project.name, receipt], func() -> void: game.show_evidence(receipt))
 		project_road_details(parent, project.road_effect, true)
 		project_dispatch(parent, project)
 	for permit: Dictionary in view.permits.values():
@@ -1343,7 +1398,7 @@ func season_handoff(parent: VBoxContainer) -> void:
 				int(permit.fee_locked), int(permit.deposit_locked)])
 	if handoff.review:
 		var receipt := int(handoff.review)
-		ui.button(parent, "查第 %d 季结算回执" % int(handoff.season),
+		ui.button(parent, "查看第 %d 季结算记录" % int(handoff.season),
 			func() -> void: game.show_evidence(receipt))
 
 
@@ -1389,11 +1444,17 @@ func history(parent: VBoxContainer) -> void:
 			ui.paragraph(parent, "%s · 持续 %s" % [game.reason(fact.data.reason), game.time(int(fact.data.wait))])
 			if fact.data.get("expired_receipt", 0):
 				var receipt := int(fact.data.expired_receipt)
-				ui.button(parent, "查过期回执 #%d" % receipt, func() -> void: game.show_evidence(receipt))
+				ui.button(parent, "查看粮单到期记录 #%d" % receipt, func() -> void: game.show_evidence(receipt))
 		if fact.kind == "project.issue":
 			var count := int(fact.data.get("order_count", 0))
 			var readable: Array = fact.data.get("evidence", [])
-			if count > 0:
+			if fact.data.has("concentration"):
+				var usage: Dictionary = fact.data.concentration
+				ui.paragraph(parent, "第%d季共实交%d单，其中%d单经%s。另开商路可以分流。" % [
+					usage.season, usage.total, usage.orders, game.route_label(usage.edge)])
+				var book := int(usage.book)
+				ui.button(parent, "查当季交货记录", func() -> void: game.show_evidence(book))
+			elif count > 0:
 				ui.paragraph(parent, "%d 张独立受阻运单 · 可查 %d 条原始记录" % [count, readable.size()])
 		if fact.kind == "project.opened":
 			project_road_details(parent, fact.data.get("road_effect", {}), true)
@@ -1510,7 +1571,7 @@ func freight_evidence(parent: VBoxContainer, data: Dictionary) -> void:
 	for path in data.paths:
 		ui.paragraph(parent, "核验线路　" + freight_path(path, data.faction))
 	var delivery := int(data.receipt)
-	ui.button(parent, "查实交回执 #%d" % delivery, func() -> void: game.show_evidence(delivery))
+	ui.button(parent, "查看交货记录 #%d" % delivery, func() -> void: game.show_evidence(delivery))
 	for batch in data.batches:
 		ui.label(parent, "第 %d 批 · %d 粮" % [int(batch.number), int(batch.amount)], 16)
 		if not batch.path.is_empty() and data.paths.is_empty():
@@ -1540,23 +1601,28 @@ func evidence_title(event: Dictionary) -> String:
 
 
 func archive_controls(parent: VBoxContainer) -> void:
-	var filters := HBoxContainer.new()
-	parent.add_child(filters)
-	var season: OptionButton = ui.dropdown(filters)
-	season.add_item("所有季节", 0)
-	for number in range(1, int(game.view.season) + 1):
-		season.add_item("第 %d 季" % number, number)
-	var site: OptionButton = ui.dropdown(filters)
-	site.add_item("所有地点")
-	site.set_item_metadata(0, "")
-	for id in game.view.nodes:
-		site.add_item(game.node_name(id))
-		site.set_item_metadata(site.item_count - 1, id)
-	var object := LineEdit.new()
-	parent.add_child(object)
-	object.placeholder_text = "订单、保通约、路条或工程编号"
-	ui.button(parent, "查询实际事件", func() -> void:
-		game.search_history(season.get_selected_id(), site.get_item_metadata(site.selected), object.text.strip_edges()))
+	if not is_instance_valid(archive_editor):
+		archive_editor = VBoxContainer.new()
+		parent.add_child(archive_editor)
+		var filters := HBoxContainer.new()
+		archive_editor.add_child(filters)
+		archive_season = ui.dropdown(filters)
+		archive_season.add_item("所有季节", 0)
+		var site: OptionButton = ui.dropdown(filters)
+		site.add_item("所有地点")
+		site.set_item_metadata(0, "")
+		for id in game.view.nodes:
+			site.add_item(game.node_name(id))
+			site.set_item_metadata(site.item_count - 1, id)
+		var object := LineEdit.new()
+		archive_editor.add_child(object)
+		object.placeholder_text = "订单、保通约、路条或工程编号"
+		ui.button(archive_editor, "查询实际事件", func() -> void:
+			game.search_history(archive_season.get_selected_id(), site.get_item_metadata(site.selected), object.text.strip_edges()))
+	for number in range(archive_season.item_count, int(game.view.season) + 1):
+		archive_season.add_item("第 %d 季" % number, number)
+	parent.move_child(archive_editor, -1)
+
 	if game.archive.is_empty():
 		return
 	if game.archive.events.is_empty():

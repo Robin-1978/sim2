@@ -15,6 +15,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_geometry import MATERIALS, bake_palette, box, compact_meshes, cone, empty, make_materials, mesh, oval, shaft
 from region_models import REGION_MODELS
+from freight_models import FREIGHT_MODELS
 
 WIDTH = 3.4
 HALF_TILE = 3.0
@@ -1614,6 +1615,8 @@ def add_assets() -> list[Asset]:
         if key in ("landmarks/reed_pontoon", "landmarks/red_arch_gate"):
             notes["control"] = {"node": "BarrierPivot", "property": "rotation_degrees:z", "closed": 0, "open": 78}
         add(key, label, builder, **notes)
+    for key, label, builder in FREIGHT_MODELS:
+        add(key, label, builder)
     return assets
 
 
@@ -1668,7 +1671,7 @@ def main() -> None:
         "id": "units/grain_cart", "label": "粮车",
         "model": "models/units/grain_cart.glb", "source": "source/grain_cart.blend",
         "controls": ["BannerSocket", "CargoSlot1", "CargoSlot2", "WheelLeft", "WheelRight", "HitchSocket"],
-        "banner_scale": 0.47,
+        "banner_scale": 0.85,
         "cargo_models": {"grain": "props/grain_bag", "wood": "props/wood_bundle"},
     })
     (destination / "catalog.json").write_text(

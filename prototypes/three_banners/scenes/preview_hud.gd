@@ -184,7 +184,7 @@ func make_receipt(page: Control) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 17)
 	panel.add_child(row)
-	add_label(row, "回执", 18, GOLD)
+	add_label(row, "事件记录", 18, GOLD)
 	receipt = add_label(row, "", 17, TEXT)
 	receipt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	receipt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

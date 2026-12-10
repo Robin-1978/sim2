@@ -6,7 +6,8 @@ from typing import Any
 
 from pydantic import NonNegativeInt, PositiveInt
 
-from .engine import ControllerKind, Game
+from .engine import CommandSource, ControllerKind, Game
+from .reports import related_facts
 from .state import Command, Record, require
 
 
@@ -17,7 +18,7 @@ class TimelineInput(Record):
     arguments: dict[str, Any]
 
 
-def _commands(game: Game, faction: str, source: ControllerKind, commands: list[dict]) -> list:
+def _commands(game: Game, faction: str, source: CommandSource, commands: list[dict]) -> list:
     return [game.enqueue(faction, source, Command.model_validate(command)) for command in commands]
 
 
@@ -34,6 +35,10 @@ def _configure_opponents(game: Game, kind: ControllerKind, *, preserve_player: b
     mode = "agent" if kind == "agent" else "rules"
     if not preserve_player or game.state.growth_mode != mode:
         game.state.growth_mode = mode
+        if mode == "agent" and game.state.rules_protocol >= 2:
+            for key in game.state.projects:
+                if game.projects.accepting_pressure(key):
+                    game.projects.retain_candidate(key)
         game.state.revision += 1
     for faction in game.scenario.factions:
         if not preserve_player or game.state.control[faction].kind != "player":
@@ -65,25 +70,43 @@ def _submit_role(game: Game, role: str, began: int, work: dict, result: dict) ->
     require(game.state.growth_mode == "agent", "role_no_longer_enabled")
     require(0 <= game.state.second - began < game.scenario.plan_lifetime, "planning_window_elapsed")
     require(role == "story" or not game.state.intermission, "season_finished")
+    if role in {"god", "director"}:
+        require(result.get("decision", "register") in {"register", "defer"}, "invalid_review_decision")
     if role == "director":
         offered = {item["id"] for item in work["facts"]}
+        require(game.state.rules_protocol < 2 or len(result["evidence"]) == len(set(result["evidence"])),
+                "director_evidence_outside_work_item")
         require(result["project"] == work["project"] and set(result["evidence"]) == offered,
                 "director_evidence_outside_work_item")
-        receipt = game.projects.open_issue(result["project"], result["evidence"])
+        receipt = (game.projects.defer_review(role, work, result.get("reason", "")) if result.get("decision") == "defer"
+                   else game.projects.open_issue(result["project"], result["evidence"]))
     elif role == "god":
         require(result["project"] == work["project"] and result["issue"] == work["issue"],
                 "god_proposal_outside_work_item")
-        receipt = game.projects.approve(result["project"], result["issue"])
+        receipt = (game.projects.defer_review(role, work, result.get("reason", "")) if result.get("decision") == "defer"
+                   else game.projects.approve(result["project"], result["issue"]))
     else:
-        require(role == "story" and result["evidence"] == [work["fact"]["id"]], "story_evidence_outside_work_item")
+        main = work["fact"]["id"]
+        sources = result["evidence"]
+        require(role == "story" and bool(sources) and sources[-1] == main, "story_evidence_outside_work_item")
+        if game.state.rules_protocol >= 2:
+            allowed = {fact.id for fact in related_facts(game, game.event(main))}
+            offered = {fact["id"] for fact in work.get("related", [])}
+            require(set(sources[:-1]) <= allowed & offered, "story_evidence_outside_work_item")
+        else:
+            require(sources == [main], "story_evidence_outside_work_item")
         receipt = game.record_report(result["title"], result["body"], result["evidence"])
     game.emit("model.role_settled", {"role": role, "began": began, "evidence": receipt})
     game.state.revision += 1
     return receipt
 
 
-def _audit_plan(game: Game, role: str, began: int, result: str, faction: str, iterations: int) -> None:
-    game.emit("model.audit", {"role": role, "began": began, "result": result, "iterations": iterations},
+def _audit_plan(game: Game, role: str, began: int, result: str, faction: str, iterations: int, project: str = "") -> None:
+    details = {}
+    if project and role in {"god", "director"}:
+        game.state.review_attempts[f"{role}:{project}"] = game.state.second
+        details = {"project": project, "issue": game.state.projects[project].issue_receipt}
+    game.emit("model.audit", {"role": role, "began": began, "result": result, "iterations": iterations, **details},
               *([faction] if faction else []))
     game.state.revision += 1
 
@@ -94,8 +117,19 @@ def _start_material_tracking(game: Game) -> None:
     game.emit("materials.tracking_started", {"second": game.state.second})
 
 
+def _upgrade_rules_protocol(game: Game) -> None:
+    game.state.rules_protocol = 2
+    game.upgrade_sightings()
+    for key in game.state.projects:
+        if game.projects.accepting_pressure(key):
+            game.projects.retain_candidate(key)
+    game.state.revision += 1
+    game.record_settlement_reports()
+
+
 OPERATIONS = {
     "commands": _commands,
+    "upgrade_rules_protocol": _upgrade_rules_protocol,
     "clock": Game.set_clock,
     "control": Game.control,
     "take_control": _take_control,

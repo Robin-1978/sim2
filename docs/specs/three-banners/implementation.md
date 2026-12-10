@@ -28,7 +28,23 @@ python -m pytest -q tests/test_three_banners_rts.py
 
 `check` 与 `check-live` 默认无窗口。指定 `check-live --capture PATH` 时，截图由 Xvfb 的独立显示器渲染。以 `play --headless` 启动的客户端已在没有可用 X 或 Wayland 显示会话的环境中连接到本地 Platform 并取得授权视图。 [启动记录](../../../artifacts/three_banners/selection-responsiveness/headless-launch.log)
 
-## 三张地图的三季对照
+## 无人世界的实测
+
+三方都交给规则指挥、玩家全程旁观。三张图各用两种计分，从零连续经营六季。对每条时间线核对命令来源、工料、实际卸粮入口并重新运行输入，还原每季的完工、交付和授牌。普通玩局不要求每张地图都修到最后一项工程，存档保留已发生的变化。[六条无人时间线](../../../artifacts/three_banners/remediation/unattended.json)
+
+种子 72 的无人长局提供另一个结局。新商路实际启用后，两张不同订单又在 R–C 排队；会车台建成并有车交会卸粮。第六季四单集中走 R–C，第七季集镇拿出一木，请三家分流。石工社第 13501 秒经 F–C 实交第 32 单，同时取得正常订单报酬和一份存放在集镇的悬赏木。至第七季结束，共复跑 314 批输入、2594 条事件。[七季实录](../../../artifacts/three_banners/remediation/late-market.json)
+
+同一受控河渡局保持相同的签约记录：玩家暂时让车，灯会第 2102 秒实交，马帮取得保通成绩；只撤去让车命令，马帮第 2085 秒自己实交，灯会逾期。两条结局都能从同一时点重放。[同局操作对照](../../../artifacts/three_banners/remediation/lifecycle/assurance.json)
+
+真实远程 Director 根据已达到条件的事件立题。God 曾因现场条件暂缓，之后又批准同一议题；Story 的报告正文可逐项追到公开记录。规则补位在桌面注明来源。打开三季旧档，季末和战役结果按保存的事实显示，第二次打开保持相同的记录。普通桌面新局默认使用离线规则。显式选择远程服务才会调用模型。[角色运行](../../../artifacts/three_banners/remediation/remote-roles.json) · [旧档复核](../../../artifacts/three_banners/remediation/remote-legacy.json)
+
+三个地区从实际窗口交出第一单，北岭、芦湾、赤峡分别用了 301、481、511 世界秒。三套车装对应不同的篷、吊架和灯架；货厢、渡口号形和施工马架依据世界视图更新。当前共 67 个 GLB 和 8 个音效。[实机对照](art/freight-daymarks.webp) · [三图截图与实交记录](../../../artifacts/three_banners/remediation/maps/)
+
+在保通计分下，芦湾原本有 18 个马帮未获牌的开局。将马帮四木中的一木从营库预存到西浅渡后，规则指挥可当场出保，玩家也能使用这份仓货。首单直达仍为 481 秒，两套计分的三方均有胜局。新配置的 18 个保通开局里，马帮 4 胜、石工 5 胜、灯会 8 胜、1 局空牌。三图两套计分共 108 个首季，54 对相同开局中有 10 对改变了授牌结果。[芦湾对照与旧档](../../../artifacts/three_banners/remediation/reed-balance/summary.json) · [三图配对结果](../../../artifacts/three_banners/remediation/balance.json)
+
+桌面发行物为 Linux x86_64 本地包。解压并运行 `./three-banners` 后可选图、开局及续档。开发机用项目的虚拟环境安装 PyInstaller 6 后运行 `scripts/three-banners package`。打包流程在独立用户目录从导出的游戏加载三图，并通过包内服务接回存档，再产出压缩包。首轮 8 名新玩家的复玩意愿和盲认数据仍待采集。[试玩记录方式](playtest.md)
+
+## 三张地图的三季对照（d1cd59d 基线）
 
 每图采用该包的固定种子，选择「自运与保通」，三方规则指挥从第 0 秒连续经营到第 6480 秒。三份存档均从输入重新生成了相同的事实与终态。表中记录每季实际授予的经营牌。[逐季订单、计分与复跑结果](../../../artifacts/three_banners/campaign-maps/three-seasons.json)
 

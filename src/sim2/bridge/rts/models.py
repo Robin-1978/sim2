@@ -43,15 +43,15 @@ COMMANDER = schema(
 )
 SCHEMAS = {
     "commander": COMMANDER,
-    "director": schema(project=STR, evidence=INTS),
-    "god": schema(project=STR, issue=INT),
-    "story": schema(title={**STR, "maxLength": 100}, body={**STR, "maxLength": 600}),
+    "director": schema(project=STR, evidence=INTS, decision={"enum": ["register", "defer"], "type": "string"}, reason=STR),
+    "god": schema(project=STR, issue=INT, decision={"enum": ["register", "defer"], "type": "string"}, reason=STR),
+    "story": schema(title={**STR, "maxLength": 100}, body={**STR, "maxLength": 600},
+                    related_receipts={**INTS, "minItems": 0, "maxItems": 5}),
 }
 
 POLICIES = {
     "commander": """You are one local faction commander in a competitive logistics strategy game.
-Communicate goals and alternatives in Simplified Chinese. Earn two actual deliveries and one proven
-operating route at season review. Earn deliveries through different entrances while
+Communicate goals and alternatives in Simplified Chinese. Use season_goal for the current scoring rule, minimum points, and required operating route. Earn deliveries through different entrances while
 campaign.needs_entrance is true. A completed or closed campaign is history; compete for the
 current season's title and sustain working freight instead.
 Even during a blockade, accounts, cargo, work time, and unit position are real. Read the supplied
@@ -92,6 +92,9 @@ the current load from the wagon's actual node and can return the wagon to a diff
 A dispatch is a repeated circuit and its source and return_node must match. forward_circuit
 quotes a repeat service from your own stocked outpost. Use its actual finish and return
 times, and consider how to replenish it before abandoning a working home circuit.
+When town.diversion is open, diversion_quotes show reachable alternate entrances. One real wood is paid
+into your town account on the first actual delivery whose every batch used an eligible entrance. Compare
+fees, deadline and season commitments. This optional payment earns no extra points.
 When freight_choices.unused_entrances is available, compare the new entrance with your fastest
 quote and use the selected entrance's draft as written. An entrance counts only after unloading.
 When funding an approved work, use project_orders to commit local wood and send a crew with the
@@ -166,13 +169,19 @@ Under available_command_examples you have ready-to-copy locally legal formulatio
 when consistent with your plan. For claim, object_id is your wagon ID, never the order ID.
 The order ID goes in parameters.order. Copy unit and gate IDs exactly from the snapshot.
 Do not provide explanations outside the JSON. An empty command array is allowed.""",
-    "director": """Identify the shared transport problem from the registered pair of blocked orders.
-Return the listed project ID and the exact distinct transport fact IDs as evidence. Output JSON.""",
+    "director": """Assess the registered transport pressure or season ledger for this authored project.
+Return the listed project and exact IDs of all supplied facts. Choose decision register to publish the issue now,
+or defer once if a listed defer_reasons constraint matters for the documented problem. For defer copy its exact
+reason code, otherwise use an empty reason. A temporary lack of crews or materials does not forbid approval.""",
     "god": """Evaluate the registered surveyed-road or passing-lane proposal for the authorized
-terrain, physical costs, and site. Register the offered candidate by returning its project ID and
-its issue receipt. The project is built only by actual crews and material. Output JSON.""",
+terrain, pressure evidence, road effect and site resources. Return its project and issue. Choose decision
+register to authorize gathering materials and construction now, or defer once for a listed defer_reasons code
+if that constraint warrants reconsidering in review_seconds. Use the exact code for defer or empty reason
+for register. Authorization pays no wood and employs no crews; adoption requires delivery on the listed edges.""",
     "story": """Write a short factual Simplified Chinese dispatch grounded in the one supplied
-public receipt. Provide a succinct title and body. The engine attaches the receipt as evidence.
+public receipt. Select related_receipts only from related: link evidence that explains a change,
+such as contributions, opening and first delivery; otherwise return []. Give a short title and body.
+Public quantities, names, road changes and winners are rendered from the authoritative receipts.
 Never invent character actions, ownership, supplies, dialogue or unseen events. Output JSON.""",
 }
 COMMANDER_PRIORITIES = {
@@ -280,8 +289,13 @@ class ModelCommanders:
         phase = "won" if campaign["won"] else "open" if view["season"] <= campaign["last_season"] else "closed"
         needs_entrance = phase == "open" and len(campaign["used_entrances"]) < campaign["entrances_needed"]
         alternative_entrances = set(view["edges"]) - set(campaign["used_entrances"]) if needs_entrance else set()
+        assurance_enabled = view.get("assurance", {}).get("enabled", False)
         stripped = {
             "second": view["world_second"], "season": view["season"], "ends": view["season_end"],
+            "season_goal": {"scoring": "freight_and_assurance" if assurance_enabled else "freight_only",
+                            "minimum_points": view["min_deliveries"],
+                            "own_operating_route_seconds": view["stable_route_seconds"],
+                            "delivery_points": 1, "guaranteed_rival_delivery_points": int(assurance_enabled)},
             "faction": own, "home": view["factions"][own]["home"], "strategy": view["factions"][own]["policy"],
             "campaign": {**campaign, "phase": phase, "needs_entrance": needs_entrance},
             "road_service": road_service_orders(view),
@@ -445,11 +459,17 @@ class ModelCommanders:
                                           "screened": screened}, commands)
             else:
                 if pending.role == "story":
-                    result = {**result, "evidence": [pending.context["fact"]["id"]]}
+                    fact = pending.context["fact"]
+                    links = list(result.get("related_receipts", []))
+                    if fact["kind"] == "project.adopted":
+                        for related in pending.context.get("related", []):
+                            if related["kind"] in {"project.opened", "order.delivered"} and related["id"] not in links:
+                                links.append(related["id"])
+                    result = {**result, "evidence": [*links, fact["id"]]}
                 self.session.submit_role(pending.role, pending.second, pending.context, result)
             self.failures[key] = 0
             self.session.audit_plan(pending.role, pending.second, "accepted", faction=pending.faction,
-                                    iterations=turn.iterations)
+                                    iterations=turn.iterations, project=pending.context.get("project", ""))
         except RuleError as error:
             self._failure(key, pending, str(error), turn.iterations if turn else 0)
         except (ValidationError, KeyError, TypeError, ValueError):
@@ -644,7 +664,8 @@ class ModelCommanders:
         return resolved
 
     def _failure(self, key: str, pending: Planning, result: str, iterations: int = 0) -> None:
-        self.session.audit_plan(pending.role, pending.second, result, faction=pending.faction, iterations=iterations)
+        self.session.audit_plan(pending.role, pending.second, result, faction=pending.faction, iterations=iterations,
+                                project=pending.context.get("project", ""))
         if not pending.faction or result in {"stale_controller_epoch", "stale_season", "season_finished"}:
             return
         view = self.session.view(pending.faction)

@@ -331,3 +331,38 @@ def test_two_sponsors_cannot_cover_the_same_order_or_reopen_a_used_slot(scenario
         session.advance(1)
         assert session.game.state.receipts[other.sponsor + "/" + attempted.command_id].reason == "assurance_slot_used"
         session.game.materials.validate()
+
+
+def test_auto_route_guarantee_accounts_for_loading_without_sharing_private_cargo(tmp_path):
+    from sim2.bridge.rts.rules import RulesCommander
+
+    scenario = Scenario.from_package(Path(__file__).parents[1] / "worlds" / "three_banners", scoring="assurance")
+    path = tmp_path / "loading-at-gate.sqlite"
+    wagon = "lantern:wagon:1"
+    with closing(Session(scenario, path)) as session:
+        session.set_clock(False)
+        submit(session, "mabang", "guard", "mabang:guard:1", parameters={"target": "F"})
+        submit(session, "mabang", "claim", "mabang:wagon:1", parameters={"order": "order:1", "return_node": ""})
+        submit(session, "mabang", "haul", "mabang:worker:1",
+               parameters={"source": "M", "target": "F", "resource": "wood", "amount": 1})
+        submit(session, "lantern", "haul", wagon,
+               parameters={"source": "L", "target": "F", "resource": "grain", "amount": 2})
+        session.advance(530)
+        issue(session, "lantern", "claim", wagon, order="order:2", return_node="")
+        offer, = session.view("mabang")["assurance"]["quotes"]
+        assert offer["estimated_finish"] is None
+        submit(session, "mabang", **offer["command"])
+        submit(session, "mabang", "set_gate", "F-C", parameters={"mode": "restricted"})
+        session.advance(1)
+        buyer = session.view("lantern")
+        terms, = buyer["assurance"]["contracts"].values()
+        assert not buyer["units"][wagon]["job"]["route_locked"]
+        assert terms["arrival_at_gate"] == buyer["units"][wagon]["job"]["finish"] == 591
+        assert terms["estimated_finish"] == 771
+        accept, = RulesCommander.assurance_choices(buyer)
+        assert accept["action"] == "accept_assurance"
+        submit(session, "lantern", **accept)
+        session.advance(250)
+        assert session.view("lantern")["orders"]["order:2"]["delivered"] == terms["estimated_finish"]
+        assert session.view("mabang")["assurance"]["contracts"][terms["id"]]["state"] == "fulfilled"
+    assert Replay.read(path).verify()["verified"]

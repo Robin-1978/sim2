@@ -83,6 +83,12 @@ func take_the_invitation(capture: String) -> bool:
 	await game.preview_delivery(WAGON, "order:5", "T-C", "")
 	if game.freight_preview.get("route", []) != APPROACH:
 		return fail("The invitation did not preview the route through the saved construction")
+	var began := int(game.view.season_began)
+	var exclusive := int(game.view.orders["order:5"].exclusive_until)
+	var quote := "卸完 %s · 截止 %s" % [game.time(int(game.freight_preview.finish) - began),
+		game.time(int(game.freight_preview.deadline) - began)]
+	if not contains_label("马帮优先至本季 " + game.time(exclusive - began)) or not contains_label(quote):
+		return fail("The market invitation and delivery quote must use the same season clock as the HUD")
 	if not press("确认这趟并接单") or not await until(func() -> bool:
 		var actions := []
 		for receipt: Dictionary in game.view.receipts.values():

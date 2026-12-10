@@ -242,7 +242,7 @@ func check_agent_takeover() -> bool:
 		quit(1)
 		return false
 	game.pick_unit(wagon, false)
-	if not press("查看指令回执 · 阵营 Agent"):
+	if not press("查看命令结果 · 阵营 Agent"):
 		return false
 	if not await until(func() -> bool:
 		return game.detail_evidence.get("data", {}).get("command") == command,
@@ -682,7 +682,7 @@ func check_ridge_growth() -> bool:
 		return false
 	game.pick_unit(RIDGE_WAGON, false)
 	var opening := int(game.view.projects.ridge.built_receipt)
-	if not press("查通车回执 #%d" % opening) or not await until(func() -> bool:
+	if not press("查看通车记录 #%d" % opening) or not await until(func() -> bool:
 		return (int(game.detail_evidence.get("id", 0)) == opening and game.overlay.has_node("ConfirmedRoad_W-R")
 			and game.overlay.has_node("ConfirmedRoad_R-C")), "The construction receipt did not show both opened roads"):
 		return false
@@ -851,7 +851,7 @@ func check_ridge_handoff() -> bool:
 	var previous_tab: String = game.interface.tab
 	game.interface.tab_buttons.history.pressed.emit()
 	var opening := int(game.view.projects.ridge.built_receipt)
-	if not press("脊地商路 · 查通车回执 #%d" % opening) or not await until(func() -> bool:
+	if not press("脊地商路 · 查看通车记录 #%d" % opening) or not await until(func() -> bool:
 		return int(game.detail_evidence.get("id", 0)) == opening and game.overlay.has_node("ConfirmedRoad_R-C"),
 		"The next season could not trace the retained road"):
 		return false

@@ -141,6 +141,11 @@ deployment authentication and CORS controls. Gate Town release builds, HTTPS dep
 `scripts/three-banners play` to choose a battlefield, command a faction, and
 compete for two trading rights over three seasons. Each campaign keeps its own
 save and scoring rules. [Game design](docs/specs/three-banners/faction-sandbox.md) · [Commands and playthroughs](docs/specs/three-banners/implementation.md)
+The Linux x86_64 desktop archive includes the local simulation, Godot runtime, and Chinese font.
+Extract it and run `./three-banners`. To rebuild the archive from source, install the project and PyInstaller 6
+in a virtual environment, then run `scripts/three-banners package`. The builder uses Godot and the Debian
+Noto CJK font and license paths by default. Supply `--font` and `--font-license` for other installations.
+
 
 The first validation world is [Starter Village](docs/worlds/starter-village.md), with its importable package in [`worlds/starter_village`](worlds/starter_village/). It is a small settlement around a failing pact, with food, water, health, patrol, exploration, trade, relationships, hidden locations, scheduled reflection, and God-led world change.
 

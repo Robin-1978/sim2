@@ -50,6 +50,25 @@ def test_map_and_rule_survive_resume_and_cannot_cross_save_slots(tmp_path, map_i
         Session(original, path)
 
 
+def test_continue_delta_restores_the_prepositioning_saved_with_the_campaign(tmp_path):
+    current = Scenario.from_package(world_path("three_banners_reed_delta"))
+    side = current.factions["mabang"]
+    former = side.model_copy(update={"stock": {"M": {"grain": 6, "wood": 4}}})
+    previous = current.model_copy(update={"factions": {**current.factions, "mabang": former}})
+    assert previous.fingerprint != current.fingerprint
+    path = tmp_path / "delta.sqlite"
+    with closing(Session(previous, path)) as first:
+        epoch = first.world_epoch
+        first.set_clock(False)
+        first.advance(17)
+        first.set_clock(True)
+    with closing(Session(current, path, use_saved_scenario=True)) as resumed:
+        view = resumed.view("mabang")
+        assert (view["world_epoch"], view["world_second"], view["assurance"]["enabled"]) == (epoch, 17, True)
+        assert view["stocks"]["M"]["wood"] == 4 and view["stocks"]["F"].get("wood", 0) == 0
+        assert resumed.game.scenario.fingerprint == previous.fingerprint
+
+
 def test_commanders_use_offered_assurance_terms_and_versions():
     contract = {"id": "assurance:1", "version": 4, "order": "order:2", "unit": "lantern:wagon:1",
                 "edge": "F-C", "project": "", "state": "offered", "sponsor": "mabang"}

@@ -106,6 +106,14 @@ class RulesCommander:
                 public_service = self._adopted_round_trip(view, freight, town, preview)
                 if public_service:
                     plan = public_service
+                bounty = view["market"].get("diversion", {})
+                if bounty.get("state") == "open" and plan["route"] and plan["route"][-1] == bounty["avoid"]:
+                    quotes = [preview(freight["id"], town, True, edge, "") for edge in bounty["alternatives"]
+                              if view["edges"][edge]["open"]]
+                    feasible = [q for q in quotes if q["reachable"] and q["finish"] <= q["deadline"]
+                                and q["fee_wood"] <= plan["fee_wood"] and q["return_arrives"] is not None]
+                    if feasible:
+                        plan = min(feasible, key=lambda q: (q["finish"], q["fee_wood"], q["route"]))
                 terms = {"order": offers[0]["id"], "return_node": home, "max_fee": MAX_FREIGHT_FEE,
                          "route": plan["route"]}
                 public_return = plan["return_route"] if public_service else self._public_return(
@@ -121,7 +129,7 @@ class RulesCommander:
         elif policy == "cooperation":
             targets = sorted(projects, key=lambda project: (not project["survey_node"], project["site"] != preferred))
         for project in targets:
-            if project["state"] not in {"approved", "building"} or now + 240 >= end:
+            if project["state"] not in {"approved", "building"} or project["construction_active"] or now + 240 >= end:
                 continue
             site = project["site"]
             if not view["nodes"][site]["stock_available"]:
@@ -261,8 +269,15 @@ class RulesCommander:
                 continue
             contract = records[action["object_id"]]
             wagon = view["units"].get(contract["unit"], {})
-            route = (wagon.get("job") or {}).get("route", [])
-            if route and route[-1] == contract["edge"]:
+            job = wagon.get("job") or {}
+            route = job.get("route", [])
+            if route or job.get("route_locked"):
+                matches = bool(route and route[-1] == contract["edge"])
+            else:
+                entrances = [edge for edge, data in view["edges"].items()
+                             if data["open"] and view["market"]["node"] in data["ends"]]
+                matches = entrances == [contract["edge"]]
+            if matches:
                 commands.append(action)
                 break
         # Do not keep soliciting a carrier that declined the same terms.

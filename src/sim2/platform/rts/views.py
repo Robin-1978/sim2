@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from .economy import RATION_WARNING_SECONDS
 from .gate_views import gate_logistics
 from .haul_quotes import guard_relief_quotes, missed_relief_return, shipment_quotes
+from .reports import present_report
 from .rights import permit_status
 from .state import MAX_PERMIT_FEE, ROUTABLE_JOBS, Event, Squad, require
 
@@ -45,12 +46,28 @@ def project_event_details(game: Game, kind: str, data: dict, viewer: str | None)
         data["passages"] = visible_receipts(passages, viewer)
 
 
+def command_source(game: Game, data: dict) -> str:
+    source = data.get("source", "")
+    # Historical rule supplements used the agent's authority and the rule command ID.
+    pieces = str(data.get("command", "")).split(":")
+    if (source == "agent" and len(pieces) == 4 and pieces[0] == "rules"
+            and all(piece.isdecimal() for piece in pieces[1:]) and int(pieces[1]) == data.get("epoch")):
+        from_plan = any(event.kind == "model.plan" and event.data["faction"] == data.get("faction")
+                        and data["command"] in event.data["commands"] for event in game.state.events)
+        if not from_plan:
+            return "rules_fallback"
+    return source
+
+
 def event_view(game: Game, event: Event, faction: str, *, observer: bool, include_audience: bool = False) -> dict:
     view = event.model_dump() if include_audience else event.model_dump(exclude={"audience"})
     viewer = None if observer else faction
     data = view["data"]
+    if event.kind in {"command.accepted", "command.rejected"}:
+        data["source"] = command_source(game, data)
     if event.kind == "story.recorded":
         project_event_details(game, data["event"], data["subject"], viewer)
+        present_report(game, data)
     else:
         project_event_details(game, event.kind, data, viewer)
     if event.kind == "assurance.refunded" and data["reason"] in {"expired", "cancelled"}:
@@ -75,6 +92,8 @@ def project_view(game: Game, key: str, viewer: str | None, visible_units: set[st
     }
     if project.issue_receipt:
         data["issue_edge"] = game.event(project.issue_receipt).data["edge"]
+    crew = game.projects.active_crew(key) if project.state == "building" else None
+    data["construction_active"] = crew is not None
     if game.projects.accepting_pressure(key):
         data["pressure"] = {
             "trigger": spec.trigger, "edge": spec.trigger_edge, "required": spec.required_evidence,
@@ -123,7 +142,7 @@ def project_work_quotes(game: Game, key: str, units: list[Squad], visible_units:
     surveying = bool(spec.survey_node and not project.surveyed)
     action = "survey" if surveying else "build"
     target = spec.survey_node if surveying else spec.site
-    if not surveying and not can_build or any(
+    if game.projects.active_crew(key) or not surveying and not can_build or any(
             unit.job and not unit.replacement and unit.job.details.get("project") == key
             and (unit.job.kind == action or unit.job.details.get("build_after_funding")) for unit in units):
         return {}
@@ -236,7 +255,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
             if unit.job and unit.job.command_id:
                 receipt = state.receipts.get(game.key(unit.faction, unit.job.command_id))
                 if receipt and receipt.status == "accepted" and receipt.evidence:
-                    source = game.event(receipt.evidence).data.get("source")
+                    source = command_source(game, game.event(receipt.evidence).data)
                     if source:
                         details["job_origin"] = {"source": source, "evidence": receipt.evidence}
             units[unit.id] = details
@@ -301,10 +320,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     reports = deepcopy(notes[-24:])
     for report in reports:
         project_event_details(game, report["event"], report["subject"], None if observer else faction)
-        if report["event"] == "order.delivered":
-            delivery = report["subject"]
-            order = delivery["order"].removeprefix("order:")
-            report["body"] = f"粮单 {order} · 卸下 {delivery['grain']} 粮，领取 {delivery['wood']} 木报酬。"
+        present_report(game, report)
     controls = {id_: {"kind": control.kind, "epoch": control.epoch,
                       **({"order_cooldown": control.order_cooldown} if observer or id_ == faction else {})}
                 for id_, control in state.control.items()}
@@ -323,6 +339,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         "season": state.season, "season_began": state.began, "season_end": game.season_end,
         "campaign_seasons": scenario.campaign_seasons, "titles_to_win": scenario.titles_to_win,
         "distinct_exits_to_win": scenario.distinct_exits_to_win, "min_deliveries": scenario.min_deliveries,
+        "stable_route_seconds": scenario.stable_route_seconds,
         "campaign": campaign_progress(game, faction) if faction else {},
         "guard_relief": relief, "gate_logistics": gate_logistics(game, faction, units, relief) if faction else {},
         "permit_seconds": scenario.permit_seconds, "permit_fee": scenario.permit_fee,
@@ -333,7 +350,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         "unit_capacities": {kind: spec.capacity for kind, spec in scenario.units.items()},
         "market": {"node": scenario.market.node, "grain": game.economy.stock(
             scenario.market.owner, scenario.market.node, "grain"), "reward_wood": state.market_reserve,
-            "missed": state.unmet_food},
+            "missed": state.unmet_food, "diversion": deepcopy(state.diversion) if state.diversion.get("season") == state.season else {}},
         "units": units, "sightings": past, "visible_nodes": sorted(visible), "edges": edges,
         "nodes": {id_: {**site.model_dump(), "name": scenario.nodes[id_].name,
                         "contestable": scenario.nodes[id_].contestable,
@@ -400,7 +417,9 @@ def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[
                 "reason": "travel_suspended", "blocked": [
                     {"edge": unit.leg.edge, "node": unit.leg.origin, "reason": "travel_suspended"},
                 ]}
-    start = unit.leg.arrives if unit.leg else game.state.second
+    claiming = delivery and not unit.order_id and not unit.leg
+    acceptance = game.state.second + int(claiming)
+    start = unit.leg.arrives if unit.leg else acceptance
     if delivery and unit.cargo.get("grain", 0) < food:
         place = unit.leg.destination if unit.leg else unit.node
         amount = food - unit.cargo.get("grain", 0)
@@ -423,12 +442,16 @@ def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[
             tolls.update(game.market.route_tolls(unit, returning.edges, finish, origin=target,
                                                  visible_units=unit_scope))
         order = game.state.orders.get(unit.order_id)
-        deadline = order.deadline if order else min(game.season_end, game.state.second + spec.order_seconds)
+        deadline = order.deadline if order else min(game.season_end, acceptance + spec.order_seconds)
         cycle_end = finish if not return_site else returning.arrival if returning else None
         edges = [*reachable.edges, *(returning.edges if returning else [])]
         data["range_known"] = data["range_known"] and all(
             set(game.scenario.edges[edge].ends) <= seen for edge in edges)
+        bounty = game.state.diversion
+        bonus = int(delivery and finish <= deadline and bool(reachable.edges) and bounty.get("state") == "open"
+                    and reachable.edges[-1] in bounty["alternatives"])
         return {**data, "reachable": True, "route": reachable.edges, "arrives": reachable.arrival,
+                "diversion_wood_if_first": bonus,
                 "finish": finish, "queue_seconds": reachable.wait,
                 "return_arrives": returning.arrival if returning else None,
                 "return_route": returning.edges if returning else [], "return_node": return_site,

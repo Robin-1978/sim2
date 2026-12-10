@@ -471,6 +471,42 @@
     "source": "source/frontier_kit.blend"
   },
   {
+    "id": "props/survey_camp",
+    "label": "施工马架与丈杆",
+    "model": "models/props/survey_camp.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/roadside_lamp",
+    "label": "入镇货栈路灯",
+    "model": "models/props/roadside_lamp.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "units/mabang_rig",
+    "label": "马帮条纹篷",
+    "model": "models/units/mabang_rig.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "units/stone_rig",
+    "label": "石工起吊架",
+    "model": "models/units/stone_rig.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "units/lantern_rig",
+    "label": "灯会双灯架",
+    "model": "models/units/lantern_rig.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "props/ferry_daymark",
+    "label": "渡口灯标与号形",
+    "model": "models/props/ferry_daymark.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
     "id": "units/grain_cart",
     "label": "粮车",
     "model": "models/units/grain_cart.glb",
@@ -483,7 +519,7 @@
       "WheelRight",
       "HitchSocket"
     ],
-    "banner_scale": 0.47,
+    "banner_scale": 0.85,
     "cargo_models": {
       "grain": "props/grain_bag",
       "wood": "props/wood_bundle"

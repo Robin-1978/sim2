@@ -100,11 +100,14 @@ func connect_game() -> void:
 			if not scoring.is_empty():
 				args.append_array(["--scoring", scoring])
 			args.append_array(["--parent-process", str(OS.get_process_id())])
+			var server_binary := OS.get_environment("THREE_BANNERS_SERVER")
+			if server_binary.is_empty():
+				server_binary = "sim2"
 			if provider == "remote":
-				args = PackedStringArray(["-ic", "exec \"$@\"", "sim2-rts", "sim2"]) + args
+				args = PackedStringArray(["-ic", "exec \"$@\"", "sim2-rts", server_binary]) + args
 				process_id = OS.create_process("bash", args)
 			else:
-				process_id = OS.create_process("sim2", args)
+				process_id = OS.create_process(server_binary, args)
 		activity.emit("正在连接本地世界服务" if process_id > 0 else "世界服务未连接 · " + url)
 	connecting = false
 
@@ -196,8 +199,8 @@ func command(action: String, object_id: String, epoch: int, version: Variant, ol
 
 
 func close_session() -> void:
+	set_process(false)
 	if not token.is_empty():
-		await query("/clock", {"paused": true})
 		await query("/disconnect", {})
 	closed = true
 	if process_id > 0 and OS.is_process_running(process_id):

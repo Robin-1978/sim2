@@ -582,7 +582,7 @@ func check() -> void:
 	check_terrain_and_cart(preview)
 	expect(preview.topology["nodes"].size() == 8, "Eight sites must be present")
 	expect(preview.routes.size() == 12, "Twelve edge IDs must have visual curves")
-	expect(preview.catalog.size() == 61, "Expected 61 model assets")
+	expect(preview.catalog.size() == 67, "Expected 67 model assets")
 	var wheel: Node3D = preview.water_wheel
 	if wheel:
 		var before := wheel.rotation.z
@@ -614,6 +614,25 @@ func check() -> void:
 				hinge.rotation_degrees.z = control["open"]
 				expect(hinge.to_global(tip).y > blocked_height + 2.5, "The raised %s clears a loaded cart" % asset)
 		model.free()
+	preview.set_season_light(0.0)
+	var morning: Color = preview.daylight.light_color
+	preview.set_season_light(0.9)
+	expect(preview.daylight.light_color.b < morning.b and preview.daylight.light_energy > 0.8,
+		"Last freight window should be visibly warmer and remain readable")
+	preview.set_season_light(0.0)
+	expect(preview.daylight.light_color.is_equal_approx(morning), "Next season must restore daylight")
+	for faction in ["mabang", "stone", "lantern"]:
+		var dressed = preview.place("units/grain_cart", Vector3.ZERO)
+		preview.dress_unit(dressed, "wagon", faction)
+		expect(dressed.has_node("FreightRig_" + faction), "Missing faction freight silhouette: " + faction)
+		dressed.free()
+	for flags in [[false, false], [false, true], [true, true]]:
+		preview.show_ferry_signal(flags[0], flags[1])
+		var open: bool = preview.anchor(preview.ferry_signal, "FairwayOpen").visible
+		var queue: bool = preview.anchor(preview.ferry_signal, "WaitTurn").visible
+		var closed: bool = preview.anchor(preview.ferry_signal, "GateClosed").visible
+		expect([open, queue, closed] == [not flags[0] and not flags[1], not flags[0] and flags[1], flags[0]],
+			"One readable daymark must match the actual ferry state")
 	for entry in preview.catalog.values():
 		expect(load("res://assets/" + String(entry["model"])) is PackedScene, entry["id"])
 

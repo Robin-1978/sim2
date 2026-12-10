@@ -7,11 +7,11 @@ from threading import RLock
 from typing import Any, Callable, TypeVar
 
 from ...infra.storage.store import WorldStore
-from ...infra.storage.snapshots import SnapshotRepository
 from ...world.rts.scenario import Scenario
-from .engine import REPORTABLE, ControllerKind, Game, TickObserver
+from .engine import CommandSource, ControllerKind, Game, TickObserver
+from .reports import related_facts
 from .inputs import TimelineInput, apply_input
-from .persistence import commit, open_live
+from .persistence import commit, open_live, save_new_copy
 from .rights import permit_detail
 from .state import Command, Receipt, require
 from .views import event_view, preview, snapshot
@@ -108,7 +108,7 @@ class Session:
                 if object_id and not any(data.get(key) == object_id for key in (
                         "object", "unit", "order", "project", "permit", "assurance", "exchange", "edge", "command")):
                     continue
-                if event.kind in REPORTABLE or node or object_id:
+                if event.kind in self.game.reportable_kinds() or node or object_id:
                     rows.append(event_view(self.game, event, faction, observer=observer))
                 if len(rows) == 20:
                     break
@@ -127,10 +127,10 @@ class Session:
                            return_node=return_node, return_exit=return_exit, dispatch=dispatch,
                            min_grain=min_grain, max_fee=max_fee, order_id=order_id)
 
-    def submit(self, faction: str, source: ControllerKind, command: Command) -> Receipt:
+    def submit(self, faction: str, source: CommandSource, command: Command) -> Receipt:
         return self.submit_many(faction, source, [command])[0]
 
-    def submit_many(self, faction: str, source: ControllerKind, commands: list[Command]) -> list[Receipt]:
+    def submit_many(self, faction: str, source: CommandSource, commands: list[Command]) -> list[Receipt]:
         return self._apply("commands", faction=faction, source=source,
                            commands=[command.model_dump(mode="json") for command in commands])
 
@@ -174,29 +174,25 @@ class Session:
         with self.lock:
             game = self.game
             if role in {"director", "god"}:
-                for key, project in game.state.projects.items():
-                    spec = self.scenario.projects[key]
-                    if role == "director" and project.state == "candidate" and (facts := game.projects.candidates(key)):
-                        return {"project": key, "name": spec.name, "site": spec.site,
-                                "facts": [game.event(id_).model_dump(exclude={"audience"}) for id_ in facts]}
-                    if role == "god" and project.state == "issue":
-                        return {"project": key, "name": spec.name, "issue": project.issue_receipt,
-                                "site": spec.site, "survey": spec.survey_node, "wood": spec.wood,
-                                "work_seconds": spec.work_seconds, "edges": list(spec.adoption_edges)}
+                return game.projects.review_work(role)
             elif role == "story":
-                used = {id_ for note in game.state.notes.values() for id_ in note["sources"]}
+                used = {note["sources"][-1] for note in game.state.notes.values()}
                 recent = None
                 for offset, event in enumerate(reversed(game.state.events)):
                     if event.season < game.state.season - 1:
                         break
-                    if event.audience or event.kind not in REPORTABLE or event.id in used:
+                    if event.audience or event.kind not in game.reportable_kinds() or event.id in used:
                         continue
                     if event.kind in STORY_MILESTONES:
-                        return {"fact": event_view(game, event, "", observer=False)}
+                        recent = event
+                        break
                     if offset < 50 and recent is None:
                         recent = event
                 if recent is not None:
-                    return {"fact": event_view(game, recent, "", observer=False)}
+                    return {"fact": event_view(game, recent, "", observer=False),
+                            "related": [event_view(game, fact, "", observer=False) for fact in related_facts(game, recent)],
+                            "places": {key: value.name for key, value in self.scenario.nodes.items()},
+                            "factions": {key: value.name for key, value in self.scenario.factions.items()}}
             return {}
 
     def submit_role(self, role: str, began: int, work: dict, result: dict) -> int:
@@ -204,8 +200,10 @@ class Session:
             require(role == "story" or began >= self.game.state.began, "stale_season")
             return self._apply("role", role=role, began=began, work=work, result=result)
 
-    def audit_plan(self, role: str, began: int, result: str, *, faction: str = "", iterations: int = 0) -> None:
-        self._apply("audit", role=role, began=began, result=result, faction=faction, iterations=iterations)
+    def audit_plan(self, role: str, began: int, result: str, *, faction: str = "", iterations: int = 0,
+                   project: str = "") -> None:
+        options = {"project": project} if project else {}
+        self._apply("audit", role=role, began=began, result=result, faction=faction, iterations=iterations, **options)
 
     def clock(self) -> dict:
         with self.lock:
@@ -217,8 +215,7 @@ class Session:
     def save_copy(self, destination: Path) -> Path:
         with self.lock:
             require(self.store is not None, "requires_saved_game")
-            require(not destination.exists(), "snapshot_destination_exists")
-            return SnapshotRepository(self.store).snapshot(destination)
+            return save_new_copy(self.store, destination)
 
     def close(self) -> None:
         if self.store is not None:

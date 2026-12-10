@@ -163,6 +163,7 @@ func refresh() -> void:
 		for state in ["normal", "hover", "pressed"]:
 			cards[i].add_theme_stylebox_override(state, card_style(i == selected or state == "hover"))
 	description.text = String(MAPS[selected][3])
+	var previous: String = str(saves.get_item_metadata(saves.selected)) if saves.selected >= 0 else ""
 	saves.clear()
 	var directory := save_dir()
 	var names := PackedStringArray()
@@ -186,8 +187,17 @@ func refresh() -> void:
 	if selected == 0 and rules.selected == 1 and FileAccess.file_exists(LEGACY):
 		saves.add_item("北岭旧档")
 		saves.set_item_metadata(saves.item_count - 1, LEGACY)
+	for index in saves.item_count:
+		if saves.get_item_metadata(index) == previous:
+			saves.select(index)
+			break
 	saves.visible = saves.item_count > 0
 	resume.visible = saves.visible
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_IN and is_instance_valid(saves):
+		refresh()
 
 
 func launch(fresh: bool) -> void:
