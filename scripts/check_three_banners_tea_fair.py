@@ -2,7 +2,6 @@
 
 import argparse
 import json
-from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from sim2.platform.rts.engine import Game
 from sim2.platform.rts.persistence import Replay
 from sim2.platform.rts.service import Session
 from sim2.platform.rts.state import Command
+from sim2.world_builder.playability import ChoiceBudget, ChoiceObservation, evaluate_choices
 from sim2.world.rts.scenario import Scenario
 from worlds import world_path
 
@@ -19,6 +19,7 @@ FACTION = "mabang"
 GUARD = "mabang:guard:1"
 WORKER = "mabang:worker:1"
 WAGON = "mabang:wagon:1"
+RESERVE = "mabang:guard:2"
 
 
 def fork(session):
@@ -65,6 +66,76 @@ def compare_lot(session, lot):
                              settled=job.receipt, settled_at=job.due, balance=camp(branch))
     assert len({tuple(result["balance"].values()) for result in outcomes.values()}) == len(outcomes), lot
     return outcomes
+
+
+def compare_tactics(session, name, choices, selected, horizon, outcome):
+    """Play each intentional choice through the same clock and rule opponents."""
+    rows = {}
+    for label, draft in choices.items():
+        with closing(fork(session)) as branch:
+            before = len(branch.game.state.events)
+            ticket = order(branch, draft[0], draft[1], **draft[2]) if draft else None
+            Competition(branch).advance(horizon)
+            evidence = outcome(branch, branch.game.state.events[before:])
+            rows[label] = {**evidence, "accepted": check_receipt(branch, ticket) if ticket else None}
+    if chosen := choices[selected]:
+        order(session, chosen[0], chosen[1], **chosen[2])
+    return {"name": name, "second": session.clock()["world_second"], "chosen": selected, "options": rows}
+
+
+def choose_crossing(session, opening):
+    choices = {"增援水车渡": (RESERVE, "guard", {"target": "F"}),
+               "把二队留在马栈": None, "派二队守竹木场": (RESERVE, "guard", {"target": "W"})}
+    selected = "增援水车渡"
+    if opening == "east_detour":
+        quote = session.forecast(FACTION, WAGON, "C", delivery=True, entrance="T-C")
+        choices["原车走东口"] = (WAGON, "reroute", {"route": quote["route"]})
+        selected = "原车走东口"
+
+    def outcome(branch, events):
+        fact, = [e for e in events if e.data.get("order") == "order:1"
+                 and e.kind in {"order.delivered", "order.expired"}]
+        reserve = branch.view(FACTION)["units"][RESERVE]
+        return {"terminal": fact.id, "result": fact.kind, "entrance": fact.data.get("entrance", ""),
+                "post": reserve["node"]}
+
+    return compare_tactics(session, "先救粮单还是把二队留作他用", choices, selected, 580, outcome)
+
+
+def choose_post(session):
+    choices = {"转守竹木场": (RESERVE, "guard", {"target": "W"}),
+               "转守云门烽口": (RESERVE, "guard", {"target": "T"}), "沿用原部署": None}
+
+    def outcome(branch, events):
+        view = branch.view(FACTION)
+        reserve = view["units"][RESERVE]
+        facts = [e.id for e in events if e.data.get("unit") == RESERVE and e.kind == "road.passed"]
+        return {"post": reserve["node"], "stance": reserve["stance"], "route_receipts": facts}
+
+    return compare_tactics(session, "主路有去向后，二队驻哪", choices, "转守竹木场", 370, outcome)
+
+
+def choose_return(session):
+    unit = session.view(FACTION)["units"][WAGON]
+    origin = unit["leg"]["destination"] if unit["leg"] else unit["node"]
+    move_wood = ("unload", {"resource": "wood", "amount": 1}) if origin == "W" else (
+        "haul", {"source": origin, "target": "W", "resource": "wood", "amount": 1, "already_loaded": True})
+    choices = {"把报酬送回马栈": None, "到下个地点停靠": (WAGON, "hold", {}),
+               "送一木到竹木场": (WAGON, *move_wood)}
+
+    def outcome(branch, events):
+        unit = branch.view(FACTION)["units"][WAGON]
+        unloads = [e for e in events if e.data.get("unit") == WAGON and e.kind == "cargo.unload"
+                   and e.data.get("resource") == "wood"]
+        return {"wood_received_at": [e.data["node"] for e in unloads], "unload_receipts": [e.id for e in unloads],
+                "wood_on_wagon": unit["cargo"].get("wood", 0), "held": unit["held_since"] is not None}
+
+    return compare_tactics(session, "首单实交后安排报酬木", choices, "把报酬送回马栈", 500, outcome)
+
+
+def observation(row, category, *fields):
+    return ChoiceObservation(row.get("lot", row["name"]), row["second"], category,
+                             {label: [result[field] for field in fields] for label, result in row["options"].items()})
 
 
 def crew_choices(session):
@@ -165,30 +236,34 @@ def verify_opening(directory, opening):
         end = start + round(600 * speed)
         competition = Competition(session)
         session.set_clock(False)
-        if opening == "west_relief":
-            order(session, "mabang:guard:2", "guard", target="F")
-        else:
-            quote = session.forecast(FACTION, WAGON, "C", delivery=True, entrance="T-C")
-            order(session, WAGON, "reroute", route=quote["route"])
-        decisions = []
+        decisions = [choose_crossing(session, opening)]
+        observations = [observation(decisions[-1], "transport", "result", "entrance", "post")]
+        examined_return = False
         # Keep the same reference once chosen. Counterfactual branches never supply the next decision.
         for i, entry in enumerate(session.game.state.fair.schedule.lots):
             at = start + entry.at
             competition.advance(at - session.game.state.second)
+            if not examined_return and session.game.state.orders["order:1"].state == "delivered":
+                decisions.append(choose_return(session))
+                observations.append(observation(decisions[-1], "logistics", "wood_received_at", "wood_on_wagon", "held"))
+                examined_return = True
             lot, = [row for row in session.game.fair.view(FACTION)["lots"] if row["at"] == at]
             alternatives = compare_lot(session, lot)
             chosen = next(iter(alternatives))
             order(session, lot["id"], "take_consignment", bid=chosen)
             decisions.append(dict(second=at, lot=lot["id"], trigger=lot["arrival"], name=lot["name"], chosen=chosen, options=alternatives))
+            observations.append(observation(decisions[-1], "fair", "balance"))
             if i == 0:
                 competition.advance(18)
                 decisions.append(crew_choices(session))
+                observations.append(observation(decisions[-1], "supply", "home_grain", "forward_wood", "fed"))
             if i == 5:
-                # After the first crossing fight, the second guard can secure the timber site.
-                order(session, "mabang:guard:2", "guard", target="W")
+                decisions.append(choose_post(session))
+                observations.append(observation(decisions[-1], "defense", "post", "stance"))
             if i == 15:
                 competition.advance(2)
                 decisions.append(build_or_harvest(session))
+                observations.append(observation(decisions[-1], "works", "depot", "timber", "camp_wood"))
         competition.advance(end - session.game.state.second)
         assert session.game.state.second == end and session.game.state.fair.closed
         closed = session.game.event(session.game.state.fair.closed).model_dump()
@@ -200,14 +275,11 @@ def verify_opening(directory, opening):
                 assert job.receipt and job.bid == row["chosen"]
                 row["reference_settled"] = job.receipt
     replay = Replay.read(save).verify()
-    times = [start] + [d["second"] for d in decisions] + [end]
-    gaps = [round((b-a)/speed, 2) for a, b in zip(times, times[1:])]
-    widths = Counter(len(d["options"]) for d in decisions)
-    assert len(decisions) >= 20 and gaps[0] <= 60 and max(gaps) <= 90
-    assert min(widths) >= 3, widths
+    budget = ChoiceBudget(20, 3, 60, 90, ("transport", "supply", "logistics", "defense", "works"))
+    evaluation = evaluate_choices(observations, budget, start=start, end=end, speed=speed)
+    assert evaluation["passed"], evaluation["findings"]
     return dict(opening=opening, start=start, end=end, seconds_at_normal_speed=600, replay=replay,
-                count=len(decisions), widths=widths, first=gaps[0], longest=max(gaps),
-                delivery=delivered, close=closed, decisions=decisions)
+                delivery=delivered, close=closed, decisions=decisions, **evaluation)
 
 
 def verify_desktop(directory: Path) -> list[dict]:

@@ -40,6 +40,7 @@ const ERROR_NAMES := {
 	"consignment_closed": "这批货已被接下或已过货期", "insufficient_bid_stock": "本次交换的库存不足",
 	"fair_unavailable": "本方没有茶集货单", "insufficient_site_wood": "工地缺木料", "waiting": "等待通行",
 	"convoy_only": "此道仅通行结队押运的车队", "boarding_closed": "尚未到这条道路的放行时段", "wagon_needs_escort": "这段峡道要求守备随车护送",
+	"escort_unavailable": "守备已接任务或离开会合点，请重新查看押运报价",
 	"no_route_within_deadline": "暂无能按时验收的线路", "order_not_open": "该单已关闭或被接取",
 	"requires_wagon_at_node": "粮车抵达地点后才能接单",
 	"insufficient_local_grain": "这个位置没有足够的粮", "stale_unit_version": "队伍状态已更新，请重试",
@@ -776,6 +777,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton:
 		return
 	if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if not interface.map_area().has_point(event.position):
+			return
 		zoom_cursor = event.position
 		zoom_target = clampf(zoom_target * (0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.136), DETAIL_ZOOM, 108.0)
 	elif event.button_index == MOUSE_BUTTON_LEFT:

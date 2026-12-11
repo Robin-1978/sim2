@@ -148,7 +148,7 @@ quotes the trip if resumed now. Resume when the observed situation and deadline 
 collect {target, resource, repeat, until_stock}; train {kind}; depot {target};
 load or unload {resource, amount}; transfer {recipient, resource, amount};
 haul {source, target, resource, amount, recipient?, already_loaded?, repeat?, return_node?, project?, build_after_funding?};
-claim {order, route?, return_node?, return_route?, min_grain?, max_fee?}; dispatch {source,
+claim {order, route?, return_node?, return_route?, min_grain?, max_fee?, escort?, escort_version?}; dispatch {source,
 return_node, route?, return_route?, min_grain?, max_fee?, preload?}; reroute {route};
 For a standing warehouse circuit use preload:true, with source and return_node at the same
 available ledger. It stages the wagon there, keeps grain already on board, and waits for a
@@ -311,6 +311,8 @@ class ModelCommanders:
                       "(action, object_id, parameters) exactly. Do not substitute its effect's verb for the action. "
                       "Retain viable freight orders and omit units whose jobs already serve the plan.\n" + policy)
             policy += ("\nRead task_briefing first. It lists observed contests and your blocked jobs. "
+                       "When convoy_quotes contains a worthwhile circuit, the listed claim draft attaches "
+                       "the idle guard and takes the order together. The same guard then cannot hold a post. "
                        "Use last_seen_enemies only as dated observations; enemy_sightings are current. "
                        "When offer_choices is present, use each lot ID and its exact visible choice, or null to pass. The server "
                        "converts each selection to its listed draft. When behavior_choice is present, 执行本轮建议 "
@@ -451,6 +453,8 @@ class ModelCommanders:
                                     "standings": valley["standings"]}
         if opportunities := view.get("command_opportunities"):
             stripped["command_opportunities"] = opportunities
+        if convoys := view.get("convoy_quotes"):
+            stripped["convoy_quotes"] = convoys
         return stripped
 
     @staticmethod

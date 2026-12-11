@@ -289,6 +289,47 @@ def campaign_progress(game: Game, faction: str) -> dict:
             "last_season": scenario.campaign_seasons, "won": any(faction in book["campaign"] for book in books)}
 
 
+def convoy_quotes(game: Game, faction: str) -> list[dict]:
+    """Quote a finite freight trip with a co-located, presently available guard."""
+    town = game.scenario.market.node
+    entrances = [edge for edge in game.navigation.adjacent[town]
+                 if game.scenario.edges[edge].wagon_escort and game.navigation.physical(edge)]
+    if not entrances:
+        return []
+    orders = [order for order in game.state.orders.values() if not game.market.claim_blocker(faction, order)]
+    if not orders:
+        return []
+    idle = [unit for unit in game.state.squads.values() if unit.faction == faction
+            and not (unit.job or unit.leg or unit.replacement or unit.escort or unit.dispatch)]
+    attached = {unit.escort for unit in game.state.squads.values() if unit.escort}
+    quotes = []
+    for wagon in idle:
+        if wagon.kind != "wagon" or wagon.id in attached:
+            continue
+        guard = next((unit for unit in idle if unit.kind == "guard" and unit.node == wagon.node
+                      and unit.stance == "idle" and not unit.hungry), None)
+        if guard is None:
+            continue
+        for order in orders:
+            ordinary = preview(game, faction, wagon.id, town, delivery=True, order_id=order.id)
+            for edge in entrances:
+                quote = preview(game, faction, wagon.id, town, delivery=True, order_id=order.id,
+                                entrance=edge, with_escort=True)
+                if not quote["reachable"] or quote["finish"] > quote["deadline"] or quote["return_arrives"] is None:
+                    continue
+                claim = {"order": order.id, "route": quote["route"], "return_node": quote["return_node"],
+                         "return_route": quote["return_route"], "max_fee": quote["fee_wood"],
+                         "escort": guard.id, "escort_version": guard.version}
+                quotes.append({
+                    "order": order.id, "edge": edge, "wagon": wagon.id, "guard": guard.id,
+                    "finish": quote["finish"], "return_arrives": quote["return_arrives"],
+                    "deadline": quote["deadline"], "seconds": quote["finish"] - quote["second"],
+                    "fee_wood": quote["fee_wood"], "ordinary_finish": ordinary.get("finish"),
+                    "draft": {"action": "claim", "object_id": wagon.id, "if_version": wagon.version, "parameters": claim},
+                })
+    return quotes
+
+
 def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     state, scenario = game.state, game.scenario
     visible = set(scenario.nodes) if observer else game.visible_nodes(faction)
@@ -396,11 +437,13 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         valley["post_plan"] = game.valley.post_plan(faction, units)
     fair = game.fair.view(faction) if state.fair and state.fair.faction == faction else {}
     opportunities = command_opportunities(units, fair) if faction and not observer else {}
+    convoys = convoy_quotes(game, faction) if faction and not observer and not state.intermission else []
     return {
         "title": scenario.title, "map_id": scenario.map_id, "revision": state.revision, "world_second": state.second,
         "assurance": game.assurances.view(faction, observer),
         **({"fair": fair} if fair else {}),
         **({"command_opportunities": opportunities} if opportunities else {}),
+        **({"convoy_quotes": convoys} if convoys else {}),
         **({"valley": valley} if valley else {}),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
         "season": state.season, "season_began": state.began, "season_end": game.season_end,
@@ -452,7 +495,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
 def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[str] | None = None,
             delivery: bool = False, entrance: str = "", return_node: str | None = None,
             return_exit: str = "", dispatch: bool = False, min_grain: int = 2, max_fee: int = 1,
-            order_id: str = "", after_repair: str = "") -> dict:
+            order_id: str = "", after_repair: str = "", with_escort: bool = False) -> dict:
     unit = game.state.squads.get(unit_id)
     require(unit and unit.faction == faction, "unknown_owned_unit")
     require(target in game.scenario.nodes, "unknown_node")
@@ -514,17 +557,17 @@ def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[
     seen = game.visible_nodes(faction)
     unit_scope = {other.id for other in game.state.squads.values() if other.faction == faction or other.node in seen}
     reachable = game.navigation.route(unit, target, start=start, explicit=route, visible_units=unit_scope,
-                                      entrance=entrance, after_repair=after_repair)
+                                      entrance=entrance, after_repair=after_repair, with_escort=with_escort)
     if reachable:
         finish = reachable.arrival + (game.scenario.transfer_seconds if delivery else 0)
         returning = (game.navigation.route(unit, return_site, origin=target, start=finish, visible_units=unit_scope,
-                                           departure=return_exit) if return_site else None)
+                                           departure=return_exit, with_escort=with_escort) if return_site else None)
         origin = unit.leg.destination if unit.leg else unit.node
         tolls = game.market.route_tolls(unit, reachable.edges, start, origin=origin, visible_units=unit_scope,
-                                       after_repair=after_repair)
+                                       after_repair=after_repair, with_escort=with_escort)
         if delivery and returning:
             tolls.update(game.market.route_tolls(unit, returning.edges, finish, origin=target,
-                                                 visible_units=unit_scope))
+                                                 visible_units=unit_scope, with_escort=with_escort))
         order = game.state.orders.get(unit.order_id)
         deadline = order.deadline if order else min(game.season_end, acceptance + spec.order_seconds)
         cycle_end = finish if not return_site else returning.arrival if returning else None

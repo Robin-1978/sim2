@@ -1,5 +1,6 @@
 from contextlib import closing
 
+from sim2.bridge.rts.balance import trial_scenario
 from sim2.bridge.rts.competition import Competition
 from sim2.bridge.rts.models import ModelCommanders
 from sim2.bridge.rts.rules import RulesCommander
@@ -53,6 +54,18 @@ def test_works_chooses_funded_beacon_and_rechecks_public_rival_demand():
         for facility in view["valley"]["works"]["facilities"]:
             facility["worn"] = False
         assert valley_goal(view) == "commerce"
+
+
+def test_canyon_convoy_quotes_preserve_an_independent_works_win():
+    canyon = trial_scenario(scenario("three_banners_red_pass"), 3, "base")
+    with closing(Session(canyon, None)) as session:
+        assert session.view("stone")["convoy_quotes"]
+        runner = Competition(session)
+        books = [runner.complete_season() for _ in range(3)]
+        assert [book["honors"]["works"] for book in books] == ["mabang"] * 3
+        assert books[-1]["campaign"] == ["mabang"]
+        assert not any(e.kind == "order.delivered" and e.data["faction"] == "mabang"
+                       for e in session.game.state.events)
 
 
 def test_loaded_wagon_at_market_can_quote_delivery_without_another_entrance():

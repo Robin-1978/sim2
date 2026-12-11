@@ -79,6 +79,20 @@ func defense_step(view: Dictionary) -> void:
 				game.interface.tab = "command"
 				game.pick_unit(cart.id, true))
 			return
+	var convoys: Array = view.get("convoy_quotes", [])
+	if not convoys.is_empty():
+		var wagon: String = convoys[0].wagon
+		step("守备可押运，也可以留守", "在粮单下比较押运和单车的卸完时间。押运期间，这支守备随车往返。", "选择粮车，比较运输路线", func() -> void:
+			game.interface.tab = "market"
+			game.pick_unit(wagon, true))
+		return
+	for unit: Dictionary in view.units.values():
+		if unit.faction == view.faction and not String(unit.get("escort", "")).is_empty():
+			var wagon: Dictionary = view.units.get(unit.escort, {})
+			if not String(wagon.get("order_id", "")).is_empty():
+				step("押运正在进行", "先看粮车预计何时卸完。守备回营后可以分队，再派去争岗。", "选中押运粮车", func() -> void:
+					game.pick_unit(wagon.id, true))
+				return
 	if view.nodes[site].secure_side == view.faction and not view.nodes[site].contested:
 		for fact: Dictionary in view.events:
 			if fact.kind != "site.pressured" or fact.data.node != site or fact.data.faction != view.faction:

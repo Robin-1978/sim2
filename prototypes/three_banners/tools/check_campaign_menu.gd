@@ -165,6 +165,18 @@ func verify() -> void:
 		if not await verify_spectator(game, map_name):
 			return
 		if index == 2:
+			var wheel := InputEventMouseButton.new()
+			wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+			wheel.pressed = true
+			game.zoom_target = 64.0
+			wheel.position = game.interface.command_panel.get_global_rect().get_center()
+			game._unhandled_input(wheel)
+			if not require_ui(is_equal_approx(game.zoom_target, 64.0), "Scrolling a panel changed the map zoom"):
+				return
+			wheel.position = game.interface.map_area().get_center()
+			game._unhandled_input(wheel)
+			if not require_ui(game.zoom_target < 64.0, "Map scrolling no longer zooms"):
+				return
 			var space := InputEventKey.new()
 			space.keycode = KEY_SPACE
 			space.pressed = true

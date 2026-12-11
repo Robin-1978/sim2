@@ -107,6 +107,9 @@ def test_every_counted_choice_has_three_distinct_verified_outcomes(tmp_path, ope
 
     run = verify_opening(tmp_path / opening, opening)
     assert run["count"] >= 20 and min(run["widths"]) >= 3
+    assert run["count"] == 25 and run["categories"] == {
+        "fair": 20, "transport": 1, "supply": 1, "defense": 1, "logistics": 1, "works": 1,
+    }
     assert run["seconds_at_normal_speed"] == 600 and run["replay"]["verified"]
 
 

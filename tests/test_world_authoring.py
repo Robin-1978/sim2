@@ -650,6 +650,38 @@ def test_builder_reports_nested_provider_cache_usage():
     assert draft.usage["cache_measured_input_tokens"] == 200
 
 
+def test_builder_repairs_a_draft_that_fails_the_choice_budget():
+    import json
+
+    from sim2.world_builder.playability import ChoiceBudget, ChoiceObservation, evaluate_choices
+
+    sparse = orbital_template()
+    repaired = orbital_template()
+    repaired["world"]["properties"]["solar_flux"] = 1.0
+
+    class RepairingBuilder(BuilderProvider):
+        def complete_json(self, *, system, context, tools=None, messages=None):
+            result = super().complete_json(system=system, context=context, tools=tools, messages=messages)
+            attempt = len(self.calls)
+            outcome = result["tool_calls"][0]["function"]
+            if attempt == 2:
+                assert "expected 3" in json.dumps(messages, ensure_ascii=False)
+                outcome.update(name="validate_world_template", arguments=json.dumps({"template": repaired}))
+            if attempt == 3:
+                outcome["arguments"] = json.dumps({"template": repaired})
+            return result
+
+    def check(template):
+        amount = template["world"]["properties"]["solar_flux"]
+        outcomes = {"hold": 0, "route_power": 1, "use_reserve": 1 if amount < 1 else 2}
+        return evaluate_choices([ChoiceObservation("power", 0, "supply", outcomes)],
+                                ChoiceBudget(1, 3, 1, 10, ("supply",)), start=0, end=10, speed=1)
+
+    draft = WorldBuilderService(RepairingBuilder(sparse), max_iterations=3).build(
+        "Validate this station's choice of energy supply.", playability_check=check)
+    assert draft.iterations == 3 and draft.template == repaired
+
+
 def test_project_form_and_compiler_share_structural_validation():
     from jsonschema import Draft202012Validator
 

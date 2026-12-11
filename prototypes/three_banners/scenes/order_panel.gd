@@ -139,7 +139,11 @@ func gate_display(edge_id: String) -> Array:
 func market_display() -> Array:
 	var view: Dictionary = game.view
 	var plan: Dictionary = game.freight_preview
-	var shown := [view.market, owned("wagon"), plan]
+	var wagon := owned("wagon")
+	var shown := [view.market, wagon, plan]
+	for convoy: Dictionary in view.get("convoy_quotes", []):
+		if convoy.wagon == wagon.get("id", ""):
+			shown.append(convoy.draft)
 	for order: Dictionary in view.orders.values():
 		if order.season == view.season:
 			shown.append([order, order.state == "open" and order.exclusive_until > view.world_second])
@@ -1076,9 +1080,12 @@ func market(parent: VBoxContainer) -> void:
 			elif not wagon.is_empty() and wagon.leg == null:
 				var selected_order := String(order.id)
 				var wagon_id := String(wagon.id)
+				for convoy: Dictionary in view.get("convoy_quotes", []):
+					if convoy.order == order.id and convoy.wagon == wagon.id:
+						convoy_offer(parent, convoy)
 				ui.button(parent, "预览最快路线", func() -> void:
 					game.preview_delivery(wagon_id, selected_order, ""))
-				var routes := HBoxContainer.new()
+				var routes := HFlowContainer.new()
 				parent.add_child(routes)
 				for edge_id in view.edges:
 					var edge: Dictionary = view.edges[edge_id]
@@ -1102,6 +1109,28 @@ func market(parent: VBoxContainer) -> void:
 		ui.paragraph(parent, "新供给缺口会在下一次集镇用粮时产生粮单。")
 	if not wagon.is_empty() and not game.freight_preview.get("dispatch", false):
 		dispatch_button(parent, wagon)
+
+
+func convoy_offer(parent: VBoxContainer, quote: Dictionary) -> void:
+	ui.time_note(parent, func() -> String:
+		for live: Dictionary in game.view.get("convoy_quotes", []):
+			if live.wagon != quote.wagon or live.order != quote.order or live.edge != quote.edge:
+				continue
+			var text := "经%s押运 %s 卸完" % [diversion_gate(live.edge), market_time(int(live.finish))]
+			if live.ordinary_finish != null:
+				text += " · 单车 %s 卸完" % market_time(int(live.ordinary_finish))
+			return text
+		return "")
+	ui.button(parent, "派守备 %s 押运并接单" % String(quote.guard).get_slice(":", 2), func() -> void:
+		for live: Dictionary in game.view.get("convoy_quotes", []):
+			if live.wagon == quote.wagon and live.order == quote.order and live.edge == quote.edge:
+				var draft: Dictionary = live.draft
+				var parameters: Dictionary = draft.parameters.duplicate(true)
+				parameters["escort_version"] = int(parameters.escort_version)
+				parameters["max_fee"] = int(parameters.max_fee)
+				game.send("claim", draft.object_id, int(draft.if_version), "", parameters)
+				return
+		ui.report("粮单或守备状态已更新，请重新查看报价"))
 
 
 func dispatch_button(parent: VBoxContainer, wagon: Dictionary) -> void:

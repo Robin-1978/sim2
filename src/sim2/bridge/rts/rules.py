@@ -91,7 +91,19 @@ class RulesCommander:
                     plan = preview(wagon["id"], town, True, "", "")
                     if plan["reachable"] and plan["finish"] <= plan["deadline"]:
                         options.append((plan["finish"], wagon["id"], wagon, plan))
-            if options:
+            fastest = min((row[0] for row in options), default=None)
+            # A persistent escort shifts freight away from public facilities.
+            # Preserve the valley rule policies for works and paired posts.
+            convoy = None
+            if not view.get("valley"):
+                convoy = min((row for row in view.get("convoy_quotes", [])
+                              if offers and row["order"] == offers[0]["id"] and row["fee_wood"] <= MAX_FREIGHT_FEE),
+                             key=lambda row: (row["finish"], row["return_arrives"]), default=None)
+            if convoy and (fastest is None or convoy["finish"] + view["guard_recruitment"]["pressure_seconds"] <= fastest):
+                freight = view["units"][convoy["wagon"]]
+                send("claim", freight, **convoy["draft"]["parameters"])
+                used.add(convoy["guard"])
+            elif options:
                 _, _, freight, plan = min(options)
                 earlier = {edge for book in view["books"] for edge in book["standings"][faction]["entrances"]}
                 commissioning = {edge for project in projects if project["survey_node"] and
@@ -193,6 +205,9 @@ class RulesCommander:
                      resource="grain", amount=1, recipient=guard["id"])
         for guard in guards:
             if guard["leg"] or guard["id"] in used:
+                continue
+            wagon = view["units"].get(guard.get("escort"))
+            if wagon and (wagon["job"] or wagon["leg"]):
                 continue
             site = view["nodes"][guard["node"]]
             opposing_hold = site["controller"] and site["controller"] != faction and site["mode"] != "open"

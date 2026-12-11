@@ -341,6 +341,17 @@ class Orders:
                         **construction)
             return
         if action in {"claim", "dispatch"}:
+            if action == "claim":
+                guard_id = args.string("escort")
+                guard_version = args.integer("escort_version", 0)
+                if guard_id:
+                    guard = game.state.squads.get(guard_id)
+                    require(guard and guard.faction == faction and guard.kind == "guard" and guard.node == unit.node
+                            and not (guard.leg or guard.job or guard.replacement or guard.escort or guard.hungry)
+                            and guard.stance == "idle", "escort_unavailable")
+                    # The enclosing command rolls back the guard assignment if the freight claim fails.
+                    self.issue(faction, command.model_copy(update={"action": "escort", "object_id": guard_id,
+                               "if_version": guard_version, "replaces": "", "parameters": {"wagon": unit.id}}))
             self._freight(unit, action, id_, args)
             return
         if action in {"inspect", "maintain"}:

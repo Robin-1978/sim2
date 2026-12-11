@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.resources import files
 from typing import Any
@@ -37,8 +38,10 @@ class WorldBuilderError(RuntimeError):
 class TemplateValidation:
     """Session-scoped proof that the submitted template passed runtime validation."""
 
-    def __init__(self, opening_check: dict[str, str] | None = None) -> None:
+    def __init__(self, opening_check: dict[str, str] | None = None,
+                 playability_check: Callable[[dict[str, Any]], dict] | None = None) -> None:
         self.opening_check = dict(opening_check) if opening_check is not None else None
+        self.playability_check = playability_check
         self.validated_digest = ""
         self.template: dict[str, Any] | None = None
 
@@ -52,12 +55,18 @@ class TemplateValidation:
             if isinstance(opening_check.get("property"), str) and opening_check.get("direction") in ("increase", "decrease"):
                 self.opening_check = dict(opening_check)
         errors = smoke_test_world_template(template, opening_check=self.opening_check or opening_check)
+        playability = None
+        if not errors and self.playability_check:
+            playability = self.playability_check(copy.deepcopy(template))
+            if not playability["passed"]:
+                errors.extend(playability["findings"] or ["The playability checks did not pass."])
         if any("actor.state.status" in error for error in errors):
             errors.append("Platform owns actor.state.status. Remove custom workflow status predicates; order work in a sequence or use a declared workflow attribute.")
         self.validated_digest = "" if errors else self._digest(template)
         self.template = None if errors else copy.deepcopy(template)
         return {
             **({"digest": self.validated_digest} if not errors else {}),
+            **({"playability": playability} if playability is not None else {}),
             "status": "ok", "valid": not errors, "errors": errors[:40],
             "message": "Correct every error and validate the complete revised template again." if errors else
                        "Template is valid and its initial behaviors completed in a temporary SQLite instance; submit its digest.",
@@ -89,7 +98,8 @@ class WorldBuilderService:
         objective = f"Current objective: {data['objective']} Completion evidence: {data['completion_evidence']}"
         return str(data["system"]), objective, [str(item) for item in data["requirements"]]
 
-    def build(self, brief: str, *, opening_check: dict[str, str] | None = None) -> WorldBuildDraft:
+    def build(self, brief: str, *, opening_check: dict[str, str] | None = None,
+              playability_check: Callable[[dict[str, Any]], dict] | None = None) -> WorldBuildDraft:
         brief = str(brief or "").strip()
         if not brief:
             raise ValueError("A non-empty world brief is required.")
@@ -101,7 +111,7 @@ class WorldBuilderService:
         session = AgentSession(role="world_builder", task_type="create_template", system_policy=system,
                                initial_context={}, messages=[{"role": "system", "content": system},
                                                              {"role": "user", "content": context}])
-        validation = TemplateValidation(opening_check)
+        validation = TemplateValidation(opening_check, playability_check)
         transcript: list[dict[str, Any]] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
         attempted_tools = 0

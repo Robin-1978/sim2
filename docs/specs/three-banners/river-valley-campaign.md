@@ -136,6 +136,8 @@ python scripts/check_three_banners_valley_balance.py --set default --trace-dir "
 
 ### 自由对局与交通分流
 
+以下为河谷战役首次验收的同种子记录。加入潮汀便道和押运峡道后，复跑结果和押运策略试验见[最新验收](playability-evaluation.md#赤峡押运与三图战役复跑)。
+
 每图 18 个三季开局，旧保通和河谷两种计分使用相同种子、偏好分配和先手。54 对里有 51 对的经营得主至少变过一季，共有 93 个配对赛季的经营结果不同。三图均有阵营凭同一项荣誉至少两季得功并进入冠军名单。北岭和芦湾的工务冠军是并列，赤峡另有两场零自运工务独胜。 [新旧配对账本](../../../artifacts/three_banners/valley-final/paired-comparison.json)
 
 | 战场 | 经营、守土、工务授予次数 | 独胜／并列 | 默认开局后六季的入口实交 F–C／T–C／R–C |

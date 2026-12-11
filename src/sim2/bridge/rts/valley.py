@@ -99,7 +99,9 @@ class ValleyOrders:
                                    "if_version": unit.get("version"), "replaces": job.get("command_id", "")}
 
     def free(self, unit: dict, *, producer: bool = False) -> bool:
+        wagon = self.view["units"].get(unit.get("escort"))
         return (unit["id"] not in self.result and not unit["leg"] and not unit["replacement"] and not unit["dispatch"]
+                and not (wagon and (wagon["job"] or wagon["leg"]))
                 and (not unit["job"] or producer and unit["job"]["kind"] == "collect"))
 
     def secondary_post(self) -> str:

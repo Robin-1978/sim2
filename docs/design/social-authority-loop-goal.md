@@ -2484,3 +2484,13 @@ Godot 实机选择马帮工班并点击营地招募，第 1 秒受理，第 181 
 芦湾新入口的通行窗口与赤峡山道的押运条件都进入正式报价、行军和交货。灯寨起步时机对照第 315 或 566 秒交粮，石营是否押车对照第 282 或 571 秒。地图编辑和旧存档身份兼容有独立回归。两个十分钟参考开局各有 22 次选择，独立真人首场仍为 0/8。[路线与选择验收](../specs/three-banners/playability-evaluation.md#四图的路线差异与阵营指挥) · [分支回放](../../artifacts/three_banners/commander-scope/verified-regions/comparison.json)
 
 马帮指挥请求新增局势摘要，直接取本方视图的赛季余时、可见争点势力和受阻任务。另附当前视野与最近八条已离开视野的目击。第 409 秒发送的模型请求核出水车渡双方势力各 1、原车自第 296 秒受阻、东口预计第 824 秒卸完。实走侦察回营的回归验证了敌车保留在最后目击、从当前敌情移除。[局势样例](../specs/three-banners/rts-state-contract.md#模型收到的局势样例) · [传输层输入](../../artifacts/three_banners/commander-scope/situation/perspective-409.json)
+
+### 《夜路三旗》桌面押运、策略分支与受阻恢复
+
+普通赤峡开局的桌面操作发现，原提示先要求守地，真正下单时才说明峡道需要守备。修改后在选车时同屏比较押运与单车，第 1 秒一条命令受理，第 281 秒两粮实交。旧流程分两条命令，第 283 秒实交。桌面和阵营 Agent 复用同一份授权报价与接单草案。两方远程指挥同时竞争时，马帮第 431 秒实交，石工社接单失败，定向回归核对守备、库存与粮单均未受这次失败影响。独立新玩家首场观察仍为 0/8。[桌面回放](../../artifacts/three_banners/acceptance-followup/desktop-playtest.json) · [远程回执](../../artifacts/three_banners/acceptance-followup/remote-convoy/report.json)
+
+云岫两条十分钟参考局从每局 22 次有效机会核对到 25 次，每次至少三种可观测后果。20 次仍来自茶集。选择评估器按实际后果去重，WorldBuilder 以现有模板验证轮接收运行时报告并要求重验修订内容。西渡与东口另取 24 个留出操作种子，10 份原单实交、14 份将错单余粮运回营地，均有原场景分叉回执和逐事件重放。[逐次分支与恢复](../specs/three-banners/playability-evaluation.md#调兵返仓与受阻恢复复验) · [生成器修订回归](../../tests/test_world_authoring.py)
+
+云岫续检策略在 24 组留出种子仅多授 1 次工务功，工务独胜仍为 0，战役并列由 8 届增至 14 届，实验撤回。[留出组](../../artifacts/three_banners/acceptance-followup/works-heldout.json)
+
+赤峡自由规则局里，广泛自动押运使工务授功降至 0，只在单车超期时用也只得到 7 次。河谷规则对手保留原分工，玩家与远程指挥正常使用同一押运草案。最终 18 个种子得到 14 次工务授功，种子 74 与 80 为零自运工务独胜。仅计自运和保通继续支持规则对手押运，编组随正在工作的粮车。三张原图的默认河谷开局后六季共实交 81 单，最繁忙入口占 32 单。[策略对照与实际交付](../specs/three-banners/playability-evaluation.md#赤峡押运与三图战役复跑)

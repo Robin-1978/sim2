@@ -52,14 +52,16 @@ def test_regions_change_which_camp_reaches_the_crossing_and_the_available_roads(
 
 
 @pytest.mark.parametrize("scoring", ["freight", "assurance"])
-def test_stone_can_win_in_the_canyon_by_delivering_through_both_passes(scoring):
+def test_stone_can_win_in_the_canyon_with_both_layouts(scoring):
     scenario = Scenario.from_package(world_path("three_banners_red_pass"), scoring=scoring)
     # Retain the pre-convoy layout as a regression for existing campaigns.
     previous = scenario.model_copy(update={"edges": {k: v for k, v in scenario.edges.items() if k != "S-C"}})
-    assert balance_trial(previous, 74 - previous.seed, "gdd")["winner"] == "stone"
+    legacy = balance_trial(previous, 74 - previous.seed, "gdd")
+    assert legacy["winner"] == "stone"
+    assert set(legacy["standings"]["stone"]["entrances"]) == {"F-C", "T-C"}
     season = balance_trial(scenario, 74 - scenario.seed, "gdd")
-    assert season["winner"] == ("stone" if scoring == "freight" else "")
-    assert set(season["standings"]["stone"]["entrances"]) == {"F-C", "T-C"}
+    assert season["winner"] == "stone"
+    assert "S-C" in season["standings"]["stone"]["entrances"]
 
 
 

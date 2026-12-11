@@ -2,6 +2,7 @@ from contextlib import closing
 
 import pytest
 
+from sim2.bridge.rts.competition import Competition
 from sim2.platform.rts.persistence import Replay
 from sim2.platform.rts.service import Session
 from sim2.platform.rts.state import Command
@@ -59,3 +60,57 @@ def test_tidal_lane_forecast_accounts_for_missed_windows_in_the_queue():
         free = game.navigation.lane_time(wagon, edge, "L", 151)
         assert free == 855
         assert game.navigation.planned_entry(wagon, edge, "L", free, False) == 1350
+
+
+def test_rules_use_a_convoy_when_only_the_escorted_route_can_deliver(tmp_path):
+    normal = Scenario.from_package(world_path("three_banners_red_pass"), scoring="freight")
+    factions = {**normal.factions, "stone": normal.factions["stone"].model_copy(update={"policy": "trade"})}
+    scenario = normal.model_copy(update={"factions": factions, "market": normal.market.model_copy(
+        update={"order_seconds": 400})})
+    save = tmp_path / "convoy.sqlite"
+    with closing(Session(scenario, save)) as session:
+        view = session.view("stone")
+        offer = view["convoy_quotes"][0]
+        assert offer["finish"] == 281 < offer["deadline"] < offer["ordinary_finish"] == 571
+        assert not session.view(observer=True).get("convoy_quotes")
+        assert all(row["guard"].startswith("mabang:") for row in session.view("mabang").get("convoy_quotes", []))
+        session.set_clock(False)
+        Competition(session).advance(575)
+        deliveries = [e.data for e in session.game.state.events if e.kind == "order.delivered"]
+        assert any(row["faction"] == "stone" and row["entrance"] == "S-C" for row in deliveries)
+        convoys = [e.data for e in session.game.state.events if e.kind == "road.entered" and e.data["edge"] == "S-C"
+                   and e.data["from"] == "S"]
+        assert convoys and all(row["group"] == [row["faction"] + ":guard:1"] for row in convoys)
+    assert Replay.read(save).verify()["verified"]
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"order": "not-an-open-order"}, "order_not_open"),
+    ({"escort_version": 0}, "stale_unit_version"),
+])
+def test_failed_convoy_claim_does_not_take_over_the_guard(change, reason):
+    scenario = Scenario.from_package(world_path("three_banners_red_pass"), scoring="valley")
+    with closing(Session(scenario, None)) as session:
+        side = "stone"
+        view = session.view(side)
+        offer = view["convoy_quotes"][0]
+        draft = offer["draft"]
+        params = {**draft["parameters"], **change}
+        order = Command(command_id="invalid-convoy", controller_epoch=view["control"][side]["epoch"],
+                        **{**draft, "parameters": params})
+        session.submit(side, "rules", order)
+        session.set_clock(False)
+        session.advance(1)
+        receipt = session.game.state.receipts[side + "/invalid-convoy"]
+        assert receipt.status == "rejected" and receipt.reason == reason
+        after = session.view(side)
+        guard = after["units"][offer["guard"]]
+        assert guard["escort"] == "" and guard["version"] == draft["parameters"]["escort_version"]
+        assert after["stocks"]["S"]["grain"] == view["stocks"]["S"]["grain"]
+        assert after["orders"][offer["order"]]["state"] == "open"
+        session.submit(side, "rules", Command(command_id="convoy", controller_epoch=view["control"][side]["epoch"],
+                                              **draft))
+        session.advance(offer["finish"])
+        assert session.game.state.receipts[side + "/convoy"].status == "accepted"
+        delivered, = [e for e in session.game.state.events if e.kind == "order.delivered"]
+        assert (delivered.second, delivered.data["entrance"]) == (offer["finish"] + 1, "S-C")

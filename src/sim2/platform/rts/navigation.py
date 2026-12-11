@@ -62,6 +62,7 @@ class Navigation:
     def access(
         self, unit: Squad, edge: str, origin: str, at: int,
         *, estimate: bool = False, survey: bool = False, assumed_permit: Permit | None = None,
+        with_escort: bool = False,
     ) -> Access:
         game = self.game
         spec = game.scenario.edges[edge]
@@ -71,7 +72,7 @@ class Navigation:
             return Access(False, "boarding_closed")
         if spec.wagon_escort and unit.kind != "wagon":
             return Access(False, "convoy_only")
-        if spec.wagon_escort and not any(
+        if spec.wagon_escort and not (estimate and with_escort) and not any(
                 member.escort == unit.id and member.node == unit.node for member in game.state.squads.values()):
             return Access(False, "wagon_needs_escort")
         if not spec.gate:
@@ -131,9 +132,10 @@ class Navigation:
         return max(at, available)
 
     def planned_entry(self, unit: Squad, edge: str, origin: str, at: int, survey: bool,
-                      assumed_permit: Permit | None = None) -> int | None:
+                      assumed_permit: Permit | None = None, *, with_escort: bool = False) -> int | None:
         game = self.game
-        if self.access(unit, edge, origin, at, estimate=True, survey=survey, assumed_permit=assumed_permit).allowed:
+        if self.access(unit, edge, origin, at, estimate=True, survey=survey, assumed_permit=assumed_permit,
+                       with_escort=with_escort).allowed:
             return at
         spec = game.scenario.edges[edge]
         openings = {permit.starts for permit in game.state.permits.values()
@@ -146,7 +148,8 @@ class Navigation:
         if spec.boarding:
             openings = {spec.boarding.next_entry(candidate) for candidate in {at, *openings} if candidate >= at}
         for start in sorted(when for when in openings if when > at):
-            if self.access(unit, edge, origin, start, estimate=True, survey=survey, assumed_permit=assumed_permit).allowed:
+            if self.access(unit, edge, origin, start, estimate=True, survey=survey, assumed_permit=assumed_permit,
+                           with_escort=with_escort).allowed:
                 return start
         return None
 
@@ -159,6 +162,7 @@ class Navigation:
         start: int | None = None, strict: bool = True, explicit: list[str] | None = None,
         survey: bool = False, queue: bool = True, visible_units: set[str] | None = None,
         entrance: str = "", departure: str = "", assumed_permit: Permit | None = None, after_repair: str = "",
+        with_escort: bool = False,
     ) -> Route | None:
         game = self.game
         if origin is None:
@@ -183,7 +187,7 @@ class Navigation:
                 ready = max(ready, eta)
             enter = self.lane_time(unit, edge, node, ready, visible_units) if queue else ready
             if strict:
-                enter = self.planned_entry(unit, edge, node, enter, survey, assumed_permit)
+                enter = self.planned_entry(unit, edge, node, enter, survey, assumed_permit, with_escort=with_escort)
                 if enter is None:
                     return None
             return enter + self.duration(edge, enter, visible_units), enter - time

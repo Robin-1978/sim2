@@ -165,6 +165,7 @@ class Market:
     def route_tolls(
         self, unit: Squad, edges: list[str], depart: int, *, origin: str | None = None,
         visible_units: set[str] | None = None, assumed_permit: Permit | None = None, after_repair: str = "",
+        with_escort: bool = False,
     ) -> dict[str, int]:
         game = self.game
         node, time = origin if origin is not None else unit.node, depart
@@ -175,9 +176,11 @@ class Market:
                 require(finish is not None, "no_repair_estimate")
                 time = max(time, finish)
             available = game.navigation.lane_time(unit, edge, node, time, visible_units)
-            time = game.navigation.planned_entry(unit, edge, node, available, False, assumed_permit)
+            time = game.navigation.planned_entry(unit, edge, node, available, False, assumed_permit,
+                                                 with_escort=with_escort)
             require(time is not None, "route_no_longer_available")
-            permission = game.navigation.access(unit, edge, node, time, estimate=True, assumed_permit=assumed_permit)
+            permission = game.navigation.access(unit, edge, node, time, estimate=True, assumed_permit=assumed_permit,
+                                                with_escort=with_escort)
             if permission.permit:
                 contract = (assumed_permit if assumed_permit and permission.permit == assumed_permit.id
                             else game.state.permits[permission.permit])
