@@ -2,6 +2,7 @@ extends RefCounted
 
 const CART_WHEEL_RADIUS := 0.43
 const STANCE := 0.60
+static var contact_plane: PlaneMesh
 const POSITION_RESPONSE := 10.0
 const MEMBERS := {
 	"worker": ["WorkerLeft", "WorkerRight"],
@@ -15,13 +16,18 @@ const WORK_PROFILES := {
 	"harvest": Vector3(1.18, 0.86, 0.53),
 	"chop": Vector3(1.02, 0.32, 1.17),
 	"build": Vector3(1.32, 0.48, 0.91),
+	"inspect": Vector3(0.46, 0.30, 0.34),
+	"maintain": Vector3(1.14, 0.58, 0.66),
 	"depot": Vector3(1.32, 0.48, 0.91),
 	"survey": Vector3(0.63, 0.10, 0.22),
 	"transfer": Vector3(0.73, 0.38, 0.32),
 	"loading": Vector3(0.64, 0.75, 0.45),
 	"unloading": Vector3(0.64, 0.80, 0.40),
 }
-const WORK_TOOLS := {"harvest": "Sickle", "chop": "Axe", "build": "Hammer", "depot": "Hammer"}
+const WORK_TOOLS := {
+	"harvest": "Sickle", "chop": "Axe", "build": "Hammer", "depot": "Hammer",
+	"inspect": "Rule", "maintain": "Hammer",
+}
 
 class Footstep:
 	var anchor: Vector3
@@ -64,7 +70,7 @@ class Walker:
 		left_elbow = root.find_child(member + "LeftElbow", true, false)
 		right_elbow = root.find_child(member + "RightElbow", true, false)
 		mantle = root.find_child(member + "Mantle", true, false)
-		for tool in ["CarryTool", "Sickle", "Axe", "Hammer"]:
+		for tool in ["CarryTool", "Sickle", "Axe", "Hammer", "Rule"]:
 			var mesh := root.find_child(member + tool, true, false) as Node3D
 			if mesh:
 				tools[tool] = mesh
@@ -79,11 +85,18 @@ var wheels: Array[Node3D] = []
 var draft: Node3D
 var draft_head: Node3D
 var draft_tail: Node3D
+var left_ear: Node3D
+var right_ear: Node3D
+var cargo_slots: Array[Node3D] = []
+var pull_weight := 0.0
 var draft_hips: Array[Node3D] = []
 var draft_knees: Array[Node3D] = []
 var draft_feet: Array[Node3D] = []
 var draft_steps: Array[Footstep] = []
+var foot_shadows: Dictionary = {}
 var walkers: Array[Walker] = []
+var handled_model := ""
+var parcel: Node3D
 var ready := false
 var stride_phase := 0.0
 var walking_speed := 0.0
@@ -119,14 +132,39 @@ func _init(model: Node3D, unit_kind: String) -> void:
 			draft = hitch.get_child(0) as Node3D
 			draft_head = draft.find_child("MuleHead", true, false)
 			draft_tail = draft.find_child("MuleTail", true, false)
+			left_ear = draft.find_child("MuleEarLeft", true, false)
+			right_ear = draft.find_child("MuleEarRight", true, false)
+			for slot in ["CargoSlot1", "CargoSlot2"]:
+				cargo_slots.append(body.find_child(slot, true, false))
 			for leg: String in DRAFT_LEGS:
 				draft_hips.append(draft.find_child(leg + "Hip", true, false))
 				draft_knees.append(draft.find_child(leg + "Knee", true, false))
 				draft_feet.append(draft.find_child(leg + "Foot", true, false))
 				draft_steps.append(Footstep.new())
+			for foot in draft_feet:
+				add_foot_shadow(foot)
 		return
 	for member in MEMBERS[kind]:
 		walkers.append(Walker.new(body, member, 0.283 * float(walkers.size())))
+	for walker in walkers:
+		add_foot_shadow(walker.left_foot)
+		add_foot_shadow(walker.right_foot)
+
+
+func add_foot_shadow(foot: Node3D) -> void:
+	if not contact_plane:
+		contact_plane = PlaneMesh.new()
+		contact_plane.size = Vector2(0.38, 0.45)
+		var shade := ShaderMaterial.new()
+		shade.shader = preload("res://scenes/ground_contact.gdshader")
+		contact_plane.material = shade
+	var contact := MeshInstance3D.new()
+	contact.mesh = contact_plane
+	contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(contact)
+	contact.position = body.to_local(foot.global_position)
+	contact.position.y -= 0.025
+	foot_shadows[foot] = contact
 
 
 func follow(target: Vector3, heading: Vector3, activity: String, secured: bool,
@@ -216,7 +254,9 @@ func advance_gait(distance: float, delta: float, ease: float, cycle_limit: float
 	var speed := distance / maxf(delta, 0.001)
 	walking_speed = lerpf(walking_speed, speed, ease)
 	walk_weight = lerpf(walk_weight, smoothstep(0.008, 0.049, walking_speed), ease)
-	var cycle := clampf(walking_speed * 1.02, 0.105, cycle_limit)
+	# Lengthen the step as the figure speeds up. On a slow strategic road
+	# this leaves time to put weight through each foot before picking it up.
+	var cycle := minf(cycle_limit, 0.27 + 0.60 * walking_speed)
 	stride_phase = fposmod(stride_phase + minf(distance / cycle, 2.4 * delta), 1.0)
 	return cycle
 
@@ -243,8 +283,18 @@ func roll_wagon(distance: float, delta: float, ground_at: Callable) -> void:
 	var cycle := advance_gait(distance, delta, ease, 1.42)
 	look_phase = fposmod(look_phase + delta * 1.52, TAU)
 	var nod := sin(stride_phase * TAU * 2.0)
-	draft_head.rotation.x = nod * 0.095 * walk_weight + 0.024 * sin(look_phase)
+	var cargo := 0.0
+	for slot in cargo_slots:
+		if slot.get_child_count() > 0:
+			cargo += 0.5
+	pull_weight = lerpf(pull_weight, walk_weight * cargo, ease)
+	draft_head.rotation.x = nod * (0.095 - 0.035 * pull_weight) * walk_weight + 0.024 * sin(look_phase) + 0.15 * pull_weight
 	draft_head.rotation.y = 0.09 * sin(look_phase + 0.7) * (1.0 - walk_weight)
+	# Offset the two idle ear flicks so they settle independently.
+	left_ear.rotation.z = 0.12 + 0.43 * smoothstep(0.72, 0.98, sin(look_phase)) - 0.09 * pull_weight
+	right_ear.rotation.z = -0.12 - 0.39 * smoothstep(0.63, 0.98, sin(look_phase + 2.4)) + 0.09 * pull_weight
+	left_ear.rotation.x = -0.13 * pull_weight + 0.06 * nod * walk_weight
+	right_ear.rotation.x = left_ear.rotation.x
 	draft_tail.rotation.z = 0.21 * sin(stride_phase * TAU) * walk_weight + 0.09 * sin(look_phase)
 	draft_tail.rotation.x = nod * 0.08 * walk_weight
 	var anchor_point := (draft.get_parent() as Node3D).global_position
@@ -256,7 +306,8 @@ func roll_wagon(distance: float, delta: float, ground_at: Callable) -> void:
 	var lowest := footing
 	for index in range(draft_feet.size()):
 		var phase := fposmod(stride_phase + float(DRAFT_PHASES[index]), 1.0)
-		var step := footfall(draft_steps[index], draft, draft_hips[index], phase, cycle, 0.18 if index < 2 else 0.16)
+		var clearance := minf(0.14 if index < 2 else 0.12, cycle * 0.14)
+		var step := footfall(draft_steps[index], draft, draft_hips[index], phase, cycle, clearance)
 		var contact := support(draft, draft_hips[index], step, footing, ground_at)
 		steps.append(step)
 		floors.append(contact)
@@ -294,20 +345,20 @@ func animate_crew(distance: float, activity: String, secured: bool, delta: float
 		var stroke := sin(beat)
 		var breath := sin(look_phase + walker.offset * TAU)
 		var dip := smoothstep(-0.75, 0.9, stroke)
-		if displayed_activity in ["build", "depot", "chop"]:
+		if displayed_activity in ["build", "depot", "chop", "maintain"]:
 			# Pull back deliberately, then drive the tool through the material.
 			stroke = sin(beat + 0.5 * sin(beat))
 			dip = smoothstep(-0.1, 0.92, stroke)
-		var hip_drop := (0.065 - 0.026 * cos(phase * TAU * 2.0)) * walk_weight
+		var hip_drop := (0.029 + cycle * 0.032 + 0.009 * cos(phase * TAU * 2.0)) * walk_weight
 		hip_drop += work_weight * (0.025 + gesture.y * 0.22 * dip)
 		var member_ground := body.position.y
 		if ground_at.is_valid():
 			member_ground = ground_at.call(body.to_global(Vector3(walker.root.position.x, 0.0, walker.root.position.z)))
 		walker.root.position.y = walker.resting_height - hip_drop + member_ground - body.position.y
-		walker.chest.rotation.x = 0.13 * walk_weight + work_weight * (0.10 + gesture.y * dip) + 0.025 * breath
-		walker.chest.rotation.z = 0.13 * stride * walk_weight + 0.13 * work_weight * stroke + 0.025 * breath
-		walker.chest.rotation.y = -0.19 * stride * walk_weight + 0.12 * work_weight * stroke
-		var boot_lift := 0.28 if kind == "worker" else 0.24
+		walker.chest.rotation.x = 0.068 * walk_weight + work_weight * (0.10 + gesture.y * dip) + 0.016 * breath
+		walker.chest.rotation.z = 0.038 * sin(phase * TAU) * walk_weight + 0.13 * work_weight * stroke + 0.014 * breath
+		walker.chest.rotation.y = -0.095 * stride * walk_weight + 0.12 * work_weight * stroke
+		var boot_lift := minf(0.12, 0.18 * cycle)
 		var left := footfall(walker.left_step, walker.root, walker.left_hip, phase, cycle, boot_lift)
 		var right := footfall(walker.right_step, walker.root, walker.right_hip,
 			fposmod(phase + 0.5, 1.0), cycle, boot_lift)
@@ -319,15 +370,31 @@ func animate_crew(distance: float, activity: String, secured: bool, delta: float
 			hip_drop + left_floor - member_ground - minf(0.0, lowest))
 		pose_leg(walker.right_hip, walker.right_knee, walker.right_foot, right,
 			hip_drop + right_floor - member_ground - minf(0.0, lowest))
-		walker.left_arm.rotation.x = 0.77 * stride * walk_weight - (0.54 + 0.17 * stroke) * work_weight - 0.56 * alert_weight
-		walker.right_arm.rotation.x = -0.70 * stride * walk_weight - (0.95 + gesture.z * stroke) * work_weight - 0.24 * alert_weight
+		var arm_swing := 0.59 * cycle * walk_weight
+		walker.left_arm.rotation.x = stride * arm_swing - (0.54 + 0.17 * stroke) * work_weight - 0.56 * alert_weight
+		walker.right_arm.rotation.x = -0.83 * stride * arm_swing - (0.95 + gesture.z * stroke) * work_weight - 0.24 * alert_weight
 		walker.left_elbow.rotation.x = -(0.26 + 0.16 * stride) * walk_weight - 0.38 * work_weight - 0.27 * alert_weight
 		walker.right_elbow.rotation.x = -(0.28 - 0.18 * stride) * walk_weight - (0.26 + 0.23 * dip) * work_weight
 		walker.right_arm.rotation.z = 0.27 * work_weight * stroke if displayed_activity == "chop" else 0.0
+		walker.right_arm.rotation.y = 0.0
+		walker.left_arm.rotation.z = 0.0
+		if displayed_activity == "harvest":
+			# Gather a handful ahead of the hip, then draw the sickle across it.
+			walker.right_arm.rotation.y = (0.15 + 0.86 * cos(beat)) * work_weight
+			walker.left_arm.rotation.z = -0.28 * dip * work_weight
+			walker.left_arm.rotation.x -= 0.38 * dip * work_weight
+			walker.chest.rotation.y += 0.29 * cos(beat - 0.30) * work_weight
+		elif displayed_activity == "chop":
+			walker.chest.rotation.y += 0.43 * sin(beat - 0.48) * work_weight
+		elif displayed_activity == "inspect":
+			walker.right_arm.rotation.y = 0.32 * work_weight
+			walker.left_arm.rotation.x -= 0.45 * dip * work_weight
 		if kind == "guard":
 			walker.left_arm.rotation.x *= 0.45 + 0.55 * (1.0 - walk_weight)
 			walker.right_arm.rotation.x = -0.12 * stride * walk_weight - 0.16 * alert_weight
 			walker.right_elbow.rotation.x = -0.44 * walk_weight - 0.24 * alert_weight
+			walker.chest.rotation.y += 0.18 * breath * alert_weight
+			walker.left_arm.rotation.z = -0.22 * alert_weight
 		elif kind == "handler":
 			# Bend, reach with both hands, then pull back from the bed with the load.
 			var grip := 0.37 + 0.60 * dip
@@ -335,11 +402,25 @@ func animate_crew(distance: float, activity: String, secured: bool, delta: float
 			walker.right_arm.rotation.x = -grip * work_weight
 			walker.left_elbow.rotation.x = (-0.68 + 0.47 * dip) * work_weight
 			walker.right_elbow.rotation.x = walker.left_elbow.rotation.x
+			var turn := -1.0 if displayed_activity == "loading" else 1.0
+			walker.chest.rotation.y += turn * (1.0 - dip) * 0.63 * work_weight
 		walker.head.rotation.y = breath * (0.15 + 0.24 * alert_weight) * (1.0 - walk_weight)
 		walker.head.rotation.x = -0.13 * work_weight - 0.075 * walk_weight
 		if walker.mantle:
 			walker.mantle.rotation.x = (0.07 + 0.15 * stride) * walk_weight + 0.032 * breath
 			walker.mantle.rotation.z = 0.11 * stride * walk_weight + 0.048 * work_weight * stroke
+
+
+func pose_parcel(activity: String) -> void:
+	# Carry through one half of the cycle. The other half is the empty reach.
+	var lift := -cos(action_phase)
+	parcel.visible = activity == displayed_activity and work_weight > 0.55 and lift > -0.12
+	if parcel.visible:
+		var walker := walkers[0]
+		var left := walker.left_elbow.to_global(Vector3(-0.022, -0.17, 0.079))
+		var right := walker.right_elbow.to_global(Vector3(0.022, -0.17, 0.079))
+		parcel.global_position = (left + right) * 0.5 - Vector3.UP * 0.13
+		parcel.rotation.y = walker.chest.rotation.y
 
 
 func footfall(step: Footstep, member: Node3D, hip: Node3D, phase: float, cycle: float, clearance: float) -> Vector3:
@@ -387,3 +468,6 @@ func pose_leg(hip: Node3D, knee: Node3D, foot: Node3D, step: Vector3, drop: floa
 	knee.rotation.x = knee_pitch
 	var toe := 0.64 * step.y
 	foot.basis = Basis(Vector3.RIGHT, -pitch - knee_pitch) * Basis(Vector3.BACK, -roll) * Basis(Vector3.RIGHT, toe)
+	var shadow: MeshInstance3D = foot_shadows[foot]
+	shadow.global_position = foot.global_position - Vector3.UP * (step.y + 0.025)
+	shadow.scale = Vector3.ONE * clampf(1.0 - step.y * 2.5, 0.55, 1.0)

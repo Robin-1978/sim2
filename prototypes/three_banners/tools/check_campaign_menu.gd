@@ -267,27 +267,64 @@ func verify_valley(index: int, args: PackedStringArray) -> bool:
 	if not require_ui(game.view.valley.works.facilities.size() == 3, "Missing town entrances"):
 		return false
 	game.valley.choose("overview")
-	await game.take("mabang")
-	var guard := spectator_action(game, "守土功 · " + game.node_name(main_post))
-	if not require_ui(guard != null, "The opening does not show the defense path"):
+	var guide: VBoxContainer = game.interface.guide
+	if not require_ui(guide.action.text == "指挥马帮" and guide.action.is_visible_in_tree(), "Missing first command entry"):
 		return false
-	guard.pressed.emit()
-	var jump := spectator_action(game, "主防地 · " + game.node_name(main_post))
-	if not require_ui(jump != null, "No route from defense standings to its post"):
+	guide.action.pressed.emit()
+	if not await until(func() -> bool: return game.view.faction == "mabang", "Guide failed to take command"):
 		return false
-	jump.pressed.emit()
+	if index == 0:
+		guide.toggle.pressed.emit()
+		if not require_ui(not guide.hint.visible, "Guide could not be collapsed"):
+			return false
+		guide.toggle.pressed.emit()
+		if not require_ui(guide.action.text == "在地图上找到" + game.node_name(main_post), "Missing guided site choice"):
+			return false
+		guide.action.pressed.emit()
+	else:
+		var guard := spectator_action(game, "守土功 · " + game.node_name(main_post))
+		if not require_ui(guard != null, "The opening does not show the defense path"):
+			return false
+		guard.pressed.emit()
+		var jump := spectator_action(game, "主防地 · " + game.node_name(main_post))
+		if not require_ui(jump != null, "No route from defense standings to its post"):
+			return false
+		jump.pressed.emit()
 	var travel := spectator_action(game, "驻守 · 派守备 1")
 	if not require_ui(travel != null and game.focused_node == main_post, "No dispatch from the selected site"):
 		return false
 	travel.pressed.emit()
 	if not await until(func() -> bool: return spectator_action(game, "确认驻守") != null, "Missing authoritative arrival preview"):
 		return false
+	if index == 0:
+		var found := false
+		for line: Label in game.interface.detail.find_children("*", "Label", true, false):
+			found = found or line.text.contains("驻守到场 02:00")
+		if not require_ui(found, "Missing two-minute march duration before confirmation"):
+			return false
 	spectator_action(game, "确认驻守").pressed.emit()
 	if not await until(func() -> bool: return not game.waiting_receipts.is_empty(), "Guard order was not submitted"):
 		return false
-	await game.toggle_clock()
+	if not await until(func() -> bool: return guide.action.text == "让时间继续", "Guide did not explain the queued order"):
+		return false
+	guide.action.pressed.emit()
 	if not await until(func() -> bool: return game.view.units["mabang:guard:1"].get("job") != null, "Guard order did not execute"):
 		return false
+	if index == 0:
+		var row: Button = game.interface.roster_buttons["mabang:guard:1"]
+		var first := row.text
+		if not await until(func() -> bool: return row.text != first and row.text.contains("抵达河渡 01:"), "March countdown did not tick on the roster"):
+			return false
+	if index == 1:
+		var recruit := spectator_action(game, "招募守备 → " + game.node_name(main_post) + " · 工队 1")
+		if not require_ui(recruit != null, "Missing recruitment order at the main post"):
+			return false
+		recruit.pressed.emit()
+		if not await until(func() -> bool:
+			var job: Variant = game.view.units["mabang:worker:1"].job
+			return job != null and job.kind == "train" and job.details.get("rally") == main_post,
+			"The recruitment button did not start training for the selected post"):
+			return false
 	await game.toggle_clock()
 	var order: Dictionary = game.view.units["mabang:guard:1"].job
 	if not require_ui(order.kind == "guard" and order.target == main_post, "The guard order changed in transit"):

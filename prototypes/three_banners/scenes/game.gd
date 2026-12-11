@@ -11,6 +11,7 @@ const SELECTION_SHADER := preload("res://scenes/selection_ring.gdshader")
 const SELECTION_SEGMENTS := 36
 const OPENING_ZOOM := 61.0
 const FOLLOW_ZOOM := 17.0
+const DETAIL_ZOOM := 4.2
 const KIND_MODELS := {"wagon": "units/grain_cart", "worker": "units/work_crew", "guard": "units/guard_squad"}
 const KIND_PARKING := {"guard": -2.8, "worker": 3.5, "wagon": 1.0}
 const FACTION_PARKING := {"mabang": -1.7, "stone": 0.0, "lantern": 1.7}
@@ -20,6 +21,7 @@ const ACTION_NAMES := {
 	"inspect": "巡检", "maintain": "养护", "depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
 }
 const ERROR_NAMES := {
+	"unit_limit": "该兵种名额已满（含在训队伍）", "insufficient_stock": "仓中物资不足",
 	"worksite_occupied": "工位已占，请等待或改派", "requires_facility_steward": "巡检须由署名方进行",
 	"already_inspected": "本季巡检已生效", "facility_unavailable": "设施尚未通车",
 	"maintenance_unnecessary": "路面目前无需养护", "busy": "车道排队", "gate_contested": "关口争夺中", "permit_required": "需要路条",
@@ -431,7 +433,6 @@ func work_place(unit: Dictionary, index: float) -> Dictionary:
 		offset = Vector3(-0.24, 0.0, 0.77)
 		activity = "chop"
 	elif activity in ["build", "inspect", "maintain"]:
-		activity = "build"
 		aim = landmark_origin(unit.node)
 		offset = Vector3(-0.66, 0.0, 2.18)
 	elif activity == "depot" and posts.has(unit.node):
@@ -687,6 +688,23 @@ func render_freight_handler(id: String, unit: Dictionary, wagon: UnitMotion, del
 	var gesture := action if wagon.body.position.distance_squared_to(berth) < 1.04 else ""
 	handler.follow(spot, berth - spot, gesture, false, presentation.stopped, presentation.rate, delta,
 		"site:" + String(unit.node), terrain.height_for_unit.bind(""))
+	var resource := String(unit.job.details.get("resource", ""))
+	if unit.job.kind == "delivery":
+		resource = "grain"
+	elif unit.job.kind == "reship":
+		resource = "wood" if action == "unloading" and unit.get("cargo", {}).get("wood", 0) > 0 else "grain"
+	var model := cargo_model(resource)
+	if model != handler.handled_model:
+		if handler.parcel:
+			handler.parcel.hide()
+			handler.parcel.queue_free()
+			handler.parcel = null
+		handler.handled_model = model
+		if not model.is_empty():
+			handler.parcel = place(model, Vector3.ZERO, handler.body)
+			handler.parcel.scale = Vector3.ONE * 0.78
+	if handler.parcel:
+		handler.pose_parcel(gesture)
 
 
 func remove_freight_handler(id: String) -> void:
@@ -755,7 +773,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom_cursor = event.position
-		zoom_target = clampf(zoom_target * (0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.136), 14.0, 108.0)
+		zoom_target = clampf(zoom_target * (0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.136), DETAIL_ZOOM, 108.0)
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			press_at = event.position
@@ -1282,6 +1300,8 @@ func unit_state(unit: Dictionary) -> String:
 		return reason(unit.blocked_reason)
 	if unit.get("hungry", false):
 		return "断粮"
+	if unit.get("job") != null and unit.job.kind == "train" and unit.job.details.has("rally"):
+		return "回营招募" if unit.job.finish == null else "正在招募守备"
 	if unit.get("leg") != null:
 		return "在途" if unit.leg.blocked_since == null else "在途受阻"
 	if unit.get("job") != null:
@@ -1330,7 +1350,9 @@ func event_title(event: Dictionary) -> String:
 			return faction_name(data.faction) + "控制" + site
 		"site.contested":
 			return site + "发生争夺"
-		"site.cleared", "site.pressured":
+		"site.pressured":
+			return faction_name(data.faction) + "逼退对手，" + site + "争夺结束"
+		"site.cleared":
 			return site + "争夺结束"
 		"site.vacant":
 			return site + "守备离岗"

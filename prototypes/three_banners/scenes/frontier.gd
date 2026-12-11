@@ -62,6 +62,7 @@ var daylight: DirectionalLight3D
 var sky_light: Environment
 var gate_tween: Tween
 var cloths: Dictionary = {}
+var uniform_paints: Dictionary = {}
 var breeze := 0.0
 var water_wheel: Node3D
 
@@ -200,6 +201,18 @@ func mount(parent: Node3D, id: String, asset: String, scale_value := 1.0) -> voi
 
 
 func dress_unit(body: Node3D, kind: String, faction: String) -> void:
+	const PAINT = preload("res://scenes/figure_paint.gdshader")
+	const DYES := {"mabang": Color("#ad5038"), "stone": Color("#396681"), "lantern": Color("#c99d42")}
+	if not uniform_paints.has(faction):
+		var uniform_paint := ShaderMaterial.new()
+		uniform_paint.shader = PAINT
+		uniform_paint.set_shader_parameter("dyed", 1.0)
+		uniform_paint.set_shader_parameter("faction_dye", DYES[faction])
+		uniform_paints[faction] = uniform_paint
+	for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		var paint := part.get_active_material(0) as ShaderMaterial
+		if paint and paint.shader == PAINT:
+			part.set_surface_override_material(0, uniform_paints[faction])
 	mount(body, "BannerSocket", "banners/" + faction, 0.85)
 	if kind == "wagon":
 		var rig := place("units/" + faction + "_rig", Vector3.ZERO, body)

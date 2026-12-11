@@ -225,8 +225,8 @@ func check_crew(preview: Node) -> void:
 	for part: MeshInstance3D in worker.find_children("*", "MeshInstance3D", true, false):
 		packed_colors = packed_colors and part.mesh.get_surface_count() == 1
 		packed_colors = packed_colors and part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] != null
-		var material := part.get_active_material(0) as StandardMaterial3D
-		packed_colors = packed_colors and material != null and material.vertex_color_use_as_albedo
+		var material := part.get_active_material(0) as ShaderMaterial
+		packed_colors = packed_colors and material != null and material.shader == preload("res://scenes/figure_paint.gdshader")
 	expect(packed_colors, "An animated joint shades its cloth, tools and skin with one colored surface")
 	var labor := UnitMotion.new(worker, "worker")
 	var walker: UnitMotion.Walker = labor.walkers[0]
@@ -247,7 +247,8 @@ func check_crew(preview: Node) -> void:
 			arm_max = maxf(arm_max, walker.left_arm.rotation.x)
 			if phase > 0.08 and labor.stride_phase > phase and labor.stride_phase < 0.54:
 				slip = maxf(slip, absf(foot.z - previous.z))
-	expect(labor.walk_weight > 0.92 and sole_max - sole_min > 0.225 and arm_max - arm_min > 1.1,
+	expect(labor.walk_weight > 0.92 and sole_max - sole_min > 0.045 and sole_max - sole_min < 0.09
+		and arm_max - arm_min > 0.27 and arm_max - arm_min < 0.55,
 		"Work crew lifts its boots and swings its arms at the regular road pace")
 	expect(slip < 0.0025, "A planted boot must stay in place while the body passes over it")
 	var work_min := 0.0
@@ -268,14 +269,21 @@ func check_crew(preview: Node) -> void:
 	expect(work_max - work_min > 0.9 and elbow_max - elbow_min > 0.14
 		and labor.walk_weight < 0.01 and floor_max - floor_min < 0.018,
 		"Construction swings the tool and bends the elbow with a planted stance")
-	expect(walker.tools.size() == 4 and labor.gear == "Hammer" and walker.tools.Hammer.visible
+	expect(walker.tools.size() == 5 and labor.gear == "Hammer" and walker.tools.Hammer.visible
 		and not walker.tools.CarryTool.visible, "Construction uses the imported hammer mesh")
-	for job: String in ["harvest", "chop"]:
+	for job: String in ["harvest", "chop", "inspect", "maintain"]:
+		var sweep_min := INF
+		var sweep_max := -INF
 		for frame in range(48):
 			labor.follow(worker.position, Vector3.ZERO, job, false, false, 1.2, FRAME)
-		var tool := "Sickle" if job == "harvest" else "Axe"
-		expect(labor.gear == tool and walker.tools[tool].visible and not walker.tools.Hammer.visible,
-			"Each production job has a distinct animated tool")
+			if frame > 20:
+				sweep_min = minf(sweep_min, walker.right_arm.rotation.y)
+				sweep_max = maxf(sweep_max, walker.right_arm.rotation.y)
+		var tool: String = {"harvest": "Sickle", "chop": "Axe", "inspect": "Rule", "maintain": "Hammer"}[job]
+		expect(labor.gear == tool and walker.tools[tool].visible and not walker.tools.CarryTool.visible,
+			"Assigned implement for " + job)
+		if job == "harvest":
+			expect(sweep_max - sweep_min > 0.5, "Harvest draws the blade across the gathered stalks")
 	var work_pose := walker.right_arm.rotation.x
 	var position := worker.position
 	labor.follow(position + Vector3.FORWARD * 0.12, Vector3.FORWARD, "build", false, true, 1.2, 0.5)
@@ -354,7 +362,7 @@ func check_pivot(preview: Node) -> void:
 		motion.follow(Vector3.ZERO, Vector3.RIGHT, "", true, false, 1.2, FRAME)
 		raised = maxf(raised, boot.global_position.y)
 	expect(model.position == Vector3.ZERO and absf(angle_difference(model.rotation.y, PI * 0.5)) < 0.01
-		and raised > 0.19 and boot.global_position.y < 0.05,
+		and raised > 0.08 and raised < 0.18 and boot.global_position.y < 0.05,
 		"Turning in place takes a planted step and settles back into the guard stance")
 	model.free()
 
@@ -377,7 +385,7 @@ func check_slope_contact(preview: Node) -> void:
 				stance_error = maxf(stance_error, absf(above - 0.036))
 			lowest = minf(lowest, above)
 			highest = maxf(highest, above)
-	expect(stance_error < 0.017 and lowest > 0.012 and highest > 0.24,
+	expect(stance_error < 0.017 and lowest > 0.012 and highest > 0.08 and highest < 0.15,
 		"Boots plant on separate sides of an uneven slope (stance error %.3f, lift %.3f)" % [stance_error, highest])
 	model.free()
 
@@ -504,18 +512,25 @@ func check_freight_handler(preview: Node) -> void:
 		"Loading and unloading appear for an authorized active cargo task only")
 	var model: Node3D = preview.place("units/freight_handler", Vector3.ZERO)
 	var motion := UnitMotion.new(model, "handler")
+	motion.parcel = preview.place("props/wood_bundle", Vector3.ZERO, model)
 	var arm: Node3D = motion.walkers[0].left_arm
 	var low := INF
 	var high := -INF
+	var carries := false
+	var reaches := false
 	for frame in range(170):
 		motion.follow(Vector3.ZERO, Vector3.FORWARD, "unloading", false, false, 1.2, FRAME)
+		motion.pose_parcel("unloading")
 		if frame > 25:
+			carries = carries or motion.parcel.visible
+			reaches = reaches or not motion.parcel.visible
 			low = minf(low, arm.rotation.x)
 			high = maxf(high, arm.rotation.x)
 	var held := arm.transform
 	motion.follow(Vector3.RIGHT, Vector3.RIGHT, "loading", false, true, 1.2, 0.5)
 	expect(high - low > 0.50 and motion.walk_weight < 0.01 and arm.transform == held,
 		"The dedicated wagon attendant bends and reaches, keeps their feet still and pauses in pose")
+	expect(carries and reaches, "The attendant alternates a carried parcel and an empty return reach")
 	model.free()
 
 
@@ -620,6 +635,9 @@ func check_terrain_and_cart(preview: Node) -> void:
 		"Both crossings meet their road approaches without a height jump (maximum %.3f)" % largest_rise)
 	var hoof_min := INF
 	var hoof_max := -INF
+	var ear_asymmetry := 0.0
+	preview.mount(wagon, "CargoSlot1", "props/grain_bag")
+	preview.mount(wagon, "CargoSlot2", "props/grain_bag")
 	for frame in range(96):
 		# Begin near the end of one route, then enter the next leg at the same junction.
 		var along := length - 0.66 + float(frame) * 0.016
@@ -629,6 +647,7 @@ func check_terrain_and_cart(preview: Node) -> void:
 		var before := wagon.position
 		var angle := rig.wheel_angle
 		rig.follow(target, Vector3(0.1, 0, -1.0), "", false, false, 1.2, FRAME)
+		ear_asymmetry = maxf(ear_asymmetry, absf(rig.left_ear.rotation.z + rig.right_ear.rotation.z))
 		if frame > 0:
 			var traveled := Vector2(wagon.position.x - before.x, wagon.position.z - before.z).length()
 			var rotation := fposmod(rig.wheel_angle - angle, TAU)
@@ -638,8 +657,18 @@ func check_terrain_and_cart(preview: Node) -> void:
 			hoof_max = maxf(hoof_max, hoof_y)
 	expect(consistent and rig.wheel_angle > 1.0 and rig.wheels[0].rotation.x == rig.wheels[1].rotation.x,
 		"The wheels keep rolling from distance traveled as the wagon leaves a route")
-	expect(hoof_max - hoof_min > 0.14 and rig.draft_head.rotation.x != 0.0,
+	expect(hoof_max - hoof_min > 0.06 and hoof_max - hoof_min < 0.22 and rig.draft_head.rotation.x != 0.0,
 		"The mule lifts its hooves and nods while the wagon rolls")
+	expect(rig.pull_weight > 0.9 and ear_asymmetry > 0.2,
+		"A laden walking mule leans into the collar and can swivel its ears independently")
+	var ear_pose := rig.left_ear.transform
+	rig.follow(wagon.position, Vector3.FORWARD, "", false, true, 1.2, 0.5)
+	expect(rig.left_ear.transform == ear_pose, "Pause holds the animal's ears in their last pose")
+	preview.mount(wagon, "CargoSlot1", "")
+	preview.mount(wagon, "CargoSlot2", "")
+	for frame in range(60):
+		rig.follow(wagon.position + Vector3.BACK * 0.08, Vector3.BACK, "", false, false, 1.2, FRAME)
+	expect(rig.pull_weight < 0.01, "An empty wagon releases the load pose while moving")
 	var leg := {"edge": "F-C", "origin": "F", "group": "mabang:wagon:1", "entered": 320, "arrives": 440}
 	var admission := Game.road_admission(leg)
 	rig.follow(wagon.position, Vector3.FORWARD, "", false, false, 1.2, FRAME, admission)

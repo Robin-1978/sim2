@@ -1,5 +1,7 @@
 extends RefCounted
 
+const OrderTiming = preload("res://scenes/order_timing.gd")
+
 const COMMAND_SOURCES := {"agent": "阵营 Agent", "rules_fallback": "规则补位", "rules": "规则指挥", "player": "玩家"}
 const PERMIT_NAMES := {
 	"offered": "议价中", "scheduled": "已签 · 待生效", "active": "可用",
@@ -42,6 +44,9 @@ func owned(kind: String = "") -> Dictionary:
 
 func command(parent: Control, title: String, unit: Dictionary, action: String, args: Dictionary = {}) -> void:
 	ui.button(parent, title, func() -> void: game.send_unit(action, unit.id, args))
+	ui.time_note(parent, func() -> String:
+		var current: Dictionary = game.view.units.get(unit.id, {})
+		return "" if current.is_empty() else OrderTiming.before(game.view, current, action, args))
 
 
 func command_display() -> Array:
@@ -57,6 +62,11 @@ func command_display() -> Array:
 				shown.append([visible.faction, visible.kind, game.unit_state(visible)])
 		return shown
 	shown.append_array([unit, view.nodes[unit.node], view.stocks.get(unit.node, {})])
+	if unit.kind == "worker" and view.has("valley"):
+		shown.append_array([view.stocks.get(view.factions[unit.faction].home, {}), view.valley.main_post])
+		for peer: Dictionary in view.units.values():
+			if peer.faction == unit.faction and peer.kind in ["worker", "guard"]:
+				shown.append([peer.id, peer.job if peer.kind == "worker" else null])
 	if unit.leg == null:
 		if unit.kind == "guard":
 			shown.append(working_relief(unit))
@@ -164,7 +174,12 @@ func site_info(parent: VBoxContainer, node_id: String) -> void:
 			{"open": "开放", "restricted": "凭路条通行", "closed": "限行"}.get(node.mode, ""))
 	elif not node.secure_side.is_empty():
 		var elapsed := int(view.world_second - node.secure_since)
-		ui.paragraph(parent, game.faction_name(node.secure_side) + "建立占领 · " + game.time(elapsed))
+		if view.has("timing"):
+			ui.time_note(parent, func() -> String:
+				var left := maxi(0, int(node.secure_since) + int(view.timing.occupation) - int(game.view.world_second))
+				return "%s独守，挂旗还剩 %s。" % [game.faction_name(node.secure_side), game.time(left)])
+		else:
+			ui.paragraph(parent, game.faction_name(node.secure_side) + "建立占领 · " + game.time(elapsed))
 	var stocks: Dictionary = view.stocks.get(node_id, {})
 	if view.faction != "":
 		ui.paragraph(parent, "此处己方库存　粮 %d　木 %d" % [stocks.get("grain", 0), stocks.get("wood", 0)])
@@ -214,8 +229,12 @@ func exchanges(parent: VBoxContainer, node: String) -> void:
 			goods_text(deal.give), game.faction_name(deal.partner), goods_text(deal.take)])
 		if deal.state == "offered" and deal.partner == faction:
 			ui.button(parent, "签署并锁定实物", func() -> void: game.send("accept_exchange", code, version, "", {}))
+			if view.has("timing"):
+				ui.paragraph(parent, "签署后交割用时 " + game.time(int(view.timing.transfer)))
 		elif deal.state == "locked":
-			ui.paragraph(parent, "实物已托管，计划 " + game.time(int(deal.finish)) + " 结算")
+			ui.time_note(parent, func() -> String:
+				var left := int(deal.finish) - int(game.view.world_second)
+				return "交割还剩 " + game.time(left) if left > 0 else "等待现场可交割")
 		elif deal.state == "settled":
 			ui.paragraph(parent, "实结凭证 #%d" % int(deal.receipt))
 		if deal.state in ["offered", "locked"]:
@@ -224,6 +243,7 @@ func exchanges(parent: VBoxContainer, node: String) -> void:
 	if town.get("grain", 0) == 0 and town.get("wood", 0) == 0:
 		return
 	var options := HBoxContainer.new()
+	ui.paragraph(parent, "邀约下一游戏秒发出，等待对方签署后开始交割。")
 	parent.add_child(options)
 	var partner: OptionButton = ui.dropdown(options)
 	for id in view.factions:
@@ -264,6 +284,7 @@ func permits(parent: VBoxContainer, edge: String, node: Dictionary, road_open: b
 	if not logistics.is_empty():
 		gate_escrow(parent, logistics)
 	if road_open and staffed and node.controller == faction:
+		ui.paragraph(parent, "关口指令在下一游戏秒生效。")
 		var policy := HBoxContainer.new()
 		parent.add_child(policy)
 		for option in [["open", "开关"], ["restricted", "订约"], ["closed", "限行"]]:
@@ -325,9 +346,15 @@ func permit_summary(parent: VBoxContainer, permit: Dictionary, staffed: bool) ->
 	if not delivery_order.is_empty():
 		ui.paragraph(parent, "粮单 %s · 签署时复核原线能否按时卸粮" % delivery_order.get_slice(":", 1))
 	if proposed:
+		ui.time_note(parent, func() -> String:
+			return "等对方签署 · 报价还剩 " + game.time(maxi(0, int(permit.until) - int(game.view.world_second))))
 		ui.paragraph(parent, "提议方 %s · 报价保留至 %s\n路费 %d 木 · 卖方担保 %d 木" %
 			[game.faction_name(permit.proposed_by), game.time(int(permit.until)), int(permit.fee), int(permit.deposit)])
 	else:
+		if permit.state == "active":
+			ui.time_note(parent, func() -> String:
+				var now := int(game.view.world_second)
+				return "距生效 " + game.time(int(permit.starts) - now) if now < permit.starts else "有效期还剩 " + game.time(maxi(0, int(permit.starts + permit.duration) - now)))
 		var payment := "首过已交割" if permit.paid else "托管路费 %d 木" % int(permit.fee_locked)
 		ui.paragraph(parent, "%s · 托管担保 %d 木" % [payment, int(permit.deposit_locked)])
 	var wagon := selected_wagon() if permit.buyer == faction else ""
@@ -594,6 +621,8 @@ func commands(parent: VBoxContainer) -> void:
 			var route := PackedStringArray(plan.route)
 			var detail: String = ("抵达 " + game.time(int(plan.arrives)) + " · 等待 " + game.time(int(plan.queue_seconds))
 				if plan.reachable else game.reason(plan.reason))
+			if plan.reachable:
+				detail += " · 行程约 " + game.time(maxi(0, int(plan.arrives) - int(plan.second)))
 			var misses := false
 			if plan.reachable and plan.get("deadline") != null:
 				misses = int(plan.finish) > int(plan.deadline)
@@ -646,6 +675,10 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 	elif unit.job != null and unit.job.finish != null:
 		label += " · 至 " + game.time(int(unit.job.finish))
 	ui.paragraph(parent, label)
+	ui.time_note(parent, func() -> String:
+		var current: Dictionary = game.view.units.get(unit.id, {})
+		var timing := OrderTiming.current(game.view, current) if not current.is_empty() else ""
+		return "剩余 · " + timing if not timing.is_empty() else "")
 	var origin: Dictionary = unit.get("job_origin", {})
 	if not origin.is_empty():
 		var receipt := int(origin.evidence)
@@ -673,6 +706,8 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 		if unit.blocked_reason == "permit_required" and view.nodes.get(gate, {}).get("mode") == "closed":
 			note = game.node_name(gate) + "已封关"
 		ui.paragraph(parent, note + " · " + route_title(edge), Color("#eb9a70"))
+		if unit.blocked_reason == "gate_contested" and view.has("valley"):
+			ui.button(parent, "调守备解围 · " + game.node_name(gate), func() -> void: game.valley.open_site(gate))
 	if not unit.order_id.is_empty():
 		var waiting := waiting_edge(unit)
 		if not waiting.is_empty():
@@ -710,6 +745,8 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 			command(parent, "护送同地粮车", unit, "escort", {"wagon": wagon.id})
 		if not unit.escort.is_empty():
 			command(parent, "在节点与粮车分队", unit, "detach")
+	if unit.kind == "worker" and view.has("valley"):
+		game.valley.recruitment(parent, view.valley.main_post, unit.id)
 	if unit.leg != null:
 		return
 	var stock: Dictionary = view.stocks.get(node, {})
@@ -935,6 +972,7 @@ func assurance_terms(parent: VBoxContainer, terms: Dictionary, traffic: Dictiona
 
 
 func assurance_button(parent: VBoxContainer, title: String, draft: Dictionary) -> void:
+	ui.paragraph(parent, "邀约发出后等对方应答。" if draft.action == "offer_assurance" else "下一游戏秒生效。")
 	ui.button(parent, title, func() -> void:
 		var version: Variant = int(draft.if_version) if draft.get("if_version") != null else null
 		game.send(draft.action, draft.object_id, version, "", draft.parameters))
@@ -1129,6 +1167,7 @@ func dispatch_plan(parent: VBoxContainer, plan: Dictionary) -> void:
 	if plan.setup_fee_wood > 0:
 		ui.paragraph(parent, "到仓路费 %d 木" % int(plan.setup_fee_wood))
 	if plan.reachable:
+		ui.paragraph(parent, "首趟至回仓约 " + game.time(maxi(0, int(plan.return_arrives) - int(plan.second))))
 		ui.paragraph(parent, "实交预计 %s · 回仓 %s · 往返路费 %d 木" % [
 			market_time(int(plan.finish)), market_time(int(plan.return_arrives)), int(plan.fee_wood)])
 	if not String(plan.reason).is_empty():
@@ -1167,6 +1206,7 @@ func freight_plan(parent: VBoxContainer, plan: Dictionary) -> void:
 		return
 	ui.paragraph(parent, "卸完 %s · 截止 %s · 去程等候 %s" % [market_time(int(plan.finish)),
 		market_time(int(plan.deadline)), game.time(int(plan.queue_seconds))])
+	ui.paragraph(parent, "接单至卸完约 " + game.time(maxi(0, int(plan.finish) - int(plan.second))))
 	if plan.return_arrives != null:
 		ui.paragraph(parent, "返程  %s\n抵达 %s · 等候 %s" % [freight_path(plan.return_route, view.faction, view.market.node),
 			market_time(int(plan.return_arrives)), game.time(int(plan.return_queue_seconds))])
@@ -1300,6 +1340,7 @@ func project_freight(parent: VBoxContainer, project: Dictionary, carrier: Dictio
 	if local > 0:
 		ui.button(parent, "投入现场 %d 木 · %s" % [local, project.name], func() -> void:
 			game.send("invest", id, null, "", {"wood": local}))
+		ui.paragraph(parent, "投入在下一游戏秒入账。")
 	var shipments: Array = funding.shipments
 	var moving := 0
 	for shipment in shipments:

@@ -275,9 +275,14 @@ class Orders:
             return
         if action == "train":
             kind = args.string("kind")
-            require(unit.kind == "worker" and unit.node == home and kind in game.scenario.units,
+            rally = args.string("rally")
+            require(unit.kind == "worker" and (unit.node == home or rally) and kind in game.scenario.units,
                     "requires_home_worker_and_unit_type")
-            job = eco.install(unit, action, id_, target=kind)
+            if rally:
+                require(kind == "guard" and self.game.scenario.nodes[self._node(rally)].contestable,
+                        "requires_guard_and_contestable_site")
+                self._path(unit, home, None)
+            job = eco.install(unit, action, id_, target=kind, **({"rally": rally} if rally else {}))
             eco.start_training(unit, job, kind)
             return
         if action in {"load", "unload", "transfer"}:

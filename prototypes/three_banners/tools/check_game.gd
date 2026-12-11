@@ -997,7 +997,8 @@ func check_march() -> bool:
 	await game.toggle_clock()
 	if not await until(func() -> bool:
 		var handler: RefCounted = game.freight_handlers.get(RIVER_WAGON)
-		return handler != null and handler.displayed_activity == "unloading" and handler.work_weight > 0.65,
+		return handler != null and handler.displayed_activity == "unloading" and handler.work_weight > 0.65 \
+			and handler.handled_model == "props/grain_bag" and handler.parcel.visible,
 		"The confirmed unloading did not animate the attendant at normal speed"):
 		return false
 	print("Live wagon attendant animated during authorized unloading at world second %d." % int(game.view.world_second))
@@ -1049,7 +1050,7 @@ func check_march() -> bool:
 		low = minf(low, heel)
 		high = maxf(high, heel)
 		frames += 1
-	if (last_offset - first_offset < 0.28 or backsteps > 0 or slips > 0 or high - low < 0.15
+	if (last_offset - first_offset < 0.28 or backsteps > 0 or slips > 0 or high - low < 0.035 or high - low > 0.12
 			or motion.walk_weight < 0.90 or guard.walk_weight < 0.90):
 		printerr("Live gait is incomplete (travel %.3f, backsteps %d, floating frames %d, lift %.3f, weights %.2f/%.2f)" %
 			[last_offset - first_offset, backsteps, slips, high - low, motion.walk_weight, guard.walk_weight])
@@ -1099,6 +1100,12 @@ func check_march() -> bool:
 	if not await until(func() -> bool: return absf(game.camera.size - 17.0) < 0.1,
 		"The selected crew can be followed again from the overview"):
 		return false
+	wheel.position = game.interface.map_area().get_center()
+	for click in range(16):
+		game._unhandled_input(wheel)
+	if not await until(func() -> bool: return game.followed_unit == crew_id and absf(game.camera.size - 4.2) < 0.05,
+		"The player can stay with a moving crew at tool and garment detail scale"):
+		return false
 	return true
 
 
@@ -1116,6 +1123,8 @@ func save_output(args: PackedStringArray, result: String) -> void:
 	await capture_frame(args)
 	game.client.set_process(false)
 	await game.client.close_session()
+	if game.cue.playing:
+		await game.cue.finished
 	game.queue_free()
 	await process_frame
 	print(result)
@@ -1124,7 +1133,8 @@ func save_output(args: PackedStringArray, result: String) -> void:
 
 func verify_region(args: PackedStringArray, map_id: String) -> bool:
 	expires = Time.get_ticks_msec() + 65000
-	await game.take("mabang")
+	var guide = game.interface.guide
+	guide.action.pressed.emit()
 	if not await until(func() -> bool: return game.view.faction == "mabang", "Regional faction not assigned"):
 		return false
 	if game.view.map_id != map_id or not game.interface.survey.relief:
@@ -1188,7 +1198,13 @@ func verify_region(args: PackedStringArray, map_id: String) -> bool:
 		game.interface.show()
 		game.camera.h_offset = 3.4
 		game.reset_map()
-	game.pick_unit(RIVER_WAGON, false)
+	if not await until(func() -> bool: return guide.action.text == "选粮车，查看粮单", "The freight guide lost its wagon entry"):
+		return false
+	guide.action.pressed.emit()
+	if game.selected_ids != [RIVER_WAGON] or game.interface.tab != "market":
+		printerr("The freight guide did not open the selected wagon's orders")
+		quit(1)
+		return false
 	await game.preview_delivery(RIVER_WAGON, "order:1", "F-C")
 	if not game.freight_preview.get("reachable", false):
 		printerr("Loaded wagon cannot deliver via its region's crossing: ", game.freight_preview)

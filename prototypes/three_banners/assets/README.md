@@ -2,6 +2,10 @@
 
 当前运行目录包含 67 个模型和 8 个音效。三套可拆卸的阵营车装保留可见的装货位。渡口灯标按实际路况切换号形，工地马架随施工显示，集镇货仓的灯为夜路标定入口。[车装与渡口同镜头对照](../../../docs/specs/three-banners/art/freight-daymarks.webp)
 
+瓦房的垄瓦逐层相搭，正脊和山墙在檐口收翘。松林的枝叶逐层错开，入镇石路沿弯道错缝铺设。[集镇与渡口改前、改后](../../../docs/specs/three-banners/art/town-and-ferry.webp)
+
+近景中能看见工队的交领、绑腿和编筐，守备的甲片、盔颊和盾钉，以及驮骡的鬃毛、肚带和阵营鞍垫。步幅决定抬脚和摆臂幅度；巡检用刻度尺，养护用锤，装卸工会在双手间接起粮袋或木捆。选中队伍按 F，滚轮向上可近看动作，Home 回到全图。[队伍作业近景](../../../docs/specs/three-banners/art/units-at-work.webp)
+
 
 制作路线为 **Blender 5.2.2 → GLB → Godot 4.7.2 3D**。素材是原创低多边形风格，首图使用固定斜俯视的正交镜头、可变的道路和 2D 状态界面。对象的运行值遵循 [RTS 对象状态接口](../../../docs/specs/three-banners/rts-state-contract.md)。
 

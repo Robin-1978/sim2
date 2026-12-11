@@ -164,8 +164,8 @@ func refresh() -> void:
 	for i in cards.size():
 		for state in ["normal", "hover", "pressed"]:
 			cards[i].add_theme_stylebox_override(state, card_style(i == selected or state == "hover"))
-	description.text = ("三季争胜 · 经营商牌、守住双岗、营造公路皆可得功。%s" % MAPS[selected][3]
-		if rules.selected == 2 else String(MAPS[selected][3]))
+	description.text = ("指挥工队、守备和粮车，在三季里争夺河谷。进场后跟随「玩法指引」派出第一支守备。%s" % MAPS[selected][3]
+		if rules.selected == 2 else "把粮送到集镇，保住商路争经营牌。进场后可以暂停选车、查看运单。%s" % MAPS[selected][3])
 	var previous: String = str(saves.get_item_metadata(saves.selected)) if saves.selected >= 0 else ""
 	saves.clear()
 	var directory := save_dir()

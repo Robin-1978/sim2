@@ -14,6 +14,7 @@ from .inputs import TimelineInput, apply_input
 from .persistence import commit, open_live, save_new_copy
 from .rights import permit_detail
 from .state import Command, Receipt, require
+from .timing import desktop_timing
 from .views import event_view, preview, snapshot
 
 T = TypeVar("T")
@@ -78,9 +79,11 @@ class Session:
                                   action=action, arguments=arguments)
             return self._transact(lambda game: apply_input(game, entry), entry=entry)
 
-    def view(self, faction: str = "", *, observer: bool = False) -> dict:
+    def view(self, faction: str = "", *, observer: bool = False, timing: bool = False) -> dict:
         with self.lock:
             view = snapshot(self.game, faction, observer=observer)
+            if timing:
+                view["timing"] = desktop_timing(self.game, faction, set(view["units"]))
             if view["handoff"] and self.store is not None:
                 view["handoff"]["saved_second"] = self.game.state.second
             return {**view,

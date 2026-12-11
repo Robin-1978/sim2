@@ -168,16 +168,32 @@ func site(parent: VBoxContainer) -> void:
 	ui.label(parent, game.node_name(id) + (" · 主防地" if id == v.main_post else ""), 22, ui.GOLD)
 	var state: Dictionary = game.view.nodes[id]
 	ui.paragraph(parent, "争夺中" if state.contested else "当前旗权 · " + (game.faction_name(state.controller) if state.controller else "空缺"))
+	if not state.contested and id in game.view.visible_nodes and not state.secure_side.is_empty() and state.controller != state.secure_side and game.view.has("timing"):
+		var flag_at := int(state.secure_since) + int(game.view.timing.occupation)
+		ui.time_note(parent, func() -> String:
+			return "%s独守，继续驻守 %s 后挂旗。争夺封路已解除。" % [
+				game.faction_name(state.secure_side), game.time(maxi(0, flag_at - int(game.view.world_second)))])
+	if state.contested and id in game.view.visible_nodes and game.view.has("guard_recruitment"):
+		var seconds := int(game.view.guard_recruitment.pressure_seconds)
+		if state.advantage_side.is_empty():
+			ui.paragraph(parent, "双方相持，车队等候。调兵取得优势并保持 %d 秒可逼退对手；撤回己方守备也可能让路。" % seconds)
+		else:
+			ui.time_note(parent, func() -> String:
+				return "%s占优，再保持 %s 可逼退对方。" % [game.faction_name(state.advantage_side),
+					game.time(maxi(0, int(state.advantage_since) + seconds - int(game.view.world_second)))])
 	if not draft.is_empty() and draft.get("target") == id:
 		confirm_order(parent)
 	if not quotes.is_empty():
 		for quote: Dictionary in quotes:
 			ui.paragraph(parent, quote.label + "　" + ("预计 " + game.time(int(quote.arrives)) if quote.get("reachable", false) else game.reason(quote.get("reason", "no_route"))))
 	if state.contestable:
+		recruitment(parent, id)
 		for unit: Dictionary in game.view.units.values():
 			if not own or unit.faction != own or unit.kind != "guard":
 				continue
 			if unit.node == id and unit.leg == null and unit.next_ration != null:
+				if state.contested and unit.stance == "guard" and not game.view.intermission:
+					game.panel.command(parent, "让路 · 撤回" + unit_name(unit), unit, "retreat")
 				game.panel.guard_rations(parent, unit)
 				relief(parent, unit)
 			elif not game.view.intermission:
@@ -206,6 +222,56 @@ func site(parent: VBoxContainer) -> void:
 				ui.button(parent, "比较入镇时刻 · " + unit_name(unit), func() -> void: compare_roads(unit.id, f))
 		if not f.open:
 			ui.button(parent, "进入工程现场", func() -> void: choose("construction"))
+
+
+func recruitment(parent: VBoxContainer, target: String, selected_worker := "") -> void:
+	var view: Dictionary = game.view
+	if view.faction.is_empty() or view.intermission or not view.has("guard_recruitment"):
+		return
+	var spec: Dictionary = view.guard_recruitment
+	var home: String = view.factions[view.faction].home
+	var stock: Dictionary = view.stocks[home]
+	var workers: Array[Dictionary] = []
+	var deployed := 0
+	var training := 0
+	for unit: Dictionary in view.units.values():
+		if unit.faction != view.faction:
+			continue
+		if unit.kind == "guard":
+			deployed += 1
+		elif unit.kind == "worker":
+			var pending: Variant = unit.replacement
+			if pending != null and pending.action == "train" and pending.parameters.get("kind") == "guard":
+				ui.paragraph(parent, "%s已接令 · 走完当前路段后回营招募。" % unit_name(unit))
+			elif unit.job != null and unit.job.kind == "train" and unit.job.target == "guard":
+				training += 1
+				var status: String = "回营途中" if unit.job.finish == null else "预计 " + game.time(int(unit.job.finish)) + " 成队"
+				var rally := String(unit.job.details.get("rally", ""))
+				ui.paragraph(parent, "%s正在招募 · %s%s" % [unit_name(unit), status,
+					" · 成队后驻守" + game.node_name(rally) if not rally.is_empty() else " · 成队后在营地待命"])
+			elif selected_worker.is_empty() or selected_worker == unit.id:
+				workers.append(unit)
+	ui.label(parent, "守备增援 · 已有 %d / %d 队" % [deployed, int(spec.limit)], 17, ui.GOLD)
+	if deployed + training >= int(spec.limit):
+		ui.paragraph(parent, "守备名额已满（含在训）。可从本页调动现有守备。")
+		return
+	var grain := int(spec.cost.get("grain", 0))
+	var wood := int(spec.cost.get("wood", 0))
+	ui.paragraph(parent, "%s有 %d 粮 %d 木。招一队用 %d 粮 %d 木，回营后训练 %s，成队自动出发。" % [
+		game.node_name(home), int(stock.get("grain", 0)), int(stock.get("wood", 0)), grain, wood, game.time(int(spec.seconds))])
+	if int(stock.get("grain", 0)) < grain or int(stock.get("wood", 0)) < wood:
+		ui.paragraph(parent, "营仓缺 %d 粮、%d 木。选工队到「指挥」回营产粮或采木。" % [
+			maxi(0, grain - int(stock.get("grain", 0))), maxi(0, wood - int(stock.get("wood", 0)))])
+		return
+	for crew in workers:
+		var caption: String = "招募守备 → " + game.node_name(target)
+		if crew.leg != null or crew.node != home:
+			caption = "回营" + caption
+		if crew.job != null and crew.job.kind == "haul" and not str(crew.job.details.get("recipient", "")).is_empty() and crew.job.details.get("phase") != "return":
+			ui.paragraph(parent, "%s正给队伍送货。现在改派会中止这趟接济，也可等交货后再招募。" % unit_name(crew))
+		elif crew.job != null or crew.replacement != null:
+			ui.paragraph(parent, "改派%s会替换当前任务%s。" % [unit_name(crew), "，走完当前路段后执行" if crew.leg != null else ""])
+		game.panel.command(parent, caption + " · " + unit_name(crew), crew, "train", {"kind": "guard", "rally": target})
 
 
 func relief(parent: VBoxContainer, guard: Dictionary) -> void:
@@ -251,6 +317,8 @@ func confirm_order(parent: VBoxContainer) -> void:
 		return
 	var quote: Dictionary = draft.quote
 	ui.paragraph(parent, "%s · 原任务 %s　预计 %s 到场" % [unit_name(unit), game.unit_state(unit), game.time(int(quote.arrives))])
+	ui.time_note(parent, func() -> String:
+		return game.panel.OrderTiming.before(game.view, unit, draft.action, draft.args) if not draft.is_empty() else "")
 	var order := draft.duplicate(true)
 	ui.button(parent, "确认" + JOBS[draft.action], func() -> void:
 		draft.clear()

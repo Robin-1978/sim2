@@ -2386,3 +2386,27 @@ Director 保留合格议题并可暂缓，God 依据工料条件批准或延后�
 最终的策略世界、CLI 和分层回归共 319 项通过。用发行虚拟环境推进 Starter Village 至第 10080 分钟，完成 1392 次居民决策、68 次反思和 8 次 God 会话，模型错误和拒绝回合为零。千居民非模型步进在同时运行其它验收的标准命令中测得 P95 301.0 毫秒，同核复测为 196.2 毫秒，同条件原提交为 211.9 毫秒。 [回归](../../artifacts/three_banners/valley-final/release-regressions.log) · [一周模拟](../../artifacts/three_banners/valley-final/first-week.json) · [并行验收实测](../../artifacts/three_banners/valley-final/benchmark.json) · [同核复测](../../artifacts/three_banners/valley-final/benchmark-current-affinity.json) · [原提交对照](../../artifacts/three_banners/valley-final/benchmark-head-affinity.json)
 
 全仓四进程发布门完成，四组分别通过 730、548、514 和 692 项，共 2484 项。`src` 和 `scripts` 编译检查通过。 [全仓日志](../../artifacts/three_banners/valley-final/full-suite.log)
+
+### 2026-12-11 《夜路三旗》人物近景、行走与首道命令
+
+工队的编筐、守备的甲片和驮骡的负重姿态已接入实局。割粮横向收镰，巡检举尺，养护用锤，装卸工按货类搬粮袋或木捆。三方队服、披肩和鞍垫使用阵营色。相同普通时速的北岭桌面对局里，3.2 秒采样沿路前进约 0.545 场景单位，工人脚跟起伏从 0.283 降到 0.073；回退和整队离地计数均为零。67 件素材预览通过，定向用例检查了支撑脚、转弯、坡地、暂停、货重和任务换装。[步态对照](../../artifacts/three_banners/forest-roofs/gait-comparison.mp4) · [实局采样](../../artifacts/three_banners/forest-roofs/live-gait.log) · [工队、守备和粮车近景](../specs/three-banners/art/units-at-work.webp) · [集镇、河渡前后对照](../specs/three-banners/art/town-and-ferry.webp)
+
+可收起的玩法指引随指挥权、预览、排队回执和队伍状态说明下一步。三张河谷图均通过接管马帮、预览主防地、确认驻守、从暂停执行及续读原档的桌面检查。北岭经营开局通过指引选中粮车，第 301 秒在集镇实卸两粮，4 批输入和 19 条事实重放一致。16 项开局、地图和试玩记录回归通过。真人对造型吸引力和首局易懂程度的评价仍待试玩。[三图菜单](../../artifacts/three_banners/forest-roofs/full-menu.log) · [运粮实局](../../artifacts/three_banners/forest-roofs/freight-guide.log) · [开局界面](../../artifacts/three_banners/forest-roofs/first-command.png)
+
+独立 Linux 包用包内 Godot 与服务走过三图、接管续档、第三季封账和下一届重开。玩家可从包内玩法指引下达首道命令。[桌面试玩包](../../artifacts/three_banners/forest-roofs/three-banners-linux-x86_64.tar.gz) · [包内验证](../../artifacts/three_banners/forest-roofs/package.log) · [九秒近景录像](../../artifacts/three_banners/forest-roofs/units-at-work.mp4)
+
+此次全仓四组分别通过 715、575、505、691 项，共 2486 项。源码与脚本编译通过，千居民五次步进的 P95 为 106.219 毫秒。[全仓结果](../../artifacts/three_banners/forest-roofs/full-suite.log) · [步进基准](../../artifacts/three_banners/forest-roofs/platform-benchmark.log)
+
+### 2026-12-11 《夜路三旗》河渡招募增援
+
+河谷的受阻粮车可直接打开争夺地点。工队在外时也能接下回营招募令，用己营的粮木和一个编制名额，回营训练后派新守备前往玩家指定的岗地。争夺面板显示增援成本、上限、当前优势与预计逼退时刻。定向检查覆盖在途改令、训练中续档、撤单退款、缺料和满编拒单。[招募回归](../../tests/test_three_banners_valley.py)
+
+从马帮第 1119 秒的存档分支出发，第二队在第 1338 秒成队，1458 秒抵达河渡。第一队只收已安排的一粮时，第 1499 秒断粮；再交一粮后则保持优势至第 1518 秒，灯会撤守。两个分支均重放至第 1604 秒一致。[只调援军](../../artifacts/three_banners/ferry-reinforcement/rally.json) · [补粮并增援](../../artifacts/three_banners/ferry-reinforcement/rally-with-supply.json)
+
+隔离窗口从旧档的「粮车 1 · 关口争夺中」进入指挥页，点击解围与回营招募，工队接令返营。Linux 包内检查从芦湾主防地按按钮招募，并验证三图续档。[河渡实机画面](../../artifacts/three_banners/ferry-reinforcement/ferry-panel.png) · [窗口检查](../../artifacts/three_banners/ferry-reinforcement/window.log) · [试玩包](../../artifacts/three_banners/ferry-reinforcement/three-banners-linux-x86_64.tar.gz)
+
+### 2026-12-11 《夜路三旗》指令耗时与当前环节
+
+河谷旧档在 09:43 下达回营招募令，窗口预告回营 02:00、训练 03:00、增援到场 02:00。工队出发后，两处倒计时随权威时钟更新，暂停后保持原值；仍被争夺阻挡的粮车显示等待条件。定向回归核对了有无渡口通行权时的路线、地图规定工时、阵营可见范围，桌面检查核对发令前耗时和在途读秒。[实机预估](../../artifacts/three_banners/order-timing/estimate.png) · [执行中剩余](../../artifacts/three_banners/order-timing/remaining.png) · [窗口验证](../../artifacts/three_banners/order-timing/window.log)
+
+计时版通过 205 项三旗回归和三图包内接管、招募、读秒与续档检查。北岭实机核对了堵在河渡的粮车等待提示。两队守备的实际对局中，第 1584 秒第一次逼退灯会，第 1704 秒挂旗；守备 1 随后断粮，灯会在第 1945 秒重新到场时又成平手。[三旗回归](../../artifacts/three_banners/order-timing/three-banners-tests.log) · [包内验证](../../artifacts/three_banners/order-timing/verified-package.log)

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from sim2.platform.rts.engine import Game
+from sim2.platform.rts.persistence import Replay
 from sim2.platform.rts.service import Session
 from sim2.platform.rts.state import Command, RuleError
 from sim2.world.rts.scenario import Scenario
@@ -16,6 +17,104 @@ WORLD = world_path("three_banners")
 
 def scenario() -> Scenario:
     return Scenario.from_package(WORLD, scoring="valley")
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_rally_recruits_at_home_from_a_marching_worker(tmp_path, cancel):
+    path = tmp_path / "campaign.sqlite"
+    session = Session(scenario(), path)
+    session.set_clock(False)
+    state = session.game.state
+    worker_id = "mabang:worker:1"
+    home_stock = state.stocks["M"]["mabang"]
+
+    def order(unit_id, action, **parameters):
+        unit = session.game.state.squads[unit_id]
+        previous = unit.replacement or unit.job
+        command = Command(command_id=f"{unit_id}-{action}-{session.game.state.second}",
+                          controller_epoch=1, object_id=unit_id, if_version=unit.version,
+                          replaces=previous.command_id if previous else "", action=action, parameters=parameters)
+        session.submit(unit.faction, "rules", command)
+
+    order(worker_id, "move", target="F")
+    session.advance(1)
+    order("mabang:guard:1", "guard", target="F")
+    order("lantern:guard:1", "guard", target="F")
+    session.advance(1)
+    assert session.game.state.squads[worker_id].leg
+    initial_wood = home_stock["wood"]
+    order(worker_id, "train", kind="guard", rally="F")
+    session.advance(1)
+    worker = session.game.state.squads[worker_id]
+    assert worker.replacement and worker.replacement.parameters["rally"] == "F"
+    session.advance(worker.leg.arrives - session.game.state.second)
+    worker = session.game.state.squads[worker_id]
+    assert worker.job.reservation_node == "M" and worker.job.finish is None
+    assert worker.job.reservation == {"grain": 2, "wood": 2}
+    assert session.game.state.stocks["M"]["mabang"]["wood"] == initial_wood - 2
+    session.advance(worker.leg.arrives - session.game.state.second)
+    worker = session.game.state.squads[worker_id]
+    assert worker.node == "M" and worker.job.finish == session.game.state.second + 180
+    session.close()
+    session = Session(scenario(), path)
+    if cancel:
+        order(worker_id, "cancel")
+    session.advance(430)
+    state = session.game.state
+    if cancel:
+        assert state.stocks["M"]["mabang"]["wood"] == initial_wood and "mabang:guard:2" not in state.squads
+    else:
+        second = state.squads["mabang:guard:2"]
+        assert (second.node, second.stance) == ("F", "guard")
+        assert any(e.kind == "site.pressured" and e.data == {"node": "F", "faction": "mabang"} for e in state.events)
+    session.game.materials.validate()
+    session.close()
+    assert Replay.read(path).verify()["verified"]
+
+
+@pytest.mark.parametrize("reason", ["insufficient_stock", "unit_limit"])
+def test_rejected_rally_preserves_worker_and_camp_stock(reason):
+    spec = scenario()
+    if reason == "unit_limit":
+        spec.units["guard"] = spec.units["guard"].model_copy(update={"limit": 1})
+    session = Session(spec, None)
+    game = session.game
+    if reason == "insufficient_stock":
+        game.economy.adjust("mabang", "M", "wood", -3)
+    session.set_clock(False)
+    worker = game.state.squads["mabang:worker:1"]
+    worker.node = "F"
+    game.economy.install(worker, "move", "return", target="M")
+    stock = dict(game.state.stocks["M"]["mabang"])
+    terms = session.view("mabang")["guard_recruitment"]
+    assert terms["cost"] == {"grain": 2, "wood": 2} and terms["limit"] == spec.units["guard"].limit
+    session.submit("mabang", "rules", Command(command_id="recruit", action="train", controller_epoch=1,
+                   object_id=worker.id, if_version=worker.version, replaces="return",
+                   parameters={"kind": "guard", "rally": "F"}))
+    session.advance(1)
+    assert game.state.receipts["mabang/recruit"].reason == reason
+    assert game.state.squads[worker.id].job.command_id == "return"
+    assert game.state.stocks["M"]["mabang"] == stock
+    game.materials.validate()
+
+
+def test_desktop_command_times_follow_map_rules_and_current_gate_access():
+    session = Session(scenario(), None)
+    game = session.game
+    faction, worker = "mabang", "mabang:worker:1"
+
+    def route(unit, origin, target):
+        hints = session.view(faction, timing=True)["timing"]
+        return hints["profiles"][hints["units"][unit]]["travel"][origin].get(target)
+
+    rules = session.view(faction, timing=True)["timing"]
+    assert "lantern:worker:1" not in rules["units"]
+    assert rules["train"]["guard"] == 180 and rules["transfer"] == 60
+    assert route(worker, "F", "M") + rules["train"]["guard"] + route("new_guard", "M", "F") == 420
+    assert route(worker, "F", "C") == 120
+    game.state.sites["F"].contested = True
+    assert route(worker, "F", "C") is None
+    assert not session.view("", timing=True)["timing"]["units"]
 
 
 @pytest.mark.parametrize("world,first", [("three_banners", "F"), ("three_banners_reed_delta", "W"),

@@ -63,15 +63,16 @@ class Economy:
                     and faction in {permit.seller, permit.buyer})
         return max(0, game.scenario.depot_capacity - used)
 
-    def reserve(self, unit: Squad, job: Job, amounts: dict[Resource, int]) -> None:
-        require(self.can_stock(unit.faction, unit.node), "stock_unavailable")
-        require(all(self.stock(unit.faction, unit.node, key) >= amount for key, amount in amounts.items()),
+    def reserve(self, unit: Squad, job: Job, amounts: dict[Resource, int], *, node: str = "") -> None:
+        node = node or unit.node
+        require(self.can_stock(unit.faction, node), "stock_unavailable")
+        require(all(self.stock(unit.faction, node, key) >= amount for key, amount in amounts.items()),
                 "insufficient_stock")
         for key, amount in amounts.items():
-            pieces = self.adjust(unit.faction, unit.node, key, -amount)
+            pieces = self.adjust(unit.faction, node, key, -amount)
             self.game.materials.add(("reservation", unit.id), key, amount, pieces=pieces)
         job.reservation = dict(amounts)
-        job.reservation_node = unit.node
+        job.reservation_node = node
 
     def release(self, unit: Squad, job: Job) -> None:
         for key, amount in job.reservation.items():
@@ -188,6 +189,8 @@ class Economy:
         job = unit.job
         if job is None:
             return ""
+        if job.kind == "train" and job.details.get("rally"):
+            return self.game.scenario.factions[unit.faction].home
         if job.kind == "haul":
             if job.details["phase"] == "pickup":
                 return str(job.details["source"])
@@ -295,8 +298,10 @@ class Economy:
             u.kind == kind or u is not unit and u.job is not None and u.job.kind == "train" and u.job.target == kind
         ) for u in game.state.squads.values())
         require(count < spec.limit, "unit_limit")
-        self.reserve(unit, job, spec.cost)
-        job.finish = game.state.second + spec.training_seconds
+        home = game.scenario.factions[unit.faction].home
+        self.reserve(unit, job, spec.cost, node=home)
+        if unit.node == home:
+            job.finish = game.state.second + spec.training_seconds
 
     def _train_complete(self, unit: Squad, job: Job) -> None:
         game = self.game
@@ -310,6 +315,8 @@ class Economy:
         game.visibility_invalidate()
         game.emit("unit.trained", {"unit": id_, "kind": job.target, "node": unit.node,
                                   "cost": dict(job.reservation)}, unit.faction)
+        if rally := job.details.get("rally"):
+            self.install(game.state.squads[id_], "guard", job.command_id, target=rally)
         self.consume_reservation(unit, job)
         self.finish(unit)
 
@@ -530,7 +537,9 @@ class Economy:
                 return
         if unit.node != self.destination(unit):
             return
-        if job.kind in TRAVEL_JOBS:
+        if job.kind == "train" and job.details.get("rally"):
+            job.finish = game.state.second + game.scenario.units[job.target].training_seconds
+        elif job.kind in TRAVEL_JOBS:
             unit.stance = "guard" if job.kind == "guard" else "idle"
             self.finish(unit)
         elif job.kind == "collect":

@@ -401,6 +401,9 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         "factions": {id_: {"name": spec.name, "home": spec.home, "policy": spec.policy,
                            "preferred_gate": spec.preferred_gate} for id_, spec in scenario.factions.items()},
         "unit_capacities": {kind: spec.capacity for kind, spec in scenario.units.items()},
+        "guard_recruitment": {"cost": dict(scenario.units["guard"].cost), "limit": scenario.units["guard"].limit,
+                              "seconds": scenario.units["guard"].training_seconds,
+                              "pressure_seconds": scenario.pressure_seconds},
         "market": {"node": scenario.market.node, "grain": game.economy.stock(
             scenario.market.owner, scenario.market.node, "grain"), "reward_wood": state.market_reserve,
             "missed": state.unmet_food, "diversion": deepcopy(state.diversion) if state.diversion.get("season") == state.season else {}},

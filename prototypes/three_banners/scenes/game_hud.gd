@@ -8,6 +8,10 @@ const INK := Color("#f2e9d7")
 const MUTED := Color("#bbc7c9")
 const GOLD := Color("#ddbb76")
 
+const FirstOrders = preload("res://scenes/first_orders.gd")
+const OrderTiming = preload("res://scenes/order_timing.gd")
+var timing_notes: Array = []
+var guide: FirstOrders
 var font: SystemFont
 var top: HBoxContainer
 var squads: VBoxContainer
@@ -57,6 +61,7 @@ func start(world: Node, typeface: SystemFont) -> void:
 	stock_label = label(top, "", 16)
 	stock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	role_selector = dropdown(top)
+	role_selector.tooltip_text = "选择要指挥的阵营。选「观战」把队伍交回托管。"
 	role_selector.add_item("观战")
 	role_selector.set_item_metadata(0, "")
 	role_selector.add_item("马帮")
@@ -68,6 +73,7 @@ func start(world: Node, typeface: SystemFont) -> void:
 	role_selector.item_selected.connect(func(index: int) -> void:
 		game.take(String(role_selector.get_item_metadata(index))))
 	clock_button = button(top, "开始赛季", game.toggle_clock)
+	clock_button.tooltip_text = "空格切换暂停。暂停时可以下令，时间继续后执行。"
 	next_button = button(top, "下一季", game.next_season)
 	next_button.hide()
 	if get_tree().has_meta("campaign_launch"):
@@ -92,12 +98,15 @@ func start(world: Node, typeface: SystemFont) -> void:
 	survey = SurveyMap.new()
 	side.add_child(survey)
 	survey.setup(game, font)
-	var controls := label(side, "左键选队 · 框选多队\n右键预览 · 滚轮缩放\n中键平移 · 空格暂停", 14, MUTED)
+	var controls := label(side, "点队名选队，右键地点看路线\n耗时按游戏分:秒，排队另计\n空格暂停 · 中键拖地图", 14, MUTED)
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	summary = VBoxContainer.new()
 	summary.add_theme_constant_override("separation", 9)
 	command_panel = _attach(summary, Vector4(-342, 93, -16, -98), Vector4(1, 0, 1, 1))
+	guide = FirstOrders.new()
+	summary.add_child(guide)
+	guide.setup(self)
 	var tabs := HBoxContainer.new()
 	summary.add_child(tabs)
 	for option in [["command", "指挥"], ["market", "集镇"], ["assurance", "保通"], ["projects", "工程"], ["history", "记事"]]:
@@ -201,6 +210,14 @@ func paragraph(parent: VBoxContainer, text: String, color: Color = MUTED) -> Lab
 	return label(parent, text, 15, color, true)
 
 
+func time_note(parent: VBoxContainer, read: Callable) -> void:
+	var line := label(parent, "", 14, MUTED, true)
+	timing_notes.append([line, read])
+	var value: String = read.call()
+	line.text = value
+	line.visible = not value.is_empty()
+
+
 func button(parent: Control, text: String, callback: Callable) -> Button:
 	var node := Button.new()
 	parent.add_child(node)
@@ -264,9 +281,9 @@ func opening_wagon(view: Dictionary, own: String) -> String:
 
 func update_roster(view: Dictionary, own: String, roster: Array, selected_ids: Array[String]) -> void:
 	var short_roster := not own.is_empty() and roster.size() <= 4
-	roster_scroll.custom_minimum_size.y = 48.0 * mini(roster.size(), 4) if short_roster else 0.0
+	roster_scroll.custom_minimum_size.y = 76.0 * mini(roster.size(), 4) if short_roster else 0.0
 	roster_panel.anchor_bottom = 0.0 if short_roster else 1.0
-	roster_panel.offset_bottom = 468.0 + 48.0 * maxi(0, roster.size() - 3) if short_roster else -98.0
+	roster_panel.offset_bottom = 468.0 + 28.0 * mini(roster.size(), 4) + 48.0 * maxi(0, roster.size() - 3) if short_roster else -98.0
 	var active := {}
 	for index in roster.size():
 		var row: Array = roster[index]
@@ -283,6 +300,9 @@ func update_roster(view: Dictionary, own: String, roster: Array, selected_ids: A
 		var unit: Dictionary = view.units[id]
 		var heading := "%s %s%s" % [game.faction_name(unit.faction), game.unit_name(unit.kind), id.get_slice(":", 2)]
 		var text: String = ("▸ " if id in selected_ids else "") + heading + " · " + game.unit_state(unit)
+		var remaining := OrderTiming.current(view, unit, true)
+		if not remaining.is_empty():
+			text += "\n" + remaining
 		if entry.text != text:
 			entry.text = text
 		var tint := Color("#eb9a70") if row[8] else Color(PALETTE.get(unit.faction, INK))
@@ -299,6 +319,7 @@ func update_roster(view: Dictionary, own: String, roster: Array, selected_ids: A
 func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Dictionary) -> void:
 	if view.is_empty():
 		return
+	guide.update(view)
 	var own := String(view["faction"])
 	region_label.text = String(game.topology.get("name", "北岭河谷"))
 	var guarantees: Dictionary = view.get("assurance", {})
@@ -352,7 +373,7 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		if own.is_empty() or unit.faction == own:
 			roster.append([unit.id, unit.faction, unit.kind, unit.get("job"), unit.get("leg"), unit.get("stance"),
 				unit.get("blocked_reason"), unit.get("cargo"), unit.get("supply", {}).get("warning", false)])
-	var roster_key := hash([own, roster, selected_ids])
+	var roster_key := hash([own, roster, selected_ids, view.world_second, view.revision])
 	if roster_key != roster_signature:
 		roster_signature = roster_key
 		update_roster(view, own, roster, selected_ids)
@@ -416,11 +437,20 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 			view.nodes, view.reports, view.books, view.handoff, view.exchanges, game.freight_preview]
 	var key := hash([view.world_epoch, view.season, own, tab, no_selection, show_opening, spectating, content])
 	if key == detail_signature:
+		for note in timing_notes:
+			var value: String = note[1].call()
+			if note[0].text != value:
+				note[0].text = value
+				note[0].visible = not value.is_empty()
 		return
 	detail_signature = key
+	timing_notes.clear()
 	action_scroll.visible = not no_selection or show_opening or spectating
 	command_panel.anchor_bottom = 0.0 if no_selection else 1.0
-	command_panel.offset_bottom = 420.0 if show_opening or spectating else 147.0 if no_selection else -98.0
+	command_panel.offset_bottom = -98.0
+	if no_selection:
+		var panel_end := 460.0 if show_opening or spectating else 187.0
+		command_panel.offset_bottom = panel_end + (190.0 if guide.expanded else 0.0)
 	for name in tab_buttons:
 		tab_buttons[name].add_theme_color_override("font_color", GOLD if tab == name else INK)
 	for child in detail.get_children():

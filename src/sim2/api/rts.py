@@ -167,7 +167,7 @@ class DesktopRequest(BaseHTTPRequestHandler):
         session = self.server.session
         if self.command == "GET":
             if path == PREFIX + "/view":
-                return 200, session.view(faction, observer=not faction)
+                return 200, session.view(faction, observer=not faction, timing=True)
             if path == PREFIX + "/preview":
                 require(bool(faction), "requires_faction_control")
                 unit = query.get("unit", [""])[0]
