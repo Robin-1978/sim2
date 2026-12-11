@@ -222,6 +222,13 @@ def main() -> None:
                 assert delivery.data["unit"] == "mabang:wagon:1" and delivery.data["grain"] == 2
                 evidence = {"map_id": replay.scenario.map_id, "delivery_second": delivery.second,
                             "delivery": delivery.data, "replay": replay.verify()}
+                if replay.scenario.camp_orders:
+                    accepted = next(event for event in replay.saved.events if event.kind == "command.accepted"
+                                    and event.data["action"] == "camp_order" and event.data["source"] == "player")
+                    trained = next(event for event in replay.saved.events if event.kind == "unit.trained"
+                                   and event.data["unit"] == "mabang:guard:2")
+                    evidence["camp_order"] = {"order": accepted.data["parameters"]["order"], "accepted": accepted.second,
+                                              "trained": trained.second, "unit": trained.data["unit"]}
             elif args.agent_takeover:
                 evidence = check_takeover(restored, in_flight)
             elif args.river_season:

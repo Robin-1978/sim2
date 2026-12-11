@@ -22,7 +22,14 @@ def test_editor_reads_authored_rts_sources_and_preserves_optional_scoring(world)
     assert result["template"]["scenario"] == scenario and "valley" in scenario
     report = describe_config(package)
     assert report["counts"]["edges"] == len(scenario["edges"]) and report["counts"]["units"] == 3
-    assert "behavior_trees" not in report["counts"] and report["valid"]
+    if program := scenario.get("camp_orders"):
+        assert report["counts"]["actions"] == len(program["actions"])
+        trees = program["behavior_trees"]
+        assert report["counts"]["behavior_trees"] == len(trees)
+        assert report["counts"]["selector_branches"] == sum(map(len, trees.values()))
+    else:
+        assert "behavior_trees" not in report["counts"]
+    assert report["valid"]
 
 
 @pytest.mark.parametrize("source", [True, False])

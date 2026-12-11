@@ -6,6 +6,7 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import TYPE_CHECKING
 
+from .camp import worker_orders
 from .economy import RATION_WARNING_SECONDS
 from .gate_views import gate_logistics
 from .haul_quotes import guard_relief_quotes, missed_relief_return, shipment_quotes
@@ -294,6 +295,8 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     for unit in state.squads.values():
         if observer or unit.faction == faction:
             details = unit.model_dump(exclude={"load_events", "trip_events"})
+            if scenario.camp_orders and unit.kind == "worker" and unit.faction == faction:
+                details["camp_orders"] = worker_orders(game, unit)
             if hold_action := unit.hold_action:
                 details["hold_action"] = hold_action
             policy = unit.dispatch

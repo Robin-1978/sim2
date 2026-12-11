@@ -205,6 +205,10 @@ class ValleyOrders:
         # Real rounds can sustain a second wagon when the first has a long return trip.
         stock = self.view["stocks"][self.home]
         crew = next((u for u in self.workers if self.free(u, producer=True) and u["node"] == self.home), None)
+        if crew and "camp_orders" in crew:
+            if order := crew["camp_orders"]["recommendations"].get("expand_convoy"):
+                self.send(crew, "camp_order", order=order)
+            return
         if crew and len(self.wagons) == 1 and stock.get("wood", 0) >= 3 and stock.get("grain", 0) >= 3:
             self.send(crew, "train", kind="wagon")
 
@@ -261,13 +265,18 @@ class ValleyOrders:
             if self.goal == "commerce" and action in {"offer_assurance", "accept_assurance", "decline_assurance"}:
                 self.result[key] = draft
                 continue
-            if action not in {"claim", "reroute", "resume", "collect", "train", "move", "unload"}:
+            if action not in {"claim", "reroute", "resume", "collect", "train", "camp_order", "move", "unload"}:
                 continue
             if self.goal != "commerce" and (action in {"claim", "reroute"} or key in {u["id"] for u in self.wagons}):
                 continue
             self.result[key] = draft
         for worker in self.workers:
-            if worker["id"] not in reserved and self.free(worker) and self.view["stocks"][self.home].get("grain", 0) < 12:
+            if worker["id"] in reserved or not self.free(worker):
+                continue
+            if "camp_orders" in worker:
+                if order := worker["camp_orders"]["recommendations"]["idle"]:
+                    self.send(worker, "camp_order", order=order)
+            elif self.view["stocks"][self.home].get("grain", 0) < 12:
                 self.send(worker, "collect", resource="grain", target=self.home, repeat=True, until_stock=12)
         return list(self.result.values())
 

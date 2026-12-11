@@ -21,6 +21,7 @@ const ACTION_NAMES := {
 	"inspect": "巡检", "maintain": "养护", "depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
 }
 const ERROR_NAMES := {
+	"unknown_camp_order": "这个工班没有这项营地指令", "camp_order_unavailable": "当前地点或营地状态不满足指令条件",
 	"unit_limit": "该兵种名额已满（含在训队伍）", "insufficient_stock": "仓中物资不足",
 	"worksite_occupied": "工位已占，请等待或改派", "requires_facility_steward": "巡检须由署名方进行",
 	"already_inspected": "本季巡检已生效", "facility_unavailable": "设施尚未通车",

@@ -9,6 +9,8 @@ from hashlib import sha256
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
 
+from .camp import CampProgram
+
 
 Resource = Literal["grain", "wood"]
 UnitKind = Literal["worker", "guard", "wagon"]
@@ -143,6 +145,7 @@ class Scenario(Definition):
     map_id: str = Field(default="three_banners", pattern=r"^[a-z][a-z0-9_]*$")
     assurance_enabled: bool = False
     valley: ValleySpec | None = None
+    camp_orders: CampProgram | None = None
 
     @model_validator(mode="after")
     def resolve_references(self) -> Scenario:
@@ -194,6 +197,8 @@ class Scenario(Definition):
     def fingerprint(self) -> str:
         # Preserve the identity stored in saves made before map/rules selection.
         excluded = set()
+        if self.camp_orders is None:
+            excluded.add("camp_orders")
         if self.valley is None:
             excluded.add("valley")
         if self.map_id == "three_banners":

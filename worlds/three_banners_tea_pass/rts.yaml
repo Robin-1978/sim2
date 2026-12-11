@@ -117,3 +117,19 @@ projects:
     wait_seconds: 120
     required_evidence: 2
     adoption_edges: [R-C]
+camp_orders:
+  actions:
+    provision: {label: 回营产粮, primitive: collect, resource: grain, until_stock: 10}
+    timber: {label: 回营采木, primitive: collect, resource: wood, until_stock: 4}
+    workers: {label: 扩编工班, primitive: train, kind: worker, requires: worker.at_home}
+    guards: {label: 招募守备队, primitive: train, kind: guard, requires: worker.at_home}
+    wagons: {label: 添置粮车, primitive: train, kind: wagon, requires: worker.at_home}
+    reserve: {label: 备足防区口粮, primitive: collect, resource: grain, until_stock: 12, requires: season.valley}
+  behavior_trees:
+    idle:
+      - {when: camp.workers == 1 and camp.grain >= 7 and camp.wood >= 2 and season.elapsed >= 300 and season.elapsed <= 1200, action: workers}
+      - {when: "true", action: provision}
+      - {when: "true", action: timber}
+      - {when: "true", action: reserve}
+    expand_convoy:
+      - {when: camp.committed_wagons == 1 and camp.grain >= 3 and camp.wood >= 3, action: wagons}

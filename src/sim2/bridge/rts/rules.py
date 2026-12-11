@@ -254,6 +254,10 @@ class RulesCommander:
         for worker in workers:
             if not idle(worker):
                 continue
+            if "camp_orders" in worker:
+                if preferred_order := worker["camp_orders"]["recommendations"]["idle"]:
+                    send("camp_order", worker, order=preferred_order)
+                continue
             if (worker["node"] == home and len(workers) == 1 and stock(home, "grain") >= 7
                     and stock(home, "wood") >= 2 and 300 <= now - view["season_began"] <= 1200):
                 send("train", worker, kind="worker")

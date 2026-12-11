@@ -415,6 +415,10 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
         if manifest.get("runtime") == "rts":
             scenario = template.get("scenario", {})
             counts = {key: len(scenario.get(key, {})) for key in ("nodes", "edges", "factions", "units", "projects")}
+            if camp := scenario.get("camp_orders"):
+                trees = camp["behavior_trees"]
+                counts.update(actions=len(camp["actions"]), behavior_trees=len(trees),
+                              selector_branches=sum(len(branches) for branches in trees.values()))
             counts["openings"] = len(template.get("openings", {}).get("openings", {}))
             counts["consignments"] = len(template.get("fair", {}).get("lots", []))
             counts["bids"] = len(template.get("fair", {}).get("bids", {}))

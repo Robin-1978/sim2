@@ -17,6 +17,16 @@
 
 Platform 与模型运行可以在同一服务进程分层运转。首图 3 方最多 21 个队伍对象，对象逻辑调度以世界事件和固定逻辑时钟推进，图形帧率由 Godot 决定。现有居民世界的分钟语义继续使用该世界的配置。RTS world 启动自己在 Platform 内的整数秒结算，依 GDD 第十四章处理同时到达、补给、到期和命令，耗时模型回合在写入事务外等待。
 
+## 世界包如何定义营地指令
+
+云岫茶关在 `rts.yaml` 的 `camp_orders.actions` 中声明指令 ID、显示名、执行原语和可选的 `requires` 条件。持续生产使用 `collect`、资源名和停止库存，达到目标后即从可选指令移除。招募使用 `train` 和兵种。目标营地、招募费用、库存预留、名额和成队时刻由当前阵营和地图的兵种配置决定。新开局、存档恢复和回放都使用该局自己的指令定义。
+
+`behavior_trees.idle` 在规则工班空闲且没有优先任务时选单；`expand_convoy` 在河谷经营方考虑扩编且营地有可用工班时选单。每棵树按声明顺序检查分支的 `when` 和对应动作的 `requires`，首个同时满足的动作胜出，全部落空时让出工班。配置编译为共享 BT 的 selector、sequence、condition 和 action 节点。跨多步的实体工作由 RTS 作业系统跟踪。例如希望经营方先增加一队守备，可将 `expand_convoy` 的分支指向 `guards`，写入条件 `camp.committed_guards == 1 and camp.grain >= 2 and camp.wood >= 2`。第二队一开始训练即占用名额，该条件随即失效。
+
+谓词可读取己方的 `camp.grain`、`camp.wood`、`camp.workers`、`camp.committed_guards` 和 `camp.committed_wagons`（现役及在训队伍），以及 `worker.at_home`、`season.elapsed`（本季秒数）和 `season.valley`。支持整数、布尔值、比较、括号及 `and/or/not`。指向未声明动作、越界字段或类型错误的谓词会在包校验时报告。
+
+自方工班视图的 `camp_orders.choices` 提供按钮所需的名称、物理作业参数和训练费用，`recommendations` 按决策时机提供建议。客户端发送 `camp_order`、工班 ID、版本以及单个参数 `order`。服务在受理时复核控制权、版本、替换关系和指令前置，再由原有生产或训练作业结算。回执记录作者定义的指令 ID，后续入库和成队各有独立事件。旧存档读取嵌入的地图和原有命令。[云岫配置](../../../worlds/three_banners_tea_pass/rts.yaml) · [导出、结算与回放回归](../../../tests/test_three_banners_camp.py)
+
 ## 最小状态与输入
 
 | 状态或输入 | 首图字段或语义 |

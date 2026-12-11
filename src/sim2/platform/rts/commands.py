@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .camp import resolve_order
 from .state import ROUTABLE_JOBS, UNIT_ACTIONS, Command, RuleError, Squad, require
 
 if TYPE_CHECKING:
@@ -86,6 +87,11 @@ class Orders:
             require(command.if_version == unit.version, "stale_unit_version")
             previous = unit.replacement.command_id if unit.replacement else unit.job.command_id if unit.job else ""
             require(command.replaces == previous, "stale_or_missing_replacement")
+            if action == "camp_order":
+                action, parameters = resolve_order(game, unit, args.string("order"))
+                args.done()
+                command = command.model_copy(update={"action": action, "parameters": parameters})
+                args = Parameters(parameters)
             if action == "resume" and unit.replacement and unit.replacement.action == "hold":
                 args.done()
                 unit.replacement = None

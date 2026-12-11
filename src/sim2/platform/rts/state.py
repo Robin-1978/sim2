@@ -12,7 +12,7 @@ from ...world.rts.scenario import Resource, Scenario, UnitKind
 UNIT_ACTIONS = {
     "move", "guard", "retreat", "escort", "detach", "collect", "train", "load", "unload",
     "transfer", "haul", "claim", "dispatch", "build", "survey", "depot", "cancel", "reroute",
-    "hold", "resume", "inspect", "maintain",
+    "hold", "resume", "inspect", "maintain", "camp_order",
 }
 ROUTABLE_JOBS = frozenset({"move", "delivery", "haul", "reship", "retreat", "guard"})
 MAX_PERMIT_FEE = 4

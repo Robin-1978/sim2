@@ -42,8 +42,12 @@ func owned(kind: String = "") -> Dictionary:
 	return {}
 
 
-func command(parent: Control, title: String, unit: Dictionary, action: String, args: Dictionary = {}) -> void:
-	ui.button(parent, title, func() -> void: game.send_unit(action, unit.id, args))
+func command(parent: Control, title: String, unit: Dictionary, action: String, args: Dictionary = {}, order_id: String = "") -> void:
+	ui.button(parent, title, func() -> void:
+		if order_id.is_empty():
+			game.send_unit(action, unit.id, args)
+		else:
+			game.send_unit("camp_order", unit.id, {"order": order_id}))
 	ui.time_note(parent, func() -> String:
 		var current: Dictionary = game.view.units.get(unit.id, {})
 		return "" if current.is_empty() else OrderTiming.before(game.view, current, action, args))
@@ -778,13 +782,22 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 		if goods.get(resource, 0) > 0 and unit.order_id.is_empty():
 			handoff_controls(parent, unit, resource, title)
 	if unit.kind == "worker":
-		command(parent, "回营持续产粮 · 库存到 10", unit, "collect",
-			{"resource": "grain", "target": home, "repeat": true, "until_stock": 10})
-		command(parent, "回营持续采木 · 库存到 4", unit, "collect",
-			{"resource": "wood", "target": home, "repeat": true, "until_stock": 4})
+		if unit.has("camp_orders"):
+			for choice: Dictionary in unit.camp_orders.choices:
+				var order_label := String(choice.label)
+				if choice.action == "collect":
+					order_label += " · 库存到 %d" % int(choice.parameters.until_stock)
+				elif choice.has("cost"):
+					order_label += " · %d 粮 %d 木" % [int(choice.cost.get("grain", 0)), int(choice.cost.get("wood", 0))]
+				command(parent, order_label, unit, choice.action, choice.parameters, choice.id)
+		else:
+			command(parent, "回营持续产粮 · 库存到 10", unit, "collect",
+				{"resource": "grain", "target": home, "repeat": true, "until_stock": 10})
+			command(parent, "回营持续采木 · 库存到 4", unit, "collect",
+				{"resource": "wood", "target": home, "repeat": true, "until_stock": 4})
 		if view.nodes.has("W"):
 			command(parent, "林场采木", unit, "collect", {"resource": "wood", "target": "W", "repeat": true})
-		if node == home:
+		if node == home and not unit.has("camp_orders"):
 			for kind in ["worker", "guard", "wagon"]:
 				command(parent, "建制 · " + game.unit_name(kind), unit, "train", {"kind": kind})
 		if view.nodes[node].controller == unit.faction:

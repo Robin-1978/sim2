@@ -1213,7 +1213,49 @@ func verify_region(args: PackedStringArray, map_id: String) -> bool:
 	await game.confirm_delivery()
 	if not await until(func() -> bool: return not queued_for(RIVER_WAGON).is_empty(), "Delivery was not submitted"):
 		return false
+	var worker: Dictionary = game.view.units[RIVER_CREWS[0]]
+	if worker.has("camp_orders"):
+		game.pick_unit(worker.id, false)
+		game.interface.tab_buttons.command.pressed.emit()
+		var button_title := ""
+		for choice: Dictionary in worker.camp_orders.choices:
+			if choice.action == "train" and choice.parameters.kind == "guard":
+				button_title = choice.label
+				break
+		await process_frame
+		await process_frame
+		var recruit: Button
+		for button: Button in game.interface.detail.find_children("*", "Button", true, false):
+			if not button_title.is_empty() and button.text.begins_with(button_title + " · "):
+				recruit = button
+				break
+		if recruit == null:
+			printerr("Authored recruitment button missing")
+			quit(1)
+			return false
+		var scroll: ScrollContainer = game.interface.action_scroll
+		scroll.ensure_control_visible(recruit)
+		scroll.scroll_vertical += roundi(recruit.get_global_rect().get_center().y - scroll.get_global_rect().get_center().y)
+		await process_frame
+		var point := recruit.get_global_rect().get_center()
+		if not scroll.get_global_rect().has_point(point):
+			printerr("Recruitment button outside the command panel")
+			quit(1)
+			return false
+		if "--capture" in args:
+			await capture_frame(args, "camp")
+		for down in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = down
+			click.position = point
+			root.push_input(click, true)
+		if not await until(func() -> bool: return not queued_for(worker.id).is_empty(), "Camp order did not reach the server"):
+			return false
 	await game.toggle_clock()
+	if worker.has("camp_orders"):
+		if not await until(func() -> bool: return game.view.units.has("mabang:guard:2"), "Authored order did not recruit a second guard"):
+			return false
 	return await until(func() -> bool: return game.view.orders["order:1"].state == "delivered",
 		"The regional order was not physically received")
 
