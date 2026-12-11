@@ -97,6 +97,8 @@ func draw(parent: VBoxContainer) -> void:
 		return
 	ui.button(parent, "‹ 河谷战况", func() -> void: choose("overview"))
 	match section:
+		"fair":
+			fair_board(parent)
 		"defense":
 			defense(parent)
 		"works":
@@ -389,6 +391,15 @@ func season_book(parent: VBoxContainer, book: Dictionary) -> void:
 
 
 func event_title(event: Dictionary) -> String:
+	match event.kind:
+		"fair.arrived":
+			return "茶集到货 · " + str(event.data.name)
+		"fair.booked":
+			return "茶集接货 · " + str(event.data.name)
+		"fair.settled":
+			return "%s · 入账%s" % [event.data.name, fair_goods(event.data.gain)]
+		"fair.closed":
+			return "茶集收市 · 折得%d营粮、%d营木" % [int(event.data.grain), int(event.data.wood)]
 	var name: String = EVENT_NAMES.get(event.kind, "")
 	if name.is_empty():
 		return ""
@@ -402,3 +413,55 @@ func event_title(event: Dictionary) -> String:
 	var site: String = data.get("node", data.get("site", data.get("main_post", "")))
 	var place: String = data.get("edge", game.node_name(site) if site else "")
 	return name + (" · " + place if place else "")
+
+
+const FAIR_GOODS := {"tea": "茶", "bamboo": "篾", "scrip": "票", "grain": "营粮", "wood": "营木"}
+
+
+func fair_goods(goods: Dictionary) -> String:
+	var words := PackedStringArray()
+	for key: String in FAIR_GOODS:
+		if goods.has(key):
+			words.append("%d%s" % [int(goods[key]), FAIR_GOODS[key]])
+	return "、".join(words)
+
+
+func fair_board(parent: VBoxContainer) -> void:
+	var board: Dictionary = game.view.get("fair", {})
+	if board.is_empty():
+		return
+	ui.label(parent, "西麓马栈 · 茶集", 22, ui.GOLD)
+	ui.paragraph(parent, "每批任选一笔。粮木入营，可运往前线。")
+	ui.label(parent, fair_goods(board.balance), 16)
+	if board.closed:
+		ui.paragraph(parent, "茶集收市，余货已折入营仓。")
+		ui.button(parent, "查收市账单 #%d" % int(board.closed), func() -> void: game.show_evidence(int(board.closed)))
+	for lot: Dictionary in board.lots:
+		ui.label(parent, lot.name, 18, ui.GOLD)
+		ui.time_note(parent, func() -> String: return "接单还剩 " + game.time(maxi(0, int(lot.deadline) - int(game.view.world_second))))
+		for id: String in lot.bids:
+			var bid: Dictionary = lot.bids[id]
+			var cost := fair_goods(bid.cost)
+			var exchange := ("付" + cost + "，" if not cost.is_empty() else "") + "得" + fair_goods(bid.gain)
+			var button: Button = ui.button(parent, "%s · %d秒\n%s" % [bid.name, int(bid.seconds), exchange], func() -> void:
+				game.send("take_consignment", lot.id, null, "", {"bid": id}))
+			button.disabled = not bid.available
+			if button.disabled:
+				button.text += "（不足）"
+	for job: Dictionary in board.working:
+		ui.time_note(parent, func() -> String: return "%s · %s还剩 %s，入账%s" % [job.name, job.bid,
+			game.time(maxi(0, int(job.due) - int(game.view.world_second))), fair_goods(job.gain)])
+	if board.next:
+		ui.time_note(parent, func() -> String: return "下一批 · %s，%s 后到" % [board.next.name,
+			game.time(maxi(0, int(board.next.at) - int(game.view.world_second)))])
+	if board.recent:
+		ui.paragraph(parent, "最近入账 · " + board.recent.name + "　+" + fair_goods(board.recent.gain))
+	if not board.closed:
+		var terms := PackedStringArray()
+		for rate: Dictionary in board.closing_rates:
+			var names := PackedStringArray()
+			for good: String in rate.inputs:
+				names.append(FAIR_GOODS[good])
+			terms.append("%s合计%d份兑1%s" % ["与".join(names), int(rate.per_unit), FAIR_GOODS[rate.output]])
+		if not terms.is_empty():
+			ui.paragraph(parent, "收市时，" + "，".join(terms) + "。")

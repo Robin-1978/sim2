@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
+from ...world.rts.fair import Fair
 from ...world.rts.scenario import Resource, Scenario, UnitKind
 
 
@@ -247,7 +248,34 @@ class Receipt(Record):
     evidence: int = 0
 
 
+class FairJob(Record):
+    bid: str
+    due: int
+    receipt: int = 0
+
+
+class FairBook(Record):
+    faction: str
+    started: int
+    schedule: Fair
+    arrivals: dict[str, int] = Field(default_factory=dict)
+    purse: dict[str, int] = Field(default_factory=dict)
+    jobs: dict[str, FairJob] = Field(default_factory=dict)
+    closed: int = 0
+
+    @property
+    def closes_at(self) -> int:
+        return self.started + max(lot.at + lot.window for lot in self.schedule.lots)
+
+    def index(self, key: str) -> int | None:
+        for index in range(len(self.schedule.lots)):
+            if key == f"lot-{index + 1}":
+                return index
+        return None
+
+
 class Match(Record):
+    fair: FairBook | None = None
     second: int = 0
     season: int = 1
     began: int = 0

@@ -387,6 +387,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     return {
         "title": scenario.title, "map_id": scenario.map_id, "revision": state.revision, "world_second": state.second,
         "assurance": game.assurances.view(faction, observer),
+        **({"fair": game.fair.view(faction)} if state.fair and state.fair.faction == faction else {}),
         **({"valley": game.valley.view(faction, observer)} if scenario.valley else {}),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
         "season": state.season, "season_began": state.began, "season_end": game.season_end,

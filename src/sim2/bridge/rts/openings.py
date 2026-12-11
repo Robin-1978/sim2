@@ -40,6 +40,8 @@ def create_opening(package: Path, name: str, destination: Path, *, scoring: str 
                 if_version=unit["version"] if unit else None, replaces=current["command_id"] if current else "",
             ))
         session.advance(opening["second"] - session.clock()["world_second"])
+        if "fair" in book:
+            session.open_fair(book["player"], yaml.safe_load((package / book["fair"]).read_text(encoding="utf-8")))
         session.set_controller(book["player"], "player")
         session.set_clock(True)
         if any(e.kind == "command.rejected" for e in session.game.state.events):

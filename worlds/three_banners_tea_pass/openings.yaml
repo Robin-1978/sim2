@@ -1,4 +1,5 @@
 scoring: valley
+fair: tea_fair.yaml
 player: mabang
 # Commands are submitted before advancing from the listed second.
 commands:

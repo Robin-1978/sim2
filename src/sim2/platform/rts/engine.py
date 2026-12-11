@@ -12,6 +12,7 @@ from .assurance import Assurances
 from .civic_works import CivicWorks
 from .commands import Orders
 from .economy import Economy
+from .fair import Consignments
 from .exchange import ExchangeLedger
 from .market import Market
 from .materials import MaterialLedger
@@ -42,6 +43,7 @@ class Game:
         self.scenario = scenario
         self.state = state if state is not None else initial_match(scenario)
         self.materials = MaterialLedger(self)
+        self.fair = Consignments(self)
         self.economy = Economy(self)
         self.navigation = Navigation(self)
         self.market = Market(self)
@@ -249,6 +251,7 @@ class Game:
         self.state.revision += 1
         self.navigation.progress()
         self.orders.install_replacements()
+        self.fair.settle()
         self.economy.advance()
         self.exchanges.settle()
         self.economy.settle_rations()

@@ -114,7 +114,9 @@ class Orders:
             unit.version += 1
             return
 
-        if action == "offer_assurance":
+        if action == "take_consignment":
+            game.fair.take(faction, id_, args.string("bid"))
+        elif action == "offer_assurance":
             game.assurances.offer(faction, id_, args.string("edge"), args.string("project"))
         elif action in {"accept_assurance", "decline_assurance", "withdraw_assurance"}:
             game.assurances.respond(faction, id_, command.if_version, action)

@@ -297,10 +297,50 @@ func verify_openings() -> bool:
 			confirm.pressed.emit()
 			if not await until(func(): return not game.waiting_receipts.is_empty(), "Detour was not submitted"):
 				return false
+		if index == 2 and not await verify_fair(game):
+			return false
 		game.choose_map()
 		if not await until(at_menu, "Opening did not return to picker"):
 			return false
 	print("Verified both tea-pass openings, the relief squad and the in-deadline detour command.")
+	return true
+
+
+func verify_fair(game: Node) -> bool:
+	game.interface.tab_buttons.market.pressed.emit()
+	var shortcut := spectator_action(game, "马栈茶集 · 看货期")
+	if not require_ui(shortcut != null, "Market has no fair entry"):
+		return false
+	shortcut.pressed.emit()
+	game.interface.clock_button.pressed.emit()
+	if not await until(func(): return spectator_action(game, "晾成散茶 · 26秒\n得2茶") != null, "First consignment never arrived"):
+		return false
+	var args := OS.get_cmdline_user_args()
+	if "--capture" in args and "--openings-only" in args:
+		await RenderingServer.frame_post_draw
+		var target: String = args[args.find("--capture") + 1]
+		if not require_ui(root.get_texture().get_image().save_png(target) == OK, "Could not save board capture"):
+			return false
+	var cash := spectator_action(game, "当场结账 · 6秒\n得1票")
+	game.interface.action_scroll.ensure_control_visible(cash)
+	await process_frame
+	cash = spectator_action(game, "当场结账 · 6秒\n得1票")
+	if not require_ui(cash != null, "Bid disappeared before click"):
+		return false
+	var point := cash.get_global_rect().get_center()
+	if not require_ui(game.interface.action_scroll.get_global_rect().has_point(point), "Bid outside clickable area"):
+		return false
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = point
+		event.pressed = pressed
+		root.push_input(event, true)
+	if not await until(func(): return not game.view.fair.working.is_empty(), "Accepted bid missing"):
+		return false
+	if not await until(func(): return game.view.fair.balance.scrip == 1 and game.view.fair.recent, "Cash never settled"):
+		return false
+	print("Verified playable fair shortcut, consignment action, work in progress and settlement.")
 	return true
 
 

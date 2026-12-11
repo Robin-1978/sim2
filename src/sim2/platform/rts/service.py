@@ -149,6 +149,9 @@ class Session:
     def set_clock(self, paused: bool) -> None:
         self._apply("clock", paused=paused)
 
+    def open_fair(self, faction: str, calendar: dict) -> None:
+        self._apply("open_fair", faction=faction, calendar=calendar)
+
     def set_road_obstruction(self, edge: str, blocked: bool) -> int:
         """Commit a structural condition from a trusted world input."""
         return self._apply("road_condition", edge=edge, blocked=blocked)

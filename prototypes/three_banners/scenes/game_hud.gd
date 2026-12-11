@@ -421,6 +421,8 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		content = game.panel.command_display()
 		if spectating:
 			content.append(spectator_facts(view))
+	elif tab == "projects" and view.has("fair") and game.valley.section == "fair":
+		content = [game.valley.section]
 	elif tab == "projects" and view.has("valley"):
 		content = [view.valley, view.units, view.get("guard_relief", {}), view.projects, view.orders, view.stocks,
 			view.nodes, selected_ids, node, game.valley.section, game.valley.draft, game.valley.quotes]
@@ -435,6 +437,9 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 	else:
 		content = [selected_ids, node, roster, view.orders, view.permits, view.projects, view.stocks,
 			view.nodes, view.reports, view.books, view.handoff, view.exchanges, game.freight_preview]
+	var fair: Dictionary = view.get("fair", {})
+	if not fair.is_empty() and tab in ["market", "projects", "command"]:
+		content.append(fair)
 	var key := hash([view.world_epoch, view.season, own, tab, no_selection, show_opening, spectating, content])
 	if key == detail_signature:
 		for note in timing_notes:
@@ -459,6 +464,9 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		else:
 			detail.remove_child(child)
 			child.queue_free()
+	if not fair.is_empty() and tab in ["command", "market", "projects"] and (tab != "projects" or game.valley.section != "fair"):
+		var status_text := "收市" if fair.closed else ("可接 %d 批" % fair.lots.size() if not fair.lots.is_empty() else "看货期")
+		button(detail, "马栈茶集 · " + status_text, func() -> void: game.valley.choose("fair"))
 	match tab:
 		"command":
 			if view.has("valley") and (spectating or show_opening):

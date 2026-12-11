@@ -1,0 +1,47 @@
+# Each incoming load belongs to a different seller. Choose one bid or let it pass.
+closing_rates:
+  - {inputs: [tea, scrip], per_unit: 5, output: grain}
+  - {inputs: [bamboo], per_unit: 5, output: wood}
+bids:
+  breakfast: {name: 折营粮付头款, seconds: 16, gain: {grain: 1}}
+  dry: {name: 晾成散茶, seconds: 26, gain: {tea: 2}}
+  cash: {name: 当场结账, seconds: 6, gain: {scrip: 1}}
+  pack: {name: 编成背篓, seconds: 18, gain: {bamboo: 2}}
+  press: {name: 用背篓压制茶砖, seconds: 39, cost: {bamboo: 1}, gain: {tea: 4}}
+  presell: {name: 预售头茶, seconds: 16, cost: {tea: 2}, gain: {scrip: 4}}
+  meal: {name: 换守备口粮入营, seconds: 19, cost: {scrip: 2}, gain: {grain: 1}}
+  plank: {name: 换修路木料入营, seconds: 31, cost: {bamboo: 2}, gain: {wood: 1}}
+  poles: {name: 拆捆留竹, seconds: 9, gain: {bamboo: 1}}
+  leaf: {name: 留下样茶, seconds: 8, gain: {tea: 1}}
+  deposit: {name: 收商会定金, seconds: 28, gain: {scrip: 2}}
+  weave: {name: 雇篾工赶编, seconds: 36, cost: {scrip: 1}, gain: {bamboo: 4}}
+  barter: {name: 以茶易军粮, seconds: 25, cost: {tea: 3}, gain: {grain: 2}}
+  scaffold: {name: 订桥架料, seconds: 41, cost: {tea: 2, bamboo: 2}, gain: {wood: 2}}
+  ration: {name: 配驿路行粮, seconds: 32, cost: {tea: 1, bamboo: 1}, gain: {grain: 1, scrip: 1}}
+  sell: {name: 卖整捆竹篾, seconds: 17, cost: {bamboo: 3}, gain: {scrip: 4}}
+  timber: {name: 向木行兑板, seconds: 22, cost: {scrip: 3}, gain: {wood: 1}}
+  tools: {name: 赊付篾刀工钱, seconds: 35, cost: {wood: 1}, gain: {bamboo: 3, scrip: 2}}
+  feast: {name: 承办脚夫饭, seconds: 24, cost: {grain: 1}, gain: {scrip: 3, tea: 1}}
+  return_food: {name: 收脚夫余粮入营, seconds: 18, gain: {grain: 1}}
+  return_wood: {name: 拆空货架入营, seconds: 22, gain: {wood: 1}}
+lots:
+  - {at: 12, window: 63, name: 山户第一篓春茶, bids: [breakfast, dry, cash, poles]}
+  - {at: 48, window: 54, name: 西麓篾匠送青竹, bids: [pack, cash, tools]}
+  - {at: 82, window: 69, name: 脚夫午前口粮, bids: [deposit, leaf, barter, feast]}
+  - {at: 117, window: 52, name: 老茶庄收头茶, bids: [presell, dry, poles, press]}
+  - {at: 151, window: 57, name: 渡口木行下订, bids: [plank, pack, deposit]}
+  - {at: 187, window: 61, name: 驿厨送饭籴粮, bids: [meal, cash, leaf, feast]}
+  - {at: 219, window: 53, name: 雨前抢收茶青, bids: [press, dry, deposit]}
+  - {at: 256, window: 65, name: 修栈师傅备料, bids: [scaffold, timber, pack, leaf]}
+  - {at: 289, window: 58, name: 竹排散户卸货, bids: [sell, weave, poles, cash]}
+  - {at: 324, window: 52, name: 背夫上山行粮, bids: [ration, barter, deposit, leaf]}
+  - {at: 358, window: 65, name: 炉边最后一焙, bids: [press, dry, cash]}
+  - {at: 394, window: 56, name: 烽口催修桥板, bids: [scaffold, plank, poles, deposit]}
+  - {at: 428, window: 63, name: 河街粮商回程, bids: [meal, barter, leaf, cash]}
+  - {at: 463, window: 51, name: 山腰竹器补货, bids: [weave, pack, deposit, tools]}
+  - {at: 496, window: 62, name: 巡夜人订饭, bids: [ration, feast, dry, cash]}
+  - {at: 532, window: 54, name: 木场尾排靠岸, bids: [timber, plank, pack, leaf]}
+  - {at: 567, window: 59, name: 远客收茶砖, bids: [presell, press, leaf, deposit]}
+  - {at: 602, window: 52, name: 集镇备晚炊, bids: [barter, meal, cash, poles]}
+  - {at: 636, window: 54, name: 茶棚收架, bids: [scaffold, sell, pack, cash]}
+  - {at: 670, window: 42, name: 末班驮队封货, bids: [ration, timber, return_food, return_wood]}

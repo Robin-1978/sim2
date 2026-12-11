@@ -2450,3 +2450,9 @@ Linux 试玩包用包内 Godot 和本地服务验证四张地图、指挥续档�
 云岫参考轨迹已延长至接管后等价十分钟。东口改道后，从第 481 秒同一次用餐回执再分三路。工队接济时，第 721 秒守备吃到运来的粮；留营产粮或待命，守备在该餐断粮。三路均在第 813 秒完成原粮单，第 1117 秒马栈分别余 1、6、0 粮。三份回放一致。该轨迹已验证两次可区分后果的决定，整局决策密度和真人独立识别仍待测。[三路回放数据](../../artifacts/three_banners/tea-openings/ten-minutes/comparison.json) · [定向回归](../../artifacts/three_banners/tea-openings/followup-tests.log)
 
 本轮完整回归覆盖 117 个文件、2503 项测试，全部通过。[回归汇总](../../artifacts/three_banners/tea-openings/full-suite.log)
+
+云岫茶关两份实战开局现已接入 20 批有限茶货及实物营仓结算。两份连续十分钟参考局各验证 22 次选择，首次在第 10 个正常速度秒，最长间隔 41.67 秒。逐项分支核对库存、前线用餐和建哨，另复现第 871 秒过期后原车接济并运回余粮。每份 22 次中的 20 次来自茶集货单。已准备 8 份匿名真人首场及复玩存档，目前实际参加 0 人。[验收表](../specs/three-banners/playability-evaluation.md#云岫茶集版验收) · [规则回归](../../tests/test_three_banners_fair.py)
+
+普通云岫三季战役的 100 个种子中，68 局产生唯一冠军。其中只靠经营、守土、工务获功的各有 38、26、4 局，32 局并列。现有规则指挥下 96 个守土季功全归马帮，保留为平衡观察项。[逐季原始结果](../../artifacts/three_banners/tea-fair/balance/campaigns.json)
+
+桌面实景检查从集镇打开货单，按屏幕坐标点击可见报价，核对加工中状态与实收入账。货单面板现在仅在报价、库存或工作状态变化时重建，走图与倒计时更新期间仍可点击。暂停排队、重复提交、同时完工、截止、跨进程续档和收市余数通过定向回归。[实景截图](../../artifacts/three_banners/tea-fair/tea-market.png) · [点击记录](../../artifacts/three_banners/tea-fair/rendered.log) · [定向回归](../../artifacts/three_banners/tea-fair/regression.log)

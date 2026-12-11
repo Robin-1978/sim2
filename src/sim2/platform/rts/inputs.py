@@ -129,6 +129,7 @@ def _upgrade_rules_protocol(game: Game) -> None:
 
 OPERATIONS = {
     "commands": _commands,
+    "open_fair": lambda game, faction, calendar: game.fair.open(faction, calendar),
     "upgrade_rules_protocol": _upgrade_rules_protocol,
     "clock": Game.set_clock,
     "control": Game.control,
