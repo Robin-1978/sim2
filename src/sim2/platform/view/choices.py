@@ -7,6 +7,69 @@ from typing import Any
 from .action_text import choice_key, label
 
 
+def assign_choices(behaviors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give the current view short, human-readable, collision-free choices.
+
+    ``ref`` remains an internal Platform value.  The choice is the only
+    behavior selector rendered to the model.  A suffix is used only when
+    two configured behaviors have the same visible name.
+    """
+
+    counts: dict[str, int] = {}
+    for behavior in behaviors:
+        base = str(behavior.get("choice") or behavior.get("name") or "Choose")
+        key = choice_key(base) or "choice"
+        counts[key] = counts.get(key, 0) + 1
+    next_suffix: dict[str, int] = {}
+    reserved = set(counts)
+    result: list[dict[str, Any]] = []
+    for behavior in behaviors:
+        item = dict(behavior)
+        base = str(item.get("choice") or item.get("name") or "Choose")
+        key = choice_key(base) or "choice"
+        choice = base
+        if counts[key] > 1:
+            suffix = next_suffix.get(key, 1)
+            choice = f"{base} (option {suffix})"
+            while choice_key(choice) in reserved:
+                suffix += 1
+                choice = f"{base} (option {suffix})"
+            next_suffix[key] = suffix + 1
+            reserved.add(choice_key(choice))
+        item["choice"] = choice
+        result.append(item)
+    return result
+
+
+def match_visible_choice(
+    behaviors: list[dict], choice: Any, *, offered_ref: str | None = None,
+) -> tuple[dict | None, dict | None]:
+    """Resolve a choice only against the options supplied by its authorized snapshot."""
+    if offered_ref:
+        matches = [item for item in behaviors if item.get("ref") == offered_ref]
+    else:
+        key = choice_key(str(choice or "").strip())
+        matches = [item for item in behaviors if choice_key(item.get("choice") or item.get("name")) == key]
+    if len(matches) == 1:
+        return matches[0], None
+    available = [str(item.get("choice") or item.get("name")) for item in behaviors]
+    if not matches:
+        return None, {
+            "status": "rejected",
+            "failed_check": "behavior_choice",
+            "retryable": True,
+            "message": "Choose one behavior by its exact visible name.",
+            "available_choices": available,
+        }
+    return None, {
+        "status": "rejected",
+        "failed_check": "ambiguous_behavior_choice",
+        "retryable": True,
+        "message": "That behavior name is ambiguous; choose the displayed option.",
+        "available_choices": available,
+    }
+
+
 class ChoiceMixin:
     """Methods of ``AgentViewCompiler`` for this concern; they use the attributes its constructor creates."""
 
@@ -14,39 +77,7 @@ class ChoiceMixin:
         catalog = self.entities_repo.behavior_catalog().entries
         return [catalog[key].get("agent_label") or label(key) for key in identifiers if key in catalog]
 
-    @staticmethod
-    def _assign_choices(behaviors: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Give the current view short, human-readable, collision-free choices.
-
-        ``ref`` remains an internal Platform value.  The choice is the only
-        behavior selector rendered to the model.  A suffix is used only when
-        two configured behaviors have the same visible name.
-        """
-
-        counts: dict[str, int] = {}
-        for behavior in behaviors:
-            base = str(behavior.get("choice") or behavior.get("name") or "Choose")
-            key = choice_key(base) or "choice"
-            counts[key] = counts.get(key, 0) + 1
-        next_suffix: dict[str, int] = {}
-        reserved = set(counts)
-        result: list[dict[str, Any]] = []
-        for behavior in behaviors:
-            item = dict(behavior)
-            base = str(item.get("choice") or item.get("name") or "Choose")
-            key = choice_key(base) or "choice"
-            choice = base
-            if counts[key] > 1:
-                suffix = next_suffix.get(key, 1)
-                choice = f"{base} (option {suffix})"
-                while choice_key(choice) in reserved:
-                    suffix += 1
-                    choice = f"{base} (option {suffix})"
-                next_suffix[key] = suffix + 1
-                reserved.add(choice_key(choice))
-            item["choice"] = choice
-            result.append(item)
-        return result
+    _assign_choices = staticmethod(assign_choices)
 
     def option_snapshot(self, agent_id: str, *, bt_defs: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
         """Project one character's executable options for stagnation audits.
@@ -115,7 +146,6 @@ class ChoiceMixin:
         fuzzy matching is used because a wrong behavior can have side effects.
         """
 
-        value = str(choice or "").strip()
         view = self.build_decision_view(agent_id, role="agent_decision")
         # An authority-blocked behavior remains a real attemptable choice.
         # Hiding it would turn a policy denial into a capability error.
@@ -123,29 +153,7 @@ class ChoiceMixin:
             item for item in (view.get("blocked_behaviors", []) or [])
             if item.get("attemptable", False)
         ]
-        if offered_ref:
-            matches = [item for item in behaviors if item.get("ref") == offered_ref]
-        else:
-            key = choice_key(value)
-            matches = [item for item in behaviors if choice_key(item.get("choice") or item.get("name")) == key]
-        if len(matches) == 1:
-            return matches[0], None
-        available = [str(item.get("choice") or item.get("name")) for item in behaviors]
-        if not matches:
-            return None, {
-                "status": "rejected",
-                "failed_check": "behavior_choice",
-                "retryable": True,
-                "message": "Choose one behavior by its exact visible name.",
-                "available_choices": available,
-            }
-        return None, {
-            "status": "rejected",
-            "failed_check": "ambiguous_behavior_choice",
-            "retryable": True,
-            "message": "That behavior name is ambiguous; choose the displayed option.",
-            "available_choices": available,
-        }
+        return match_visible_choice(behaviors, choice, offered_ref=offered_ref)
 
     def project_behavior_options(self, view: dict[str, Any]) -> list[dict[str, Any]]:
         """Project catalog choices and bounded preparation obstacles without granting execution."""

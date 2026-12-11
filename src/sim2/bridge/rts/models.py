@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from time import monotonic
@@ -10,11 +11,14 @@ from typing import Callable
 
 from pydantic import ValidationError
 
-from ...agents.engine import AgentEngine, AgentTask
+from ...agents.engine import AgentEngine, AgentPrompt, AgentTask
 from ...agents.session import AgentTurn
 from ...infra.models.gateway import LLMRouter
+from ...platform.rts.opportunities import OFFER_ACTIONS, compile_order_sequence
 from ...platform.rts.service import Session
-from ...platform.rts.state import UNIT_ACTIONS, Command, RuleError
+from ...platform.view.choices import match_visible_choice
+from ...platform.rts.state import CARGO_KINDS, UNIT_ACTIONS, Command, RuleError
+from ..prompts.compaction import context_metrics, fit_to_limit, missing_sections
 from .commerce import road_service_orders
 from .engineering import closed_project_funding, project_orders
 from .freight import (
@@ -29,6 +33,23 @@ INTS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems"
 STR = {"type": "string"}
 INT = {"type": "integer"}
 TRANSPORT_SLOTS = 2
+
+
+def commander_prompt(role: str, content: str, schemas: list[dict]) -> AgentPrompt:
+    rendered = content + "\n</decision>"
+    required = frozenset({"protocol", "world_state", "decision"})
+    def render(limit: int) -> tuple[str, dict]:
+        fitted = fit_to_limit(rendered, role, limit, required_sections=required)
+        metrics = context_metrics(rendered, fitted, role=role, max_chars=limit)
+        metrics["omitted_required"] = missing_sections(fitted, required)
+        return fitted, metrics
+    return AgentPrompt(role, render, len(rendered), schemas, cache_boundary="<world_state>")
+
+
+def timed_offers(context: dict) -> list[dict]:
+    rows = (row for group in context.get("command_opportunities", {}).values() for row in group
+            if "deadline" in row and any(option["available"] for option in row["options"]))
+    return sorted(rows, key=lambda row: (row["deadline"], row["object_id"]))[:8]
 
 
 def schema(**properties: dict) -> dict:
@@ -194,14 +215,17 @@ win a season or the campaign without a single own sale. The suggested opening re
 strategy. Reassess when a rival captures a post, a crew changes the signed facility or a road wears out.
 For defense, count both deployed guards and guards in training. When you need a second guard, use the available
 recruitment draft if affordable. If valley.post_plan identifies an existing second guard, send that guard to its
-reachable secondary post. Hold the main and a different post uncontested for valley.required_seconds.
+reachable secondary post by copying post_plan.draft. Guards take guard(target) or escort(wagon).
+Only workers and wagons may haul. For guard relief, the guard is the recipient, and the carrier is object_id.
+Hold the main and a different post uncontested for valley.required_seconds.
 During that same segment one guard must actually consume delivered grain. Keep the main actively held at closing.
 Send guards and train in parallel; keep independent grain circuits with haul, recipient, repeat and return_node, and a
 producer at home. A hungry guard can recover by receiving grain at the post. For works, fund and build an approved
 facility, or maintain a worn facility with one local wood. On later seasons inspect your signed facility at its site.
 Two different rival factions must complete real downstream uses on this season's eligible signed facility. A shipment
 is not a use until delivery, guard consumption, or completion. Do not invent results. Choose executable commands
-by copying the exact draft fields and preserve replaces for an active job. Coordinate independent units in one response.
+by copying the exact draft fields and preserve replaces for an active job. Keep a feasible freight route moving.
+Hold its wagon only for a concrete risk that outweighs the lost time. Coordinate independent units in one response.
 Use the condition that would make you switch paths for alternative. Only submit commands worth starting now.""",
     "director": POLICIES["director"] + " In valley campaigns consider the supplied public evidence of contention, "
                 "congestion or wear when reviewing this concrete project. Final honors are settled by Platform.",
@@ -279,6 +303,18 @@ class ModelCommanders:
         policy = f"{priority}\n\n{POLICIES[role]}" if priority else POLICIES[role]
         if "valley" in context:
             policy = VALLEY_POLICIES[role]
+        if role == "commander":
+            policy = ("Inspect command_opportunities when present. If there is a deadline, take one affordable "
+                      "beneficial option per open lot while time remains, especially a free gain. Skip only "
+                      "if the expenditure or delay would conflict with a concrete commitment. The offer runs "
+                      "alongside your existing freight and guards. Copy the entire selected option.draft "
+                      "(action, object_id, parameters) exactly. Do not substitute its effect's verb for the action. "
+                      "Retain viable freight orders and omit units whose jobs already serve the plan.\n" + policy)
+            policy += ("\nWhen offer_choices is present, use each lot ID and its exact visible choice, or null to pass. The server "
+                       "converts each selection to its listed draft. When behavior_choice is present, 执行本轮建议 "
+                       "selects the scoped available_command_examples as a single behavior sequence. Put deliberate "
+                       "changes in commands to override suggestions for those objects. 自行下令 uses your own "
+                       "commands and timed selections.")
         if role == "commander" and "assurance" in context:
             policy += ("\nThis season a faction can earn one extra point by guaranteeing a rival's actual delivery "
                        "after its own first delivery. Only your own entrances count for the stable route and campaign. "
@@ -288,9 +324,42 @@ class ModelCommanders:
                        "Neither grants priority in the lane. Withdrawing after signing pays the carrier. "
                        "If your current delivery already uses the guaranteed entrance, accept it and keep that order. "
                        "A reroute uses only route and an optional requires_permit and can forfeit the guarantee.")
-        task = AgentTask(system=policy, context=json.dumps(context, ensure_ascii=False, separators=(",", ":")),
-                         role=role, task_type="rts." + role, max_iterations=1,
-                         output_schema=SCHEMAS[role])
+        output_schema = SCHEMAS[role]
+        if role == "commander" and (offers := timed_offers(context)):
+            ballots = {}
+            for row in offers:
+                choices = [option["choice"] for option in row["options"] if option["available"]]
+                ballots[row["object_id"]] = {"type": ["string", "null"], "enum": [None, *choices],
+                                             "description": row["label"] + " · choose a displayed option or null to pass"}
+            output_schema = schema(**COMMANDER["properties"], offer_choices=schema(**ballots))
+        if role == "commander" and context.get("available_command_examples"):
+            output_schema = {**output_schema, "properties": {**output_schema["properties"], "behavior_choice": {
+                "type": "string", "enum": ["执行本轮建议", "自行下令"]}}}
+        stable = {"role": role}
+        if faction:
+            stable.update(faction=faction, home=context.get("home"), strategy=context.get("strategy"),
+                          haul_carrier_kinds=sorted(CARGO_KINDS),
+                          guard_points=context.get("guard_points", []),
+                          places={key: {k: node[k] for k in ("name", "contestable", "ledger") if k in node}
+                                  for key, node in context.get("nodes", {}).items()},
+                          roads={edge: road["ends"] for edge, road in context.get("road_map", {}).items()})
+        marker = "<world_state>"
+        current = dict(context)
+        if faction:
+            # Region, travel endpoints and the faction identity already occur in the stable prefix.
+            current.pop("guard_points", None)
+            current["nodes"] = {key: {k: v for k, v in node.items() if k not in ("name", "contestable", "ledger")}
+                                for key, node in context.get("nodes", {}).items()}
+            current["road_map"] = {key: {k: v for k, v in road.items() if k != "ends"}
+                                  for key, road in context.get("road_map", {}).items()}
+            current["units"] = [{k: v for k, v in unit.items() if k != "camp_orders"} for unit in context.get("units", [])]
+        encode = partial(json.dumps, ensure_ascii=False, separators=(",", ":"))
+        prompt_text = ("<protocol>\n" + encode(stable) + "\n</protocol>\n" + marker + "\n" + encode(current)
+                       + "\n</world_state>\n<decision>")
+        def observe(iteration: int, prompt: str, _response: dict, usage: dict, metrics: dict) -> None:
+            self.session.record_model_call(faction, role, iteration, policy + "\n" + prompt, usage, metrics)
+        task = AgentTask(system=policy, context=prompt_text, role=role, task_type="rts." + role, max_iterations=1,
+                         output_schema=output_schema, prompt_factory=partial(commander_prompt, role), observe_response=observe)
         engine = self._engine(role)
         began = monotonic()
         future = self.pool.submit(engine.run, task)
@@ -343,11 +412,11 @@ class ModelCommanders:
             "enemy_sightings": [u for u in view["units"].values() if u["faction"] != own],
             "nodes": view["nodes"],
             "road_map": {id_: {k: e[k] for k in ("ends", "seconds", "open", "shared", "queue", "obstructed",
-                                               "obstruction_receipt", "gate", "access")}
+                                               "obstruction_receipt", "gate", "access", "boarding", "wagon_escort") if k in e}
                          for id_, e in view["edges"].items()},
             "prior_plan": view["plan"], "season_results": view["books"][-1:],
             "guard_points": [node for node, state in view["nodes"].items() if state["contestable"]],
-            "available_command_examples": [{key: command[key] for key in ("action", "object_id", "parameters")}
+            "available_command_examples": [{key: command[key] for key in ("action", "object_id", "parameters", "replaces") if key in command}
                                            for command in examples],
             "recent_rejections": [e["data"] for e in view["events"] if e["kind"] == "command.rejected"][-4:],
         }
@@ -363,14 +432,12 @@ class ModelCommanders:
             if valley_goal(view) != "commerce":
                 for field in ("road_service", "road_offers", "freight_choices", "permit_terms"):
                     stripped.pop(field, None)
-            stripped["season_goal"] = {**stripped["season_goal"], "scoring": "valley", "suggested_path": valley_goal(view),
+            stripped["season_goal"] = {"scoring": "valley", "suggested_path": valley_goal(view),
                                        "qualifying_seasons": 2, "edition_length": 3}
             stripped["campaign"] = {"edition": valley["edition"], "season_in_edition": valley["season_in_edition"],
                                     "standings": valley["standings"]}
-            stripped["available_command_examples"] = [
-                {k: draft[k] for k in ("action", "object_id", "parameters", "replaces") if draft.get(k)}
-                for draft in examples
-            ]
+        if opportunities := view.get("command_opportunities"):
+            stripped = {"command_opportunities": opportunities, **stripped}
         return stripped
 
     @staticmethod
@@ -470,7 +537,11 @@ class ModelCommanders:
                           *(event["id"] for event in view["events"] if self._significant(event))})
             elapsed = now - previous
             handed_back = self.last_epoch.get(faction) != controller["epoch"]
-            if elapsed >= self.session.scenario.planning_seconds or (
+            arrivals = [row["arrival"] for rows in view.get("command_opportunities", {}).values() for row in rows
+                        if row.get("arrival") and any(option["available"] for option in row["options"])]
+            if arrivals:
+                cursor = max(cursor, max(arrivals))
+            if any(receipt > prior_event for receipt in arrivals) or elapsed >= self.session.scenario.planning_seconds or (
                 elapsed >= self.session.scenario.replanning_seconds
                 and (cursor > prior_event or handed_back or freight_window_opened(view, previous))
             ):
@@ -496,13 +567,39 @@ class ModelCommanders:
             result = turn.result["output"]
             if pending.faction:
                 settles = self.session.clock()["world_second"] + 1
-                commands, screened = self._commands(pending, result["commands"], settles_at=settles)
+                selected = []
+                invalid_offers = []
+                ballots = result.get("offer_choices", {})
+                for row in timed_offers(pending.context):
+                    lot = row["object_id"]
+                    if lot in ballots and ballots[lot] is None:
+                        continue
+                    available = [opt for opt in row["options"] if opt["available"]]
+                    option, error = match_visible_choice(available, ballots.get(lot))
+                    if error:
+                        invalid_offers.append({"object": lot, "action": "take_consignment",
+                                               "reason": error["failed_check"]})
+                    else:
+                        selected.append(option["draft"])
+                manual = result["commands"]
+                replaced = {d.get("object_id") for d in manual if isinstance(d, dict) and isinstance(d.get("object_id"), str)}
+                behavior = result.get("behavior_choice", "自行下令")
+                suggested = []
+                if behavior == "执行本轮建议":
+                    suggested = compile_order_sequence(pending.context["available_command_examples"])
+                proposals = selected + [d for d in manual if d not in selected]
+                proposals.extend(d for d in suggested if d["object_id"] not in replaced and d not in selected)
+                commands, screened = self._commands(pending, proposals, settles_at=settles)
+                screened.extend(invalid_offers)
+                screened.extend({"object": d.get("object_id"), "action": d.get("action"), "reason": "command_budget"}
+                                for d in proposals[8:] if isinstance(d, dict))
                 commands = self._check_supply_recovery(pending, commands, screened)
                 commands = self._check_missed_relief_returns(pending, commands, screened)
                 commands = self._check_freight_reroutes(pending, commands, screened)
                 self.session.submit_plan(pending.faction, pending.second, pending.epoch,
                                          {"goal": result["goal"], "alternative": result["alternative"],
-                                          "screened": screened}, commands)
+                                          "screened": screened, "behavior_choice": behavior,
+                                          **({"bt": "common.action_sequence"} if suggested else {})}, commands)
             else:
                 if pending.role == "story":
                     fact = pending.context["fact"]
@@ -534,6 +631,7 @@ class ModelCommanders:
         assurance = view.get("assurance", {})
         terms = [*assurance.get("actions", []), *(q["command"] for q in assurance.get("quotes", []))]
         scoped = {**units, **agreements, **view["projects"], **view["road_map"], **view["nodes"]}
+        opportunities = view.get("command_opportunities", {})
         edges = view["road_map"]
         reverse = {}
         for edge, road in edges.items():
@@ -562,7 +660,17 @@ class ModelCommanders:
                                         parameters=allowed["parameters"], if_version=allowed.get("if_version")))
                 used.add(target)
                 continue
-            if id_ not in scoped or action in UNIT_ACTIONS and id_ not in units or target in used:
+            offered = action in OFFER_ACTIONS
+            if offered:
+                row = next((row for row in opportunities.get(action, []) if row["object_id"] == id_), None)
+                if row and row.get("deadline") is not None and settles >= row["deadline"]:
+                    screened.append({"object": id_, "action": action, "reason": "opportunity_expired"})
+                    continue
+                if not row or not any(option["available"] and option["draft"]["parameters"] == draft.get("parameters")
+                                      for option in row["options"]):
+                    screened.append({"object": id_, "action": action, "reason": "unavailable_option"})
+                    continue
+            if (not offered and id_ not in scoped or action in UNIT_ACTIONS and id_ not in units or target in used):
                 screened.append({"object": id_, "action": action, "reason": "unavailable_or_duplicate_object"})
                 continue
             if action == "claim" and settles < view.get("claim_cooldown_until", 0):
@@ -570,6 +678,28 @@ class ModelCommanders:
                 continue
             before = units.get(id_)
             parameters = draft.get("parameters", {})
+            if action == "haul" and before and before["kind"] not in CARGO_KINDS:
+                screened.append({"object": id_, "action": action, "reason": "requires_cargo_unit"})
+                continue
+            if action == "guard" and before and isinstance(parameters, dict) and set(parameters) == {"target"}:
+                post = parameters["target"]
+                job, replacement = before.get("job") or {}, before.get("replacement")
+                if replacement:
+                    assigned = replacement.get("action") == "guard" and replacement.get("parameters") == parameters
+                else:
+                    assigned = (job.get("kind") == "guard" and job.get("target") == post
+                                or not job and not before.get("leg") and not before.get("escort")
+                                and before.get("node") == post and before.get("stance") == "guard")
+                if assigned:
+                    screened.append({"object": id_, "action": action, "reason": "post_already_assigned"})
+                    continue
+            if action == "camp_order" and before and not before["replacement"] and (job := before["job"]):
+                choice = next((o for o in row["options"] if o["draft"]["parameters"] == parameters), None)
+                effect = choice.get("effect", {}) if choice else {}
+                if (choice and choice.get("operation") == job["kind"] == "collect" and effect.get("target") == job["target"]
+                        and all(job["details"].get(key) == effect.get(key) for key in ("resource", "repeat", "until_stock"))):
+                    screened.append({"object": id_, "action": action, "reason": "work_already_committed"})
+                    continue
             if action == "reroute" and isinstance(parameters, dict) and parameters.keys() - {"route", "requires_permit"}:
                 screened.append({"object": id_, "action": action, "reason": "reroute_accepts_route_and_permit_only"})
                 continue
@@ -619,7 +749,7 @@ class ModelCommanders:
                 command = Command(command_id=f"agent:{pending.epoch}:{pending.second}:{index}",
                                   controller_epoch=pending.epoch, action=action, object_id=id_,
                                   parameters=parameters,
-                                  if_version=scoped[id_].get("version"),
+                                  if_version=scoped.get(id_, {}).get("version"),
                                   replaces=previous)
             except ValidationError:
                 screened.append({"object": id_, "action": action, "reason": "invalid_command_shape"})

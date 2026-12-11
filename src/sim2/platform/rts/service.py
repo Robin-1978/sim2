@@ -221,6 +221,14 @@ class Session:
             require(role == "story" or began >= self.game.state.began, "stale_season")
             return self._apply("role", role=role, began=began, work=work, result=result)
 
+    def record_model_call(self, faction: str, role: str, iteration: int, context: str, usage: dict, metrics: dict) -> None:
+        from ..model_audit import ModelAuditService
+
+        with self.lock:
+            if self.store is not None:
+                ModelAuditService(self.store).record_model_call(faction or role, role, "rts." + role, iteration,
+                    context, {"received": True}, "received", usage, metrics)
+
     def audit_plan(self, role: str, began: int, result: str, *, faction: str = "", iterations: int = 0,
                    project: str = "") -> None:
         options = {"project": project} if project else {}

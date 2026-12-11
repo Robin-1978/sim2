@@ -48,6 +48,8 @@ class AgentTask:
     task_type: str = "task"
     max_iterations: int = 4
     max_tool_calls: int = 8
+    prompt_factory: Callable[[str, list[JSON]], AgentPrompt] | None = None
+    observe_response: Callable[[int, str, JSON, JSON, JSON], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,8 @@ class AgentEngine:
                     + json.dumps(schemas, ensure_ascii=False)
                 )
 
+            if task.prompt_factory:
+                return task.prompt_factory(context, schemas)
             return AgentPrompt.fixed(task.role, context, schemas)
 
         def rejected(check: str, message: str) -> JSON:
@@ -164,7 +168,7 @@ class AgentEngine:
             return session.finish(result, iterations=iteration)
 
         return self.run_session(session, max(1, task.max_iterations), SessionDriver(
-            prompt, lambda *args: None, handle_tools, handle_json, feedback, handle_failure, exhausted,
+            prompt, task.observe_response or (lambda *args: None), handle_tools, handle_json, feedback, handle_failure, exhausted,
         ))
 
     def run_session(self, session: AgentSession, iterations: int, driver: SessionDriver) -> AgentTurn:

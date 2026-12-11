@@ -67,6 +67,13 @@ class Navigation:
         spec = game.scenario.edges[edge]
         if not self.physical(edge, at=at if estimate else None, survey=survey):
             return Access(False, "road_unbuilt_or_blocked")
+        if spec.boarding and spec.boarding.next_entry(at) != at:
+            return Access(False, "boarding_closed")
+        if spec.wagon_escort and unit.kind != "wagon":
+            return Access(False, "convoy_only")
+        if spec.wagon_escort and not any(
+                member.escort == unit.id and member.node == unit.node for member in game.state.squads.values()):
+            return Access(False, "wagon_needs_escort")
         if not spec.gate:
             return Access(True)
         site = game.state.sites[spec.gate]
@@ -116,7 +123,10 @@ class Navigation:
                         and self.access(other, edge, other.node, game.state.second,
                                         survey=self.surveying(other)).allowed):
                     queued += 1
+        boarding = game.scenario.edges[edge].boarding
         for _ in range(queued):
+            if boarding:
+                available = boarding.next_entry(available)
             available += self.duration(edge, available, visible_units)
         return max(at, available)
 
@@ -133,6 +143,8 @@ class Navigation:
         if spec.project and game.state.projects[spec.project].state == "building":
             openings.update(u.job.finish for u in game.state.squads.values() if u.job and u.job.kind == "build"
                             and u.job.details["project"] == spec.project and u.job.finish is not None)
+        if spec.boarding:
+            openings = {spec.boarding.next_entry(candidate) for candidate in {at, *openings} if candidate >= at}
         for start in sorted(when for when in openings if when > at):
             if self.access(unit, edge, origin, start, estimate=True, survey=survey, assumed_permit=assumed_permit).allowed:
                 return start

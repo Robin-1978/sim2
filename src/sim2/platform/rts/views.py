@@ -10,6 +10,7 @@ from .camp import worker_orders
 from .economy import RATION_WARNING_SECONDS
 from .gate_views import gate_logistics
 from .haul_quotes import guard_relief_quotes, missed_relief_return, shipment_quotes
+from .opportunities import command_opportunities
 from .reports import present_report
 from .rights import permit_status
 from .state import MAX_PERMIT_FEE, ROUTABLE_JOBS, Event, Squad, require
@@ -361,6 +362,9 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
             "ends": edge.ends, "seconds": game.navigation.duration(id_), "gate": edge.gate, "project": edge.project,
             "open": game.navigation.physical(id_), "shared": game.navigation.shared(id_), "access": access,
             "obstructed": id_ in state.blocked_edges, "obstruction_receipt": interruptions.get(id_, 0),
+            **({"boarding": {**edge.boarding.model_dump(), "next_entry": edge.boarding.next_entry(state.second)}}
+               if edge.boarding else {}),
+            **({"wagon_escort": True} if edge.wagon_escort else {}),
             "queue": [unit.id for unit in queued if unit.queued_edge == id_],
         }
     events = []
@@ -390,10 +394,13 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     valley = game.valley.view(faction, observer) if scenario.valley else {}
     if faction and not observer and scenario.valley and scenario.valley.post_policy:
         valley["post_plan"] = game.valley.post_plan(faction, units)
+    fair = game.fair.view(faction) if state.fair and state.fair.faction == faction else {}
+    opportunities = command_opportunities(units, fair) if faction and not observer else {}
     return {
         "title": scenario.title, "map_id": scenario.map_id, "revision": state.revision, "world_second": state.second,
         "assurance": game.assurances.view(faction, observer),
-        **({"fair": game.fair.view(faction)} if state.fair and state.fair.faction == faction else {}),
+        **({"fair": fair} if fair else {}),
+        **({"command_opportunities": opportunities} if opportunities else {}),
         **({"valley": valley} if valley else {}),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
         "season": state.season, "season_began": state.began, "season_end": game.season_end,

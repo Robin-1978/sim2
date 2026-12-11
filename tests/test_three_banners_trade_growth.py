@@ -40,8 +40,10 @@ def test_trade_petition_counts_actual_arrivals_including_late_or_relayed_orders(
 def test_unattended_delta_builds_and_uses_a_route_when_suppliers_concentrate():
     with closing(Session(Scenario.from_package(world_path("three_banners_reed_delta")), None)) as session:
         play = Competition(session)
-        play.complete_season()
-        assert not session.game.state.review_evidence
+        for _ in range(3):
+            play.complete_season()
+            assert not session.game.state.review_evidence
+        assert any(e.kind == "order.delivered" and e.data["entrance"] == "L-C" for e in session.game.state.events)
         play.complete_season()
         game = session.game
         book, = game.state.review_evidence["ridge"]
@@ -50,17 +52,18 @@ def test_unattended_delta_builds_and_uses_a_route_when_suppliers_concentrate():
         ridge = game.state.projects["ridge"]
         assert ridge.state == "adopted"
         issue = game.event(ridge.issue_receipt)
-        arrivals = [e for e in game.state.events if e.kind == "order.delivered" and e.season == 2]
+        arrivals = [e for e in game.state.events if e.kind == "order.delivered" and e.season == 4]
         assert len({e.data["order"] for e in arrivals}) == 5
-        assert {e.data["entrance"] for e in arrivals} == {"T-C"}
-        assert {e.data["faction"] for e in arrivals} == {"lantern", "stone"}
-        assert issue.data["concentration"] == {"book": book, "edge": "T-C", "orders": 5, "total": 5,
-                                               "suppliers": ["lantern", "stone"], "season": 2}
+        concentrated = [e for e in arrivals if e.data["entrance"] == "T-C"]
+        assert len(concentrated) == 4
+        assert {e.data["faction"] for e in concentrated} == {"mabang", "stone"}
+        assert issue.data["concentration"] == {"book": book, "edge": "T-C", "orders": 4, "total": 5,
+                                               "suppliers": ["mabang", "stone"], "season": 4}
         assert issue.data["evidence"] == [book]
         works = game.event(ridge.built_receipt)
         delivery = game.event(game.event(ridge.adopted_receipt).data["delivery"])
         assert book < issue.id < works.id < delivery.id < ridge.adopted_receipt
         assert sum(works.data["investors"].values()) == 3 and works.data["work"] == 240
         assert delivery.kind == "order.delivered"
-        assert (delivery.data["entrance"], delivery.data["faction"], delivery.data["grain"]) == ("R-C", "mabang", 2)
+        assert (delivery.data["entrance"], delivery.data["faction"], delivery.data["grain"]) == ("R-C", "stone", 2)
         assert all(e.data["source"] == "rules" for e in game.state.events if e.kind == "command.accepted")

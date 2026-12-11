@@ -28,6 +28,22 @@ class NodeSpec(Definition):
     defense_project: str = ""
 
 
+class BoardingWindow(Definition):
+    period: PositiveInt
+    duration: PositiveInt
+    offset: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_window(self) -> BoardingWindow:
+        if self.duration > self.period or self.offset >= self.period:
+            raise ValueError("Boarding window must fit its cycle")
+        return self
+
+    def next_entry(self, second: int) -> int:
+        phase = (second - self.offset) % self.period
+        return second if phase < self.duration else second + self.period - phase
+
+
 class EdgeSpec(Definition):
     ends: tuple[str, str]
     seconds: PositiveInt
@@ -36,6 +52,8 @@ class EdgeSpec(Definition):
     project: str = ""
     work_trail: bool = False
     widen: str = ""
+    boarding: BoardingWindow | None = None
+    wagon_escort: bool = False
 
     def other(self, node: str) -> str:
         first, last = self.ends
@@ -212,8 +230,8 @@ class Scenario(Definition):
             posts = {node for node, spec in self.nodes.items() if spec.contestable}
             gates = {edge for edge, spec in self.edges.items() if self.market.node in spec.ends}
             if (len(self.factions) != 3 or len(posts) != 3 or posts != set(self.valley.defense_order)
-                    or len(gates) != 3 or gates != set(self.valley.gate_order)):
-                raise ValueError("The valley campaign requires three factions, defense posts and market entrances")
+                    or len(set(self.valley.gate_order)) != 3 or not set(self.valley.gate_order).issubset(gates)):
+                raise ValueError("The valley campaign requires three factions, defense posts and ranked market entrances")
         return self
 
     def require_nodes(self, refs: tuple[str, ...]) -> None:
@@ -227,9 +245,12 @@ class Scenario(Definition):
     @property
     def fingerprint(self) -> str:
         # Preserve the identity stored in saves made before map/rules selection.
-        excluded = {}
+        excluded = {"edges": {key: {field for field in ("boarding", "wagon_escort") if not getattr(edge, field)}
+                              for key, edge in self.edges.items()}}
         if self.camp_orders is None:
             excluded["camp_orders"] = True
+        elif not self.camp_orders.native_commands:
+            excluded["camp_orders"] = {"native_commands"}
         if self.valley is None:
             excluded["valley"] = True
         elif self.valley.post_policy is None:

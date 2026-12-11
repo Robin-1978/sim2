@@ -204,6 +204,12 @@ func site_info(parent: VBoxContainer, node_id: String) -> void:
 		elif not edge.open:
 			var project: Dictionary = view.projects.get(edge.project, {})
 			detail = "筹建" if not project.is_empty() and project.state not in ["open", "adopted"] else "未通车"
+		if edge.has("boarding"):
+			var boarding: Dictionary = edge.boarding
+			var remaining := int(boarding.next_entry) - int(view.world_second)
+			detail += " · 下次放行还有 " + game.time(remaining) if remaining > 0 else " · 当前可通行"
+		if edge.get("wagon_escort", false):
+			detail += " · 货车须同地守备护送"
 		if not edge.queue.is_empty():
 			detail += " · %d 队等待" % edge.queue.size()
 		ui.paragraph(parent, "%s　%s　%s" % [game.node_name(other), game.time(int(edge.seconds)), detail])

@@ -161,3 +161,18 @@
 三家均能在两组中取得守土功，石工社在同组中有三届只靠守土独胜。工务授功从 85/300 季降到 49/300 季，其余 251 季结算均未达到两家受益方的要求。本版同组四届工务独胜都属马帮，追加组 72 季有 12 次工务授功，24 届中没有工务独胜。三条获胜路线已在同组实测出现；让更多阵营通过工程受益和夺冠仍是平衡缺口。[逐局三季结算](../../../artifacts/three_banners/guard-posts/verified/campaigns.json) · [合并口径及种子](../../../artifacts/three_banners/guard-posts/verified/summary.json)
 
 复跑同组可用 `python scripts/check_three_banners_valley_balance.py --world three_banners_tea_pass --mode valley --set paired --index-range 0 99 --output /tmp/tea-100.json`。将区间改为 `100 123` 即为追加组。每份报告分别给出各阵营的季授功、独胜届数、冠军整届持有的荣誉组合，以及独胜且全届零交粮的逐局记录。种子 92 的石工社只凭守土独胜，种子 140 的马帮只凭工务独胜；两局另存完整回放并逐事件复验。[两个零交粮冠军的回放结果](../../../artifacts/three_banners/guard-posts/verified/replays/settlement.json)
+
+## 四图的路线差异与阵营指挥
+
+| 地图 | 玩家面临的选择 | 已验证的后果 |
+| --- | --- | --- |
+| 北岭河谷 | 守渡收路钱、为自己的车保留免费通道，或出料另开烽口 | 争渡与通行许可会改变粮车能否过关，关口收入要等对方实际通行。 |
+| 芦湾水乡 | 灯寨粮车等潮汀便道，或经西浅渡绕行 | 第 0 秒接同一单，150 秒入便道，315 秒交粮。延至第 205 秒才接单，改走西浅渡，566 秒交粮。 |
+| 赤峡驿道 | 石营的守备押车进山道，或留作争岗 | 同一开局、同一单，无护送时走三段路，第 571 秒交粮。先派守备押车，第 282 秒经山道交粮，守备随车到了驿站。 |
+| 云岫茶关 | 西渡增援、东口改道、茶集交换和前线接济 | 两个十分钟参考局各 22 次有分支后果的选择，各含 16 次三选、6 次四选，其中各有 20 次来自茶集。 |
+
+芦湾和赤峡上述五份分支（含芦湾第 130 秒接单）均由实际交货回执与独立重放核对。两个地区的全景图取自运行中的 Godot。四图都围绕运粮、占点和工程开展，现有测试能验证不同的部署与路径后果，玩家是否愿意为此重玩仍需独立首场观察。[报价与交货回执](../../../artifacts/three_banners/commander-scope/verified-regions/comparison.json) · [芦湾实景](../../../artifacts/three_banners/commander-scope/regional/reed-map.png) · [赤峡实景](../../../artifacts/three_banners/commander-scope/regional/red-map.png)
+
+**东口的真实模型决策。** 马帮持有整个阵营的控制权，另外两方由桌面规则驱动。在第 409–499 游戏秒按正常速度运行远程模型，三次计划均被受理。第 419 秒，马帮接货、给原粮车改东口、让二队去竹木场驻守、安排工班备粮。第二轮重复派遣和重复备粮均在提交前识别，第三轮只接新货。三批实际结算于第 445、470、494 秒。在第 499 秒把存档分叉，马帮继续执行已下的令，对手继续按规则行动，第 834 秒经东口交付两粮，早于第 871 秒截止。分叉回放至第 900 秒的 148 个事件一致。[模型计划和逐令回执](../../../artifacts/three_banners/commander-scope/confirmed/audit.json) · [交货、缓存与回放](../../../artifacts/three_banners/commander-scope/confirmed/metrics-and-delivery.json)
+
+三次指挥请求共 20,836 个输入 token，服务商依次报告 0、0、1,408 个缓存 token，按输入量计为 6.76%。相同的前缀指纹只计作前缀复用。这三个调用都选择「自行下令」，另用固定模型响应经相同入口验证了「执行本轮建议」、显式改令优先、每个对象的落地回执与回放。另在四图分别让石工社进行一次真实开局决策，每图都有两条本方命令受理并可重放，四局均优先调运工程物资。这组短样本不能给出整季胜率。[四图模型回执](../../../artifacts/three_banners/commander-scope/four-commanders/audit.json) · [组合行为回归](../../../tests/test_three_banners_commander_contract.py)

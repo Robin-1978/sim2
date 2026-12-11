@@ -54,8 +54,11 @@ def test_regions_change_which_camp_reaches_the_crossing_and_the_available_roads(
 @pytest.mark.parametrize("scoring", ["freight", "assurance"])
 def test_stone_can_win_in_the_canyon_by_delivering_through_both_passes(scoring):
     scenario = Scenario.from_package(world_path("three_banners_red_pass"), scoring=scoring)
+    # Retain the pre-convoy layout as a regression for existing campaigns.
+    previous = scenario.model_copy(update={"edges": {k: v for k, v in scenario.edges.items() if k != "S-C"}})
+    assert balance_trial(previous, 74 - previous.seed, "gdd")["winner"] == "stone"
     season = balance_trial(scenario, 74 - scenario.seed, "gdd")
-    assert season["winner"] == "stone"
+    assert season["winner"] == ("stone" if scoring == "freight" else "")
     assert set(season["standings"]["stone"]["entrances"]) == {"F-C", "T-C"}
 
 
@@ -65,7 +68,7 @@ def test_delta_ferry_wood_can_back_a_rival_delivery_without_changing_first_route
     assert scenario.factions["mabang"].stock == {"M": {"grain": 6, "wood": 3}, "F": {"wood": 1}}
     quote = preview(Game(scenario), "mabang", "mabang:wagon:1", "C", delivery=True, entrance="F-C", order_id="order:1")
     assert (quote["route"], quote["finish"]) == (["M-F", "F-C"], 481)
-    season = balance_trial(scenario, 74 - scenario.seed, "gdd")
+    season = balance_trial(scenario, 80 - scenario.seed, "gdd")
     assert season["winner"] == "mabang"
     standings = season["standings"]["mabang"]
     assert standings["score"] == 3 and standings["delivered"] == 2

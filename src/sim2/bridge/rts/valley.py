@@ -124,8 +124,8 @@ class ValleyOrders:
         if crew:
             orders = crew.get("camp_orders", {}).get("recommendations", {})
             if "staff_defense" in orders:
-                if orders["staff_defense"]:
-                    self.send(crew, "camp_order", order=orders["staff_defense"])
+                if draft := crew["camp_orders"]["drafts"].get("staff_defense"):
+                    self.send(crew, draft["action"], **draft["parameters"])
             elif (len(self.guards) < 2 and not any((u["job"] or {}).get("kind") == "train" for u in self.workers)
                   and self.view["stocks"][self.home].get("wood", 0) >= 2 and self.view["stocks"][self.home].get("grain", 0) >= 2):
                 self.send(crew, "train", kind="guard")
@@ -223,8 +223,8 @@ class ValleyOrders:
         stock = self.view["stocks"][self.home]
         crew = next((u for u in self.workers if self.free(u, producer=True) and u["node"] == self.home), None)
         if crew and "camp_orders" in crew:
-            if order := crew["camp_orders"]["recommendations"].get("expand_convoy"):
-                self.send(crew, "camp_order", order=order)
+            if draft := crew["camp_orders"]["drafts"].get("expand_convoy"):
+                self.send(crew, draft["action"], **draft["parameters"])
             return
         if crew and len(self.wagons) == 1 and stock.get("wood", 0) >= 3 and stock.get("grain", 0) >= 3:
             self.send(crew, "train", kind="wagon")

@@ -191,3 +191,20 @@ scripts/three-banners balance --seed 43 --seed 55 --seasons 4 --trace-dir artifa
 `project.issue.data.evidence` 可以引用两张独立受阻运单的压力记录，或一份已结季的公共账。后一种会给出 `concentration`，包括季号、入口、该口实交数量、全季实交数量、供货阵营和季账编号。分母按不同的已交付订单计数。每单依据各批粮的实际入镇边判定是否依赖同一个口。合格议题可跨季保留。批准后，勘察、实物投入、施工时间与首次采用沿用工程规则。
 
 所有需验收的工程完成实际采用后，新的集中季账可以引出 `market.diversion_offered`。普通订单、优先邀单已发布，市场再托管一木。玩家和规则指挥读取 `market.diversion` 的原主要入口、候选入口、季账和当前状态。第一张全批次走替代入口的实际交货产生 `market.diversion_paid`，关联报价与交货编号；一木转至集镇的承运方货位。季末未付则产生 `market.diversion_expired` 并退回原池。保存、分叉和重放共用这些结算操作。[分流回归](../../../tests/test_three_banners_diversion.py)
+
+## 阵营 Agent 如何复用公共运行时
+
+选图的「对手」决定无人接管的阵营由本地规则还是远程模型指挥。玩家接管后，本方所有单位受同一个玩家控制。远程模式下，每个阵营分别收到自己的视图，阵营可以在一次计划中给最多 8 个对象下令。连续两轮规划失败后，规则补位只处理完全空闲的己方单位。控制权代数、对象版本、现有作业替换凭据和截止时刻都由服务端在执行时核对。
+
+| 环节 | 公共实现 | 三旗提供的数据或执行职责 |
+| --- | --- | --- |
+| 发起决策 | `AgentEngine`、`AgentTask`、`AgentPrompt`、共享预算与压缩 | Bridge 把本方库存、队伍任务、可见敌情、市场期限、可行路线与上一轮回执投影给模型。Director、God 和 Story 有各自的工作项。 |
+| 上下文与缓存 | 同一个上下文分段、前缀指纹与 `ModelAuditService` | 角色协议与地图静态地点、道路端点位于固定前缀。本轮路况、可用报价和指令 schema 在后。存档中的 `llm_call` 记录耗时、输入 token 和服务商返回的缓存 token。指纹相同只说明本地前缀相同。 |
+| 选择与编译 | `assign_choices`、`match_visible_choice`、`bind_offer`、`compile_behavior_plan` | 营地指令与货单报价通过 `common.act` 绑定。模型按货批 ID 返回可见选项名或空值；有效回执可提前唤醒规划。选择「执行本轮建议」时，用 `common.action_sequence` 展开当前建议，同一对象的明确改令优先。 |
+| 订单与结算 | 同一个 Platform 写入口和 RTS 权威规则 | 人和 Agent 都要支付成本、排队、实际行军、卸货。模型可以自行下原生命令，服务审核期限、载具、路权和旧任务。计划保留模型所选行为、被筛除的草案和每条已提交指令的回执。 |
+
+北岭、芦湾、赤峡的 `camp_orders: {use: standard}` 引用同一份营地库，云岫随包定义自己的指令与分支。标准库有 5 项工班动作和 3 棵树，三张地图通过已有的训练或采集命令结算。作者也可像云岫一样提供完整定义。工班优先级、营地准入、守备选岗顺序与地图路段可以在配置中编辑。对手如何权衡季功、运粮与工程仍有专用 Python 策略；Godot 负责展示、预览与确认。[标准营地库](../../../src/sim2/world/library/rts_camp.yaml) · [公共行为编译器](../../../src/sim2/world/behavior/plan.py) · [四图选择回归](../../../tests/test_three_banners_fair.py)
+
+### 地区道路
+
+道路可配置 `boarding: {period, duration, offset}`。按游戏秒计算，窗口在起点含、终点不含，已入段队伍可以继续走完。共享车道前方若有队伍，需要把每次入段分别对齐到可用窗口。`wagon_escort: true` 要求同节点有已接受护送指令的守备和货车同行，押车占用这支守备。额外入镇路可以交货；轮值工务按地图声明的三个候选入口排序。报价、入段与回放使用同一道路配置。[地区行军回归](../../../tests/test_three_banners_regional_travel.py)

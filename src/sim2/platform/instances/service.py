@@ -416,6 +416,8 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
             scenario = template.get("scenario", {})
             counts = {key: len(scenario.get(key, {})) for key in ("nodes", "edges", "factions", "units", "projects")}
             if camp := scenario.get("camp_orders"):
+                from ...world.rts.camp import CampProgram
+                camp = CampProgram.model_validate(camp).model_dump()
                 trees = camp["behavior_trees"]
                 counts.update(actions=len(camp["actions"]), behavior_trees=len(trees),
                               selector_branches=sum(len(branches) for branches in trees.values()))

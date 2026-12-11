@@ -9,6 +9,7 @@ from ...world.rts.fair import Fair
 from ...world.rts.scenario import Resource, Scenario, UnitKind
 
 
+CARGO_KINDS = frozenset({"worker", "wagon"})
 UNIT_ACTIONS = {
     "move", "guard", "retreat", "escort", "detach", "collect", "train", "load", "unload",
     "transfer", "haul", "claim", "dispatch", "build", "survey", "depot", "cancel", "reroute",

@@ -3,8 +3,8 @@ extends Control
 const GAME := "res://scenes/game.tscn"
 const MAPS := [
 	["three_banners", "北岭河谷", "守渡收费  ·  木闸通行 120 秒", "河渡只容一辆车。驻兵收路钱时，留意对岸的工队有没有在修烽台。"],
-	["three_banners_reed_delta", "芦湾水乡", "两营共堤  ·  舟桥通行 180 秒", "灯会紧靠西浅渡，石工可沿南堤支援。东堤灯台修好后，从那里入镇只需 90 秒。"],
-	["three_banners_red_pass", "赤峡驿道", "抢修西烽  ·  峡门通行 210 秒", "灯会离赤峡门最近。马帮沿西驿道 90 秒就能抵达西烽口，可抢在峡门限行前修路。"],
+	["three_banners_reed_delta", "芦湾水乡", "趁落潮过堤  ·  西汊直通粮埠", "西汊灯寨的潮汀便道直达粮埠。每 10 分钟落潮放行 45 秒，首次在 02:30。错过时可改走西浅渡。"],
+	["three_banners_red_pass", "赤峡驿道", "结队押运  ·  石营直抵驿站", "石营至驿站的峡道只让有守备护送的货车通过，行程 160 秒。让守备押车，或留它争岗、粮车改走赤峡门。"],
 	["three_banners_tea_pass", "云岫茶关", "西渡先交粮  ·  东口修通后 85 秒入市", "马帮从西麓到水车渡只需 95 秒。石工社可先修东侧云门，绕开排队的西渡。"],
 ]
 const GOLD := Color("#e8c68c")
@@ -17,6 +17,7 @@ var selected := 0
 var cards: Array[Button] = []
 var description: Label
 var rules: OptionButton
+var opponent: OptionButton
 var opening: OptionButton
 var saves: OptionButton
 var resume: Button
@@ -88,6 +89,12 @@ func _ready() -> void:
 	opening.add_item("实战 · 东口改道")
 	opening.item_selected.connect(func(_index: int) -> void: refresh())
 	setup.add_child(opening)
+	opponent = OptionButton.new()
+	opponent.add_item("对手 · 本地规则")
+	opponent.add_item("对手 · 远程 Agent")
+	opponent.tooltip_text = "远程指挥使用已配置的模型服务；接管后本方由你下令。"
+	opponent.select(clampi(int(preferences.get_value("menu", "opponent", 0)), 0, 1))
+	setup.add_child(opponent)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	setup.add_child(spacer)
@@ -228,10 +235,12 @@ func launch(fresh: bool) -> void:
 		save = String(saves.get_item_metadata(saves.selected))
 	preferences.set_value("menu", "map", selected)
 	preferences.set_value("menu", "rule", rules.selected)
+	preferences.set_value("menu", "opponent", opponent.selected)
 	preferences.save("user://campaign-menu.cfg")
 	get_tree().set_meta("campaign_launch", {
 		"db": ProjectSettings.globalize_path(save), "world": MAPS[selected][0] if fresh else "",
 		"scoring": (MODES[rules.selected]) if fresh else "",
+		"provider": "remote" if opponent.selected == 1 else "rules",
 		"opening": ["", "west_relief", "east_detour"][opening.selected] if fresh and opening.visible else "",
 	})
 	get_tree().change_scene_to_file(GAME)

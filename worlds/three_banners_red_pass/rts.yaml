@@ -43,6 +43,7 @@ nodes:
   R: {name: 折壁垭, ledger: true}
   C: {name: 丹崖驿站, ledger: true}
 edges:
+  S-C: {ends: [S, C], seconds: 160, shared: true, wagon_escort: true}
   M-W: {ends: [M, W], seconds: 105}
   S-W: {ends: [S, W], seconds: 105}
   L-T: {ends: [L, T], seconds: 180}
@@ -116,3 +117,4 @@ projects:
     wait_seconds: 120
     required_evidence: 2
     adoption_edges: [R-C]
+camp_orders: {use: standard}

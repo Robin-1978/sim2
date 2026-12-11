@@ -115,3 +115,4 @@ projects:
     wait_seconds: 120
     required_evidence: 2
     adoption_edges: [R-C]
+camp_orders: {use: standard}

@@ -43,6 +43,7 @@ nodes:
   R: {name: 芦心圩, ledger: true}
   C: {name: 芦湾粮埠, ledger: true}
 edges:
+  L-C: {ends: [L, C], seconds: 105, shared: true, boarding: {period: 600, duration: 45, offset: 150}}
   M-F: {ends: [M, F], seconds: 240}
   M-W: {ends: [M, W], seconds: 150}
   S-W: {ends: [S, W], seconds: 120}
@@ -117,3 +118,4 @@ projects:
     wait_seconds: 120
     required_evidence: 2
     adoption_edges: [R-C]
+camp_orders: {use: standard}

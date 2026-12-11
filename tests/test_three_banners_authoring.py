@@ -23,6 +23,8 @@ def test_editor_reads_authored_rts_sources_and_preserves_optional_scoring(world)
     report = describe_config(package)
     assert report["counts"]["edges"] == len(scenario["edges"]) and report["counts"]["units"] == 3
     if program := scenario.get("camp_orders"):
+        from sim2.world.rts.camp import CampProgram
+        program = CampProgram.model_validate(program).model_dump()
         assert report["counts"]["actions"] == len(program["actions"])
         trees = program["behavior_trees"]
         assert report["counts"]["behavior_trees"] == len(trees)

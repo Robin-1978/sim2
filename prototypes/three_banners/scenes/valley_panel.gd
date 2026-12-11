@@ -240,8 +240,10 @@ func site(parent: VBoxContainer) -> void:
 				ui.paragraph(parent, "%s已在此驻守。下一步查看口粮与接济。" % name)
 			elif recommended.job != null and recommended.job.kind == "guard" and recommended.job.target == id and recommended.replacement == null:
 				ui.paragraph(parent, "%s已接到驻守此地的指令。" % name)
-			elif not game.view.intermission and draft.get("unit") != recommended.id and not recommended.hungry:
-				ui.button(parent, "预览推荐驻守 · " + name, func() -> void: preview_order(recommended.id, id, "guard", {"target": id}))
+			elif plan.has("draft") and not game.view.intermission and draft.get("unit") != recommended.id:
+				var order: Dictionary = plan.draft
+				ui.button(parent, "预览推荐驻守 · " + name, func() -> void:
+					preview_order(order.object_id, id, order.action, order.parameters))
 		recruitment(parent, id)
 		for unit: Dictionary in game.view.units.values():
 			if not own or unit.faction != own or unit.kind != "guard":

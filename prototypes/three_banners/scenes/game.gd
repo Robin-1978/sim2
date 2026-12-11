@@ -39,6 +39,7 @@ const ERROR_NAMES := {
 	"another_crew_building": "已有工队施工",
 	"consignment_closed": "这批货已被接下或已过货期", "insufficient_bid_stock": "本次交换的库存不足",
 	"fair_unavailable": "本方没有茶集货单", "insufficient_site_wood": "工地缺木料", "waiting": "等待通行",
+	"convoy_only": "此道仅通行结队押运的车队", "boarding_closed": "尚未到这条道路的放行时段", "wagon_needs_escort": "这段峡道要求守备随车护送",
 	"no_route_within_deadline": "暂无能按时验收的线路", "order_not_open": "该单已关闭或被接取",
 	"requires_wagon_at_node": "粮车抵达地点后才能接单",
 	"insufficient_local_grain": "这个位置没有足够的粮", "stale_unit_version": "队伍状态已更新，请重试",

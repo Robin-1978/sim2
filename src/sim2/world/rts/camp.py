@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, PrivateAttr, mod
 from ...dsl.evaluation import evaluate_tree
 from ...dsl.expressions import BinaryExpression, LiteralExpression, ReferenceExpression, UnaryExpression, parse_expression
 from ..behavior.plan import compile_behavior_plan
+from ..library import load_library
 
 
 FACT_TYPES = {
@@ -77,6 +78,14 @@ class Branch(CampDefinition):
 
 
 class CampProgram(CampDefinition):
+    @model_validator(mode="before")
+    @classmethod
+    def expand_library(cls, value):
+        if isinstance(value, dict) and value.get("use") == "standard" and set(value) == {"use"}:
+            return {**load_library("rts_camp.yaml"), "native_commands": True}
+        return value
+
+    native_commands: bool = False
     actions: dict[str, Annotated[Collect | Train, Field(discriminator="primitive")]] = Field(min_length=1)
     behavior_trees: dict[Literal["idle", "expand_convoy", "staff_defense"], Annotated[tuple[Branch, ...], Field(min_length=1)]]
     _plans: dict[str, list[dict]] = PrivateAttr(default_factory=dict)

@@ -43,7 +43,14 @@ def worker_orders(game: Game, worker: Squad) -> dict:
             if isinstance(action, Train):
                 choice["cost"] = dict(game.scenario.units[action.kind].cost)
             choices.append(choice)
-    return {"choices": choices, "recommendations": {name: program.choose(name, facts) for name in program.behavior_trees}}
+    selected = {name: program.choose(name, facts) for name in program.behavior_trees}
+    recommendations = {}
+    for name, key in selected.items():
+        if key:
+            action = program.actions[key]
+            recommendations[name] = ({"action": action.primitive, "parameters": action.parameters(home)}
+                                     if program.native_commands else {"action": "camp_order", "parameters": {"order": key}})
+    return {"choices": choices, "recommendations": selected, "drafts": recommendations}
 
 
 def resolve_order(game: Game, worker: Squad, order_id: str) -> tuple[str, dict]:

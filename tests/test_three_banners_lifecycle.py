@@ -41,7 +41,14 @@ def test_claim_quote_matches_last_possible_departure(map_id, duration, slack):
             assert session.view("mabang")["orders"]["order:1"]["delivered"] == request["finish"]
         else:
             assert request["finish"] == request["deadline"] + 1
-            assert response.reason == "no_route_within_deadline"
+            if map_id == "three_banners_reed_delta":
+                assert response.reason == "selected_route_misses_deadline"
+                alternate = session.forecast("mabang", "mabang:wagon:1", "C", delivery=True, order_id="order:1")
+                assert alternate["route"][-1] == "L-C" and alternate["finish"] <= alternate["deadline"]
+                assert issue(session, "mabang", "claim", "mabang:wagon:1", order="order:1",
+                             route=alternate["route"]).status == "accepted"
+            else:
+                assert response.reason == "no_route_within_deadline"
 
 
 def test_scout_must_reach_destination_before_observing_its_neighbours(tmp_path):

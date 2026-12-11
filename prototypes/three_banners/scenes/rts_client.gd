@@ -34,6 +34,7 @@ func _ready() -> void:
 	world = String(launch.get("world", ""))
 	scoring = String(launch.get("scoring", ""))
 	opening = String(launch.get("opening", ""))
+	provider = String(launch.get("provider", "rules"))
 	var args := OS.get_cmdline_user_args()
 	for i in range(args.size() - 1):
 		match args[i]:

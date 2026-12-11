@@ -108,3 +108,100 @@ def test_every_counted_choice_has_three_distinct_verified_outcomes(tmp_path, ope
     run = verify_opening(tmp_path / opening, opening)
     assert run["count"] >= 20 and min(run["widths"]) >= 3
     assert run["seconds_at_normal_speed"] == 600 and run["replay"]["verified"]
+
+
+@pytest.mark.parametrize("world", ["three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass"])
+def test_commander_uses_the_same_authorized_choices_on_each_map(tmp_path, schedule, world):
+    from concurrent.futures import Future
+    from sim2.bridge.rts.models import ModelCommanders, Planning
+    from sim2.bridge.rts.rules import RulesCommander
+
+    scenario = Scenario.from_package(world_path(world), scoring="valley")
+    save = tmp_path / "commander.sqlite"
+    with closing(Session(scenario, save)) as session:
+        model = ModelCommanders.__new__(ModelCommanders)
+        model.session, model.options = session, RulesCommander()
+        epoch = session.set_controller(FACTION, "agent")
+        assert "take_consignment" not in model._input(session.view(FACTION)).get("command_opportunities", {})
+        session.open_fair(FACTION, schedule)
+        context = model._input(session.view(FACTION))
+        assert "minimum_points" not in context["season_goal"]
+        assert "take_consignment" not in model._input(session.view("stone")).get("command_opportunities", {})
+        assert "command_opportunities" not in session.view(observer=True)
+        offers = context["command_opportunities"]
+        assert [row["object_id"] for row in offers["take_consignment"]] == ["lot-1"]
+        if scenario.camp_orders:
+            crew, = offers["camp_order"]
+            assert crew["object_id"] == "mabang:worker:1"
+            assert "provision" in {row["draft"]["parameters"]["order"] for row in crew["options"]}
+        turn = Planning("commander", FACTION, 0, epoch, 0, context, Future())
+        def bid(lot, key):
+            return {"action": "take_consignment", "object_id": lot, "parameters": {"bid": key}}
+        commands, skipped = model._commands(turn, [bid("lot-2", "cash"), bid("lot-1", "mill"),
+                                                    bid("lot-1", "weave"), bid("lot-1", "weave")])
+        assert [s["reason"] for s in skipped] == ["unavailable_option", "unavailable_option", "unavailable_or_duplicate_object"]
+        assert len(commands) == 1
+        assert model._commands(turn, [bid("lot-1", "weave")], settles_at=5)[1][0]["reason"] == "opportunity_expired"
+        session.submit_plan(FACTION, 0, epoch, {"goal": "编篓", "alternative": "保留物资", "screened": skipped}, commands)
+        session.set_clock(False)
+        session.advance(4)
+        assert session.view(FACTION)["fair"]["balance"]["bamboo"] == 5
+    assert Replay.read(save).verify()["verified"]
+
+
+def test_short_window_prompts_only_eligible_commander_once(schedule):
+    from sim2.bridge.rts.models import ModelCommanders
+    from sim2.bridge.rts.rules import RulesCommander
+
+    scenario = Scenario.from_package(world_path("three_banners_red_pass"), scoring="valley")
+    with closing(Session(scenario, None)) as session:
+        model = ModelCommanders.__new__(ModelCommanders)
+        model.session, model.options = session, RulesCommander()
+        model.tasks, model.draining, model.last, model.last_epoch, model.last_second = {}, {}, {}, {}, -1
+        for side in [FACTION, "stone"]:
+            session.set_controller(side, "agent")
+        requested = []
+        def record(key, role, second, context, *, faction="", epoch=0, cursor=0):
+            if role == "commander":
+                requested.append((key, second))
+            model.last[key], model.last_epoch[key] = (second, cursor), epoch
+        model._request = record
+        session.set_clock(False)
+        model.poll()
+        requested.clear()
+        session.advance(1)
+        session.open_fair(FACTION, schedule)
+        model.poll()
+        session.advance(1)
+        model.poll()
+        session.advance(2)
+        model.poll()
+        assert requested == [(FACTION, 1), (FACTION, 4)]
+
+
+@pytest.mark.parametrize(("choice", "expected"), [("编篓", "weave"), (None, None), ("修木", None), ("0", None)])
+def test_visible_bid_is_scoped_and_an_invalid_bid_preserves_other_orders(schedule, choice, expected):
+    from concurrent.futures import Future
+    from sim2.agents.session import AgentTurn
+    from sim2.bridge.rts.models import ModelCommanders, Planning
+    from sim2.bridge.rts.rules import RulesCommander
+
+    scenario = Scenario.from_package(world_path("three_banners"), scoring="valley")
+    with closing(Session(scenario, None)) as session:
+        model = ModelCommanders.__new__(ModelCommanders)
+        model.session, model.options, model.failures = session, RulesCommander(), {}
+        epoch = session.set_controller(FACTION, "agent")
+        session.open_fair(FACTION, schedule)
+        context = model._input(session.view(FACTION))
+        future = Future()
+        draft = {"action": "guard", "object_id": "mabang:guard:1", "parameters": {"target": "F"}}
+        result = {"goal": "看守河渡", "alternative": "争夺时增援", "commands": [draft],
+                  "offer_choices": {"lot-1": choice}}
+        future.set_result(AgentTurn("commander", "rts.commander", {}, {"status": "accepted", "output": result}, 1))
+        model._complete(FACTION, Planning("commander", FACTION, 0, epoch, 0, context, future))
+        session.set_clock(False)
+        session.advance(1)
+        events = session.game.state.events
+        assert any(e.kind == "command.accepted" and e.data["action"] == "guard" for e in events)
+        assert [e.data["bid"] for e in events if e.kind == "fair.booked"] == ([expected] if expected else [])
+        assert bool(session.view(FACTION)["plan"]["screened"]) == (choice in ("修木", "0"))

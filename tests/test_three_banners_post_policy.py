@@ -34,6 +34,7 @@ def test_exported_map_changes_actual_guard_deployment(tmp_path, priorities, targ
         view = session.view(SIDE)
         plan = view["valley"]["post_plan"]
         assert (plan["secondary"], plan["march_seconds"], plan["main_from_home_seconds"]) == (target, march, 200)
+        assert "draft" not in plan  # Previewing a future recruit cannot order a nonexistent unit.
         assert plan["reason"] == ("map_order" if priorities else "short_march")
         assert (plan["max_home_march_seconds"], plan["budget_reason"]) == (210, "one_order")
         assert valley_goal(view) == "defense"
@@ -42,6 +43,8 @@ def test_exported_map_changes_actual_guard_deployment(tmp_path, priorities, targ
         session.set_clock(False)
         Competition(session).advance(480)
         units = session.view(SIDE)["units"]
+        assert session.view(SIDE)["valley"]["post_plan"]["draft"] == {
+            "object_id": "lantern:guard:2", "action": "guard", "parameters": {"target": target}}
         assert [(units[key]["node"], units[key]["stance"]) for key in ("lantern:guard:1", "lantern:guard:2")] == [
             ("F", "guard"), (target, "guard")]
         orders = [e.data for e in session.game.state.events if e.kind == "command.accepted" and e.data["faction"] == SIDE]

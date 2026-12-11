@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .camp import resolve_order
-from .state import ROUTABLE_JOBS, UNIT_ACTIONS, Command, RuleError, Squad, require
+from .state import CARGO_KINDS, ROUTABLE_JOBS, UNIT_ACTIONS, Command, RuleError, Squad, require
 
 if TYPE_CHECKING:
     from .engine import Game
@@ -310,7 +310,7 @@ class Orders:
             recipient = args.string("recipient")
             repeat = args.flag("repeat")
             returning = self._node(args.string("return_node", source if repeat else ""), optional=True)
-            require(resource in {"grain", "wood"} and unit.kind != "guard", "requires_cargo_unit")
+            require(resource in {"grain", "wood"} and unit.kind in CARGO_KINDS, "requires_cargo_unit")
             loaded = args.flag("already_loaded")
             project_id = args.string("project")
             require((source != target or project_id and loaded and unit.node == source)

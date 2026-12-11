@@ -82,6 +82,24 @@ func verify() -> void:
 		if await verify_openings():
 			quit()
 		return
+	if not require_ui(menu.opponent.item_count == 2 and menu.opponent.get_item_text(1).contains("远程 Agent"),
+			"The map picker must offer both local and remote faction controllers"):
+		return
+	if "--agent-picker" in OS.get_cmdline_user_args():
+		menu.opponent.select(1)
+		menu.create.pressed.emit()
+		if not await until(at_game, "Remote selection did not start its managed service"):
+			return
+		var game: Node = current_scene
+		await game.take("stone")
+		if not require_ui(game.client.provider == "remote" and game.view.control.stone.kind == "player"
+				and game.view.control.mabang.kind == "agent" and game.view.control.lantern.kind == "agent",
+				"Remote opponent selection did not preserve both agent opponents on player takeover"):
+			return
+		print("Verified remote menu selection, two agent factions and exclusive player control.")
+		quit()
+		return
+	menu.opponent.select(0)
 	var workshop_button: Button
 	for entry: Button in menu.find_children("*", "Button", true, false):
 		if entry.text == "素材工坊":
@@ -126,6 +144,7 @@ func verify() -> void:
 		var map_id: String = menu.MAPS[index][0]
 		var map_name: String = menu.MAPS[index][1]
 		var scoring: int = 1 if index == 0 else 0
+		menu.opponent.select(0)
 		menu.rules.select(scoring)
 		menu.rules.item_selected.emit(scoring)
 		menu.create.pressed.emit()
@@ -135,7 +154,7 @@ func verify() -> void:
 		if not require_ui(game.district_artisans.size() == 1 and game.district_artisans[0].player != null,
 				"Missing the map's animated workplace: " + map_id):
 			return
-		if game.view.map_id != map_id or game.view.assurance.enabled != (scoring == 0):
+		if game.client.provider != "rules" or game.view.map_id != map_id or game.view.assurance.enabled != (scoring == 0):
 			printerr("Campaign selection disagrees with Platform: ", map_id)
 			quit(1)
 			return

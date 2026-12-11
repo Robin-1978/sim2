@@ -165,6 +165,8 @@ class ValleyCampaign:
             last_deliveries = state.books[-1]["standings"][faction]["delivered"]
         budget, basis = policy.home_budget(opening_grain, game.scenario.market.food_per_order, last_deliveries)
         return {"guard": second.id, "secondary": best[1] if best else "", "reason": reason, "march_seconds": best[2] if best else None,
+                **({"draft": {"object_id": second.id, "action": "guard", "parameters": {"target": best[1]}}}
+                   if best and second.id and not second.hungry else {}),
                 "main_from_home_seconds": main_route.arrival - state.second if main_route else None,
                 "max_home_march_seconds": budget, "budget_reason": basis, "opening_market_grain": opening_grain}
 

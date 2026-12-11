@@ -2476,3 +2476,9 @@ Godot 实机选择马帮工班并点击营地招募，第 1 秒受理，第 181 
 云岫新增守备扩编行为树和五项有序副岗条件。配置编辑器能导出修改后的部署，Python RTS 服务按本方视野和路网给出路线，Godot 在「守土功」显示派哪队、去哪、预计多久和争渡时的处置。灯寨同开局只改排序，二队实到竹木场或云门烽口，一队均守水车渡。桌面确认第 182 秒派队，预计行军 80 秒，第 262 秒实到竹木场。独立的远程指挥也完成选岗并安排工班产粮。[配置与结算契约](../specs/three-banners/rts-state-contract.md#世界包如何定义营地指令) · [回归](../../tests/test_three_banners_post_policy.py) · [桌面截图](../../artifacts/three_banners/guard-posts/deployment-recommendation.png)
 
 季初存粮和上季实际交付约束远营转守土的行军预算。100 局三季配对复跑，守土授功由马帮包揽的 96 次变成马帮 96、灯会 70、石工社 21 次；只凭经营、守土、工务独胜分别为 25、44、4 局，27 局并列。另跑调参未用的 24 局，三方各自拿到守土功，工务获授 12 次，没有工务独胜。同组工务季授功较旧版由 85 次降到 49 次，工务独胜仍集中在马帮。两条十分钟切片各保留 22 次有效选择，其中茶集占 20 次。自动客户端、模型与规则局均未计入真人，独立首场仍为 0/8。[验收表和未达项](../specs/three-banners/playability-evaluation.md#二队选岗与运粮取舍) · [逐届结果](../../artifacts/three_banners/guard-posts/verified/summary.json)
+
+### 三旗共享阵营指挥与地区道路
+
+四图远程阵营指挥接入公共 AgentEngine、上下文预算、可见选择匹配、BT 编译和模型审计。三个基础营地共用指令库，云岫自定义营地和选岗。桌面选远程对手后接管石工社，服务端确认另两方仍归 Agent。东口实战中马帮连续接下三批货，二队实收驻岗令，重复派遣被拦下。保留最后一轮指令继续推进，第 834 秒从东口交粮。三次请求中服务商报告缓存 token 为 0、0、1408。[共享运行契约](../specs/three-banners/rts-state-contract.md#阵营-agent-如何复用公共运行时) · [实际调用与后续交货](../../artifacts/three_banners/commander-scope/confirmed/metrics-and-delivery.json) · [Godot 接管](../../artifacts/three_banners/commander-scope/checks/remote-picker.log)
+
+芦湾新入口的通行窗口与赤峡山道的押运条件都进入正式报价、行军和交货。灯寨起步时机对照第 315 或 566 秒交粮，石营是否押车对照第 282 或 571 秒。地图编辑和旧存档身份兼容有独立回归。两个十分钟参考开局各有 22 次选择，独立真人首场仍为 0/8。[路线与选择验收](../specs/three-banners/playability-evaluation.md#四图的路线差异与阵营指挥) · [分支回放](../../artifacts/three_banners/commander-scope/verified-regions/comparison.json)
