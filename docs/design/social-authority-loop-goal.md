@@ -2456,3 +2456,9 @@ Linux 试玩包用包内 Godot 和本地服务验证四张地图、指挥续档�
 普通云岫三季战役的 100 个种子中，68 局产生唯一冠军。其中只靠经营、守土、工务获功的各有 38、26、4 局，32 局并列。现有规则指挥下 96 个守土季功全归马帮，保留为平衡观察项。[逐季原始结果](../../artifacts/three_banners/tea-fair/balance/campaigns.json)
 
 桌面实景检查从集镇打开货单，按屏幕坐标点击可见报价，核对加工中状态与实收入账。货单面板现在仅在报价、库存或工作状态变化时重建，走图与倒计时更新期间仍可点击。暂停排队、重复提交、同时完工、截止、跨进程续档和收市余数通过定向回归。[实景截图](../../artifacts/three_banners/tea-fair/tea-market.png) · [点击记录](../../artifacts/three_banners/tea-fair/rendered.log) · [定向回归](../../artifacts/three_banners/tea-fair/regression.log)
+
+针对原提案的每次三选门槛，补了四批货的现场可付报价，并实测工队把竹木场的一木运返营地。两份十分钟参考局现在各有 16 次三选、6 次四选，22 次均有实付与结算差异。西渡局和东口局分别第 1141、1218 秒收到返营木料；同档另两种做法分别建成前哨、留下三木而继续占用工队。[逐项对照](../../artifacts/three_banners/tea-fair/three-choices/report.json) · [双开局自动回归](../../tests/test_three_banners_fair.py)
+
+从两份匿名材料直接启动的桌面复验发现玩法指引原先会折叠。已在接管尚未到首批货的实战存档时展开一次。两扇独立窗口按正常速度各操作 603 秒，两份订单均按期实交，40 笔鼠标选货与 40 份结算回执一致。[实机记录](../../artifacts/three_banners/tea-fair/normal-speed/results.json)
+
+三旗的包描述、模板编译和编辑器现按 RTS 配置盘点。云岫的两个额外 YAML 已列入清单；以实际作者原文导出时保留河谷计分、实战开局和茶集。编辑器显示 8 个地点、12 条道路、3 种兵种、3 项工程、2 个开局、20 批货和 21 种报价。回归覆盖四图、两种编辑格式、修改报价后导出并重新开局，浏览器实测默认文件与统计。[编辑器记录](../../artifacts/three_banners/tea-fair/author-browser.log) · [回归](../../tests/test_three_banners_authoring.py)

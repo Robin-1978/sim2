@@ -4,6 +4,7 @@ import base64
 import binascii
 import re
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -443,6 +444,18 @@ class AuthoringService:
             with tempfile.TemporaryDirectory(prefix="sim2-authoring-smoke-") as directory:
                 root = Path(directory)
                 package = self._write_draft(template, root / "world", overwrite=True, validate_template=not bool(source_path))
+                if load_yaml(package, "manifest.yaml", {}).get("runtime") == "rts":
+                    from ..bridge.rts.competition import Competition
+                    from ..platform.rts.service import Session
+                    from ..world.rts.scenario import Scenario
+
+                    scenario = Scenario.from_package(package)
+                    with closing(Session(scenario, None)) as session:
+                        session.set_clock(False)
+                        through = Competition(session).advance(min(steps * 60, scenario.season_seconds))
+                        smoke = {"status": "passed", "world_second": through, "runtime": "rts",
+                                 "squads": len(session.game.state.squads), "events": len(session.game.state.events)}
+                    return {**compiled, "phase": "smoke", "smoke": smoke}
                 db_path = bootstrap_create_instance(package, "authoring-smoke", root / "runtime")
                 platform = Platform(db_path)
                 try:

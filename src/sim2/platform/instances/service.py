@@ -17,7 +17,7 @@ from ...infra.storage.store import WorldStore
 from ...world.player_template import PlayerTemplateError, parse_player_template
 from ...world.definition_compiler import EFFECT_TYPES
 from ...world.schema import AttributeSchema
-from ...world.rts.scenario import Scenario
+from ...world.rts.openings import fair_source
 from .artwork import artwork_paths, decode_template_artwork, read_package_artwork, resolved_setting_artwork
 from .content import TARGETS, ContentError, _read_fragment, expand_content, read_package_yaml
 from .family_support import append_family_rows, family_support
@@ -412,12 +412,19 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
     counts: dict[str, int] = {}
     try:
         template = compiled.template or {}
-        for key in CONFIG_COLLECTIONS.values():
-            values = template.get(key, [])
-            counts[key] = len(values) if isinstance(values, list) else 0
-        counts["resources"] = len(template.get("resources", []) or [])
-        counts["offers"] = len(template.get("offers", []) or [])
-        counts["bt_templates"] = len(template.get("bt_templates", []) or [])
+        if manifest.get("runtime") == "rts":
+            scenario = template.get("scenario", {})
+            counts = {key: len(scenario.get(key, {})) for key in ("nodes", "edges", "factions", "units", "projects")}
+            counts["openings"] = len(template.get("openings", {}).get("openings", {}))
+            counts["consignments"] = len(template.get("fair", {}).get("lots", []))
+            counts["bids"] = len(template.get("fair", {}).get("bids", {}))
+        else:
+            for key in CONFIG_COLLECTIONS.values():
+                values = template.get(key, [])
+                counts[key] = len(values) if isinstance(values, list) else 0
+            counts["resources"] = len(template.get("resources", []) or [])
+            counts["offers"] = len(template.get("offers", []) or [])
+            counts["bt_templates"] = len(template.get("bt_templates", []) or [])
     except (ValueError, KeyError, TypeError, AttributeError):
         counts = {}  # The validation report identifies the broken source.
     return {
@@ -456,8 +463,17 @@ def _world_package_template(config_dir: Path, _name: str, include_artwork: bool)
     manifest = load_yaml(config_dir, "manifest.yaml", {}) or {}
     setting = load_yaml(config_dir, "setting.yaml", {}) or {}
     if manifest.get("runtime") == "rts":
-        return {"runtime": "rts", "manifest": manifest, "setting": setting,
-                "scenario": Scenario.from_package(config_dir).model_dump(mode="json")}
+        template = {"runtime": "rts", "manifest": manifest, "setting": setting,
+                    "scenario": load_yaml(config_dir, "rts.yaml", {})}
+        sources = yaml_sources(manifest, config_dir)
+        if "openings.yaml" in sources:
+            book = load_yaml(config_dir, "openings.yaml", {})
+            if not isinstance(book, dict):
+                raise ValueError("openings.yaml must be an object")
+            template["openings"] = book
+            if name := fair_source(book, sources):
+                template["fair"] = load_yaml(config_dir, name, {})
+        return template
     world_state = load_yaml(config_dir, "world_state.yaml", {}).get("world_state", {}) or {}
     locations_file = load_yaml(config_dir, "locations.yaml", {}) or {}
     factions_file = load_yaml(config_dir, "factions.yaml", {}) or {}
@@ -1009,7 +1025,7 @@ def _validate_config(config_dir: Path) -> dict[str, Any]:
         read_package_yaml(config_dir / name)
     if manifest.get("runtime") == "rts":
         try:
-            Scenario.from_package(config_dir)
+            errors.extend(validate_world_template(world_package_template(config_dir, include_artwork=False))["errors"])
         except (ValueError, OSError) as exc:
             errors.append(str(exc))
         return {"valid": not errors, "errors": errors, "manifest": manifest}
@@ -1488,7 +1504,12 @@ def write_rts_template(template: dict[str, Any], output_dir: Path, *, overwrite:
     if not validation["valid"]:
         raise ValueError("Invalid strategy template: " + "; ".join(validation["errors"]))
     output_dir.mkdir(parents=True, exist_ok=True)
-    for name, section in (("manifest.yaml", "manifest"), ("setting.yaml", "setting"), ("rts.yaml", "scenario")):
+    documents = {"manifest.yaml": "manifest", "setting.yaml": "setting", "rts.yaml": "scenario"}
+    if "openings" in template:
+        documents["openings.yaml"] = "openings"
+        if name := template["openings"].get("fair"):
+            documents[name] = "fair"
+    for name, section in documents.items():
         (output_dir / name).write_text(yaml.safe_dump(template[section], allow_unicode=True, sort_keys=False),
                                        encoding="utf-8")
     return output_dir

@@ -280,7 +280,7 @@ export function setDraft(value, { increment = false, sourcePath = undefined, cle
         select.append(option);
       }
       if (state.packageFiles) {
-        select.value = "manifest.yaml";
+        select.value = state.template.runtime === "rts" && state.packageFiles["rts.yaml"] ? "rts.yaml" : "manifest.yaml";
         showPackageSourceFile();
       } else if (state.editorMode === "source") {
         setEditorMode("guided");
@@ -657,11 +657,11 @@ export function renderAdvancedGroup() {
   }
 
 
-export function renderObjectSection(section) {
+export function renderObjectSection(section, label = OBJECT_LABELS[section] || section) {
     const details = document.createElement("details");
     details.className = "write-object-card";
     details.id = `write-collection-${section}`;
-    details.append(make("summary", "", OBJECT_LABELS[section] || section));
+    details.append(make("summary", "", label));
     const editor = document.createElement("textarea");
     editor.value = JSON.stringify(state.template[section] || {}, null, 2);
     const error = make("p", "write-field-error", "");
@@ -688,6 +688,14 @@ export function renderGuidedEditor() {
     if (!root) return;
     root.replaceChildren();
     if (!state.template) state.template = defaultTemplate();
+    if (state.template.runtime === "rts") {
+      const sections = { scenario: "战场、队伍与赛季规则", openings: "实战开局与初始指令", fair: "货期、报价与收市", setting: "世界设定", manifest: "包清单" };
+      for (const [key, label] of Object.entries(sections)) {
+        if (state.template[key]) root.append(renderObjectSection(key, label));
+      }
+      renderAuthoringState();
+      return;
+    }
     for (const meta of WRITE_SECTIONS) {
       root.append(meta.id === "world" ? renderWorldSection() : renderCollectionSection(meta));
     }
@@ -740,6 +748,30 @@ export function readinessChecks() {
 
 export function renderAuthoringState() {
     if (!$("authoring-readiness")) return;
+    const rts = state.template?.runtime === "rts";
+    const intro = $("authoring-intro");
+    if (intro) intro.textContent = rts ? "编辑战场、队伍与赛季规则。指令由 RTS 服务结算，地图数值从 YAML 读取。"
+      : "先写名字和一句话，再放地点、人物和行动。右侧随时检查它能不能玩。";
+    const steps = document.querySelector("[data-authoring-step]")?.closest("ol");
+    if (steps) steps.hidden = rts;
+    if (rts) {
+      const scenario = state.template.scenario || {};
+      const inventory = [["地点", scenario.nodes], ["道路", scenario.edges], ["阵营", scenario.factions],
+        ["兵种", scenario.units], ["工程", scenario.projects], ["实战开局", state.template.openings?.openings],
+        ["货批", state.template.fair?.lots], ["报价", state.template.fair?.bids]];
+      $("authoring-readiness").replaceChildren(...inventory.filter(([, rows]) => rows)
+        .map(([label, rows]) => make("p", "", label + "　" + Object.keys(rows).length)));
+      $("authoring-progress-label").textContent = state.template.setting?.name || "即时战略";
+      $("authoring-progress-note").textContent = "即时战略配置";
+      $("authoring-progress-bar").style.width = "0";
+      $("authoring-next-title").textContent = "校验战场配置";
+      $("authoring-next-detail").textContent = "地图和赛季参数在 rts.yaml，完整检查会验证引用。";
+      $("authoring-next-go").textContent = "运行完整检查";
+      $("authoring-next-go").dataset.target = "compile";
+      $("start-strip")?.classList.add("hidden");
+      fillPublishDefaults(false);
+      return;
+    }
     const checks = readinessChecks();
     const byKey = Object.fromEntries(checks.map((check) => [check.key, check]));
     const progress = [
@@ -854,7 +886,7 @@ export function fillPublishDefaults(force = false) {
     const output = $("publish-output");
     const instance = $("publish-instance");
     if (!output || !instance) return;
-    const worldId = String(state.template?.world?.id || "").trim();
+    const worldId = String(state.template?.world?.id || state.template?.manifest?.world_id || "").trim();
     const sourceName = sourcePackageName();
     let fallback = worldId && worldId !== "new_world" ? worldId : "";
     if (fallback && sourceName && fallback === sourceName) fallback = `${fallback}_draft`;

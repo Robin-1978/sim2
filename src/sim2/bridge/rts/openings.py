@@ -8,6 +8,7 @@ import yaml
 
 from ...platform.rts.service import Session
 from ...platform.rts.state import Command
+from ...world.rts.openings import fair_source
 from ...world.rts.scenario import Scenario
 
 
@@ -16,6 +17,8 @@ def create_opening(package: Path, name: str, destination: Path, *, scoring: str 
     if not config.is_file():
         raise ValueError("This map has no authored openings")
     book = yaml.safe_load(config.read_text(encoding="utf-8"))
+    manifest = yaml.safe_load((package / "manifest.yaml").read_text(encoding="utf-8"))
+    fair = fair_source(book, manifest["sources"])
     opening = book["openings"].get(name)
     if not opening or scoring != book["scoring"]:
         raise ValueError("This opening is unavailable for the selected map and rules")
@@ -40,8 +43,8 @@ def create_opening(package: Path, name: str, destination: Path, *, scoring: str 
                 if_version=unit["version"] if unit else None, replaces=current["command_id"] if current else "",
             ))
         session.advance(opening["second"] - session.clock()["world_second"])
-        if "fair" in book:
-            session.open_fair(book["player"], yaml.safe_load((package / book["fair"]).read_text(encoding="utf-8")))
+        if fair:
+            session.open_fair(book["player"], yaml.safe_load((package / fair).read_text(encoding="utf-8")))
         session.set_controller(book["player"], "player")
         session.set_clock(True)
         if any(e.kind == "command.rejected" for e in session.game.state.events):

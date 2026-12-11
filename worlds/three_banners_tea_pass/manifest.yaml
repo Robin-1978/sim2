@@ -1,7 +1,7 @@
 world_id: three_banners_tea_pass
 name: 夜路三旗 · 云岫茶关
 format_version: 2
-content_version: tea_pass-1
+content_version: tea_pass-2
 runtime: rts
 kind: world
 order: 29
@@ -11,3 +11,5 @@ random_seed: 83
 sources:
 - rts.yaml
 - setting.yaml
+- openings.yaml
+- tea_fair.yaml

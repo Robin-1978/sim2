@@ -281,23 +281,24 @@ def compile_package(config_dir: Path, *, include_artwork: bool = False) -> Compi
     if validation.get("valid"):
         try:
             template = world_package_template(root)
-            if not include_artwork and "artwork" in template["world"]:
-                template = {**template, "world": {key: value for key, value in template["world"].items() if key != "artwork"}}
-            setting = load_yaml(root, "setting.yaml", {})
-            runtime = RuntimePackage(
-                setting=setting,
-                artwork=read_package_artwork(root, setting.get("ui")),
-                behaviors=_package_behavior_definitions(root, template["actions"]),
-                people=package_people(root, "people.yaml"),
-                player_template=parse_player_template(template["player_template"]),
-                evolution=normalize_evolution_config(template["evolution"]),
-            )
+            if template.get("runtime") != "rts":
+                if not include_artwork and "artwork" in template["world"]:
+                    template = {**template, "world": {key: value for key, value in template["world"].items() if key != "artwork"}}
+                setting = load_yaml(root, "setting.yaml", {})
+                runtime = RuntimePackage(
+                    setting=setting,
+                    artwork=read_package_artwork(root, setting.get("ui")),
+                    behaviors=_package_behavior_definitions(root, template["actions"]),
+                    people=package_people(root, "people.yaml"),
+                    player_template=parse_player_template(template["player_template"]),
+                    evolution=normalize_evolution_config(template["evolution"]),
+                )
         except (OSError, TypeError, ValueError) as exc:
             validation = {**validation, "valid": False, "errors": [*validation.get("errors", []), str(exc)]}
             template = None
     snapshot = (
         {**template, "world": {key: value for key, value in template["world"].items() if key != "artwork"}}
-        if template is not None else None
+        if template is not None and "world" in template else template
     )
     semantic_hash = _digest(_stable(snapshot)) if snapshot is not None else None
     return CompiledWorldPackage(

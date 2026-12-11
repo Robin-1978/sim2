@@ -28,6 +28,8 @@ from ...world.evolution.config import normalize_evolution_config
 from ...world.evolution.agent_roles import actor_role_errors
 from ...world.reservation_amounts import cost_section_errors, reservation_errors
 from ...world.schema import attribute_field_errors
+from ...world.rts.fair import Fair
+from ...world.rts.openings import OpeningBook, fair_source
 from ...world.rts.scenario import Scenario
 from ...world.time import validate_day_phase_duration
 from ...world.ui_text import validate_ui_text
@@ -48,12 +50,25 @@ def validate_rts_template(template: dict[str, Any]) -> dict[str, Any]:
     errors: list[str] = []
     manifest = template.get("manifest")
     sources = manifest.get("sources") if isinstance(manifest, dict) else None
+    expected = {"rts.yaml", "setting.yaml"}
+    if "openings" in template:
+        expected.add("openings.yaml")
+        try:
+            book = OpeningBook.model_validate(template["openings"])
+            if name := fair_source(book.model_dump(), sources if isinstance(sources, list) else []):
+                expected.add(name)
+                Fair.model_validate(template.get("fair"))
+            elif "fair" in template:
+                errors.append("fair configuration needs an opening reference")
+        except ValueError as exc:
+            errors.append(str(exc))
+    elif "fair" in template:
+        errors.append("fair configuration needs an opening book")
     if (not isinstance(manifest, dict) or manifest.get("runtime") != "rts"
             or manifest.get("format_version") != 2 or not manifest.get("content_version")
-            or not isinstance(sources, list) or len(sources) != 2
-            or not all(isinstance(source, str) for source in sources)
-            or set(sources) != {"rts.yaml", "setting.yaml"}):
-        errors.append("strategy template requires an RTS manifest and its two YAML sources")
+            or not isinstance(sources, list) or len(sources) != len(expected)
+            or not all(isinstance(source, str) for source in sources) or set(sources) != expected):
+        errors.append("strategy template requires an RTS manifest with matching YAML sources")
     setting = template.get("setting")
     if not isinstance(setting, dict) or not setting.get("name"):
         errors.append("strategy template requires a settings title")
