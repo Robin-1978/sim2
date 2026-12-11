@@ -102,21 +102,25 @@ def build_or_harvest(session):
     game = session.game
     assert game.state.sites["W"].controller == FACTION
     assert game.economy.stock(FACTION, "W", "wood") >= 1
-    actions = {"建补给前哨": ("depot", {"target": "W"}),
+    actions = {"木料运回营地": ("haul", dict(source="W", target="M", resource="wood", amount=1)),
+               "建补给前哨": ("depot", {"target": "W"}),
                "留给后续工程并伐木": ("collect", {"target": "W", "resource": "wood"})}
     rows = {}
     for label, (action, args) in actions.items():
         branch = fork(session)
         first = len(branch.game.state.events)
         ticket = order(branch, WORKER, action, **args)
-        Competition(branch).advance(190)
+        Competition(branch).advance(315)
         receipt = check_receipt(branch, ticket)
         facts = [e.model_dump() for e in branch.game.state.events[first:] if
-                 e.data.get("unit") == WORKER and e.kind in {"depot.built", "stock.produced"}]
+                 e.data.get("unit") == WORKER and e.kind in {"depot.built", "stock.produced", "cargo.unload"}]
         assert facts, label
         rows[label] = dict(accepted=receipt, events=facts, depot=branch.game.state.outposts.get("W"),
-                           timber=branch.game.economy.stock(FACTION, "W", "wood"))
+                           timber=branch.game.economy.stock(FACTION, "W", "wood"),
+                           camp_wood=branch.game.economy.stock(FACTION, "M", "wood"))
     assert rows["建补给前哨"]["depot"] == FACTION and not rows["留给后续工程并伐木"]["depot"]
+    assert rows["木料运回营地"]["camp_wood"] > rows["建补给前哨"]["camp_wood"]
+    assert rows["留给后续工程并伐木"]["timber"] > rows["木料运回营地"]["timber"]
     order(session, WORKER, "depot", target="W")
     return dict(second=game.state.second, name="竹木场已有旗权与实物木料", chosen="建补给前哨", options=rows)
 
@@ -200,16 +204,47 @@ def verify_opening(directory, opening):
     gaps = [round((b-a)/speed, 2) for a, b in zip(times, times[1:])]
     widths = Counter(len(d["options"]) for d in decisions)
     assert len(decisions) >= 20 and gaps[0] <= 60 and max(gaps) <= 90
-    assert min(widths) >= 2 and sum(n for w, n in widths.items() if w >= 3) >= 3
+    assert min(widths) >= 3, widths
     return dict(opening=opening, start=start, end=end, seconds_at_normal_speed=600, replay=replay,
                 count=len(decisions), widths=widths, first=gaps[0], longest=max(gaps),
                 delivery=delivered, close=closed, decisions=decisions)
 
 
+def verify_desktop(directory: Path) -> list[dict]:
+    results = []
+    for name, entrance in (("west", "F-C"), ("east", "T-C")):
+        trace = json.loads((directory / f"{name}.json").read_text())
+        replay = Replay.read(directory / f"{name}.sqlite")
+        verified = replay.verify()
+        requested = {row["lot"]: row["bid"] for row in trace["orders"]}
+        book = replay.saved.fair
+        assert len(requested) == len(trace["orders"]) == len(book.jobs) == 20
+        for lot, bid in requested.items():
+            job = book.jobs[lot]
+            event = replay.saved.events[job.receipt - 1]
+            assert job.bid == bid and event.kind == "fair.settled" and event.data["lot"] == lot
+        delivery, = [e for e in replay.saved.events if e.kind == "order.delivered" and e.data["order"] == "order:1"]
+        assert delivery.data["entrance"] == entrance
+        assert trace["end"] - trace["start"] >= 720 and 595000 <= trace["elapsed_ms"] <= 660000
+        assert trace["close_receipt"] == book.closed and replay.saved.paused
+        results.append(dict(opening=name, elapsed_seconds=trace["elapsed_ms"] / 1000,
+                            game_seconds=trace["end"] - trace["start"], settled_lots=len(book.jobs),
+                            delivery_second=delivery.second, delivery_receipt=delivery.id,
+                            entrance=entrance, close_receipt=book.closed, replay=verified))
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path)
+    task = parser.add_mutually_exclusive_group(required=True)
+    task.add_argument("--output", type=Path, help="New directory for simulated reference paths")
+    task.add_argument("--desktop", type=Path, help="Directory containing the two real-time desktop traces and saves")
     args = parser.parse_args()
+    if args.desktop:
+        rows = verify_desktop(args.desktop)
+        (args.desktop / "results.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        print(rows)
+        return
     rows = [verify_opening(args.output / name, name) for name in ("west_relief", "east_detour")]
     recovered = salvage(args.output, world_path("three_banners_tea_pass"))
     (args.output / "recovery.json").write_text(json.dumps(recovered, ensure_ascii=False, indent=2) + "\n")

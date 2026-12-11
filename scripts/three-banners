@@ -66,6 +66,7 @@ scripts/three-banners check-live --ridge-growth  实测封关立题、筹料施�
 scripts/three-banners check-live --ridge-traffic RIDGE_SAVE   续读首单实交存档，验证会车台合资与采用
 scripts/three-banners check-live --renewal         实测续约授牌、跨季交付和未续约分支
 scripts/three-banners check-live --season-boundary 实测桌面退出复开、季界托管和新季交付
+scripts/three-banners check-tea-session SAVE PREFIX  复制实战存档，在独立窗口按正常速度试玩十分钟
 scripts/three-banners check-campaign --db PATH   实测三个远程指挥改道、超时和连续两季
 scripts/three-banners serve [服务参数]    启动 Python Platform、规则或远程指挥
 scripts/three-banners simulate [参数]    加速跑确定性规则对局
@@ -199,6 +200,22 @@ case "$subcommand" in
             fi
         done
         exec python "$repo/scripts/check_three_banners_desktop.py" --godot "$(godot_path)" "$@"
+        ;;
+    check-tea-session)
+        if [[ $# != 2 || ! -f $1 ]]; then
+            echo '用法：scripts/three-banners check-tea-session 起始存档 新的输出路径前缀' >&2
+            exit 2
+        fi
+        trace=$(realpath -m -- "$2")
+        if [[ -e "$trace.json" || -e "$trace.sqlite" ]]; then
+            echo '该路径已有试玩材料，请给新前缀。' >&2
+            exit 2
+        fi
+        mkdir -p -- "$(dirname -- "$trace")"
+        python -m sim2.api.cli rts --db "$1" --snapshot "$trace.sqlite"
+        godot --headless --quiet --import
+        xvfb-run -a -s '-screen 0 1600x1000x24' "$(godot_path)" --path "$project" --max-fps 15 --audio-driver Dummy \
+            --script res://tools/check_tea_session.gd -- --db "$trace.sqlite" --result "$trace.json"
         ;;
     check-campaign)
         exec bash -ic 'exec "$@"' three-banners-check python "$repo/scripts/check_three_banners_remote_campaign.py" "$@"

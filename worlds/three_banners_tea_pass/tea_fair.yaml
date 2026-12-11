@@ -31,12 +31,12 @@ lots:
   - {at: 117, window: 52, name: 老茶庄收头茶, bids: [presell, dry, poles, press]}
   - {at: 151, window: 57, name: 渡口木行下订, bids: [plank, pack, deposit]}
   - {at: 187, window: 61, name: 驿厨送饭籴粮, bids: [meal, cash, leaf, feast]}
-  - {at: 219, window: 53, name: 雨前抢收茶青, bids: [press, dry, deposit]}
-  - {at: 256, window: 65, name: 修栈师傅备料, bids: [scaffold, timber, pack, leaf]}
-  - {at: 289, window: 58, name: 竹排散户卸货, bids: [sell, weave, poles, cash]}
+  - {at: 219, window: 53, name: 雨前抢收茶青, bids: [press, dry, deposit, poles]}
+  - {at: 256, window: 65, name: 修栈师傅备料, bids: [scaffold, timber, pack, leaf, cash]}
+  - {at: 289, window: 58, name: 竹排散户卸货, bids: [sell, weave, poles, cash, breakfast]}
   - {at: 324, window: 52, name: 背夫上山行粮, bids: [ration, barter, deposit, leaf]}
   - {at: 358, window: 65, name: 炉边最后一焙, bids: [press, dry, cash]}
-  - {at: 394, window: 56, name: 烽口催修桥板, bids: [scaffold, plank, poles, deposit]}
+  - {at: 394, window: 56, name: 烽口催修桥板, bids: [scaffold, plank, poles, deposit, leaf]}
   - {at: 428, window: 63, name: 河街粮商回程, bids: [meal, barter, leaf, cash]}
   - {at: 463, window: 51, name: 山腰竹器补货, bids: [weave, pack, deposit, tools]}
   - {at: 496, window: 62, name: 巡夜人订饭, bids: [ration, feast, dry, cash]}

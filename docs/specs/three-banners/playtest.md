@@ -90,4 +90,12 @@ scripts/three-banners playtest-report --db first.sqlite --faction mabang --seaso
 
 报告的 `observation` 核对回执的赛季、可见性、发生时刻和接管状态，拒绝同一回执和对象的重复登记。保留全局逐项记录，同时单算前 600 个现实秒的机会数、选项宽度、识别至少两项的次数、识别未知数、独立及获助决定数、首次机会时刻、含首尾的最长空档。观察时间不足十分钟时，`remaining_to_20_observed` 填空。观察员记录的选项是否真的改变结果，须另用同源存档分支验证；这里的机会数是观察计数，不能直接当作有效决策密度已经达标的凭证。
 
-云岫茶关十分钟切片另备八个独立代号和每人一份同开局复玩备份。西渡和东口各四人，均从马帮接手，普通三阵营整季测试另计。生成器对每份初始存档先重放再检查接管与暂停。资料包内分别附中立的玩家说明和观察员分配表。玩家独立指出两种做法、作出决定，并正确解释一项可核对后果才计通过，目标为 6/8 人。当前实测人数为零。[首场与复玩材料](../../../artifacts/three_banners/tea-fair/playtest.zip) · [材料生成器](../../../scripts/prepare_three_banners_tea_playtest.py)
+云岫茶关十分钟切片另备八个独立代号和每人一份同开局复玩备份。西渡和东口各四人，均从马帮接手，普通三阵营整季测试另计。生成器对每份初始存档先重放再检查接管与暂停。资料包内分别附中立的玩家说明和观察员分配表。玩家独立指出两种做法、作出决定，并正确解释一项可核对后果才计通过，目标为 6/8 人。当前实测人数为零。[首场与复玩材料](../../../artifacts/three_banners/tea-fair/eight-players.zip) · [材料生成器](../../../scripts/prepare_three_banners_tea_playtest.py)
+
+桌面回归可复用这套初始存档。解压后从库根目录运行下列命令，程序先复制指定存档，再在独立 Xvfb 窗口打开副本，走真实界面并按正常速度操作十分钟。按两份 JSON 中的鼠标选货记录与各自的 SQLite 回放逐笔核对，结果写入同目录的 `results.json`。桌面自动操作的场次不计入真人分母。
+
+```sh
+scripts/three-banners check-tea-session P01/first.sqlite desktop-run/west
+scripts/three-banners check-tea-session P02/first.sqlite desktop-run/east
+python scripts/check_three_banners_tea_fair.py --desktop desktop-run
+```

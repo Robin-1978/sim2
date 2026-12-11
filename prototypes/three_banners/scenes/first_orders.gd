@@ -7,6 +7,7 @@ var hint: Label
 var action: Button
 var expanded := true
 var initialized_world := ""
+var guided_fair_world := ""
 var next_action: Callable
 
 
@@ -42,6 +43,10 @@ func update(view: Dictionary) -> void:
 	if initialized_world != str(view.world_epoch):
 		initialized_world = str(view.world_epoch)
 		expanded = not game.client.opening.is_empty() or (view.season == 1 and view.world_second == view.season_began)
+	var next_lot: Variant = view.get("fair", {}).get("next")
+	if guided_fair_world != initialized_world and next_lot is Dictionary and next_lot.id == "lot-1":
+		guided_fair_world = initialized_world
+		expanded = true
 	toggle.text = "玩法指引　▾ 收起" if expanded else "玩法指引　▸ 展开"
 	title.visible = expanded
 	hint.visible = expanded

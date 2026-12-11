@@ -99,3 +99,12 @@ def test_simultaneous_batches_settle_in_the_same_order_after_restart(tmp_path, s
         facts = [e.data["lot"] for e in session.game.state.events if e.kind == "fair.settled"]
         assert facts == ["lot-1", "lot-2"]
     assert Replay.read(save).verify()["verified"]
+
+
+@pytest.mark.parametrize("opening", ["west_relief", "east_detour"])
+def test_every_counted_choice_has_three_distinct_verified_outcomes(tmp_path, opening):
+    from scripts.check_three_banners_tea_fair import verify_opening
+
+    run = verify_opening(tmp_path / opening, opening)
+    assert run["count"] >= 20 and min(run["widths"]) >= 3
+    assert run["seconds_at_normal_speed"] == 600 and run["replay"]["verified"]
