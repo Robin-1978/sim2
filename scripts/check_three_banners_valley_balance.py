@@ -103,6 +103,7 @@ def summarize(rows: list[dict]) -> dict:
             per_map.setdefault(row["world"], []).append({"seed": row["seed"], "entrances": dict(entries),
                                                         "largest_share": max(entries.values(), default=0) / max(1, total)})
         independent = []
+        winners, winning_honors = Counter(), Counter()
         for row in selected:
             for end in range(3, len(row["seasons"]) + 1, 3):
                 books = row["seasons"][end - 3:end]
@@ -110,18 +111,22 @@ def summarize(rows: list[dict]) -> dict:
                 if len(champions) != 1:
                     continue
                 side = champions[0]
+                winners[(row["world"], side)] += 1
                 titles = Counter(k for b in books for k, v in b["honors"].items() if v == side)
+                if titles:
+                    winning_honors[(row["world"], "+".join(sorted(titles)))] += 1
                 if len(titles) == 1 and not any(b["deliveries"].get(side, 0) for b in books):
                     independent.append({"world": row["world"], "index": row["assignment_index"],
                                         "seed": row["seed"], "edition": end // 3, "faction": side,
                                         "route": next(iter(titles))})
-        awards, vacant, tied = Counter(), Counter(), Counter()
+        awards, awarded_to, vacant, tied = Counter(), Counter(), Counter(), Counter()
         ties = 0
         for row in selected:
             for book in row["seasons"]:
                 for route, side in (book["honors"] or {"commerce": book["winner"]}).items():
                     if side:
                         awards[(row["world"], route)] += 1
+                        awarded_to[(row["world"], route, side)] += 1
                     else:
                         vacant[(row["world"], route)] += 1
                         if book.get("honor_reasons", {}).get(route) == "tied_rank":
@@ -129,6 +134,9 @@ def summarize(rows: list[dict]) -> dict:
                 ties += len(book["campaign"]) > 1
         result[mode] = {"campaign_ties": ties,
                         "season_awards": {f"{w}/{k}": v for (w, k), v in awards.items()},
+                        "season_awards_by_faction": {f"{w}/{k}/{s}": v for (w, k, s), v in awarded_to.items()},
+                        "campaign_winners_by_faction": {f"{w}/{s}": v for (w, s), v in winners.items()},
+                        "campaign_winners_by_honors": {f"{w}/{k}": v for (w, k), v in winning_honors.items()},
                         "vacant_awards": {f"{w}/{k}": v for (w, k), v in vacant.items()},
                         "tied_awards": {f"{w}/{k}": v for (w, k), v in tied.items()},
                         "runs": len(selected), "late_by_map": per_map, "late_entrances": dict(counts),
@@ -142,13 +150,22 @@ def main() -> None:
     parser.add_argument("--mode", choices=["valley", "assurance"], action="append")
     parser.add_argument("--world", choices=WORLDS, action="append")
     parser.add_argument("--set", choices=["paired", "default", "all"], default="all")
-    parser.add_argument("--index", type=int, action="append", help="one of the paired assignments 0–17")
+    indices = parser.add_mutually_exclusive_group()
+    indices.add_argument("--index", type=int, action="append", help="paired assignment index, repeat to select several")
+    indices.add_argument("--index-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+                         help="inclusive range of paired assignment indices (default 0–17)")
     parser.add_argument("--seed", type=int, action="append", help="override default map seeds in the 12-season set")
     parser.add_argument("--rows-dir", type=Path, help="write each completed trial immediately")
     parser.add_argument("--workers", default=4, type=int)
     parser.add_argument("--trace-dir", type=Path, help="store and verify fresh SQLite saves")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    paired_indices = args.index or range(18)
+    if args.index_range:
+        first, last = args.index_range
+        if first < 0 or first > last:
+            parser.error("--index-range requires 0 <= FIRST <= LAST")
+        paired_indices = range(first, last + 1)
     jobs = []
     if args.trace_dir:
         args.trace_dir.mkdir(parents=True, exist_ok=True)
@@ -158,7 +175,7 @@ def main() -> None:
             if args.set in {"default", "all"}:
                 variants.extend((None, 12, seed) for seed in args.seed or [None])
             if args.set in {"paired", "all"}:
-                variants.extend((i, 3, None) for i in args.index or range(18))
+                variants.extend((i, 3, None) for i in paired_indices)
             for index, seasons, seed in variants:
                 name = f"{world}-{mode}-{index}-{seed}.sqlite"
                 jobs.append((world, mode, index, seasons, seed, args.trace_dir / name if args.trace_dir else None))

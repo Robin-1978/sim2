@@ -55,6 +55,7 @@ scripts/three-banners check-live [参数]   核验 Godot 对局，可加 --full-
 scripts/three-banners check-live --regional-map WORLD [--capture PATH]  核对指定地图、小地图和实交，可生成实景总览
 scripts/three-banners check-live --assurance [--capture PATH] [--trace PATH]  核对同一渡口让车和自运两种结局
 scripts/three-banners check-live --valley-worksite inspect|maintain --db SAVE --edge F-C --faction ID [--capture PNG]
+scripts/three-banners check-live --guard-posts    实测云岫二队按推荐选岗并到场驻守，可附 --trace 和 --capture
 scripts/three-banners check-live --river-season   实测同局护送拆队、守渡补粮、往返粮运与季末授牌
 scripts/three-banners check-live --frontline      实测同一开局的到点留车、护送分队、两处部署对照与原粮接单
 scripts/three-banners check-live --agent-takeover  实测三个远程指挥的接管、暂停和交回

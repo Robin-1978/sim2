@@ -387,11 +387,14 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
             if outcome := state.receipts.get(game.key(faction, command_id)):
                 outcomes.append(outcome.model_dump())
         plan = {**plan, "season": source.season, "began": source.data["began"], "outcomes": outcomes}
+    valley = game.valley.view(faction, observer) if scenario.valley else {}
+    if faction and not observer and scenario.valley and scenario.valley.post_policy:
+        valley["post_plan"] = game.valley.post_plan(faction, units)
     return {
         "title": scenario.title, "map_id": scenario.map_id, "revision": state.revision, "world_second": state.second,
         "assurance": game.assurances.view(faction, observer),
         **({"fair": game.fair.view(faction)} if state.fair and state.fair.faction == faction else {}),
-        **({"valley": game.valley.view(faction, observer)} if scenario.valley else {}),
+        **({"valley": valley} if valley else {}),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
         "season": state.season, "season_began": state.began, "season_end": game.season_end,
         "campaign_seasons": scenario.campaign_seasons, "titles_to_win": scenario.titles_to_win,

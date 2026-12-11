@@ -12,7 +12,7 @@ from ..behavior.plan import compile_behavior_plan
 
 FACT_TYPES = {
     "camp.grain": int, "camp.wood": int, "camp.workers": int,
-    "camp.committed_wagons": int, "camp.committed_guards": int,
+    "camp.committed_wagons": int, "camp.committed_guards": int, "camp.can_recruit_guard": bool,
     "worker.at_home": bool, "season.elapsed": int, "season.valley": bool,
 }
 
@@ -78,7 +78,7 @@ class Branch(CampDefinition):
 
 class CampProgram(CampDefinition):
     actions: dict[str, Annotated[Collect | Train, Field(discriminator="primitive")]] = Field(min_length=1)
-    behavior_trees: dict[Literal["idle", "expand_convoy"], Annotated[tuple[Branch, ...], Field(min_length=1)]]
+    behavior_trees: dict[Literal["idle", "expand_convoy", "staff_defense"], Annotated[tuple[Branch, ...], Field(min_length=1)]]
     _plans: dict[str, list[dict]] = PrivateAttr(default_factory=dict)
 
     @model_validator(mode="after")

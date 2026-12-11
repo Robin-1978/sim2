@@ -419,6 +419,8 @@ def describe_config(config_dir: Path) -> dict[str, Any]:
                 trees = camp["behavior_trees"]
                 counts.update(actions=len(camp["actions"]), behavior_trees=len(trees),
                               selector_branches=sum(len(branches) for branches in trees.values()))
+            if policy := (scenario.get("valley") or {}).get("post_policy"):
+                counts["post_priorities"] = len(policy["priorities"])
             counts["openings"] = len(template.get("openings", {}).get("openings", {}))
             counts["consignments"] = len(template.get("fair", {}).get("lots", []))
             counts["bids"] = len(template.get("fair", {}).get("bids", {}))

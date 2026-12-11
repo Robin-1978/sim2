@@ -20,7 +20,8 @@ def valley_goal(view: dict) -> str:
         post = valley["main_post"]
         guard = any(u["faction"] == side and u["kind"] == "guard" and u["stance"] == "guard" and u["node"] == post
                     for u in view["units"].values())
-        if guard and view["nodes"][post]["controller"] == side:
+        if (guard and view["nodes"][post]["controller"] == side
+                and ("post_plan" not in valley or valley["post_plan"]["secondary"])):
             return "defense"
         can_repair = any(f["worn"] and view["stocks"][f["site"]].get("wood", 0) >= f["remaining_wood"]
                          for f in facilities)
@@ -39,8 +40,13 @@ def valley_goal(view: dict) -> str:
         return "works"
     if own["policy"] == "cooperation":
         main = valley["main_post"]
-        nearby = any({own["home"], main} == set(edge["ends"]) and edge["open"] and edge["seconds"] <= 180
-                     for edge in view["edges"].values())
+        if "post_plan" in valley:
+            plan = valley["post_plan"]
+            travel = plan["main_from_home_seconds"]
+            nearby = travel is not None and travel <= plan["max_home_march_seconds"] and bool(plan["secondary"])
+        else:
+            nearby = any({own["home"], main} == set(edge["ends"]) and edge["open"] and edge["seconds"] <= 180
+                         for edge in view["edges"].values())
         if nearby or valley["defense"][view["faction"]]["qualified"]:
             return "defense"
     return "commerce"
@@ -96,8 +102,9 @@ class ValleyOrders:
         return (unit["id"] not in self.result and not unit["leg"] and not unit["replacement"] and not unit["dispatch"]
                 and (not unit["job"] or producer and unit["job"]["kind"] == "collect"))
 
-    def defend(self) -> None:
-        main = self.valley["main_post"]
+    def secondary_post(self) -> str:
+        if "post_plan" in self.valley:
+            return self.valley["post_plan"]["secondary"]
         posts = self.valley["defense"][self.faction]["pairs"]
         enemies = {u["node"] for u in self.view["units"].values()
                    if u["faction"] != self.faction and u["kind"] == "guard" and u.get("stance") == "guard"}
@@ -107,12 +114,22 @@ class ValleyOrders:
             return (node in enemies, -posts[node]["seconds"],
                     not any(g["node"] == node or (g["job"] or {}).get("target") == node for g in self.guards),
                     min(times, default=10000), node)
-        second = min(posts, key=rank)
-        if len(self.guards) < 2 and not any((u["job"] or {}).get("kind") == "train" for u in self.workers):
-            crew = next((u for u in self.workers if self.free(u, producer=True) and u["node"] == self.home), None)
-            if crew and self.view["stocks"][self.home].get("wood", 0) >= 2 and self.view["stocks"][self.home].get("grain", 0) >= 2:
+        return min(posts, key=rank)
+
+    def defend(self) -> None:
+        main = self.valley["main_post"]
+        secondary = self.secondary_post()
+        posts = [main, secondary] if secondary else [main]
+        crew = next((u for u in self.workers if self.free(u, producer=True) and u["node"] == self.home), None)
+        if crew:
+            orders = crew.get("camp_orders", {}).get("recommendations", {})
+            if "staff_defense" in orders:
+                if orders["staff_defense"]:
+                    self.send(crew, "camp_order", order=orders["staff_defense"])
+            elif (len(self.guards) < 2 and not any((u["job"] or {}).get("kind") == "train" for u in self.workers)
+                  and self.view["stocks"][self.home].get("wood", 0) >= 2 and self.view["stocks"][self.home].get("grain", 0) >= 2):
                 self.send(crew, "train", kind="guard")
-        for guard, post in zip(self.guards, (main, second)):
+        for guard, post in zip(self.guards, posts):
             if self.free(guard) and (guard["node"] != post or guard["stance"] != "guard"):
                 self.send(guard, "guard", target=post)
         if len(self.guards) >= 2 and len(self.wagons) < 2 and self.view["stocks"][self.home].get("wood", 0) < 3:
@@ -125,7 +142,7 @@ class ValleyOrders:
             if crew:
                 self.send(crew, "train", kind="wagon")
         # Leaving a two-load circuit on each post lets a wagon wait on site for room after the next meal.
-        for guard, post in zip(self.guards, (main, second)):
+        for guard, post in zip(self.guards, posts):
             assigned = next((u for u in self.own if (u["job"] or {}).get("details", {}).get("recipient") == guard["id"]), None)
             if assigned and (assigned["job"]["target"] == post or assigned["leg"] or assigned["replacement"]):
                 continue

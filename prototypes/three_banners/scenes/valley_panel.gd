@@ -118,6 +118,44 @@ func defense(parent: VBoxContainer) -> void:
 			counts.append("%s %d 秒" % [game.node_name(post), int(v.main_reason[post])])
 		ui.paragraph(parent, "上季争夺 · " + "、".join(counts))
 	ui.button(parent, "主防地 · " + game.node_name(v.main_post), func() -> void: open_site(v.main_post))
+	if v.has("post_plan"):
+		var plan: Dictionary = v.post_plan
+		if plan.main_from_home_seconds != null and int(plan.main_from_home_seconds) > int(plan.max_home_march_seconds):
+			var basis := "本季守土行军预算"
+			if plan.get("budget_reason") == "short_supply":
+				basis = "季初集镇缺粮，规则方优先运粮，守土行军预算"
+			elif plan.get("budget_reason") == "one_order":
+				basis = "季初余粮只够一单，规则方守土行军预算"
+			elif plan.get("budget_reason") == "renew_supply":
+				basis = "规则方优先续运上季粮线，守土行军预算"
+			ui.paragraph(parent, "%s %s；营地到主岗需 %s。你仍可手动派队。" % [
+				basis, game.time(int(plan.max_home_march_seconds)), game.time(int(plan.main_from_home_seconds))])
+		var target := String(plan.secondary)
+		if target.is_empty():
+			ui.paragraph(parent, "当前没有可达的副岗。先查看道路是否封闭。")
+		else:
+			var march: String = game.time(int(plan.march_seconds))
+			if String(plan.guard).is_empty():
+				ui.paragraph(parent, "一队守主防地。先招募第二队，预计从营地到推荐副岗需 %s。" % march)
+			else:
+				var squad: Dictionary = game.view.units[plan.guard]
+				if squad.hungry:
+					ui.paragraph(parent, "%s已断粮，先在队伍所在地补粮。恢复后再驻守%s。" % [
+						unit_name(squad), game.node_name(target)])
+				elif squad.node == target and squad.leg == null and squad.stance == "guard":
+					ui.paragraph(parent, "%s已在%s驻守。两岗要持续守稳，并有一队实际吃到前线接济。" % [
+						unit_name(squad), game.node_name(target)])
+				else:
+					ui.paragraph(parent, "建议派%s守副岗，预计行军 %s。" % [unit_name(squad), march])
+			var reasons := {"avoid_rivals": "该岗可见的敌方驻守队较少。", "continue_pair": "可接着累计已有的双岗守稳时间。",
+				"keep_assignment": "可让二队继续执行已有驻守任务。", "short_march": "二队走到这里用时更短。",
+				"map_order": "按本图的岗点顺序，这里更优先。", "only_reachable": "其余副岗目前没有通路。",
+				"tie": "候选条件相同，按固定地点顺序选岗。"}
+			if reasons.has(plan.get("reason", "")):
+				ui.paragraph(parent, reasons[plan.reason])
+			if v.main_post in game.view.visible_nodes and game.view.nodes[v.main_post].contested:
+				ui.paragraph(parent, "主防地正在争夺。要先让车过，集中守备取得优势并保持 %d 秒；要争守土，再分兵驻两岗。" % int(game.view.guard_recruitment.pressure_seconds))
+			ui.button(parent, "查看推荐副岗 · " + game.node_name(target), func() -> void: open_site(target))
 	for faction: String in v.defense:
 		var data: Dictionary = v.defense[faction]
 		ui.label(parent, "%s · %s" % [game.faction_name(faction), "本季已达标" if data.qualified else "尚无达标记录"], 16)
@@ -194,6 +232,16 @@ func site(parent: VBoxContainer) -> void:
 		for quote: Dictionary in quotes:
 			ui.paragraph(parent, quote.label + "　" + ("预计 " + game.time(int(quote.arrives)) if quote.get("reachable", false) else game.reason(quote.get("reason", "no_route"))))
 	if state.contestable:
+		var plan: Dictionary = v.get("post_plan", {})
+		var recommended: Dictionary = game.view.units.get(plan.get("guard", ""), {}) if plan.get("secondary") == id else {}
+		if not recommended.is_empty():
+			var name := unit_name(recommended)
+			if recommended.node == id and recommended.leg == null and recommended.stance == "guard":
+				ui.paragraph(parent, "%s已在此驻守。下一步查看口粮与接济。" % name)
+			elif recommended.job != null and recommended.job.kind == "guard" and recommended.job.target == id and recommended.replacement == null:
+				ui.paragraph(parent, "%s已接到驻守此地的指令。" % name)
+			elif not game.view.intermission and draft.get("unit") != recommended.id and not recommended.hungry:
+				ui.button(parent, "预览推荐驻守 · " + name, func() -> void: preview_order(recommended.id, id, "guard", {"target": id}))
 		recruitment(parent, id)
 		for unit: Dictionary in game.view.units.values():
 			if not own or unit.faction != own or unit.kind != "guard":
@@ -203,7 +251,7 @@ func site(parent: VBoxContainer) -> void:
 					game.panel.command(parent, "让路 · 撤回" + unit_name(unit), unit, "retreat")
 				game.panel.guard_rations(parent, unit)
 				relief(parent, unit)
-			elif not game.view.intermission:
+			elif not game.view.intermission and (recommended.get("id") != unit.id or recommended.hungry):
 				dispatch_button(parent, unit, id, "guard", {"target": id})
 	for f: Dictionary in v.works.get("facilities", []):
 		if f.site != id:
@@ -324,6 +372,8 @@ func confirm_order(parent: VBoxContainer) -> void:
 		return
 	var quote: Dictionary = draft.quote
 	ui.paragraph(parent, "%s · 原任务 %s　预计 %s 到场" % [unit_name(unit), game.unit_state(unit), game.time(int(quote.arrives))])
+	if draft.action == "guard" and unit.stance == "guard" and unit.leg == null and unit.node == game.view.valley.main_post and draft.target != unit.node:
+		ui.paragraph(parent, "确认后%s会离开主防地%s，前往%s。" % [unit_name(unit), game.node_name(unit.node), game.node_name(draft.target)])
 	ui.time_note(parent, func() -> String:
 		return game.panel.OrderTiming.before(game.view, unit, draft.action, draft.args) if not draft.is_empty() else "")
 	var order := draft.duplicate(true)

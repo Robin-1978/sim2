@@ -93,6 +93,36 @@ class ProjectSpec(Definition):
     adoption_edges: tuple[str, ...] = ()
 
 
+class PostPolicy(Definition):
+    max_home_march_seconds: PositiveInt
+    short_supply_home_march_seconds: PositiveInt | None = None
+    renew_supply_after_deliveries: PositiveInt | None = None
+    one_order_home_march_seconds: PositiveInt | None = None
+    priorities: tuple[Literal["avoid_rivals", "continue_pair", "keep_assignment", "short_march", "map_order"], ...] = Field(min_length=1)
+
+    def home_budget(self, opening_grain: int | None, order_size: int, last_deliveries: int) -> tuple[int, str]:
+        if self.short_supply_home_march_seconds is not None:
+            if opening_grain is not None and opening_grain < order_size:
+                return self.short_supply_home_march_seconds, "short_supply"
+            if self.renew_supply_after_deliveries and last_deliveries >= self.renew_supply_after_deliveries:
+                return self.short_supply_home_march_seconds, "renew_supply"
+        if opening_grain == order_size and self.one_order_home_march_seconds is not None:
+            return self.one_order_home_march_seconds, "one_order"
+        return self.max_home_march_seconds, "normal"
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> PostPolicy:
+        if self.renew_supply_after_deliveries is not None and self.short_supply_home_march_seconds is None:
+            raise ValueError("Renewing a supply route requires a short-supply march budget")
+        budgets = [seconds for seconds in (self.short_supply_home_march_seconds, self.one_order_home_march_seconds,
+                                           self.max_home_march_seconds) if seconds is not None]
+        if budgets != sorted(budgets):
+            raise ValueError("March budgets must increase or stay equal as market supplies rise")
+        if len(self.priorities) != len(set(self.priorities)):
+            raise ValueError("Each secondary post priority must occur only once")
+        return self
+
+
 class ValleySpec(Definition):
     defense_order: tuple[str, str, str]
     gate_order: tuple[str, str, str]
@@ -104,6 +134,7 @@ class ValleySpec(Definition):
     wear_uses: PositiveInt = 4
     wear_delay: PositiveInt = 60
     use_cap: PositiveInt = 2
+    post_policy: PostPolicy | None = None
 
 
 class Scenario(Definition):
@@ -196,15 +227,22 @@ class Scenario(Definition):
     @property
     def fingerprint(self) -> str:
         # Preserve the identity stored in saves made before map/rules selection.
-        excluded = set()
+        excluded = {}
         if self.camp_orders is None:
-            excluded.add("camp_orders")
+            excluded["camp_orders"] = True
         if self.valley is None:
-            excluded.add("valley")
+            excluded["valley"] = True
+        elif self.valley.post_policy is None:
+            excluded["valley"] = {"post_policy"}
+        else:
+            optional = {name for name in ("short_supply_home_march_seconds", "renew_supply_after_deliveries", "one_order_home_march_seconds")
+                        if getattr(self.valley.post_policy, name) is None}
+            if optional:
+                excluded["valley"] = {"post_policy": optional}
         if self.map_id == "three_banners":
-            excluded.add("map_id")
+            excluded["map_id"] = True
         if not self.assurance_enabled:
-            excluded.add("assurance_enabled")
+            excluded["assurance_enabled"] = True
         return sha256(self.model_dump_json(exclude=excluded).encode("utf-8")).hexdigest()
 
     @classmethod

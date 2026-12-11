@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING
 
+from .state import Squad
+
 if TYPE_CHECKING:
     from .engine import Game
 
@@ -29,6 +31,11 @@ class ValleyCampaign:
                 "qualified": False, "receipt": 0, "holds_main": False,
             } for side in game.scenario.factions},
         )
+
+        policy = game.scenario.valley.post_policy
+        if policy and (policy.short_supply_home_march_seconds is not None or policy.one_order_home_march_seconds is not None):
+            market = game.scenario.market
+            game.state.valley["opening_market_grain"] = game.economy.stock(market.owner, market.node, "grain")
 
     def next_season(self) -> None:
         game = self.game
@@ -117,6 +124,49 @@ class ValleyCampaign:
             for side in book["campaign"]:
                 game.emit("campaign.completed", {"edition": self.edition, "faction": side,
                           **ranking[side], "winners": list(book["campaign"])})
+
+    def post_plan(self, faction: str, units: dict) -> dict:
+        game, state = self.game, self.game.state
+        policy = game.scenario.valley.post_policy
+        home = game.scenario.factions[faction].home
+        main = state.valley["main_post"]
+        scope = set(units)
+        # A prospective recruit has no existing unit-specific permits or queue position.
+        recruit = Squad(id="", kind="guard", faction=faction, node=home)
+        main_route = game.navigation.route(recruit, main, queue=False, visible_units=scope)
+        guards = sorted(key for key, u in units.items() if u["faction"] == faction and u["kind"] == "guard")
+        second = state.squads[guards[1]] if len(guards) >= 2 else recruit
+        pairs = state.valley["defense"][faction]["pairs"]
+        ranked = []
+        for node, pair in pairs.items():
+            route = game.navigation.route(second, node, visible_units=scope)
+            if route is None:
+                continue
+            rivals = sum(u["node"] == node and u["kind"] == "guard" and u["stance"] == "guard"
+                         and not u["leg"] and u["faction"] != faction for u in units.values())
+            assigned = (second.job is not None and second.job.kind == "guard" and second.job.target == node
+                        or second.node == node and second.stance == "guard" and not second.leg)
+            seconds = route.arrival - state.second
+            scores = {"avoid_rivals": rivals, "continue_pair": -pair["seconds"], "keep_assignment": -int(assigned),
+                      "short_march": seconds, "map_order": game.scenario.valley.defense_order.index(node)}
+            ranked.append((tuple(scores[key] for key in policy.priorities), node, seconds))
+        ranked.sort()
+        best = ranked[0] if ranked else None
+        reason = "no_route"
+        if best and len(ranked) == 1:
+            reason = "only_reachable"
+        elif best:
+            runner_up = ranked[1][0]
+            reason = next((key for key, first, other in zip(policy.priorities, best[0], runner_up)
+                           if first != other), "tie")
+        opening_grain = state.valley.get("opening_market_grain")
+        last_deliveries = 0
+        if state.books and (state.season - 1) % game.scenario.campaign_seasons != 0:
+            last_deliveries = state.books[-1]["standings"][faction]["delivered"]
+        budget, basis = policy.home_budget(opening_grain, game.scenario.market.food_per_order, last_deliveries)
+        return {"guard": second.id, "secondary": best[1] if best else "", "reason": reason, "march_seconds": best[2] if best else None,
+                "main_from_home_seconds": main_route.arrival - state.second if main_route else None,
+                "max_home_march_seconds": budget, "budget_reason": basis, "opening_market_grain": opening_grain}
 
     def view(self, faction: str, observer: bool) -> dict:
         game = self.game

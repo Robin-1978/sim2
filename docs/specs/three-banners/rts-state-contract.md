@@ -21,11 +21,28 @@ Platform 与模型运行可以在同一服务进程分层运转。首图 3 方�
 
 云岫茶关在 `rts.yaml` 的 `camp_orders.actions` 中声明指令 ID、显示名、执行原语和可选的 `requires` 条件。持续生产使用 `collect`、资源名和停止库存，达到目标后即从可选指令移除。招募使用 `train` 和兵种。目标营地、招募费用、库存预留、名额和成队时刻由当前阵营和地图的兵种配置决定。新开局、存档恢复和回放都使用该局自己的指令定义。
 
-`behavior_trees.idle` 在规则工班空闲且没有优先任务时选单；`expand_convoy` 在河谷经营方考虑扩编且营地有可用工班时选单。每棵树按声明顺序检查分支的 `when` 和对应动作的 `requires`，首个同时满足的动作胜出，全部落空时让出工班。配置编译为共享 BT 的 selector、sequence、condition 和 action 节点。跨多步的实体工作由 RTS 作业系统跟踪。例如希望经营方先增加一队守备，可将 `expand_convoy` 的分支指向 `guards`，写入条件 `camp.committed_guards == 1 and camp.grain >= 2 and camp.wood >= 2`。第二队一开始训练即占用名额，该条件随即失效。
+`behavior_trees.idle` 在规则工班空闲且没有优先任务时选单；`expand_convoy` 在河谷经营方考虑扩编且营地有可用工班时选单。`staff_defense` 在阵营走守土路线且有可用的营地工班时选单。每棵树按声明顺序检查分支的 `when` 和对应动作的 `requires`，首个同时满足的动作胜出，全部落空时让出工班。配置编译为共享 BT 的 selector、sequence、condition 和 action 节点。跨多步的实体工作由 RTS 作业系统跟踪。例如希望经营方先增加一队守备，可将 `expand_convoy` 的分支指向 `guards`，写入条件 `camp.committed_guards == 1 and camp.grain >= 2 and camp.wood >= 2`。第二队一开始训练即占用名额，该条件随即失效。
 
-谓词可读取己方的 `camp.grain`、`camp.wood`、`camp.workers`、`camp.committed_guards` 和 `camp.committed_wagons`（现役及在训队伍），以及 `worker.at_home`、`season.elapsed`（本季秒数）和 `season.valley`。支持整数、布尔值、比较、括号及 `and/or/not`。指向未声明动作、越界字段或类型错误的谓词会在包校验时报告。
+谓词可读取己方的 `camp.grain`、`camp.wood`、`camp.workers`、`camp.committed_guards` 和 `camp.committed_wagons`（现役及在训队伍），以及检查本方当前库存和编制的 `camp.can_recruit_guard`、`worker.at_home`、`season.elapsed`（本季秒数）和 `season.valley`。支持整数、布尔值、比较、括号及 `and/or/not`。指向未声明动作、越界字段或类型错误的谓词会在包校验时报告。
 
 自方工班视图的 `camp_orders.choices` 提供按钮所需的名称、物理作业参数和训练费用，`recommendations` 按决策时机提供建议。客户端发送 `camp_order`、工班 ID、版本以及单个参数 `order`。服务在受理时复核控制权、版本、替换关系和指令前置，再由原有生产或训练作业结算。回执记录作者定义的指令 ID，后续入库和成队各有独立事件。旧存档读取嵌入的地图和原有命令。[云岫配置](../../../worlds/three_banners_tea_pass/rts.yaml) · [导出、结算与回放回归](../../../tests/test_three_banners_camp.py)
+
+## 河谷守土如何选岗
+
+本季主岗来自赛季争夺记录。云岫合作型规则方比较营地到主岗的通路用时与本季可接受的行军时间，路径可以经过多个节点。两者相等也在预算内。普通开局还需至少有一个可达的副岗，否则转向经营。玩家可以手动选择不同部署。
+
+| 季初局势（按表中先后判断） | 云岫主岗行军预算 |
+| --- | --- |
+| 集镇余粮不足一张实物粮单，本图为不足 2 粮 | 180 秒，优先留车运粮 |
+| 同一届内，本方上季至少实际交过一单 | 180 秒，优先续运既有粮线 |
+| 余粮刚好够一单 | 210 秒 |
+| 余粮多于一单 | 240 秒 |
+
+季初余粮在开季时记入存档，本季内交粮或消耗粮食不会让预算来回变化。新一届重新判断，上一届的交付不触发续运。四项参数在 `valley.post_policy`；缺省的市场分档不参与判断。马帮营地到第一季水车渡需 95 秒，灯会经马栈到渡口需 200 秒，石工社经竹木场到渡口需 235 秒。三方使用同一张表。
+
+`priorities` 是从先到后的排序条件，后项只裁决前项相同的候选。云岫先选可见敌方驻守队数较少的岗（`avoid_rivals`），再看本季双岗连续守稳秒数（`continue_pair`）、二队是否已驻守或奉命前往（`keep_assignment`）、从二队当前位置的可达行军时间（`short_march`），最后看 `defense_order` 中的地图顺序（`map_order`）。二队尚未成队时以一支新守备从营地出发估时，训练时间另计。无路的候选不参与排序。所有指定条件相同则以地点 ID 决胜。
+
+本方 `valley.post_plan` 给出推荐岗、二队 ID、行军秒数、决定排名的首个条件，以及当季预算和依据。玩家从「河谷战况 → 守土功」进入「查看推荐副岗」，对具体队伍预览并确认驻守。在主防区先集结取得优势可以解除争渡，双岗守土则需要分别驻守、积累连续时间并用到前线接济。派驻、占领、补给、争夺和季末授功分别按原有规则结算。[云岫参数](../../../worlds/three_banners_tea_pass/rts.yaml) · [同开局部署回归](../../../tests/test_three_banners_post_policy.py)
 
 ## 最小状态与输入
 

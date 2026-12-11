@@ -78,9 +78,14 @@ func run() -> void:
 			await save_output(args, "Live Godot switched an active Agent faction, audited the late turn, and handed back the same freight.")
 		return
 	var faction := "stone" if ridge_growth or ridge_traffic else (
-		"lantern" if recovery or rights or licensed or obstruction or project_funding or frontline else "mabang")
+		"lantern" if recovery or rights or licensed or obstruction or project_funding or frontline or "--guard-posts" in args else "mabang")
 	await game.take(faction)
 	if not await until(func() -> bool: return game.view.faction == faction, "Control was not assigned"):
+		return
+	if "--guard-posts" in args:
+		expires = Time.get_ticks_msec() + 60000
+		if await check_guard_posts(args):
+			await save_output(args, "Second guard reached the recommended valley post after desktop confirmation.")
 		return
 	if river_season:
 		if await check_river_season():
@@ -1129,6 +1134,66 @@ func save_output(args: PackedStringArray, result: String) -> void:
 	await process_frame
 	print(result)
 	quit()
+
+
+func check_guard_posts(args: PackedStringArray) -> bool:
+	var valley: Dictionary = game.view.valley
+	var target: String = valley.post_plan.secondary
+	var guard: String = valley.post_plan.guard
+	game.interface.tab_buttons.projects.pressed.emit()
+	if not press("守土功 · " + game.node_name(valley.main_post)):
+		return false
+	var title: String = "查看推荐副岗 · " + game.node_name(target)
+	await process_frame
+	await process_frame
+	var link: Button
+	for button: Button in game.interface.detail.find_children("*", "Button", true, false):
+		if button.text == title:
+			link = button
+			break
+	if link == null or not panel_has("用时更短"):
+		printerr("Missing recommendation or march-time explanation")
+		quit(1)
+		return false
+	game.interface.action_scroll.ensure_control_visible(link)
+	var point := link.get_global_rect().get_center()
+	if not game.interface.action_scroll.get_global_rect().has_point(point):
+		printerr("Recommendation is outside the panel")
+		quit(1)
+		return false
+	if "--capture" in args:
+		await capture_frame(args, "recommendation")
+	for down in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		click.position = point
+		root.push_input(click, true)
+	var verb: String = game.valley.JOBS["guard"]
+	if not press("预览推荐驻守 · " + game.valley.unit_name(game.view.units[guard])):
+		return false
+	if not await until(func() -> bool: return game.valley.draft.get("unit") == guard, "Missing guard preview"):
+		return false
+	if not press("确认" + verb):
+		return false
+	if not await until(func() -> bool: return not queued_for(guard).is_empty(), "Guard order did not queue"):
+		return false
+	await game.toggle_clock()
+	if not await until(func() -> bool: return game.view.units[guard].node == target and game.view.units[guard].stance == "guard",
+		"Second guard did not reach the selected post"):
+		return false
+	if not await until(func() -> bool: return panel_has("已在此驻守"), "Missing second guard arrival feedback"):
+		return false
+	if "--capture" in args:
+		await capture_frame(args, "arrival")
+	for unit: Dictionary in game.view.units.values():
+		if unit.faction == game.view.faction and unit.kind == "guard" and unit.node == valley.main_post and unit.stance == "guard":
+			if not press(verb + " · 派" + game.valley.unit_name(unit)):
+				return false
+			return await until(func() -> bool: return panel_has("会离开主防地"), "Missing main post reassignment warning")
+	printerr("First guard did not hold the main post")
+	quit(1)
+	return false
 
 
 func verify_region(args: PackedStringArray, map_id: String) -> bool:

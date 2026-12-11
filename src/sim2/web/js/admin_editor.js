@@ -759,6 +759,7 @@ export function renderAuthoringState() {
       const inventory = [["地点", scenario.nodes], ["道路", scenario.edges], ["阵营", scenario.factions],
         ["兵种", scenario.units], ["工程", scenario.projects], ["实战开局", state.template.openings?.openings],
         ["营地指令", scenario.camp_orders?.actions], ["工班行为树", scenario.camp_orders?.behavior_trees],
+        ["副岗选址条件", scenario.valley?.post_policy?.priorities],
         ["货批", state.template.fair?.lots], ["报价", state.template.fair?.bids]];
       $("authoring-readiness").replaceChildren(...inventory.filter(([, rows]) => rows)
         .map(([label, rows]) => make("p", "", label + "　" + Object.keys(rows).length)));

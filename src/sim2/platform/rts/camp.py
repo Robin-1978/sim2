@@ -16,9 +16,13 @@ def camp_facts(game: Game, worker: Squad) -> dict:
     own = [unit for unit in game.state.squads.values() if unit.faction == worker.faction]
     committed = Counter(unit.kind for unit in own)
     committed.update(unit.job.target for unit in own if unit.job and unit.job.kind == "train")
+    stock = game.state.stocks[home].get(worker.faction, {})
+    guard = game.scenario.units["guard"]
     return {
-        "camp.grain": game.economy.stock(worker.faction, home, "grain"),
-        "camp.wood": game.economy.stock(worker.faction, home, "wood"),
+        "camp.grain": stock.get("grain", 0),
+        "camp.wood": stock.get("wood", 0),
+        "camp.can_recruit_guard": committed["guard"] < guard.limit and all(
+            stock.get(resource, 0) >= qty for resource, qty in guard.cost.items()),
         "camp.workers": sum(u.kind == "worker" for u in own),
         "camp.committed_wagons": committed["wagon"],
         "camp.committed_guards": committed["guard"],

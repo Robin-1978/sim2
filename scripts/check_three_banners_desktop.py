@@ -113,6 +113,7 @@ def main() -> None:
     mode.add_argument("--full-season", action="store_true")
     mode.add_argument("--river-season", action="store_true")
     mode.add_argument("--frontline", action="store_true")
+    mode.add_argument("--guard-posts", action="store_true")
     mode.add_argument("--assurance", action="store_true")
     mode.add_argument("--regional-map", metavar="WORLD", choices=("three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass"))
     mode.add_argument("--forward-depot", action="store_true")
@@ -134,7 +135,8 @@ def main() -> None:
     speed = (8.0 if args.agent_takeover else 18.0 if args.road_rights or args.renewal else 26.0
              if args.recovery or args.road_obstruction or args.project_funding or args.licensed_freight else
              60.0 if args.full_season or args.forward_depot or args.river_season else 42.0)
-    scenario = Scenario.from_package(world_path(args.regional_map or "three_banners"))
+    world = "three_banners_tea_pass" if args.guard_posts else args.regional_map or "three_banners"
+    scenario = Scenario.from_package(world_path(world), scoring="valley" if args.guard_posts else None)
     if not args.movement:
         scenario = scenario.model_copy(update={"seconds_per_wall_second": speed})
     if args.assurance:
@@ -159,7 +161,7 @@ def main() -> None:
         parser.error("The road checks use the opponents specified by their scenario")
     if (args.project_funding or args.ridge_growth or args.ridge_traffic) and args.rivals:
         parser.error("The project checks use the opponents specified by their scenario")
-    if args.trace and (not (args.assurance or args.regional_map or args.agent_takeover or args.recovery or args.road_rights or args.renewal
+    if args.trace and (not (args.guard_posts or args.assurance or args.regional_map or args.agent_takeover or args.recovery or args.road_rights or args.renewal
                             or args.road_obstruction or args.project_funding or args.licensed_freight
                             or args.ridge_growth or args.ridge_traffic or args.river_season or args.frontline)
                        or args.trace.suffix != ".json"):
@@ -176,6 +178,11 @@ def main() -> None:
             if args.assurance:
                 stage_assurance(session)
                 runner = Competition(session, rules_enabled=False)
+            elif args.guard_posts:
+                runner = Competition(session)
+                session.set_clock(False)
+                runner.advance(1 + scenario.units["guard"].training_seconds)
+                session.set_clock(True)
             elif args.recovery:
                 stage_recovery(session)
                 runner = RecoveryOpponents(session)
@@ -215,6 +222,13 @@ def main() -> None:
                 branch = (args.trace.with_name(args.trace.stem + "-self.sqlite3") if args.trace
                           else Path(directory) / "without-yield.sqlite3")
                 evidence["without_yielding"] = without_yielding(Replay.read(path), branch)
+            elif args.guard_posts:
+                replay = Replay.read(path)
+                accepted = next(e for e in replay.saved.events if e.kind == "command.accepted"
+                                and e.data["source"] == "player" and e.data["action"] == "guard")
+                unit = replay.saved.squads[accepted.data["object"]]
+                assert unit.id == "lantern:guard:2" and unit.stance == "guard" and unit.node == accepted.data["parameters"]["target"]
+                evidence = {"guard": unit.id, "target": unit.node, "accepted": accepted.second, "receipt": accepted.id}
             elif args.regional_map:
                 replay = Replay.read(path)
                 delivery = next(event for event in replay.saved.events if event.kind == "order.delivered")
@@ -302,12 +316,12 @@ def run_scene(root: Path, args: argparse.Namespace, server: DesktopServer, runne
     if args.capture:
         args.capture.parent.mkdir(parents=True, exist_ok=True)
         call.extend(["--capture", str(args.capture.resolve())])
-    for mode in ("full-season", "river-season", "frontline", "forward-depot", "relayed-freight", "movement", "agent-takeover", "recovery",
+    for mode in ("full-season", "river-season", "frontline", "guard-posts", "forward-depot", "relayed-freight", "movement", "agent-takeover", "recovery",
                  "road-rights", "licensed-freight", "road-obstruction", "renewal", "project-funding", "ridge-growth",
                  "ridge-traffic"):
         if getattr(args, mode.replace("-", "_")):
             call.append("--" + mode)
-    timeout = (90 if args.regional_map or args.assurance else 120 if args.ridge_traffic else 100 if args.recovery or args.river_season else 80 if args.forward_depot or args.relayed_freight or args.renewal
+    timeout = (90 if args.regional_map or args.guard_posts or args.assurance else 120 if args.ridge_traffic else 100 if args.recovery or args.river_season else 80 if args.forward_depot or args.relayed_freight or args.renewal
                or args.road_obstruction or args.frontline else
                50 if args.road_rights or args.licensed_freight else
                85 if args.full_season or args.ridge_growth else 60 if args.project_funding

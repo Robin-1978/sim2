@@ -192,7 +192,9 @@ may change goals. Win honors in at least two seasons. As a tiebreaker, maximize 
 leader can still be overtaken. Commerce requires a stable route and two points. Defense and works can independently
 win a season or the campaign without a single own sale. The suggested opening reflects logistics and preferred
 strategy. Reassess when a rival captures a post, a crew changes the signed facility or a road wears out.
-For defense, train a second guard, hold the published main and one other post uncontested for 360 consecutive seconds.
+For defense, count both deployed guards and guards in training. When you need a second guard, use the available
+recruitment draft if affordable. If valley.post_plan identifies an existing second guard, send that guard to its
+reachable secondary post. Hold the main and a different post uncontested for valley.required_seconds.
 During that same segment one guard must actually consume delivered grain. Keep the main actively held at closing.
 Send guards and train in parallel; keep independent grain circuits with haul, recipient, repeat and return_node, and a
 producer at home. A hungry guard can recover by receiving grain at the post. For works, fund and build an approved

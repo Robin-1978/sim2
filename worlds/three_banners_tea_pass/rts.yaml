@@ -32,7 +32,15 @@ market:
   priority_seconds: 120
   production_start: 1080
   production_seconds: 180
-valley: {defense_order: [F, T, W], gate_order: [F-C, T-C, R-C]}
+valley:
+  defense_order: [F, T, W]
+  gate_order: [F-C, T-C, R-C]
+  post_policy:
+    max_home_march_seconds: 240
+    short_supply_home_march_seconds: 180
+    renew_supply_after_deliveries: 1
+    one_order_home_march_seconds: 210
+    priorities: [avoid_rivals, continue_pair, keep_assignment, short_march, map_order]
 nodes:
   M: {name: 西麓马栈}
   S: {name: 东坡石营}
@@ -133,3 +141,5 @@ camp_orders:
       - {when: "true", action: reserve}
     expand_convoy:
       - {when: camp.committed_wagons == 1 and camp.grain >= 3 and camp.wood >= 3, action: wagons}
+    staff_defense:
+      - {when: camp.committed_guards < 2 and camp.can_recruit_guard, action: guards}
