@@ -85,3 +85,23 @@ def test_replanning_preserves_guard_march_and_allows_a_different_post():
         session.advance(100)
         assert session.game.state.squads["mabang:guard:1"].node == "F"
         assert send("F")[1][0]["reason"] == "post_already_assigned"
+
+
+def test_briefing_uses_only_observed_contests_and_own_blocked_jobs(tmp_path):
+    from sim2.bridge.rts.openings import create_opening
+
+    package = world_path("three_banners_tea_pass")
+    save = tmp_path / "situation.sqlite"
+    create_opening(package, "east_detour", save, scoring="valley")
+    with closing(Session(Scenario.from_package(package, scoring="valley"), save)) as session:
+        model = ModelCommanders.__new__(ModelCommanders)
+        model.session, model.options = session, RulesCommander()
+        view = session.view("mabang")
+        context = model._input(view)
+        assert context["task_briefing"]["visible_contests"]["F"] == {"mabang": 1, "lantern": 1}
+        blocked = {u["unit"]: u for u in context["task_briefing"]["blocked_units"]}
+        assert blocked["mabang:wagon:1"]["reason"] == "gate_contested"
+        assert blocked["mabang:wagon:1"]["order"] == "order:1"
+        assert context["task_briefing"]["season_seconds_left"] == view["season_end"] - view["world_second"]
+        assert all(row["unit"].startswith("mabang:") for row in blocked.values())
+        assert set(context["task_briefing"]["visible_contests"]) <= set(view["visible_nodes"])

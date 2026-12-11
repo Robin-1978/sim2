@@ -69,6 +69,14 @@ def test_scout_must_reach_destination_before_observing_its_neighbours(tmp_path):
         session.advance(180)
         past = session.view("mabang")
         assert "lantern:wagon:1" not in past["units"] and past["sightings"]["lantern:wagon:1"]["observed"] == 241
+        from sim2.bridge.rts.models import ModelCommanders
+        commander = ModelCommanders.__new__(ModelCommanders)
+        commander.session, commander.options = session, RulesCommander()
+        context = commander._input(past)
+        dated = {u["id"]: u for u in context["last_seen_enemies"]}
+        assert dated["lantern:wagon:1"]["observed"] == 241
+        assert "lantern:wagon:1" not in {u["id"] for u in context["enemy_sightings"]}
+        assert not ({"job", "cargo", "dispatch"} & dated["lantern:wagon:1"].keys())
     assert Replay.read(db).verify()["verified"]
 
 

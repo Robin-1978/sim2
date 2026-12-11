@@ -2482,3 +2482,5 @@ Godot 实机选择马帮工班并点击营地招募，第 1 秒受理，第 181 
 四图远程阵营指挥接入公共 AgentEngine、上下文预算、可见选择匹配、BT 编译和模型审计。三个基础营地共用指令库，云岫自定义营地和选岗。桌面选远程对手后接管石工社，服务端确认另两方仍归 Agent。东口实战中马帮连续接下三批货，二队实收驻岗令，重复派遣被拦下。保留最后一轮指令继续推进，第 834 秒从东口交粮。三次请求中服务商报告缓存 token 为 0、0、1408。[共享运行契约](../specs/three-banners/rts-state-contract.md#阵营-agent-如何复用公共运行时) · [实际调用与后续交货](../../artifacts/three_banners/commander-scope/confirmed/metrics-and-delivery.json) · [Godot 接管](../../artifacts/three_banners/commander-scope/checks/remote-picker.log)
 
 芦湾新入口的通行窗口与赤峡山道的押运条件都进入正式报价、行军和交货。灯寨起步时机对照第 315 或 566 秒交粮，石营是否押车对照第 282 或 571 秒。地图编辑和旧存档身份兼容有独立回归。两个十分钟参考开局各有 22 次选择，独立真人首场仍为 0/8。[路线与选择验收](../specs/three-banners/playability-evaluation.md#四图的路线差异与阵营指挥) · [分支回放](../../artifacts/three_banners/commander-scope/verified-regions/comparison.json)
+
+马帮指挥请求新增局势摘要，直接取本方视图的赛季余时、可见争点势力和受阻任务。另附当前视野与最近八条已离开视野的目击。第 409 秒发送的模型请求核出水车渡双方势力各 1、原车自第 296 秒受阻、东口预计第 824 秒卸完。实走侦察回营的回归验证了敌车保留在最后目击、从当前敌情移除。[局势样例](../specs/three-banners/rts-state-contract.md#模型收到的局势样例) · [传输层输入](../../artifacts/three_banners/commander-scope/situation/perspective-409.json)

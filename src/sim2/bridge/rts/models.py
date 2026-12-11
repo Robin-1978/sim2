@@ -310,7 +310,9 @@ class ModelCommanders:
                       "alongside your existing freight and guards. Copy the entire selected option.draft "
                       "(action, object_id, parameters) exactly. Do not substitute its effect's verb for the action. "
                       "Retain viable freight orders and omit units whose jobs already serve the plan.\n" + policy)
-            policy += ("\nWhen offer_choices is present, use each lot ID and its exact visible choice, or null to pass. The server "
+            policy += ("\nRead task_briefing first. It lists observed contests and your blocked jobs. "
+                       "Use last_seen_enemies only as dated observations; enemy_sightings are current. "
+                       "When offer_choices is present, use each lot ID and its exact visible choice, or null to pass. The server "
                        "converts each selection to its listed draft. When behavior_choice is present, 执行本轮建议 "
                        "selects the scoped available_command_examples as a single behavior sequence. Put deliberate "
                        "changes in commands to override suggestions for those objects. 自行下令 uses your own "
@@ -388,7 +390,18 @@ class ModelCommanders:
         needs_entrance = phase == "open" and len(campaign["used_entrances"]) < campaign["entrances_needed"]
         alternative_entrances = set(view["edges"]) - set(campaign["used_entrances"]) if needs_entrance else set()
         assurance_enabled = view.get("assurance", {}).get("enabled", False)
+        visible = set(view["visible_nodes"])
+        briefing = {
+            "season_seconds_left": view["season_end"] - view["world_second"],
+            "visible_contests": {node: data["guard_power"] for node, data in view["nodes"].items()
+                                 if node in visible and data.get("contested") and "guard_power" in data},
+            "blocked_units": [{"unit": u["id"], "reason": u["blocked_reason"], "edge": u["blocked_edge"],
+                               "since": u["blocked_since"], "order": u["order_id"]}
+                              for u in units if u.get("blocked_reason")],
+        }
         stripped = {
+            "task_briefing": briefing, "visible_nodes": sorted(visible),
+            "last_seen_enemies": sorted(view["sightings"].values(), key=lambda u: (-u["observed"], u["id"]))[:8],
             "second": view["world_second"], "season": view["season"], "ends": view["season_end"],
             "season_goal": {"scoring": "freight_and_assurance" if assurance_enabled else "freight_only",
                             "minimum_points": view["min_deliveries"],
@@ -437,7 +450,7 @@ class ModelCommanders:
             stripped["campaign"] = {"edition": valley["edition"], "season_in_edition": valley["season_in_edition"],
                                     "standings": valley["standings"]}
         if opportunities := view.get("command_opportunities"):
-            stripped = {"command_opportunities": opportunities, **stripped}
+            stripped["command_opportunities"] = opportunities
         return stripped
 
     @staticmethod
