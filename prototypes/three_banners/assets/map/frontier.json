@@ -25,6 +25,7 @@
     "W-R": {"ends": ["W", "R"], "via": [[2.9, -7]], "project": "ridge"},
     "R-C": {"ends": ["R", "C"], "via": [[-3, -17.5]], "project": "ridge"}
   },
+  "workshops": [{"role":"lamp_keeper","at":[-7.8,-22.7],"yaw":28}],
   "scenery": [
     {"model": "landmarks/market_homes", "at": [-1.6, -30.4], "pad": [1.85, 3.25], "yaw": -8},
     {"model": "landmarks/market_weighhouse", "at": [5.52, -28.45], "pad": [1.42, 2.59], "yaw": -12},

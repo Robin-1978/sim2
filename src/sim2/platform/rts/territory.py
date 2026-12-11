@@ -30,7 +30,7 @@ class Territory:
                                        "node": unit.node, "refuge": target, "cause": cause},
                   *game.observers_at(unit.node, unit.faction))
 
-    def _power(self, node: str) -> tuple[dict[str, int], list[Squad]]:
+    def guard_power(self, node: str) -> tuple[dict[str, int], list[Squad]]:
         game = self.game
         site = game.state.sites[node]
         units = [unit for unit in game.state.squads.values()
@@ -51,7 +51,7 @@ class Territory:
             if not spec.contestable:
                 continue
             site = game.state.sites[node]
-            power, present = self._power(node)
+            power, present = self.guard_power(node)
             contested = len(power) > 1
             if site.contested != contested:
                 site.contested = contested

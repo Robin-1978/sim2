@@ -34,7 +34,7 @@ def test_two_live_windows_cannot_overwrite_one_campaign(tmp_path):
         pass
 
 
-@pytest.mark.parametrize("map_id", ["three_banners", "three_banners_reed_delta", "three_banners_red_pass"])
+@pytest.mark.parametrize("map_id", ["three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass"])
 def test_map_and_rule_survive_resume_and_cannot_cross_save_slots(tmp_path, map_id):
     original = Scenario.from_package(world_path("three_banners"))
     assert original.fingerprint == "2f4d5ad7eb4b1df0c37799489f984eb4fbb8572fdd8789887df10f246225e885"

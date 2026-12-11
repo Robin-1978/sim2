@@ -14,7 +14,11 @@ from mathutils import Vector
 # Blender's --python launcher does not add the script directory to sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_geometry import MATERIALS, bake_palette, box, compact_meshes, cone, empty, make_materials, mesh, oval, shaft
+from kit_geometry import shaped_body
+from guild_art import guard_helmet, swallow_shield, lined_cloak, work_clothes, rush_hat, head_wrap, saddle_weave, ferry_crest, market_canopy
+from tea_models import bamboo_brake, tea_garden, tea_hall
 from region_models import REGION_MODELS
+from field_models import FIELD_MODELS
 from freight_models import FREIGHT_MODELS
 
 WIDTH = 3.4
@@ -27,7 +31,8 @@ FACTIONS = {
 }
 BAKED_PALETTES = {
     *(key for key, _, _ in REGION_MODELS),
-    "units/work_crew", "units/guard_squad", "units/draft_mule", "terrain/slate_bluff",
+    "terrain/tea_garden", "terrain/bamboo_brake", "landmarks/tea_hall",
+    "kit/artisan", "units/work_crew", "units/guard_squad", "units/draft_mule", "terrain/slate_bluff",
     "landmarks/grain_field", "landmarks/market_homes", "landmarks/market_stalls",
     "landmarks/stone_cuttings", "landmarks/forest_yard",
     "props/dry_wall", "props/stone_causeway", "props/river_landing", "props/waystone",
@@ -596,6 +601,7 @@ def crossing(root):
         cone(root, "Lantern shoe", (x * 0.73, lantern_y, 1.85), 0.07, 0.11, 0.16, "ferry_timber", 8)
     box(root, "Gate lintel", (0, gate_y, 2.60), (4.51, 0.34, 0.20), "gate_lacquer", 0.035)
     gate_canopy(root, gate_y)
+    ferry_crest(root, gate_y)
 
     # Keep the swinging timber clear of the canopy, even at full lift.
     pivot = empty(f"{root.name}_barrier", root, (-1.84, -0.52, 1.03))
@@ -864,7 +870,7 @@ def market(root):
     booth = empty("Weighhouse awning", root, (1.96, -0.44, 0.14))
     for x in (-0.74, 0.74):
         shaft(booth, "Awning support", (x, -0.45, 0), (x, -0.45, 1.2), 0.052, "beam")
-    roof(booth, 1.91, 0.84, 1.20, 1.39, "hemp")
+    market_canopy(booth)
 
 
 def market_homes(root):
@@ -1451,28 +1457,6 @@ def passing_bay(root):
     empty("BaySlotEast", root, (1.13, 0, 0.12))
 
 
-def shaped_body(parent, name, rings, color, lengthwise=False):
-    """Join elliptical cross sections for cloth and animal silhouettes."""
-    sides = 12
-    vertices = []
-    for center, rx, ry in rings:
-        for index in range(sides):
-            a = math.tau * index / sides
-            u, v = rx * math.cos(a), ry * math.sin(a)
-            dx, dy, dz = (u, 0, v) if lengthwise else (u, v, 0)
-            vertices.append((center[0] + dx, center[1] + dy, center[2] + dz))
-    faces = [tuple(reversed(range(sides)))]
-    for row in range(len(rings) - 1):
-        for i in range(sides):
-            a, b = row * sides + i, row * sides + (i + 1) % sides
-            faces.append((a, b, b + sides, a + sides))
-    faces.append(tuple(range(len(vertices) - sides, len(vertices))))
-    body = mesh(parent, name, vertices, [f[::-1] for f in faces] if lengthwise else faces, color)
-    for face in body.data.polygons[1:-1]:
-        face.use_smooth = True
-    return body
-
-
 def person(parent, name, origin, guard=False, tool="spade"):
     """Export named joint pivots so the game can blend poses without replacing the model."""
     body = empty(name, parent, origin)
@@ -1483,19 +1467,28 @@ def person(parent, name, origin, guard=False, tool="spade"):
         hip = empty(f"{name}{label}Hip", body, (0.11 * side, 0, 0.56))
         knee = empty(f"{name}{label}Knee", hip, (0, -0.015, -0.235))
         foot = empty(f"{name}{label}Foot", knee, (0, 0, -0.289))
-        box(hip, "Breeches", (0, 0, -0.11), (0.154, 0.182, 0.29), "pants", 0.024)
-        box(knee, "Gaiter", (0, 0, -0.11), (0.12, 0.142, 0.24), "pants", 0.017)
-        box(knee, "Boot shaft", (0, -0.01, -0.20), (0.138, 0.163, 0.173), "beam", 0.025)
-        box(foot, "Boot sole", (0, -0.062, -0.001), (0.147, 0.258, 0.073), "wood", 0.026)
-        for height in (-0.08, -0.135):
-            band = box(knee, "Crossed puttee", (0, -0.007, height), (0.128, 0.153, 0.024),
-                       "hemp" if not guard else "beam", 0.009)
-            band.rotation_euler.y = side * 0.19
+        shaped_body(hip, "Gathered breeches", [
+            ((0, -0.012, -0.26), 0.061, 0.068), ((0, -0.016, -0.18), 0.081, 0.086),
+            ((0, 0.008, -0.07), 0.099, 0.108), ((0, 0, 0.035), 0.079, 0.084)], "pants")
+        shaped_body(knee, "Wrapped calf", [
+            ((0, -0.012, -0.28), 0.060, 0.063), ((0, 0.009, -0.13), 0.071, 0.085),
+            ((0, 0, 0.022), 0.064, 0.071)], "reed_tar" if guard else "thatch_shadow")
+        shaped_body(foot, "Turned leather shoe", [
+            ((0, -0.055, -0.032), 0.073, 0.132), ((0, -0.061, -0.005), 0.076, 0.137),
+            ((0, -0.031, 0.035), 0.070, 0.098), ((0, 0, 0.073), 0.054, 0.056)], "beam")
+        for height in (-0.081, -0.132):
+            wrap = cone(knee, "Bias leg wrap", (0, 0.007, height), 0.026, 0.077, 0.079, "hemp", 10)
+            wrap.scale.y = 1.13
+            wrap.rotation_euler.y = side * 0.19
         arm = empty(f"{name}{label}Arm", chest, (0.193 * side, 0, 0.37))
         elbow = empty(f"{name}{label}Elbow", arm, (0.026 * side, -0.05, -0.17))
         hands.append(empty(f"{name}{label}Grip", elbow, (-0.026 * side, 0.05, 0.17)))
-        shaft(arm, "Upper sleeve", (0, 0, 0.018), tuple(elbow.location), 0.084, color, 8)
-        shaft(elbow, "Forearm", (0, 0, 0.035), (0.018 * side, -0.06, -0.14), 0.076, color, 8)
+        shaped_body(arm, "Pleated upper sleeve", [
+            (tuple(elbow.location), 0.064, 0.070), ((side * 0.018, -0.024, -0.09), 0.095, 0.092),
+            ((0, 0, -0.012), 0.104, 0.098), ((0, 0, 0.051), 0.062, 0.061)], color)
+        shaped_body(elbow, "Turned sleeve", [
+            ((0.018 * side, -0.061, -0.14), 0.058, 0.055), ((0.012 * side, -0.039, -0.079), 0.081, 0.079),
+            ((0, 0, 0.029), 0.066, 0.069)], color)
         shaft(elbow, "Cuff", (0.016 * side, -0.048, -0.104), (0.020 * side, -0.067, -0.154),
               0.065, "iron" if guard else "linen", 8)
         oval(elbow, "Hand", (0.022 * side, -0.079, -0.17), (0.056, 0.059, 0.067), "skin")
@@ -1526,8 +1519,7 @@ def person(parent, name, origin, guard=False, tool="spade"):
               (side * 0.089, -0.106, 0.18), 0.012, "mule_points", 5)
     left, right = hands
     if guard:
-        cone(head, "Guard helmet", (0, 0, 0.29), 0.15, 0.173, 0.102, "iron", 10)
-        cone(head, "Helmet rim", (0, -0.015, 0.224), 0.046, 0.18, 0.177, "rock_dark", 10)
+        guard_helmet(head, name)
         for row in range(3):
             for column in range(6):
                 x = (column - 2.5) * 0.057
@@ -1539,38 +1531,24 @@ def person(parent, name, origin, guard=False, tool="spade"):
             cheek = box(head, "Helmet cheekpiece", (side * 0.139, -0.014, 0.159),
                         (0.04, 0.142, 0.148), "iron", 0.023)
             cheek.rotation_euler.y = side * 0.14
-        if name == "LeadGuard":
-            plume = oval(head, "Horsehair crest", (0, 0.028, 0.393), (0.047, 0.143, 0.095), "red_canvas")
-            plume.rotation_euler.x = -0.22
-        shield = cone(left, "Shield rim", (-0.05, -0.20, -0.205), 0.087, 0.234, 0.229, "iron", 8)
-        shield.rotation_euler.x = math.pi / 2
-        shield_face = cone(left, "Shield boards", (-0.05, -0.249, -0.205),
-                           0.032, 0.211, 0.211, "oak_light", 8)
-        shield_face.rotation_euler.x = math.pi / 2
-        for index in range(8):
-            angle = math.tau * index / 8
-            x, z = -0.05 + 0.188 * math.cos(angle), -0.205 + 0.188 * math.sin(angle)
-            oval(left, "Shield rivet", (x, -0.271, z), (0.014, 0.01, 0.014), "iron")
-        for side in (-1, 1):
-            shaft(left, "Shield brace", (-0.05 + side * 0.11, -0.269, -0.356),
-                  (-0.05 + side * 0.11, -0.269, -0.054), 0.012, "beam", 5)
-        shaft(left, "Shield boss", (-0.05, -0.264, -0.205), (-0.05, -0.31, -0.205), 0.071, "iron")
+        swallow_shield(left)
         shaft(right, "Guard pole", (0.049, -0.13, -0.57), (0.065, -0.13, 0.68), 0.027, "wood", 7)
         cone(right, "Guard pole cap", (0.065, -0.13, 0.734), 0.18, 0.054, 0.006, "iron", 5)
         mantle = empty(f"{name}Mantle", chest, (0, 0.14, 0.38))
-        mesh(mantle, "Shoulder cloth", [(-0.19, -0.04, 0.035), (0, -0.042, 0.05), (0.19, -0.04, 0.035),
-                                       (-0.205, 0.091, -0.41), (0, 0.155, -0.44), (0.205, 0.091, -0.39)],
-             [(0, 3, 4, 1), (1, 4, 5, 2)], "mantel", thickness=0.017)
-        box(chest, "Shoulder clasp", (0.11, -0.155, 0.36), (0.079, 0.037, 0.055), "oak_light", 0.015)
+        lined_cloak(mantle)
+        oval(chest, "Bronze cloak clasp", (0.11, -0.143, 0.367), (0.047, 0.022, 0.037), "antique_gold")
     else:
-        cone(head, "Woven work hat", (0, -0.004, 0.276), 0.191, 0.25, 0.077, "linen", 12)
-        for course in (1, 2, 3, 4):
-            z = 0.179 + 0.034 * course
-            radius = 0.253 - 0.031 * course
-            cone(head, "Plaited straw course", (0, -0.004, z), 0.01, radius, radius - 0.005,
-                 "thatch_dry", 16)
-        cone(head, "Hat band", (0, 0, 0.273), 0.031, 0.176, 0.155, "hemp", 12)
-        cone(head, "Rolled straw brim", (0, -0.004, 0.184), 0.021, 0.254, 0.249, "thatch_dry", 16)
+        work_clothes(chest)
+        if tool == "modular":
+            empty("HeadwearSocket", head)
+            empty("BackSocket", chest, (0, 0.175, 0.20))
+            for grip, label, side in [(left, "Left", -1), (right, "Right", 1)]:
+                empty(label + "HandSocket", grip.parent, (0.022 * side, -0.079, -0.17))
+            return
+        if name == "WorkerRight":
+            head_wrap(head)
+        else:
+            rush_hat(head)
         for side in (-1, 1):
             shaft(chest, "Woven shoulder strap", (side * 0.142, -0.077, 0.397),
                   (side * 0.116, -0.145, 0.075), 0.025, "hemp", 6)
@@ -1655,32 +1633,67 @@ def draft_mule(root):
         pad.data.materials.append(MATERIALS["reed_straw"])
         pad.data.polygons[-1].material_index = 1
 
+    saddle_weave(root)
     head = empty("MuleHead", root, (0, -0.79, 1.13))
-    neck = oval(head, "Tapered neck", (0, -0.146, 0.166), (0.18, 0.24, 0.35), "mule_coat")
-    neck.rotation_euler.x = -0.54
+    shaped_body(head, "Arched neck", [
+        ((0, -0.021, -0.086), 0.19, 0.25), ((0, -0.065, 0.07), 0.205, 0.243),
+        ((0, -0.134, 0.219), 0.162, 0.197), ((0, -0.199, 0.363), 0.127, 0.152),
+        ((0, -0.236, 0.433), 0.104, 0.098)], "mule_coat")
     shaft(head, "Dark poll and mane", (0, 0.075, 0.08), (0, -0.128, 0.46),
           0.075, "mule_points", 7)
-    face = oval(head, "Face", (0, -0.29, 0.33), (0.132, 0.21, 0.17), "mule_coat")
-    face.rotation_euler.x = 0.24
-    jaw = oval(head, "Lower jaw", (0, -0.332, 0.233), (0.113, 0.186, 0.096), "mule_belly")
-    jaw.rotation_euler.x = 0.22
+    # Put the blaze into the facial mesh itself so it follows the brow at every angle.
+    profile = [
+        (-0.604, 0.222, 0.067, 0.049, 0.13), (-0.56, 0.234, 0.116, 0.076, 0.17),
+        (-0.497, 0.254, 0.114, 0.087, 0.19), (-0.431, 0.287, 0.101, 0.109, 0.24),
+        (-0.349, 0.329, 0.124, 0.135, 0.39), (-0.27, 0.35, 0.139, 0.15, 0.29),
+        (-0.19, 0.341, 0.124, 0.131, 0.15), (-0.151, 0.319, 0.087, 0.094, 0.13)]
+    vertices, faces, tints = [], [], []
+    for row, (y, z, width, height, blaze) in enumerate(profile):
+        angles = [0, blaze, 0.74, 1.16, 1.57, 2.10, 2.63, math.pi,
+                  math.tau-2.63, math.tau-2.10, math.tau-1.57, math.tau-1.16, math.tau-0.74, math.tau-blaze]
+        n = len(angles)
+        for i, angle in enumerate(angles):
+            vertices.append((width * math.sin(angle), y, z + height * math.cos(angle)))
+            if row:
+                j = (i + 1) % n
+                faces.append(((row-1)*n+i, (row-1)*n+j, row*n+j, row*n+i))
+                tint = 0
+                if row <= 2:
+                    tint = 1
+                elif i in (0, n-1) and row < 7:
+                    tint = 2
+                elif 5 <= i <= 8:
+                    tint = 3
+                tints.append(tint)
+    face = mesh(head, "Poll to soft muzzle", vertices, [*faces, tuple(reversed(range(n))),
+                tuple(range(len(vertices)-n, len(vertices)))], "mule_coat")
+    for tint in ("mule_muzzle", "bone_inlay", "mule_belly"):
+        face.data.materials.append(MATERIALS[tint])
+    for polygon, tint in zip(face.data.polygons, [*tints, 1, 0]):
+        polygon.material_index = tint
+        polygon.use_smooth = True
     for tuft in range(6):
         t = tuft / 5
         mane = cone(head, "Mane lock", (0, 0.061 - t * 0.186, 0.17 + t * 0.304),
                     0.145, 0.057 - t * 0.012, 0.01, "mule_points", 7)
         mane.rotation_euler.x = -0.36
-    oval(head, "Pale muzzle", (0, -0.475, 0.258), (0.13, 0.105, 0.086), "mule_muzzle")
     for side in (-1, 1):
         x = side * 0.088
-        swivel = empty("MuleEarLeft" if side < 0 else "MuleEarRight", head, (x, -0.21, 0.425))
-        ear = oval(swivel, "Long ear", (0, 0, 0.125), (0.051, 0.052, 0.151), "mule_points")
-        ear.rotation_euler.y = side * 0.23
-        oval(swivel, "Inner ear", (0, -0.037, 0.129), (0.027, 0.024, 0.108), "mule_muzzle")
-        oval(head, "Eye", (side * 0.119, -0.344, 0.374), (0.024, 0.026, 0.021), "iron")
-        oval(head, "Nostril", (side * 0.078, -0.55, 0.266), (0.03, 0.022, 0.025), "mule_points")
-        shaft(head, "Noseband", (0, -0.509, 0.335), (side * 0.117, -0.462, 0.283), 0.018, "reed_tar", 6)
-        shaft(head, "Bridle cheek", (side * 0.116, -0.23, 0.40), (side * 0.118, -0.443, 0.256),
-              0.019, "beam", 6)
+        swivel = empty("MuleEarLeft" if side < 0 else "MuleEarRight", head, (x, -0.215, 0.427))
+        shaped_body(swivel, "Lanceolate mule ear", [
+            ((0, 0, 0), 0.033, 0.039), ((side*0.018, 0.003, 0.082), 0.054, 0.049),
+            ((side*0.043, 0.014, 0.196), 0.055, 0.039),
+            ((side*0.072, 0.033, 0.287), 0.028, 0.023), ((side*0.085, 0.044, 0.324), 0.004, 0.006)
+        ], "mule_points")
+        mesh(swivel, "Warm inner ear", [(side*0.014, -0.048, 0.082), (side*0.064, -0.015, 0.174),
+             (side*0.071, 0.01, 0.267), (side*0.022, -0.026, 0.187)],
+             [(0, 1, 2, 3)], "mule_muzzle", 0.009)
+        oval(head, "Eye socket", (side*0.116, -0.337, 0.377), (0.018, 0.047, 0.033), "mule_belly")
+        oval(head, "Dark eye", (side*0.13, -0.337, 0.378), (0.015, 0.029, 0.021), "lacquer_ink")
+        oval(head, "Nostril", (side*0.082, -0.574, 0.26), (0.023, 0.026, 0.016), "mule_points")
+        shaft(head, "Noseband", (0, -0.507, 0.345), (side*0.112, -0.494, 0.278), 0.015, "reed_tar", 6)
+        shaft(head, "Bridle cheek", (side*0.116, -0.225, 0.416), (side*0.116, -0.484, 0.263),
+              0.015, "beam", 6)
         shaft(root, "Leather trace", (side * 0.33, 0, 0.713), (side * 0.266, -0.81, 0.92),
               0.027, "beam", 6)
     collar = oval(root, "Harness collar", (0, -0.802, 0.921), (0.254, 0.095, 0.275), "beam")
@@ -1707,7 +1720,9 @@ def draft_mule(root):
         oval(knee, "Fetlock", (0, -0.024, -0.276), (0.058, 0.072, 0.105), "mule_points")
         shaft(hip, "Upper leg", (0, 0, 0.105), tuple(knee.location), 0.086, "mule_coat", 8)
         shaft(knee, "Cannon bone", (0, 0, 0.033), tuple(hoof.location), 0.053, "mule_points", 8)
-        box(hoof, "Shod hoof", (0, -0.034, -0.018), (0.132, 0.189, 0.079), "iron", 0.020)
+        shaped_body(hoof, "Dark horn hoof", [
+            ((0, -0.037, -0.054), 0.069, 0.095), ((0, -0.038, -0.042), 0.071, 0.096),
+            ((0, -0.014, 0.019), 0.059, 0.071), ((0, -0.002, 0.036), 0.043, 0.046)], "reed_tar")
 
 
 def add_assets() -> list[Asset]:
@@ -1783,6 +1798,13 @@ def add_assets() -> list[Asset]:
         add(key, label, builder, **notes)
     for key, label, builder in FREIGHT_MODELS:
         add(key, label, builder)
+    add("kit/artisan", "通用行旅人物", lambda root: person(root, "Artisan", (0, 0, 0), tool="modular"),
+        controls=["HeadwearSocket", "BackSocket", "LeftHandSocket", "RightHandSocket"])
+    for key, label, builder, socket in FIELD_MODELS:
+        add("kit/" + key, label, builder, **({"socket": socket} if socket else {}))
+    add("terrain/bamboo_brake", "山溪竹丛", bamboo_brake)
+    add("terrain/tea_garden", "等高茶垄", tea_garden)
+    add("landmarks/tea_hall", "云岫焙茶楼", lambda root: tea_hall(root, tiled_roof))
     return assets
 
 
@@ -1794,7 +1816,7 @@ def export_kit(assets: list[Asset], destination: Path) -> None:
         bpy.context.view_layer.update()
         compact_meshes(item.root)
         if item.key in BAKED_PALETTES:
-            bake_palette(item.root, "FigurePaint" if item.key.startswith("units/") else "LandscapePalette")
+            bake_palette(item.root, "FigurePaint" if item.key.startswith("units/") or item.key == "kit/artisan" else "LandscapePalette")
         marker = item.notes.get("marker")
         control = item.notes.get("control")
         if marker or control:
@@ -1828,6 +1850,10 @@ def main() -> None:
     bpy.ops.wm.save_as_mainfile(filepath=str(destination / "source" / "frontier_kit.blend"))
     export_kit(assets, destination)
 
+    write_catalog(assets, destination)
+
+
+def write_catalog(assets: list[Asset], destination: Path) -> None:
     records = [
         dict(id=item.key, label=item.label, model=f"models/{item.key}.glb",
              source="source/frontier_kit.blend", **item.notes)

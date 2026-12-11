@@ -618,7 +618,10 @@ func commands(parent: VBoxContainer) -> void:
 		var changes_route := false
 		var stays_held := false
 		for plan in game.plans.values():
-			var route := PackedStringArray(plan.route)
+			var traveler: Dictionary = view.units[plan.unit]
+			var origin: String = traveler.leg.destination if traveler.leg != null else traveler.node
+			var itinerary: String = (freight_path(plan.route, traveler.faction, origin)
+				if not plan.route.is_empty() else game.node_name(plan.target))
 			var detail: String = ("抵达 " + game.time(int(plan.arrives)) + " · 等待 " + game.time(int(plan.queue_seconds))
 				if plan.reachable else game.reason(plan.reason))
 			if plan.reachable:
@@ -640,7 +643,7 @@ func commands(parent: VBoxContainer) -> void:
 				changes_route = changes_route or plan.command_action == "reroute"
 				stays_held = stays_held or (plan.command_action == "reroute"
 					and view.units.get(plan.unit, {}).get("held_since") != null)
-			ui.paragraph(parent, "%s · %s\n%s" % [game.node_name(plan.target), " / ".join(route), detail],
+			ui.paragraph(parent, "%s\n%s" % [itinerary, detail],
 				Color("#eb9a70") if misses else ui.MUTED)
 		if confirmable > 0:
 			var label := "确认所选队伍的行程"
@@ -708,6 +711,15 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 		ui.paragraph(parent, note + " · " + route_title(edge), Color("#eb9a70"))
 		if unit.blocked_reason == "gate_contested" and view.has("valley"):
 			ui.button(parent, "调守备解围 · " + game.node_name(gate), func() -> void: game.valley.open_site(gate))
+			var market: String = view.market.node
+			for entrance: String in view.edges:
+				var road: Dictionary = view.edges[entrance]
+				if market not in road.ends or entrance == edge or not road.open or unit.order_id.is_empty():
+					continue
+				var start: String = road.ends[1] if road.ends[0] == market else road.ends[0]
+				ui.button(parent, "试算经" + game.node_name(start) + "卸粮", func() -> void:
+					game.pick_unit(unit.id, false)
+					game.preview_moves(market, "", entrance))
 	if not unit.order_id.is_empty():
 		var waiting := waiting_edge(unit)
 		if not waiting.is_empty():

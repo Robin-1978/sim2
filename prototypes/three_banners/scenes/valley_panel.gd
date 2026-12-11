@@ -174,6 +174,11 @@ func site(parent: VBoxContainer) -> void:
 			return "%s独守，继续驻守 %s 后挂旗。争夺封路已解除。" % [
 				game.faction_name(state.secure_side), game.time(maxi(0, flag_at - int(game.view.world_second)))])
 	if state.contested and id in game.view.visible_nodes and game.view.has("guard_recruitment"):
+		var strengths := PackedStringArray()
+		for faction: String in state.get("guard_power", {}):
+			strengths.append("%s %d" % [game.faction_name(faction), int(state.guard_power[faction])])
+		if not strengths.is_empty():
+			ui.paragraph(parent, "现场势力 · " + " / ".join(strengths) + "。在途、断粮和护送中的守备不计入。")
 		var seconds := int(game.view.guard_recruitment.pressure_seconds)
 		if state.advantage_side.is_empty():
 			ui.paragraph(parent, "双方相持，车队等候。调兵取得优势并保持 %d 秒可逼退对手；撤回己方守备也可能让路。" % seconds)

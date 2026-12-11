@@ -49,6 +49,7 @@ class Walker:
 	var left_elbow: Node3D
 	var right_elbow: Node3D
 	var mantle: Node3D
+	var crest: Node3D
 	var tools: Dictionary = {}
 	var left_step := Footstep.new()
 	var right_step := Footstep.new()
@@ -70,6 +71,7 @@ class Walker:
 		left_elbow = root.find_child(member + "LeftElbow", true, false)
 		right_elbow = root.find_child(member + "RightElbow", true, false)
 		mantle = root.find_child(member + "Mantle", true, false)
+		crest = head.find_child(member + "Crest", true, false)
 		for tool in ["CarryTool", "Sickle", "Axe", "Hammer", "Rule"]:
 			var mesh := root.find_child(member + tool, true, false) as Node3D
 			if mesh:
@@ -406,6 +408,11 @@ func animate_crew(distance: float, activity: String, secured: bool, delta: float
 			walker.chest.rotation.y += turn * (1.0 - dip) * 0.63 * work_weight
 		walker.head.rotation.y = breath * (0.15 + 0.24 * alert_weight) * (1.0 - walk_weight)
 		walker.head.rotation.x = -0.13 * work_weight - 0.075 * walk_weight
+		if walker.crest:
+			# Horsehair settles a fraction of a step after each foot takes weight.
+			var rebound := cos(phase * TAU * 2.0 - 0.83) * walk_weight
+			walker.crest.rotation.x = lerpf(walker.crest.rotation.x, 0.16 * rebound, ease)
+			walker.crest.rotation.z = lerpf(walker.crest.rotation.z, -0.075 * stride * walk_weight, ease)
 		if walker.mantle:
 			walker.mantle.rotation.x = (0.07 + 0.15 * stride) * walk_weight + 0.032 * breath
 			walker.mantle.rotation.z = 0.11 * stride * walk_weight + 0.048 * work_weight * stroke

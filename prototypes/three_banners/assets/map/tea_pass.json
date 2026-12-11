@@ -1,0 +1,102 @@
+{
+  "id": "three_banners_tea_pass",
+  "name": "云岫茶关",
+  "card": {
+    "target": [-10.8, -18.9],
+    "height": 1.52,
+    "offset": [8, 14, 25],
+    "size": 18.8
+  },
+  "nodes": {
+    "M": {"name": "西麓马栈", "at": [-23, 12], "model": "landmarks/camp_mabang", "offset": [-0.75, -1.74], "wagon_berth": {"at": [0.8, 0.35], "yaw": 102}},
+    "S": {"name": "东坡石营", "at": [22, 11], "model": "landmarks/camp_stone", "offset": [0.9, -1.8], "wagon_berth": {"at": [1.35, 0.85], "yaw": 81}},
+    "L": {"name": "南岭灯寨", "at": [-1, 19], "model": "landmarks/camp_lantern", "offset": [0, -1.9], "wagon_berth": {"at": [1.55, -0.35], "yaw": 82}},
+    "W": {"name": "竹木场", "at": [4, 6], "model": "landmarks/forest_yard", "offset": [0.15, -1.25], "wood_work": [1.7, 7.1]},
+    "F": {"name": "水车渡", "at": [-18, 2], "model": "landmarks/river_gate", "offset": [0, -3]},
+    "T": {"name": "云门烽口", "at": [20, -6], "model": "landmarks/beacon_ruined", "offset": [1.7, 0.5]},
+    "R": {"name": "采茶坳", "at": [3, -15], "model": "landmarks/ridge_cut", "offset": [-1.2, 0]},
+    "C": {"name": "云岫茶市", "at": [-7, -24], "model": "landmarks/tea_hall", "offset": [0.3, -1.33]}
+  },
+  "edges": {
+    "M-F": {"ends": ["M", "F"], "via": [[-22, 8], [-19, 6]]},
+    "M-W": {"ends": ["M", "W"], "via": [[-18, 12], [-13, 10], [-5, 9]]},
+    "L-M": {"ends": ["L", "M"], "via": [[-7, 19], [-14, 17], [-20, 15]]},
+    "L-W": {"ends": ["L", "W"], "via": [[0, 15], [3, 11]]},
+    "S-W": {"ends": ["S", "W"], "via": [[17, 9], [10, 8]]},
+    "S-T": {"ends": ["S", "T"], "via": [[24, 7], [23, 2], [20, -2]]},
+    "W-F": {"ends": ["W", "F"], "via": [[-2, 6], [-9, 4], [-14, 3]]},
+    "W-T": {"ends": ["W", "T"], "via": [[10, 4], [15, 1], [18, -3]]},
+    "F-C": {"ends": ["F", "C"], "via": [[-18, -1], [-18, -5], [-23, -9], [-22, -15], [-18, -20], [-12, -21]]},
+    "T-C": {"ends": ["T", "C"], "via": [[20, -9], [20, -13], [17, -19], [9, -23], [2, -25]], "project": "beacon"},
+    "W-R": {"ends": ["W", "R"], "via": [[4, 1], [4, -4], [4, -7], [4, -10]], "project": "ridge"},
+    "R-C": {"ends": ["R", "C"], "via": [[1, -18], [-3, -21]], "project": "ridge"}
+  },
+  "landscape": {
+    "seed": 8271,
+    "base": 0.85,
+    "roughness": 0.48,
+    "ground": ["#697754", "#a3a377", "#899782"],
+    "rock": ["#626b63", "#a4a99b"],
+    "hills": [[-10, -14, 13, 8, 2.4], [12, -18, 12, 8, 2.4], [-12, 8, 12, 7, 1.3], [13, 19, 14, 9, 2.4], [-27, -18, 11, 15, 3.1], [24, -24, 11, 11, 3.3], [-27, 17, 13, 9, 2], [-12, -29, 12, 7, 1.7]],
+    "ridges": [[-37, -28, -31, -12, 6, 7], [-32, -12, -35, 8, 4, 4.3], [-24, -36, -10, -32, 6, 7.4], [-3, -36, 15, -36, 6, 6.4], [24, -30, 33, -17, 5, 5.6], [31, -3, 33, 15, 4, 4.2], [16, 30, 25, 26, 6, 3.7]],
+    "rivers": [[[-90, 1], [-42, 0], [-29, -3], [-23, -1.4], [-18, -1], [-13, -1.8], [-7, -4.3], [0, -5.5], [4, -7], [9, -9], [15, -10.5], [20, -9], [29, -6], [46, -8], [90, -11]]],
+    "river_widths": [1.4],
+    "decks": [{"edge": "F-C", "at": [-18, -1], "axis": [0, 1], "span": 3.0, "level": 0.34}, {"edge": "T-C", "at": [20, -9], "axis": [0, 1], "span": 2.35, "level": 0.53}, {"edge": "W-R", "at": [4, -7], "axis": [0, 1], "span": 2.4, "level": 0.53}],
+    "stands": [["terrain/pine_cluster", -30, 0, 4, 22, 13, 1, 1.55], ["terrain/pine_cluster", 30, -9, 5, 17, 15, 1, 1.55], ["terrain/slate_bluff", -30, -11, 4, 14, 8, 0.78, 1.4], ["terrain/slate_bluff", 29, -20, 4, 8, 6, 0.95, 1.55], ["terrain/bank_willow", -25, -2, 5, 2.5, 4, 0.75, 1.15], ["terrain/pine_cluster", 3, -30, 19, 3, 12, 0.78, 1.3], ["terrain/bamboo_brake", -26, 4, 4, 6, 17, 0.79, 1.24], ["terrain/bamboo_brake", -3, -6, 5, 3, 12, 0.76, 1.14], ["terrain/bamboo_brake", 14, -5, 5, 4, 14, 0.86, 1.29], ["terrain/bamboo_brake", 6, 17, 4, 6, 10, 0.76, 1.06], ["terrain/bamboo_brake", -17, -26, 5, 3, 12, 0.72, 1.04], ["terrain/scree_fan", -26, -6, 4, 8, 9, 0.77, 1.18]]
+  },
+  "workshops": [
+    {"role": "lamp_keeper", "at": [-8.9, -21.3], "yaw": 27}
+  ],
+  "scenery": [
+    {"model": "terrain/tea_garden", "at": [-12.4, -14.7], "yaw": -21, "scale": 1.28, "pad": [1.58, 4.7]},
+    {"model": "terrain/tea_garden", "at": [-6.3, -10.7], "yaw": -26, "scale": 0.95, "pad": [1.21, 3.65]},
+    {"model": "terrain/tea_garden", "at": [-3.9, -16.0], "yaw": 25, "scale": 0.66, "pad": [1.46, 2.45]},
+    {"model": "terrain/tea_garden", "at": [10.6, -15.5], "yaw": 38, "scale": 1.2, "pad": [1.88, 4.3]},
+    {"model": "terrain/tea_garden", "at": [15, -12.9], "yaw": 62, "scale": 0.65, "pad": [1.21, 2.2]},
+    {"model": "terrain/tea_garden", "at": [-7, 13.4], "yaw": -7, "scale": 0.88, "pad": [1.16, 3.2]},
+    {"model": "terrain/tea_garden", "at": [11.7, 15], "yaw": 24, "scale": 1.03, "pad": [1.55, 3.7]},
+    {"model": "terrain/tea_garden", "at": [-25, -24.5], "yaw": -45, "scale": 1.08, "pad": [2.4, 3.8]},
+    {"model": "landmarks/river_mill", "at": [-23.4, -0.6], "yaw": -15, "scale": 0.9, "pad": [0.35, 1.65], "wheel": "WaterWheel"},
+    {"model": "landmarks/ferry_shed", "at": [-22, 3.5], "yaw": 12, "scale": 0.85, "pad": [0.39, 1.5]},
+    {"model": "props/moored_skiff", "at": [-20.75, -1.05], "yaw": 72, "scale": 0.72},
+    {"model": "landmarks/market_homes", "at": [-12.1, -28.2], "yaw": -12, "scale": 0.88, "pad": [1.03, 2.25]},
+    {"model": "landmarks/market_stalls", "at": [-12.3, -24.1], "yaw": 24, "scale": 0.86, "pad": [0.97, 1.4]},
+    {"model": "landmarks/market_bellhouse", "at": [-8.3, -31.3], "yaw": -12, "scale": 0.78, "pad": [1.38, 1.98]},
+    {"model": "landmarks/market_weighhouse", "at": [-2.2, -28], "yaw": -17, "scale": 0.87, "pad": [1.0, 1.8]},
+    {"model": "props/market_gate", "at": [-9.8, -22.3], "yaw": -31, "scale": 0.73},
+    {"model": "landmarks/tea_hall", "at": [8, -13.6], "yaw": -14, "scale": 0.56, "pad": [2, 1.55]},
+    {"model": "landmarks/quarry_gallery", "at": [26, 12], "yaw": -33, "scale": 0.72},
+    {"model": "terrain/bank_willow", "at": [-22.3, -3.8], "yaw": 30, "scale": 1.05},
+    {"model": "terrain/autumn_grove", "at": [-16.2, -10], "yaw": 12, "scale": 0.75},
+    {"model": "terrain/autumn_grove", "at": [-9.4, -18.9], "yaw": 34, "scale": 0.6},
+    {"model": "props/waystone", "at": [-16.3, 1.2], "yaw": 24, "scale": 0.76},
+    {"model": "props/moored_skiff", "at": [-26.25, -2.23], "yaw": 64, "scale": 0.93},
+    {"model": "terrain/bamboo_brake", "at": [-16.4, -18.35], "yaw": 42, "scale": 0.97},
+    {"model": "terrain/bamboo_brake", "at": [-3.8, -12.48], "yaw": -21, "scale": 0.93},
+    {"model": "terrain/bamboo_brake", "at": [13.8, -18.4], "yaw": 25, "scale": 1.06},
+    {"model": "terrain/bamboo_brake", "at": [-13.7, -19.0], "yaw": -31, "scale": 0.76},
+    {"model": "terrain/bamboo_brake", "at": [-7.95, 15.85], "yaw": 42, "scale": 0.85},
+    {"model": "terrain/bank_willow", "at": [-13.9, 0.25], "yaw": 32, "scale": 0.75},
+    {"model": "landmarks/ferry_shed", "at": [-15.1, -23.0], "yaw": -38, "scale": 0.78}
+  ],
+  "yards": [
+    {"at": [-23, 12], "spread": [3.4, 2.7]},
+    {"at": [22, 11], "spread": [3.4, 2.7]},
+    {"at": [-1, 19], "spread": [3.4, 2.7]},
+    {"at": [-18, 2], "spread": [3.4, 2.7]},
+    {"at": [20, -6], "spread": [3.4, 2.7]},
+    {"at": [3, -15], "spread": [3.4, 2.7]},
+    {"at": [4, 6], "spread": [3.4, 2.7]},
+    {"at": [-7, -24], "spread": [3.4, 2.7]}
+  ],
+  "terraces": [],
+  "irrigation": [],
+  "footways": [
+    {"width": 0.52, "via": [[-12.7, -25.5], [-10.7, -26.6], [-8, -25.5], [-6.5, -24]]}
+  ],
+  "camera": {
+    "target": [-1, -4],
+    "offset": [9, 50, 56],
+    "card_size": 53
+  }
+}

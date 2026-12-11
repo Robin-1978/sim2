@@ -38,6 +38,7 @@
     "decks": [{"edge": "F-C", "at": [14, -2], "axis": [0, 1], "span": 3.0, "level": 0.34}, {"edge": "T-C", "at": [-20, -9], "axis": [0, 1], "span": 2.25, "level": 0.56}, {"edge": "W-R", "at": [1, -6], "axis": [0, 1], "span": 2.25, "level": 0.53}],
     "stands": [["terrain/red_buttes", -30, -9, 4.8, 17, 13, 1.0, 2.0], ["terrain/red_buttes", 29, -11, 4.0, 14, 13, 1.1, 2.1], ["terrain/red_buttes", -10, -16, 3.6, 4, 7, 0.8, 1.55], ["terrain/red_buttes", 7, -13, 4, 3, 5, 0.8, 1.45], ["terrain/red_buttes", -5, 24, 15, 3, 8, 1.0, 1.55], ["terrain/pine_cluster", -21, 18, 9, 4, 10, 0.7, 1.0], ["terrain/autumn_grove", 3, -1, 16, 1.7, 12, 0.61, 0.95], ["terrain/scree_fan", 25, 3, 5, 19, 24, 0.7, 1.55]]
   },
+  "workshops": [{"role":"stone_dresser","at":[22.85,10.9],"yaw":-30}],
   "scenery": [
     {"model": "landmarks/market_weighhouse", "at": [20, -27], "yaw": -3},
     {"model": "landmarks/market_homes", "at": [10, -27], "yaw": -18},

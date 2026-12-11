@@ -47,9 +47,10 @@ scripts/three-banners play [--headless] [游戏参数]   选择战场，也可�
 scripts/three-banners package            构建含本地服务与中文字体的 Linux 桌面包
 scripts/three-banners editor             打开 Godot 工程
 scripts/three-banners preview [--map WORLD]   打开所选地图的 3D 素材预览
+scripts/three-banners atelier            打开素材工坊，搭配人物、工具、动作与布景
 scripts/three-banners assets             用 Blender 重建 GLB 与短音效，再导入 Godot
 scripts/three-banners check              导入并检查游戏脚本和素材预览
-scripts/three-banners check-menu         从选图进入三张战场、保存并恢复指挥
+scripts/three-banners check-menu         从选图进入四张战场、保存并恢复指挥
 scripts/three-banners check-live [参数]   核验 Godot 对局，可加 --full-season、--forward-depot、--relayed-freight 或 --movement
 scripts/three-banners check-live --regional-map WORLD [--capture PATH]  核对指定地图、小地图和实交，可生成实景总览
 scripts/three-banners check-live --assurance [--capture PATH] [--trace PATH]  核对同一渡口让车和自运两种结局
@@ -111,6 +112,10 @@ case "$subcommand" in
         ;;
     editor)
         exec "$(godot_path)" --path "$project" --editor "$@"
+        ;;
+    atelier)
+        godot --headless --quiet --import
+        exec "$(godot_path)" --path "$project" res://scenes/atelier.tscn "$@"
         ;;
     preview)
         if [[ ${1:-} == --map ]]; then

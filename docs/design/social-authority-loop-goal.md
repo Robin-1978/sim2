@@ -2410,3 +2410,43 @@ Director 保留合格议题并可暂缓，God 依据工料条件批准或延后�
 河谷旧档在 09:43 下达回营招募令，窗口预告回营 02:00、训练 03:00、增援到场 02:00。工队出发后，两处倒计时随权威时钟更新，暂停后保持原值；仍被争夺阻挡的粮车显示等待条件。定向回归核对了有无渡口通行权时的路线、地图规定工时、阵营可见范围，桌面检查核对发令前耗时和在途读秒。[实机预估](../../artifacts/three_banners/order-timing/estimate.png) · [执行中剩余](../../artifacts/three_banners/order-timing/remaining.png) · [窗口验证](../../artifacts/three_banners/order-timing/window.log)
 
 计时版通过 205 项三旗回归和三图包内接管、招募、读秒与续档检查。北岭实机核对了堵在河渡的粮车等待提示。两队守备的实际对局中，第 1584 秒第一次逼退灯会，第 1704 秒挂旗；守备 1 随后断粮，灯会在第 1945 秒重新到场时又成平手。[三旗回归](../../artifacts/three_banners/order-timing/three-banners-tests.log) · [包内验证](../../artifacts/three_banners/order-timing/verified-package.log)
+
+### 2026-12-11 《夜路三旗》河谷队伍、旗印与地标
+
+守备换上燕纹漆盾、镶边披肩与有独立活动关节的盔缨，编笠与包头巾区分同一工队的两位成员。驮骡的额纹直接嵌入口鼻网格，菱纹鞍布沿两胁垂下。马帮、石工社、灯会的旗印分别为奔马、石拱和提灯。渡口屋脊的双鲤托日与集镇秤铺的条纹布篷分别标出两处地点。[同机位画面对照](../specs/three-banners/art/river-guild.webp)
+
+Godot 预览核验了全部 67 项素材、三个阵营的旗印绑定和盔缨随步态回弹。正常游戏速度下的联机行军核验记录了 419 帧，抬脚高度 0.072 个世界单位，倒步与悬空均为 0 帧。[素材核验](../../artifacts/three_banners/river-guild/preview.log) · [行军核验](../../artifacts/three_banners/river-guild/movement.log)
+
+Linux 桌面包用包内服务通过三图载入、指挥续档与河谷跨季检查。7.5 秒的录像依次取自采收、行军和过桥三段对局回放。[桌面试玩包](../../artifacts/three_banners/river-guild/three-banners-linux-x86_64.tar.gz) · [包内检查](../../artifacts/three_banners/river-guild/package.log) · [动作录像](../../artifacts/three_banners/river-guild/on-the-road.mp4)
+
+### 2026-12-11 《夜路三旗》可拼装的地图人物与素材工坊
+
+目录从 67 扩至 79 个模型，新增通用人物、三种头饰、四件手具、一件背具和三件布景。河岸渔人、山场石匠、巡夜提灯人共用同一套关节，分别出现在芦湾、赤峡和北岭。选图页的「素材工坊」可独立替换部件、播放三段工作动作，并复制搭配 JSON 供新地图引用。[工坊实景](../specs/three-banners/art/field-atelier.webp) · [搭配与地图写法](../../prototypes/three_banners/assets/README.md#素材工坊与跨地图复用)
+
+Godot 定向检查通过全部 79 项素材、三套职业挂点、单手换件、石槌击錾接触点、悬灯竖直与工坊分页往返。石匠击中时刻为 1.85 秒周期的 60%，实测槌心与錾顶间距约 0.0015 个世界单位。三套循环动作以 15 帧/秒从工坊录制。[素材和动作检查](../../artifacts/three_banners/field-library/preview.log) · [动作录像](../../artifacts/three_banners/field-library/occupations.mp4)
+
+最终桌面包从选图按钮进入工坊，加载三套职业并返回选图。随后用包内服务核验三张地图各自的场景人物、指挥续档和河谷跨季。[包内入口记录](../../artifacts/three_banners/field-library/exported-ui.log) · [Linux 试玩包](../../artifacts/three_banners/field-library/three-banners-linux-x86_64.tar.gz)
+
+### 2026-12-11 《夜路三旗》第四张战场「云岫茶关」
+
+云岫茶关有自己的世界包、存档和选图入口。马帮从西麓马栈到水车渡用时 95 秒，西渡入市用时 180 秒。石工社从东坡到云门烽口用时 95 秒，修通后从烽口入市用时 85 秒。场景加入可复用的弧形茶垄、竹丛和制茶作坊。地图和选图封面均来自 Godot 实景。[四图选图页](../specs/three-banners/art/campaign-maps.jpg) · [茶市近景](../specs/three-banners/art/tea-pass.webp)
+
+实机首单第 336 秒经水车渡交付 2 粮，复跑到第 438 秒一致。另一项定向测试中，西渡到第 397 秒仍处于争夺，石工和灯会出料完成云门工程，石工粮车随后经东口按报价时间交货。另用三季守土存档对照，接济主防区的马帮夺冠，改派补给车后失冠。两组自动三季对局中，经营功每季都有人取得，守土功均空缺；三方平衡还需更多对局和人工试玩。[首单回执](../../artifacts/three_banners/tea-pass/delivery.json) · [东口绕行测试](../../tests/test_three_banners_maps.py) · [守土对照](../../artifacts/three_banners/tea-pass/defense.log) · [两组自动对局](../../artifacts/three_banners/tea-pass/trials.json)
+
+Linux 试玩包用包内 Godot 和本地服务验证四张地图、指挥续档和跨季。Godot 预览通过 82 项素材检查，地图、选图和生命周期的 31 项 Python 测试全部通过。[包内验证](../../artifacts/three_banners/tea-pass/package.log) · [Linux 试玩包](../../artifacts/three_banners/tea-pass/three-banners-linux-x86_64.tar.gz)
+
+全仓按文件分四路复测，116 个测试文件全部通过，共 2497 项通过。运行时与素材构建脚本通过编译检查。[全仓回归汇总](../../artifacts/three_banners/tea-pass/full-suite.log)
+
+### 2026-12-11 云岫茶关两个可接手的开局
+
+选「云岫茶关 → 河谷战役」可从标准开局、西渡解围、东口改道中选择。新建存档通过法定命令形成局面并暂停，再将马帮交给玩家。准备动作由规则方执行，试玩报告的接管起点分别是第 320 和 397 秒。可见争点面板按权威势力显示，受阻车可预览另一入镇口、比较卸完与截止时刻并确认改道。[开局指令](../../worlds/three_banners_tea_pass/openings.yaml) · [实机改道](../../artifacts/three_banners/tea-openings/detour.png)
+
+西渡第二队增援于第 716 秒完成首单；东口由受阻原车改道，第 813 秒卸完。各自的原令分支均在第 871 秒超期并保留两粮。固定对手输入和运行桌面规则对手各做四个分支，共八份回放通过。Godot 菜单检查从真实入口接回两队与受阻粮车，打开西渡派遣和东口报价并提交改令。两项独立选择已核实，十分钟内的总数和真人识别率尚待采集。[八份分支结果](../../artifacts/three_banners/tea-openings/paired/comparison.json) · [菜单检查](../../artifacts/three_banners/tea-openings/menu.log) · [开局回归](../../tests/test_three_banners_openings.py)
+
+试玩报告支持可选观察 JSON，从真实接管时刻记录机会、识别未知、独立或获助决定、选项宽度和最长空档，共用游戏回执校验。短于十分钟保留原始次数。格式样例通过 CLI，回归覆盖跨十分钟窗口、短局、零机会、重复登记、无效回执和接管前记录。示例仅供验证格式。[观察员填写方法](../specs/three-banners/playtest.md#逐次记录玩家看见的选择) · [回归记录](../../artifacts/three_banners/tea-openings/observation-tests.log) · [Linux 试玩包](../../artifacts/three_banners/tea-openings/linux/three-banners-linux-x86_64.tar.gz)
+
+东口开局随后补验三选。同在第 397 秒接管，增援让原车第 793 秒从西渡交粮，留守备在营改走东口则第 813 秒交粮，保持原令到第 871 秒超期。两种有效打法在交货入口、用时和备用部队的位置上都有差异。同一决定在固定和自主规则对手下各验证一次，两开局合计十份分支，不重复计作十次机会。[三选对照](../../artifacts/three_banners/tea-openings/verified-choices/comparison.json)
+
+云岫参考轨迹已延长至接管后等价十分钟。东口改道后，从第 481 秒同一次用餐回执再分三路。工队接济时，第 721 秒守备吃到运来的粮；留营产粮或待命，守备在该餐断粮。三路均在第 813 秒完成原粮单，第 1117 秒马栈分别余 1、6、0 粮。三份回放一致。该轨迹已验证两次可区分后果的决定，整局决策密度和真人独立识别仍待测。[三路回放数据](../../artifacts/three_banners/tea-openings/ten-minutes/comparison.json) · [定向回归](../../artifacts/three_banners/tea-openings/followup-tests.log)
+
+本轮完整回归覆盖 117 个文件、2503 项测试，全部通过。[回归汇总](../../artifacts/three_banners/tea-openings/full-suite.log)

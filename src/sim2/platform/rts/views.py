@@ -411,6 +411,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         "nodes": {id_: {**site.model_dump(),
                         **({"secure_side": "", "secure_since": 0, "advantage_side": "", "advantage_since": 0}
                            if scenario.valley and id_ not in visible else {}),
+                        **({"guard_power": game.territory.guard_power(id_)[0]} if id_ in visible and site.contested else {}),
                         "name": scenario.nodes[id_].name,
                         "contestable": scenario.nodes[id_].contestable,
                         "stock_available": bool(faction and game.economy.can_stock(faction, id_)),

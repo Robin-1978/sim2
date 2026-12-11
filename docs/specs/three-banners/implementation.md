@@ -1,6 +1,6 @@
 # 《夜路三旗》实现与验收记录
 
-正式范围是 21 章、附录 A 的五项技术契约和附录 B 的三项平衡校准。桌面可选北岭河谷、芦湾水乡、赤峡驿道。每张图均支持三种模式。河谷战役中三季为一届，玩家可以靠守地、营造或经营争冠。已有存档沿用建档规则。 [河谷战役设计与复测](river-valley-campaign.md) · [正式 GDD](faction-sandbox.md) · [原稿图源](reference-images/README.md)
+正式范围是 21 章、附录 A 的五项技术契约和附录 B 的三项平衡校准。桌面可选北岭河谷、芦湾水乡、赤峡驿道、云岫茶关。每张图均支持三种模式。河谷战役中三季为一届，玩家可以靠守地、营造或经营争冠。已有存档沿用建档规则。 [河谷战役设计与复测](river-valley-campaign.md) · [正式 GDD](faction-sandbox.md) · [原稿图源](reference-images/README.md)
 
 ```sh
 scripts/three-banners play
@@ -87,7 +87,7 @@ python -m sim2.api.cli rts --db /tmp/reed-campaign.sqlite --verify-replay
 
 另一场桌面受控河渡局中，玩家在同一页面让自家粮车停靠、向灯会提议并切换阵营签约。外车第 1142 秒实卸，履约回执关联原单和退回的一木。季末能查看保通方的自运一单、保通一单与合格线路，14 批输入和 88 条事实重放一致。另一次缩时开局交由真实远程灯会指挥，模型同时有权签署或拒绝。它在第 24 秒签署，第 35 秒原车实交，75 条事实复跑一致。[桌面验收](../../../artifacts/three_banners/assurance-desktop/rendered.json) · [远程指挥回执](../../../artifacts/three_banners/assurance-remote/20261210-170033/report.json)
 
-选图页按地图和计分规则列出存档。「开始新战役」另建文件，「继续存档」恢复原阵营和赛季。三张地图均从菜单进入、离开并恢复过。旧版北岭存档按原规则恢复，覆盖从第 0 秒开始的 219 条事实及直至第五季的 1514 条事实。[选图实景](art/campaign-maps.jpg) · [菜单验证](../../../prototypes/three_banners/tools/check_campaign_menu.gd)
+选图页按地图和计分规则列出存档。「开始新战役」另建文件，「继续存档」恢复原阵营和赛季。每张地图单独保存指挥状态。旧版北岭存档按原规则恢复，覆盖从第 0 秒开始的 219 条事实及直至第五季的 1514 条事实。[选图实景](art/campaign-maps.jpg) · [菜单验证](../../../prototypes/three_banners/tools/check_campaign_menu.gd)
 
 ## 逐章对照
 

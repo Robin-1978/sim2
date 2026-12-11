@@ -39,6 +39,7 @@
     "decks": [{"edge": "F-C", "at": [-15, -6], "axis": [0, 1], "span": 3.0, "level": 0.34}, {"edge": "T-C", "at": [20, -6], "axis": [0, 1], "span": 2.62, "level": 0.57}, {"edge": "W-R", "at": [1, -6], "axis": [0, 1], "span": 2.62, "level": 0.52}],
     "stands": [["terrain/reed_bed", -23, -8, 15, 3, 100, 0.7, 1.3], ["terrain/reed_bed", 11, -8, 18, 3, 90, 0.72, 1.38], ["terrain/reed_bed", 8, 23, 19, 5, 110, 0.78, 1.42], ["terrain/bank_willow", -24, 17, 9, 5, 12, 0.83, 1.27], ["terrain/bank_willow", 11, 18, 15, 3, 12, 0.79, 1.08], ["terrain/bank_willow", 4, -16, 18, 3, 12, 0.75, 1.11], ["terrain/autumn_grove", -22, -18, 11, 6, 9, 0.72, 1.06], ["terrain/reed_bed", -35, -11, 13, 4, 65, 0.8, 1.5], ["terrain/reed_bed", 29, 5, 8, 12, 45, 0.72, 1.35], ["terrain/bank_willow", -24, -20, 8, 5, 10, 0.8, 1.1]]
   },
+  "workshops": [{"role":"net_mender","at":[-21.6,-3.9],"yaw":-28}],
   "scenery": [
     {"model": "landmarks/river_mill", "at": [-23, -5], "yaw": 42},
     {"model": "props/moored_skiff", "at": [-24, -7], "yaw": 88},

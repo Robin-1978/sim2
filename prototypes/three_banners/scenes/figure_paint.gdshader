@@ -20,11 +20,13 @@ void fragment() {
 	// A broad variation follows the garment or hide as its joint moves.
 	float brush = sin(dot(model_at, vec3(16.1, 7.3, 12.7)) + sin(model_at.y * 28.0));
 	float iron = 1.0 - smoothstep(0.015, 0.06, distance(COLOR.rgb, vec3(0.12, 0.16, 0.17)));
+	float brass = 1.0 - smoothstep(0.012, 0.042, distance(COLOR.rgb, vec3(0.56, 0.31, 0.092)));
+	float lacquer = 1.0 - smoothstep(0.01, 0.025, distance(COLOR.rgb, vec3(0.026, 0.067, 0.087)));
 	float mantle = 1.0 - smoothstep(0.01, 0.035, distance(COLOR.rgb, vec3(0.09, 0.22, 0.23)));
 	float blanket = 1.0 - smoothstep(0.01, 0.035, distance(COLOR.rgb, vec3(0.067, 0.171, 0.218)));
 	float jacket = 1.0 - smoothstep(0.01, 0.035, distance(COLOR.rgb, vec3(0.55, 0.31, 0.15)));
 	pigment = mix(pigment, faction_dye.rgb, dyed * max(0.45 * jacket, max(mantle, blanket) * 0.83));
 	ALBEDO = pigment * (1.0 + 0.038 * brush);
-	ROUGHNESS = mix(0.87, 0.44, iron);
-	SPECULAR = mix(0.13, 0.53, iron);
+	ROUGHNESS = mix(0.87, 0.42, max(iron, max(lacquer, brass)));
+	SPECULAR = mix(0.13, 0.53, max(iron, max(lacquer, brass)));
 }

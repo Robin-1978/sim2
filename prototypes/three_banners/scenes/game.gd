@@ -209,6 +209,7 @@ func clear_map() -> void:
 			freight_handlers, berths, work_places, cargo_keys, post_keys, seen_labels, map_labels,
 			obstruction_markers, selection_halos]:
 		cache.clear()
+	district_artisans.clear()
 	water_wheel = null
 	tower_stage = ""
 	gate_angle = -1
@@ -914,7 +915,7 @@ func camera_point_at(screen: Vector2, height := 0.0) -> Vector3:
 	return origin + ray * ((height - origin.y) / ray.y)
 
 
-func preview_moves(node: String, edge: String = "") -> void:
+func preview_moves(node: String, edge: String = "", entrance: String = "") -> void:
 	if view.is_empty() or String(view.faction).is_empty():
 		pick_node(node, false)
 		return
@@ -932,6 +933,8 @@ func preview_moves(node: String, edge: String = "") -> void:
 		var path := "/preview?unit=" + id.uri_encode() + "&target=" + node.uri_encode()
 		if not edge.is_empty():
 			path += "&edge=" + edge.uri_encode()
+		if not entrance.is_empty():
+			path += "&entrance=" + entrance.uri_encode()
 		if unit.get("order_id", "") != "" and node == view.market.node:
 			path += "&delivery=1"
 		var result: Dictionary = await client.query(path)

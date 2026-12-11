@@ -1,10 +1,12 @@
 extends Node3D
 
+const FieldStation = preload("res://scenes/field_station.gd")
 const RegionalTerrain = preload("res://scenes/regional_terrain.gd")
 const MAP_FILES := {
 	"three_banners": "frontier",
 	"three_banners_reed_delta": "reed_delta",
 	"three_banners_red_pass": "red_pass",
+	"three_banners_tea_pass": "tea_pass",
 }
 const PreviewHUD = preload("res://scenes/preview_hud.gd")
 const FrontierTerrain = preload("res://scenes/frontier_terrain.gd")
@@ -65,6 +67,7 @@ var cloths: Dictionary = {}
 var uniform_paints: Dictionary = {}
 var breeze := 0.0
 var water_wheel: Node3D
+var district_artisans: Array[FieldStation] = []
 
 
 func _ready() -> void:
@@ -165,17 +168,25 @@ func place(id: String, position: Vector3, parent: Node = null, yaw := 0.0) -> No
 		mount(asset, "HitchSocket", "units/draft_mule")
 	for flag: Node3D in asset.find_children("BannerCloth*", "Node3D", true, false):
 		for part: MeshInstance3D in flag.find_children("*", "MeshInstance3D", false, false):
-			var source_color := (part.get_active_material(0) as StandardMaterial3D).albedo_color
-			if not cloths.has(source_color):
+			var cloth := part.get_active_material(0) as StandardMaterial3D
+			var print_column: int = {"vermilion": 0, "indigo": 1, "saffron": 2}[cloth.resource_name]
+			var cloth_top := part.mesh.get_aabb().end.y
+			var key := Vector2i(print_column, roundi(cloth_top * 1000.0))
+			if not cloths.has(key):
 				var fabric := ShaderMaterial.new()
 				fabric.shader = CLOTH_SHADER
-				fabric.set_shader_parameter("dye", source_color)
-				cloths[source_color] = fabric
-			part.material_override = cloths[source_color]
+				fabric.set_shader_parameter("dye", cloth.albedo_color)
+				fabric.set_shader_parameter("block_print", preload("res://assets/textures/guild_standards.svg"))
+				fabric.set_shader_parameter("print_column", print_column)
+				fabric.set_shader_parameter("cloth_top", cloth_top)
+				cloths[key] = fabric
+			part.material_override = cloths[key]
 	return asset
 
 
 func animate_flags(delta: float) -> void:
+	for artisan in district_artisans:
+		artisan.advance(delta)
 	breeze += delta
 	for fabric: ShaderMaterial in cloths.values():
 		fabric.set_shader_parameter("breeze", breeze)
@@ -279,6 +290,14 @@ func build_map(include_preview := true) -> void:
 		work_sites[site] = place("props/survey_camp", grounded(location(site) + Vector3(-2.04, 0, 1.72)), self, 24.0)
 		work_sites[site].hide()
 	build_districts()
+	var field_library := FieldStation.library()
+	for entry: Dictionary in topology.get("workshops", []):
+		var artisan := FieldStation.new()
+		add_child(artisan)
+		artisan.position = grounded(xy(entry.at))
+		artisan.rotation_degrees.y = entry.yaw
+		artisan.assemble(field_library.roles[entry.role], field_library, place)
+		district_artisans.append(artisan)
 	if topology.has("landscape"):
 		dress_region()
 	else:

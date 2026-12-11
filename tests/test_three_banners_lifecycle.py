@@ -25,7 +25,7 @@ def issue(session, faction, action, unit, **parameters):
 
 
 @pytest.mark.parametrize(("map_id", "duration"), [("three_banners", 300), ("three_banners_reed_delta", 480),
-                                                   ("three_banners_red_pass", 510)])
+                                                   ("three_banners_red_pass", 510), ("three_banners_tea_pass", 335)])
 @pytest.mark.parametrize("slack", [0, 1])
 def test_claim_quote_matches_last_possible_departure(map_id, duration, slack):
     scenario = Scenario.from_package(world_path(map_id))

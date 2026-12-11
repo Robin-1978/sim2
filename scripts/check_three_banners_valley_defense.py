@@ -14,7 +14,7 @@ from sim2.world.rts.scenario import Scenario
 from worlds import world_path
 
 
-MAPS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass")
+MAPS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass")
 SIDE = "mabang"
 
 

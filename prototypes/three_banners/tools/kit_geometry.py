@@ -1,10 +1,20 @@
 """Shared mesh construction and painted material palette for the Blender asset kit."""
 
+import math
+
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
 PALETTE = {
+    "lacquer_ink": (0.026, 0.067, 0.087),
+    "chine_red": (0.378, 0.046, 0.029),
+    "antique_gold": (0.56, 0.31, 0.092),
+    "bone_inlay": (0.80, 0.67, 0.43),
+    "madder": (0.264, 0.035, 0.045),
+    "tea_shade": (0.035, 0.105, 0.065),
+    "tea_leaf": (0.067, 0.208, 0.095),
+    "tea_flush": (0.196, 0.338, 0.108),
     "red_earth": (0.42, 0.137, 0.071),
     "canyon_shadow": (0.205, 0.078, 0.053),
     "burnt_siena": (0.53, 0.212, 0.112),
@@ -222,3 +232,25 @@ def bake_palette(root, layer: str) -> None:
                 colors.data[corner].color = tint
         geometry.materials.clear()
         geometry.materials.append(material)
+
+
+def shaped_body(parent, name, rings, color, lengthwise=False):
+    """Join elliptical cross sections for cloth and animal silhouettes."""
+    sides = 12
+    vertices = []
+    for center, rx, ry in rings:
+        for index in range(sides):
+            a = math.tau * index / sides
+            u, v = rx * math.cos(a), ry * math.sin(a)
+            dx, dy, dz = (u, 0, v) if lengthwise else (u, v, 0)
+            vertices.append((center[0] + dx, center[1] + dy, center[2] + dz))
+    faces = [tuple(reversed(range(sides)))]
+    for row in range(len(rings) - 1):
+        for i in range(sides):
+            a, b = row * sides + i, row * sides + (i + 1) % sides
+            faces.append((a, b, b + sides, a + sides))
+    faces.append(tuple(range(len(vertices) - sides, len(vertices))))
+    body = mesh(parent, name, vertices, [f[::-1] for f in faces] if lengthwise else faces, color)
+    for face in body.data.polygons[1:-1]:
+        face.use_smooth = True
+    return body

@@ -78,6 +78,34 @@ func verify() -> void:
 	if not await until(at_menu, "Campaign picker did not open"):
 		return
 	var menu: Node = current_scene
+	if "--openings-only" in OS.get_cmdline_user_args():
+		if await verify_openings():
+			quit()
+		return
+	var workshop_button: Button
+	for entry: Button in menu.find_children("*", "Button", true, false):
+		if entry.text == "素材工坊":
+			workshop_button = entry
+	if not require_ui(workshop_button != null, "The map picker must open the asset workshop"):
+		return
+	workshop_button.pressed.emit()
+	if not await until(func(): return current_scene != null and current_scene.scene_file_path.ends_with("/atelier.tscn"),
+			"The asset workshop did not open"):
+		return
+	var workshop: Node = current_scene
+	for role: String in workshop.data.roles:
+		workshop.select_role(role)
+		if not require_ui(workshop.worker.player.current_animation == workshop.data.roles[role].action,
+				"Missing a packaged occupation or its work cycle: " + role):
+			return
+	for entry: Button in workshop.find_children("*", "Button", true, false):
+		if entry.text == "返回选图":
+			entry.pressed.emit()
+			break
+	if not await until(at_menu, "Workshop return did not reopen the map picker"):
+		return
+	print("Verified workshop entry, three assembled occupations and return to the map picker.")
+	menu = current_scene
 	for card: Button in menu.cards:
 		var art := card.find_children("*", "TextureRect", true, false)
 		if art.is_empty() or art[0].texture == null:
@@ -92,7 +120,7 @@ func verify() -> void:
 		if root.get_texture().get_image().save_jpg(args[output + 1], 0.9) != OK:
 			quit(1)
 			return
-	for index in (0 if "--valley-only" in args else 3):
+	for index in (0 if "--valley-only" in args else menu.MAPS.size()):
 		menu = current_scene
 		menu.cards[index].pressed.emit()
 		var map_id: String = menu.MAPS[index][0]
@@ -104,6 +132,9 @@ func verify() -> void:
 		if not await until(at_game, "Managed game did not open for " + map_id):
 			return
 		var game: Node = current_scene
+		if not require_ui(game.district_artisans.size() == 1 and game.district_artisans[0].player != null,
+				"Missing the map's animated workplace: " + map_id):
+			return
 		if game.view.map_id != map_id or game.view.assurance.enabled != (scoring == 0):
 			printerr("Campaign selection disagrees with Platform: ", map_id)
 			quit(1)
@@ -220,11 +251,58 @@ func verify() -> void:
 				printerr("Picker cannot discover the direct map launch")
 				quit(1)
 				return
-	for index in 3:
+	for index in current_scene.MAPS.size():
 		if not await verify_valley(index, args):
 			return
-	print("Verified three map cards, all three scoring modes, isolated valley campaigns and commander restoration.")
+	if not await verify_openings():
+		return
+	print("Verified four map cards, all three scoring modes, isolated valley campaigns and commander restoration.")
 	quit()
+
+func verify_openings() -> bool:
+	for index in [1, 2]:
+		var menu: Node = current_scene
+		menu.cards[3].pressed.emit()
+		menu.rules.select(2)
+		menu.rules.item_selected.emit(2)
+		menu.opening.select(index)
+		menu.opening.item_selected.emit(index)
+		menu.create.pressed.emit()
+		if not await until(func(): return at_game() and current_scene.view.faction == "mabang", "Opening did not restore the commander"):
+			return false
+		var game: Node = current_scene
+		if not require_ui(game.view.paused and game.view.world_second == (320 if index == 1 else 397)
+				and game.interface.guide.action.text == "查看受阻粮车" and game.interface.guide.action.is_visible_in_tree(),
+				"Opening did not expose the blocked wagon at the intended time"):
+			return false
+		game.interface.guide.action.pressed.emit()
+		var caption := "调守备解围 · 水车渡" if index == 1 else "试算经云门烽口卸粮"
+		var button := spectator_action(game, caption)
+		if not require_ui(button != null, "Missing choice: " + caption):
+			return false
+		button.pressed.emit()
+		if index == 1:
+			if not require_ui(spectator_action(game, "驻守 · 派守备 2") != null, "No second guard available at the crossing"):
+				return false
+		else:
+			if not await until(func(): return game.plans.has("mabang:wagon:1"), "Missing detour quote"):
+				return false
+			var quote: Dictionary = game.plans["mabang:wagon:1"]
+			if not require_ui(quote.reachable and quote.route.back() == "T-C" and quote.finish <= quote.deadline,
+					"Detour misses the delivery window"):
+				return false
+			var confirm := spectator_action(game, "改道并继续任务")
+			if not require_ui(confirm != null, "No confirm action for detour"):
+				return false
+			confirm.pressed.emit()
+			if not await until(func(): return not game.waiting_receipts.is_empty(), "Detour was not submitted"):
+				return false
+		game.choose_map()
+		if not await until(at_menu, "Opening did not return to picker"):
+			return false
+	print("Verified both tea-pass openings, the relief squad and the in-deadline detour command.")
+	return true
+
 
 func require_ui(condition: bool, message: String) -> bool:
 	if not condition:
@@ -244,7 +322,7 @@ func verify_valley(index: int, args: PackedStringArray) -> bool:
 	if not await until(at_game, "Valley map did not open"):
 		return false
 	var game: Node = current_scene
-	var main_post: String = ["F", "W", "T"][index]
+	var main_post: String = ["F", "W", "T", "F"][index]
 	if not require_ui(game.view.get("valley", {}).get("main_post") == main_post and game.interface.tab == "projects"
 			and game.map_labels[main_post].text.contains("主防地"), "Wrong opening defense objective"):
 		return false

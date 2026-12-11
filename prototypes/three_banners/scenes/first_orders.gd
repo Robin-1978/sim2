@@ -41,7 +41,7 @@ func step(heading: String, note: String, button_text := "", callback := Callable
 func update(view: Dictionary) -> void:
 	if initialized_world != str(view.world_epoch):
 		initialized_world = str(view.world_epoch)
-		expanded = view.season == 1 and view.world_second == view.season_began
+		expanded = not game.client.opening.is_empty() or (view.season == 1 and view.world_second == view.season_began)
 	toggle.text = "玩法指引　▾ 收起" if expanded else "玩法指引　▸ 展开"
 	title.visible = expanded
 	hint.visible = expanded
@@ -70,7 +70,9 @@ func defense_step(view: Dictionary) -> void:
 	for cart: Dictionary in view.units.values():
 		if cart.faction == view.faction and cart.kind == "wagon" and cart.get("blocked_reason") == "gate_contested":
 			var gate: String = view.edges[cart.blocked_edge].gate
-			step(game.node_name(gate) + "争夺，粮车等候", "双方势均力敌时会继续封路。调现有守备，或派工队回营招募增援。", "查看守备增援", func() -> void: game.valley.open_site(gate))
+			step(game.node_name(gate) + "争夺，粮车等候", "先看这张粮单的期限。可比较其他入镇口的卸完时间，也可调第二队守备解围。", "查看受阻粮车", func() -> void:
+				game.interface.tab = "command"
+				game.pick_unit(cart.id, true))
 			return
 	if view.nodes[site].secure_side == view.faction and not view.nodes[site].contested:
 		for fact: Dictionary in view.events:

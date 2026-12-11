@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from worlds import world_path
 
 from ..bridge.rts.competition import Competition
+from ..bridge.rts.openings import create_opening
 from ..platform.rts.engine import ControllerKind
 from ..platform.rts.persistence import Replay, snapshot_head
 from ..platform.rts.service import Session
@@ -225,6 +226,7 @@ class DesktopRequest(BaseHTTPRequestHandler):
 def add_rts_command(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser("rts", help="run a persistent strategy world for the Godot desktop client")
     parser.add_argument("--world", help="bundled strategy scenario (default for new saves: three_banners)")
+    parser.add_argument("--opening", help="start a new save at an authored playable checkpoint")
     parser.add_argument("--scoring", choices=("freight", "assurance", "valley"), help="season scoring for this scenario")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8788)
@@ -240,6 +242,8 @@ def add_rts_command(subparsers: argparse._SubParsersAction) -> None:
 
 
 def run_rts(args: argparse.Namespace) -> None:
+    if getattr(args, "opening", None) and (args.snapshot or args.verify_replay or args.fork_at is not None):
+        raise SystemExit("Choose an opening for a new live game or inspect an existing replay")
     if args.fork_after_input is not None and args.fork_at is None:
         raise SystemExit("--fork-after-input requires --fork-at")
     if args.verify_replay or args.fork_at is not None:
@@ -268,6 +272,11 @@ def run_rts(args: argparse.Namespace) -> None:
         print(json.dumps({"snapshot": str(path)}, ensure_ascii=False))
         return
     with rts_save_slot(args.db):
+        if getattr(args, "opening", None):
+            try:
+                create_opening(world_path(args.world or "three_banners"), args.opening, args.db, scoring=args.scoring)
+            except (OSError, ValueError) as exc:
+                raise SystemExit(str(exc)) from exc
         _run_live_rts(args)
 
 

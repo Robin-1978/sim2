@@ -114,7 +114,7 @@ def main() -> None:
     mode.add_argument("--river-season", action="store_true")
     mode.add_argument("--frontline", action="store_true")
     mode.add_argument("--assurance", action="store_true")
-    mode.add_argument("--regional-map", metavar="WORLD", choices=("three_banners", "three_banners_reed_delta", "three_banners_red_pass"))
+    mode.add_argument("--regional-map", metavar="WORLD", choices=("three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass"))
     mode.add_argument("--forward-depot", action="store_true")
     mode.add_argument("--relayed-freight", action="store_true")
     mode.add_argument("--movement", action="store_true")

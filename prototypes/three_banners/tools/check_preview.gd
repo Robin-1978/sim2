@@ -305,6 +305,17 @@ func check_crew(preview: Node) -> void:
 	expect(patrol.walkers.size() == 3 and patrol.walkers[0].left_arm.rotation.x < -0.28,
 		"The imported guard formation raises its shields while on duty")
 	expect(patrol.walkers[0].mantle != null, "The marching shield bearer has a separate shoulder cloth")
+	var crest := patrol.walkers[0].crest
+	expect(crest != null and crest.get_parent() == patrol.walkers[0].head,
+		"The captain's horsehair is seated on the moving helmet")
+	if crest:
+		var low := INF
+		var high := -INF
+		for frame in range(180):
+			patrol.follow(Vector3(0, 0, frame * FRAME * 0.25), Vector3.BACK, "", false, false, 1.2, FRAME)
+			low = minf(low, crest.rotation.x)
+			high = maxf(high, crest.rotation.x)
+		expect(high - low > 0.10, "The helmet brush flexes through the marching stride")
 	guard.free()
 
 
@@ -494,6 +505,43 @@ func check_braking(preview: Node) -> void:
 	expect(max_brake < 1.6 and not reverse and crew.position.z > 0.919,
 		"A stop eases down without a snap or reversal at uneven frame intervals (peak %.3f)" % max_brake)
 	crew.free()
+
+
+func check_field_library(preview: Node) -> void:
+	var bench := preload("res://scenes/atelier.tscn").instantiate()
+	root.add_child(bench)
+	for role: String in bench.data.roles:
+		bench.select_role(role)
+		var actor: Node3D = bench.worker.actor
+		for slot: String in bench.worker.SOCKETS:
+			var socket := actor.find_child(bench.worker.SOCKETS[slot], true, false)
+			expect(socket != null and socket.get_child_count() == int(bench.recipe[slot] != ""),
+				"Occupation attaches equipment to its named socket: " + role + "/" + slot)
+		var arm := actor.find_child("ArtisanRightArm", true, false) as Node3D
+		var initial := arm.quaternion
+		bench.worker.advance(bench.worker.player.current_animation_length * 0.46)
+		expect(initial.angle_to(arm.quaternion) > 0.17, "The imported arm follows its work cycle: " + role)
+		for tool: Node3D in bench.worker.level_tools:
+			expect(tool.global_basis.y.is_equal_approx(actor.global_basis.y), "Suspended or braced tool stays plumb")
+		if role == "stone_dresser":
+			bench.worker.player.seek(bench.worker.player.current_animation_length * 0.60, true)
+			bench.worker.advance(0)
+			var hammer := actor.find_child("RightHandSocket", true, false).get_child(0) as Node3D
+			var chisel := actor.find_child("LeftHandSocket", true, false).get_child(0) as Node3D
+			expect(hammer.to_global(Vector3(0,0.15,0.264)).distance_to(chisel.to_global(Vector3(0,0.093,-0.006))) < 0.035,
+				"The mallet reaches the chisel cap on impact")
+	bench.select_role("stone_dresser")
+	bench.select_piece(0, "right")
+	expect(bench.worker.actor.find_child("RightHandSocket", true, false).get_child_count() == 0
+		and bench.worker.actor.find_child("LeftHandSocket", true, false).get_child_count() == 1,
+		"Changing one hand preserves the other attachment")
+	bench.tabs.current_tab = 1
+	bench.list_group("props")
+	expect(bench.worker == null and bench.objects.item_count > 3, "The map shelf displays live scenery")
+	bench.tabs.current_tab = 0
+	expect(bench.worker != null and bench.recipe.right == "", "Returning to costume keeps custom choices")
+	expect(preview.district_artisans.size() > 0, "The map uses an occupation from the shared library")
+	bench.free()
 
 
 func check_freight_handler(preview: Node) -> void:
@@ -704,11 +752,12 @@ func check() -> void:
 	check_corner_contact(preview)
 	check_road_entry(preview)
 	check_braking(preview)
+	check_field_library(preview)
 	check_freight_handler(preview)
 	check_terrain_and_cart(preview)
 	expect(preview.topology["nodes"].size() == 8, "Eight sites must be present")
 	expect(preview.routes.size() == 12, "Twelve edge IDs must have visual curves")
-	expect(preview.catalog.size() == 67, "Expected 67 model assets")
+	expect(preview.catalog.size() == 82, "Expected the frontier catalog, artisan pieces and tea country scenery")
 	var wheel: Node3D = preview.water_wheel
 	if wheel:
 		var before := wheel.rotation.z
@@ -751,6 +800,11 @@ func check() -> void:
 		var dressed = preview.place("units/grain_cart", Vector3.ZERO)
 		preview.dress_unit(dressed, "wagon", faction)
 		expect(dressed.has_node("FreightRig_" + faction), "Missing faction freight silhouette: " + faction)
+		var standard := dressed.find_child("BannerCloth*Mesh", true, false) as MeshInstance3D
+		var print_material := standard.material_override as ShaderMaterial
+		expect(print_material.get_shader_parameter("block_print") is Texture2D and
+			print_material.get_shader_parameter("print_column") == ["mabang", "stone", "lantern"].find(faction),
+			"Mounted standard displays the guild's block print: " + faction)
 		dressed.free()
 	for flags in [[false, false], [false, true], [true, true]]:
 		preview.show_ferry_signal(flags[0], flags[1])

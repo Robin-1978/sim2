@@ -507,6 +507,110 @@
     "source": "source/frontier_kit.blend"
   },
   {
+    "id": "kit/artisan",
+    "label": "通用行旅人物",
+    "model": "models/kit/artisan.glb",
+    "source": "source/frontier_kit.blend",
+    "controls": [
+      "HeadwearSocket",
+      "BackSocket",
+      "LeftHandSocket",
+      "RightHandSocket"
+    ]
+  },
+  {
+    "id": "kit/rush_hat",
+    "label": "编竹雨笠",
+    "model": "models/kit/rush_hat.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "HeadwearSocket"
+  },
+  {
+    "id": "kit/head_wrap",
+    "label": "靛布包头",
+    "model": "models/kit/head_wrap.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "HeadwearSocket"
+  },
+  {
+    "id": "kit/watch_cap",
+    "label": "朱砂巡夜帽",
+    "model": "models/kit/watch_cap.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "HeadwearSocket"
+  },
+  {
+    "id": "kit/dip_net",
+    "label": "竹圈抄网",
+    "model": "models/kit/dip_net.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "RightHandSocket"
+  },
+  {
+    "id": "kit/stone_mallet",
+    "label": "铁箍木槌",
+    "model": "models/kit/stone_mallet.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "RightHandSocket"
+  },
+  {
+    "id": "kit/stone_chisel",
+    "label": "八棱石錾",
+    "model": "models/kit/stone_chisel.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "LeftHandSocket"
+  },
+  {
+    "id": "kit/hand_lantern",
+    "label": "提梁风灯",
+    "model": "models/kit/hand_lantern.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "RightHandSocket"
+  },
+  {
+    "id": "kit/shoulder_roll",
+    "label": "束带行囊",
+    "model": "models/kit/shoulder_roll.glb",
+    "source": "source/frontier_kit.blend",
+    "socket": "BackSocket"
+  },
+  {
+    "id": "kit/net_frame",
+    "label": "渔网晾架",
+    "model": "models/kit/net_frame.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "kit/mason_block",
+    "label": "石匠工作台",
+    "model": "models/kit/mason_block.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "kit/lamp_arch",
+    "label": "灯市挂架",
+    "model": "models/kit/lamp_arch.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/bamboo_brake",
+    "label": "山溪竹丛",
+    "model": "models/terrain/bamboo_brake.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "terrain/tea_garden",
+    "label": "等高茶垄",
+    "model": "models/terrain/tea_garden.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
+    "id": "landmarks/tea_hall",
+    "label": "云岫焙茶楼",
+    "model": "models/landmarks/tea_hall.glb",
+    "source": "source/frontier_kit.blend"
+  },
+  {
     "id": "units/grain_cart",
     "label": "粮车",
     "model": "models/units/grain_cart.glb",

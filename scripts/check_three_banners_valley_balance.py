@@ -16,7 +16,7 @@ from sim2.world.rts.scenario import Scenario
 from worlds import world_path
 
 
-WORLDS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass")
+WORLDS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass")
 
 
 def responses(events) -> list[dict]:

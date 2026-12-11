@@ -7,6 +7,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from sim2.bridge.rts.playtest import ObservationLog, measure_observations
 from sim2.platform.rts.engine import Game
 from sim2.platform.rts.inputs import apply_input
 from sim2.platform.rts.persistence import Replay
@@ -178,6 +179,7 @@ def main() -> None:
     parser.add_argument("--season", type=int, default=1)
     parser.add_argument("--repeat-context", choices=("unrecorded", "first_run", "self_initiated", "invited"),
                         default="unrecorded", help="Observer-recorded replay context from the playtest interview")
+    parser.add_argument("--observations", type=Path, help="Observer-recorded local decision log (JSON)")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not args.db.is_file():
@@ -185,8 +187,14 @@ def main() -> None:
     if args.output and args.output.is_file() and args.output.samefile(args.db):
         parser.error("The output path must differ from the save database")
     try:
-        report = inspect_playtest(Replay.read(args.db), args.faction, args.season, repeat_context=args.repeat_context)
-    except (RuleError, ValueError) as error:
+        replay = Replay.read(args.db)
+        report = inspect_playtest(replay, args.faction, args.season, repeat_context=args.repeat_context)
+        if args.observations:
+            if args.output and args.observations.resolve() == args.output.resolve():
+                parser.error("The report and the observation input need different paths")
+            observation_log = ObservationLog.model_validate_json(args.observations.read_text(encoding="utf-8"))
+            report["observation"] = measure_observations(observation_log, replay, args.faction, args.season)
+    except (OSError, RuleError, ValueError) as error:
         parser.error(str(error))
     encoded = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:

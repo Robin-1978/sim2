@@ -76,3 +76,41 @@ def test_valley_report_measures_overlapping_garrisons_and_distinguishes_observed
     rival = inspect_playtest(replay, "stone")
     assert rival["valley"]["first_pair_progress"] is None
     assert rival["valley"]["repeat_context"] == "unrecorded"
+
+
+def test_observation_window_counts_independent_choices_and_keeps_unknowns(tmp_path):
+    from sim2.bridge.rts.openings import create_opening
+    from sim2.bridge.rts.playtest import ObservationLog, measure_observations
+    from worlds import world_path
+    import pytest
+
+    path = tmp_path / "east.sqlite"
+    create_opening(world_path("three_banners_tea_pass"), "east_detour", path, scoring="valley")
+    replay = Replay.read(path)
+    trigger = next(e.id for e in replay.saved.events if e.kind == "site.contested")
+    record = dict(elapsed=10, world_second=397, trigger_receipt=trigger, subject="mabang:wagon:1",
+                  options=["等候", "改道"], recognized=["等候", "改道"], chosen="等候", assisted=False, note="我等渡口放行")
+    unknown = {**record, "subject": "mabang:guard:2", "elapsed": 500,
+               "options": ["增援", "转岗", "留营"], "recognized": None, "chosen": None}
+    later = {**record, "subject": "mabang:worker:1", "elapsed": 610}
+    data = dict(map_id="three_banners_tea_pass", faction="mabang", season=1, duration_seconds=615,
+                decisions=[record, unknown, later])
+
+    def count(**overrides):
+        return measure_observations(ObservationLog.model_validate({**data, **overrides}), replay, "mabang", 1)
+
+    measured = count()
+    assert measured["opportunities"] == 2 and measured["remaining_to_20_observed"] == 18
+    assert measured["recognized_two_or_more"] == measured["recognition_unknown"] == measured["independent_decisions"] == 1
+    assert measured["width"] == {"two": 1, "three": 1, "four_or_more": 0}
+    assert measured["longest_gap_seconds"] == 490
+    short = count(duration_seconds=33, decisions=[{**record, "assisted": True}])
+    assert short["remaining_to_20_observed"] is None and short["independent_decisions"] == 0
+    assert short["assisted_decisions"] == 1 and short["longest_gap_seconds"] == 23
+    assert count(duration_seconds=600, decisions=[])["longest_gap_seconds"] == 600
+    with pytest.raises(ValueError, match="Repeated"):
+        count(decisions=[record, record])
+    with pytest.raises(ValueError, match="control"):
+        count(decisions=[{**record, "world_second": 380}])
+    with pytest.raises(ValueError, match="visible trigger"):
+        count(decisions=[{**record, "trigger_receipt": 9999}])

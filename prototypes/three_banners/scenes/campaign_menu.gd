@@ -5,6 +5,7 @@ const MAPS := [
 	["three_banners", "北岭河谷", "守渡收费  ·  木闸通行 120 秒", "河渡只容一辆车。驻兵收路钱时，留意对岸的工队有没有在修烽台。"],
 	["three_banners_reed_delta", "芦湾水乡", "两营共堤  ·  舟桥通行 180 秒", "灯会紧靠西浅渡，石工可沿南堤支援。东堤灯台修好后，从那里入镇只需 90 秒。"],
 	["three_banners_red_pass", "赤峡驿道", "抢修西烽  ·  峡门通行 210 秒", "灯会离赤峡门最近。马帮沿西驿道 90 秒就能抵达西烽口，可抢在峡门限行前修路。"],
+	["three_banners_tea_pass", "云岫茶关", "西渡先交粮  ·  东口修通后 85 秒入市", "马帮从西麓到水车渡只需 95 秒。石工社可先修东侧云门，绕开排队的西渡。"],
 ]
 const GOLD := Color("#e8c68c")
 const IVORY := Color("#f4eddc")
@@ -16,6 +17,7 @@ var selected := 0
 var cards: Array[Button] = []
 var description: Label
 var rules: OptionButton
+var opening: OptionButton
 var saves: OptionButton
 var resume: Button
 var create: Button
@@ -58,6 +60,7 @@ func _ready() -> void:
 	title_face.font_weight = 700
 	title.add_theme_font_override("font", title_face)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_button(header, "素材工坊", func(): get_tree().change_scene_to_file("res://scenes/atelier.tscn"))
 	caption(header, "选择战场", 22, GOLD)
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -79,6 +82,12 @@ func _ready() -> void:
 	rules.add_item("河谷战役")
 	rules.select(clampi(int(preferences.get_value("menu", "rule", 2)), 0, MODES.size() - 1))
 	rules.item_selected.connect(func(_index: int) -> void: refresh())
+	opening = OptionButton.new()
+	opening.add_item("标准开局")
+	opening.add_item("实战 · 西渡解围")
+	opening.add_item("实战 · 东口改道")
+	opening.item_selected.connect(func(_index: int) -> void: refresh())
+	setup.add_child(opening)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	setup.add_child(spacer)
@@ -166,6 +175,11 @@ func refresh() -> void:
 			cards[i].add_theme_stylebox_override(state, card_style(i == selected or state == "hover"))
 	description.text = ("指挥工队、守备和粮车，在三季里争夺河谷。进场后跟随「玩法指引」派出第一支守备。%s" % MAPS[selected][3]
 		if rules.selected == 2 else "把粮送到集镇，保住商路争经营牌。进场后可以暂停选车、查看运单。%s" % MAPS[selected][3])
+	opening.visible = MAPS[selected][0] == "three_banners_tea_pass" and MODES[rules.selected] == "valley"
+	if opening.visible and opening.selected == 1:
+		description.text = "马帮已有两队守备。西渡相持，粮车等候；查看两方势力和第二队的位置，在粮单到期前解围。"
+	elif opening.visible and opening.selected == 2:
+		description.text = "西渡仍在争夺，东侧云门刚刚修通。接手马帮的在途粮单，比较改道卸完时刻和订单期限。"
 	var previous: String = str(saves.get_item_metadata(saves.selected)) if saves.selected >= 0 else ""
 	saves.clear()
 	var directory := save_dir()
@@ -218,5 +232,6 @@ func launch(fresh: bool) -> void:
 	get_tree().set_meta("campaign_launch", {
 		"db": ProjectSettings.globalize_path(save), "world": MAPS[selected][0] if fresh else "",
 		"scoring": (MODES[rules.selected]) if fresh else "",
+		"opening": ["", "west_relief", "east_detour"][opening.selected] if fresh and opening.visible else "",
 	})
 	get_tree().change_scene_to_file(GAME)

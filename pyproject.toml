@@ -51,6 +51,7 @@ sim2 = ["world/*.yaml", "world/library/*.yaml", "world_builder/*.yaml", "web/*.h
 "worlds.three_banners" = ["*.yaml"]
 "worlds.three_banners_reed_delta" = ["*.yaml"]
 "worlds.three_banners_red_pass" = ["*.yaml"]
+"worlds.three_banners_tea_pass" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

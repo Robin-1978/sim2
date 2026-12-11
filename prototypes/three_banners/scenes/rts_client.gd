@@ -15,6 +15,7 @@ var autostart := true
 var provider := "rules"
 var world := ""
 var scoring := ""
+var opening := ""
 var process_id := -1
 var launched := false
 var connecting := false
@@ -32,6 +33,7 @@ func _ready() -> void:
 	save_path = String(launch.get("db", ""))
 	world = String(launch.get("world", ""))
 	scoring = String(launch.get("scoring", ""))
+	opening = String(launch.get("opening", ""))
 	var args := OS.get_cmdline_user_args()
 	for i in range(args.size() - 1):
 		match args[i]:
@@ -102,6 +104,8 @@ func connect_game() -> void:
 				args.append_array(["--world", world])
 			if not scoring.is_empty():
 				args.append_array(["--scoring", scoring])
+			if not opening.is_empty():
+				args.append_array(["--opening", opening])
 			args.append_array(["--parent-process", str(OS.get_process_id())])
 			var server_binary := OS.get_environment("THREE_BANNERS_SERVER")
 			if server_binary.is_empty():

@@ -59,3 +59,33 @@ scripts/three-banners playtest-report --db artifacts/three_banners/playtest/P01/
 | P01–P08 各填一行 | 马帮、灯会或石工社 | 实际用时 | 是或否 | 生产、路权、军粮 | 首场后自愿继续／重开／离开；受邀复玩另记 |
 
 首轮对照 GDD 的建议门槛，核对是否有至少 6 人独立完成并解读受阻和终局、至少 5 人真正改变复玩中的策略。附上同一辆车反复手工处理的证据，以及新路、签约或补粮减轻的具体负担。
+
+## 逐次记录玩家看见的选择
+
+观察员用同一份存档记录现实经过秒与游戏秒。现实时间从玩家接手开始，包括思考、主动等待和战术暂停，扣去离席或设备故障。每次记下新情况的可见回执、受影响对象、当时可行的不同做法、玩家实际识别的做法及原话。一个触发回执下，同一对象连续开面板、看报价、确认，合为一项。下列 JSON 是东口检查点的**示例填法**，没有使用真人数据。
+
+```json
+{
+  "map_id": "three_banners_tea_pass",
+  "season": 1,
+  "faction": "mabang",
+  "duration_seconds": 45,
+  "decisions": [{
+    "elapsed": 12, "world_second": 397, "trigger_receipt": 29,
+    "subject": "mabang:wagon:1",
+    "options": ["保持原令", "改走东口"],
+    "recognized": ["保持原令", "改走东口"],
+    "chosen": "保持原令", "assisted": false,
+    "note": "我知道能绕，想先等西渡。"
+  }]
+}
+```
+
+`recognized` 填写观察到的选项名称；无法判断填 `null`，确认当时一个也没辨认出填空数组。没有决定时 `chosen` 填 `null`，需要提示才决定则 `assisted` 填 `true`。观察表与存档放在同一试玩者目录，传入原有报告命令。
+
+```sh
+scripts/three-banners playtest-report --db first.sqlite --faction mabang --season 1 \
+  --observations observations.json --output first-report.json
+```
+
+报告的 `observation` 核对回执的赛季、可见性、发生时刻和接管状态，拒绝同一回执和对象的重复登记。保留全局逐项记录，同时单算前 600 个现实秒的机会数、选项宽度、识别至少两项的次数、识别未知数、独立及获助决定数、首次机会时刻、含首尾的最长空档。观察时间不足十分钟时，`remaining_to_20_observed` 填空。观察员记录的选项是否真的改变结果，须另用同源存档分支验证；这里的机会数是观察计数，不能直接当作有效决策密度已经达标的凭证。

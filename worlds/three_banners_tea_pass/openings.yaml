@@ -1,0 +1,17 @@
+scoring: valley
+player: mabang
+# Commands are submitted before advancing from the listed second.
+commands:
+  - [0, mabang, "mabang:worker:1", train, {kind: guard}]
+  - [0, mabang, "mabang:guard:1", guard, {target: F}]
+  - [0, lantern, "lantern:guard:1", guard, {target: F}]
+  - [150, mabang, "mabang:wagon:1", claim, {order: "order:1", route: [M-F, F-C]}]
+openings:
+  west_relief:
+    second: 320
+    commands: []
+  east_detour:
+    second: 397
+    commands:
+      - [0, lantern, beacon, invest, {wood: 1}]
+      - [0, stone, "stone:worker:1", haul, {source: S, target: T, resource: wood, amount: 1, project: beacon, build_after_funding: true}]

@@ -17,7 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "prototypes/three_banners"
 BUNDLE = "three-banners-linux-x86_64"
-WORLDS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass")
+WORLDS = ("three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass")
 
 
 def run_godot(godot: Path, source: Path, *args: str | Path, env: dict[str, str]) -> None:
@@ -35,16 +35,16 @@ def check_player(bundle: Path, work: Path) -> None:
     clean = {"HOME": str(home), "PATH": os.defpath, "LANG": "C.UTF-8",
              "THREE_BANNERS_SERVER": str(bundle / "server/sim2"),
              "FONTCONFIG_FILE": str(bundle / "fonts/fonts.conf")}
-    # The external driver opens all three worlds and reads a completed valley
+    # The external driver opens all four worlds and reads a completed valley
     # edition through the exported player and its bundled service.
     result = subprocess.run([bundle / "runtime/godot", "--headless", "--main-pack", bundle / "game.pck",
                              "--audio-driver", "Dummy", "--script", PROJECT / "tools/check_campaign_menu.gd",
                              "--", "--menu", "--valley-settlement"], cwd=home, env=clean,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if (result.returncode or "ERROR:" in result.stdout or "Verified three map cards" not in result.stdout
+    if (result.returncode or "ERROR:" in result.stdout or "Verified four map cards" not in result.stdout
             or "Verified public third-season receipts" not in result.stdout):
         raise SystemExit(result.stdout[-3500:])
-    print("Verified three exported maps, commander resume and the valley edition rollover.")
+    print("Verified four exported maps, commander resume and the valley edition rollover.")
 
 
 def system_libraries(bundle: Path) -> None:

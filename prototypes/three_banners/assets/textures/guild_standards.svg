@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="144" viewBox="0 0 768 144">
+  <!-- The cuts follow the three cloth silhouettes. Unprinted canvas shows through. -->
+  <g fill="#f4dc9d">
+    <!-- Horse with a flying mane and a cut-out eye, facing the free edge. -->
+    <path fill-rule="evenodd" d="M43 111 Q67 93 77 69 L53 76 Q58 62 76 52 L57 53 Q71 35 96 31 L107 16 L114 32 L131 21 L132 44 L162 65 Q168 71 158 84 L146 88 L120 77 L116 87 Q109 94 100 96 L113 112 Z M125 53 l-11 -3 5 8 8 -1 Z"/>
+    <path d="M20 12h7v120h-7z M42 119h73l-8 6H36z"/>
+  </g>
+  <g transform="translate(256)" fill="#f5e4b6">
+    <!-- Stone arch, with open joints and a dark doorway in the cloth itself. -->
+    <path d="M49 108h29V77H49z M113 108h30V77h-30z M50 71h29l7-14-20-16z M84 52l9-6 9 5 13-21-22-6-22 10z M107 56l8 15h28l-15-30z M43 112h106v9H43z"/>
+    <path d="M19 12h7v121h-7z"/>
+  </g>
+  <g transform="translate(512)" fill="#4b2924">
+    <!-- A hanging lantern, its paper ribs picked out by the golden ground. -->
+    <path d="M68 40h42v8H68z M74 34q15-16 30 0h-7q-8-7-16 0z M71 52h36q19 18 1 39H70Q54 72 71 52z M75 95h28v7H75z M86 102h7l3 12-7-3-7 3z" fill-rule="evenodd"/>
+    <path fill="#e0aa4d" d="M78 56h4q-6 16 0 30h-5q-7-14 1-30z M95 56h5q8 16 1 30h-5q6-15-1-30z"/>
+  </g>
+</svg>
