@@ -232,3 +232,9 @@ scripts/three-banners balance --seed 43 --seed 55 --seasons 4 --trace-dir artifa
 模型还会收到当前能选的交换、政策和工程、己方上一轮订单结果与拒绝原因。报价与实际交付用不同字段记录，发令等待、争夺或新命令都可能影响最终到货时刻。[第 409 秒发送的协议与局势 JSON](../../../artifacts/three_banners/commander-scope/situation/perspective-409.json) · [视野与旧目击测试](../../../tests/test_three_banners_lifecycle.py)
 
 本次带局势摘要的远程实测共三轮，三份货单均被接下。本方在第 499 秒后沿用已下指令，原车第 833 秒经 T-C 卸完，回放核对至第 900 秒。本次服务商对三个请求都报告 0 个缓存 token；前一版同档实测为 0、0、1,408。两次均记录了真实回执和服务商用量。[局势版决策与交货](../../../artifacts/three_banners/commander-scope/situation/metrics-and-delivery.json) · [上一轮缓存对照](../../../artifacts/three_banners/commander-scope/confirmed/metrics-and-delivery.json)
+
+## 跨季指挥与百工坊
+
+指挥的私有 `plan.strategy` 随原计划回执存档，包含主线、备选、复盘条件、下一季承诺、进度与上次变化时刻。集镇的 `inventor` 工作项只使用公开证据和既往章程。平台重新查验当季证据和 [Charter](../../../src/sim2/world/rts/industry.py)，通过后才发布 `industry.chartered`。
+
+有章程时视图提供 `industry.charters`、`branches` 与授权的 `options`。设坊使用选项中的 `establish`，对象为本营，参数为章程编号 `charter` 和原章程编号 `prior`，首次为空串。投料开关 `regulate` 带 `charter`、`version`、`enabled`。两者都受指挥权和命令幂等约束。落成和首次采用公开，批次投入、完工与使用回执属于本方。详见[玩法、调试记录与对照复跑](strategy-and-industry.md)。

@@ -84,7 +84,7 @@ class ValleyOrders:
         self.view = view
         self.faction, self.valley = view["faction"], view["valley"]
         self.home = view["factions"][self.faction]["home"]
-        self.goal = valley_goal(view)
+        self.goal = view.get("strategic_path") or valley_goal(view)
         self.own = sorted((u for u in view["units"].values() if u["faction"] == self.faction), key=lambda u: u["id"])
         self.workers = [u for u in self.own if u["kind"] == "worker"]
         self.wagons = [u for u in self.own if u["kind"] == "wagon"]

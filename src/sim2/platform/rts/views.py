@@ -545,6 +545,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
                   for book in state.books], "handoff": season_handoff(game, faction, observer),
         "events": list(reversed(events)), "reports": reports,
         "plan": deepcopy(plan),
+        **({"industry": game.industry.view(faction, observer)} if state.charters else {}),
     }
 
 

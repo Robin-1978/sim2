@@ -2568,3 +2568,17 @@ CLI 与网页工作台的简报生成现要求一个开局角色能在同源存�
 [Linux 桌面包](../../artifacts/three_banners/plum-pass/release/three-banners-linux-x86_64.tar.gz)导出后首次检查进程中断。在新用户目录对已导出的同一份包重新运行 check_player，通过四图、指挥恢复和第三季跨届检查，再归档并核对 [SHA256](../../artifacts/three_banners/plum-pass/release/SHA256SUMS)。
 
 本轮三旗回归使用四个隔离进程，118、55、46、61 项均通过，共 [280 项](../../artifacts/three_banners/plum-pass/complete.log)。Python 编译检查通过。
+
+### 2026-12-13 · 三旗跨季指挥和自主新业
+
+[规则、实测与对照](../specs/three-banners/strategy-and-industry.md)。指挥在授权视图内保留当届主线、备选、切换条件和下季承诺，复查交付、通路、守岗与工程使用。验证连续两次换线、进度停滞、跨季复盘和换手清空。修复远程调运参数、失效单位、过时接单、重复建坊和可见岗口失守后的路条接受。十项新回归连同指挥契约、旧存档快照共 [15 项通过](../../artifacts/three_banners/innovation/confirmation.log)。Python 编译、Godot 预览检查和三类建筑轮廓、跨图清理检查通过。
+
+[三季远程自由局](../../artifacts/three_banners/innovation/resolve.json)在规划期间停表。马帮首季、灯会次季与末季获经营功勋，工程停滞时石工社在 2880 秒转守土，未得功勋。成交 8 单，模型命令 91 条受理、2 条被拒，另有 5 次指挥超时。262 条输入、1161 个事件重放一致。未证明守土和工功胜法稳定，协同工程与真人试玩仍开放。
+
+[不停表封路局](../../artifacts/three_banners/innovation/clock.json)灯会 1172 秒交货，截止 1322 秒。石工社被人为延迟的答复未落入世界。两季共 306 条输入、901 个事件重放一致。按原时刻复查，保留 74 条已受理模型命令，筛出已开工的重复设坊和失去守方的路条。此项为原存档复查。自由局中争单和库存两条失败仍由平台结算退回。
+
+集镇依据公开需求和结果提出章程，在功能去重和额度内组合准入、生产、分配及建筑。马帮和灯会在同一自由局各建一座木作塔，合计使用 10 批农具。另一份远程存档在 4799 秒[分支对照](../../artifacts/three_banners/innovation/compare.json)，至 4981 秒开工分支 1 粮 2 木，停投分支 0 粮 4 木，两边物资账一致。Godot 实窗接管副本的设坊、停投、恢复、再停投四条命令都受理，40 条输入和 134 个事件重放一致。程序化堂、塔、窑与限定配方仍有扩展空间。
+
+最终版提交前检查在[云岫茶关](../../artifacts/three_banners/innovation/tea.json)跨图复验。马帮两次实交获经营功勋，23 条模型命令、2 条规则补位均受理。有 5 次远程请求超时。集镇通过木器周转令，未建坊。74 条输入和 303 个事件重放一致。
+
+全量三旗测试首次遇到临时盘写满，切换到独立磁盘重跑，四组 118、45、58、69 项，共 [290 项通过](../../artifacts/three_banners/innovation/retested.log)。首次导出检查在赤峡接管超时，停止该次构建。含最终命令复查的[新版 Linux 包](../../artifacts/three_banners/innovation/latest/three-banners-linux-x86_64.tar.gz)已在新用户目录通过四图、指挥恢复、第三季跨届[导出检查](../../artifacts/three_banners/innovation/latest.log)，[SHA256 校验](../../artifacts/three_banners/innovation/latest/SHA256SUMS)通过。

@@ -182,9 +182,14 @@ class Session:
             return self._apply("plan", faction=faction, began=began, epoch=epoch, summary=summary,
                                commands=[command.model_dump(mode="json") for command in commands])
 
+    def local_invention(self, work: dict, proposal: dict) -> None:
+        self._apply("local_invention", work=work, proposal=proposal)
+
     def role_work(self, role: str) -> dict:
         with self.lock:
             game = self.game
+            if role == "inventor":
+                return game.industry.opportunity()
             if role in {"director", "god"}:
                 work = game.projects.review_work(role)
                 if work and self.scenario.valley:

@@ -120,7 +120,12 @@ class Orders:
             unit.version += 1
             return
 
-        if action == "take_consignment":
+        if action == "establish":
+            game.industry.establish(faction, id_, args.string("charter"), args.string("prior"))
+        elif action == "regulate":
+            game.industry.regulate(faction, id_, args.string("charter"), args.integer("version", 0),
+                                   args.flag("enabled"))
+        elif action == "take_consignment":
             game.fair.take(faction, id_, args.string("bid"))
         elif action == "offer_assurance":
             game.assurances.offer(faction, id_, args.string("edge"), args.string("project"))

@@ -12,6 +12,7 @@ from .assurance import Assurances
 from .civic_works import CivicWorks
 from .commands import Orders
 from .economy import Economy
+from .industry import Industry
 from .fair import Consignments
 from .exchange import ExchangeLedger
 from .market import Market
@@ -45,6 +46,7 @@ class Game:
         self.materials = MaterialLedger(self)
         self.fair = Consignments(self)
         self.economy = Economy(self)
+        self.industry = Industry(self)
         self.navigation = Navigation(self)
         self.market = Market(self)
         self.assurances = Assurances(self)
@@ -252,6 +254,8 @@ class Game:
         self.navigation.progress()
         self.orders.install_replacements()
         self.fair.settle()
+        if self.state.workshops:
+            self.industry.tick()
         self.economy.advance()
         self.exchanges.settle()
         self.economy.settle_rations()
@@ -286,6 +290,11 @@ class Game:
             self.record_settlement_reports()
 
     def reportable_kinds(self) -> set[str]:
+        if self.state.charters:
+            return self._base_reportable() | {"industry.chartered", "industry.opened", "industry.adopted"}
+        return self._base_reportable()
+
+    def _base_reportable(self) -> set[str]:
         if self.scenario.valley:
             return CURRENT_REPORTABLE | {"defense.qualified", "works.signed", "works.inspected",
                                         "works.benefit", "works.worn", "works.repaired", "valley.honor"}

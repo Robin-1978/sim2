@@ -94,3 +94,7 @@ scripts/three-banners check-live --recovery
 scripts/three-banners check-live --season-boundary
 scripts/three-banners check-campaign --db artifacts/three_banners/verify-campaign.sqlite
 ```
+
+## 2026-12-13 指挥与百工坊复验
+
+[跨季指挥、三季自由局、工坊对照及实窗操作](strategy-and-industry.md)。T13、T14 和场景 D 的新证据包括指挥换手后清空承诺、模型回包后逐条复核、两季不停表改道和延迟回复隔离。后续在原时间线上检查了两条被拒的提案。保留上述早期成绩作为对照。三方自主合作完成共同工程、守土和工功路线的稳定表现以及真人体验仍待验证。

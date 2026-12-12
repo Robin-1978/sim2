@@ -283,7 +283,7 @@ def run_rts(args: argparse.Namespace) -> None:
 def _run_live_rts(args: argparse.Namespace) -> None:
     scenario = Scenario.from_package(world_path(args.world or "three_banners"), scoring=args.scoring)
     session = Session(scenario, args.db, use_saved_scenario=args.world is None and args.scoring is None)
-    runner = Competition(session, rules_enabled=not args.no_opponents)
+    runner = Competition(session, rules_enabled=not args.no_opponents, local_innovation=args.provider == "rules")
     try:
         if args.seasons:
             if args.seasons < 1 or args.provider != "rules":

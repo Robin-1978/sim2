@@ -72,7 +72,9 @@ def _submit_role(game: Game, role: str, began: int, work: dict, result: dict) ->
     require(role == "story" or not game.state.intermission, "season_finished")
     if role in {"god", "director"}:
         require(result.get("decision", "register") in {"register", "defer"}, "invalid_review_decision")
-    if role == "director":
+    if role == "inventor":
+        receipt = game.industry.enact(work, result)
+    elif role == "director":
         offered = {item["id"] for item in work["facts"]}
         require(game.state.rules_protocol < 2 or len(result["evidence"]) == len(set(result["evidence"])),
                 "director_evidence_outside_work_item")
@@ -127,7 +129,14 @@ def _upgrade_rules_protocol(game: Game) -> None:
     game.record_settlement_reports()
 
 
+def _local_invention(game: Game, work: dict, proposal: dict) -> None:
+    require(game.state.growth_mode == "rules", "role_no_longer_enabled")
+    game.industry.enact(work, proposal)
+    game.state.revision += 1
+
+
 OPERATIONS = {
+    "local_invention": _local_invention,
     "commands": _commands,
     "open_fair": lambda game, faction, calendar: game.fair.open(faction, calendar),
     "upgrade_rules_protocol": _upgrade_rules_protocol,

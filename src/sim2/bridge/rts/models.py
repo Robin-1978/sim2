@@ -11,6 +11,7 @@ from typing import Callable
 
 from pydantic import ValidationError
 
+from ...world.rts.industry import Charter
 from ...agents.engine import AgentEngine, AgentPrompt, AgentTask
 from ...agents.session import AgentTurn
 from ...infra.models.gateway import LLMRouter
@@ -26,6 +27,7 @@ from .freight import (
     route_work, valid_freight_route,
 )
 from .rules import RulesCommander
+from . import strategy
 from .valley import valley_goal
 
 
@@ -64,6 +66,7 @@ COMMANDER = schema(
     commands={"type": "array", "maxItems": 8, "items": COMMAND_DRAFT},
 )
 SCHEMAS = {
+    "inventor": Charter.model_json_schema(),
     "commander": COMMANDER,
     "director": schema(project=STR, evidence=INTS, decision={"enum": ["register", "defer"], "type": "string"}, reason=STR),
     "god": schema(project=STR, issue=INT, decision={"enum": ["register", "defer"], "type": "string"}, reason=STR),
@@ -72,6 +75,22 @@ SCHEMAS = {
 }
 
 POLICIES = {
+    "inventor": """As the market council, invent a NEW statute, local industry, workshop and intermediate
+product. Give each a distinct short Chinese name (2-14 Han characters only). Respond to the public
+pressure and predecessors. Differentiate the actual eligibility, conversion or distribution rule,
+not merely the names. Do not duplicate any predecessor statute, product or signature.
+Admission open allows all; carrier needs an actual delivery this or last season; relief admits
+only those without one. Joining costs a camp one wood and 120 seconds, independently staffed.
+When input exceeds reserve and output is below target, consume one input: wood makes farm
+tools for grain; grain provisions woodcutters for timber. shortage converts a product after
+180 seconds into one output when below target; harvest takes 240 seconds and adds two at the
+next matching home harvest. Choose thresholds likely to work in small camps (initial stocks
+roughly four wood and six grain). Crucial: reserve is INPUT remaining, target is desired OUTPUT
+inventory, not batch size. The first building itself costs one wood. If reserve is 3 or target is
+2, camps often NEVER start. Prefer reserve 1 and target 5 or 6 for the first charter. Agriculture
+normally yields grain in abundance; recurring timber shortages after construction are likely.
+If a predecessor has branches but zero uses, change the input and address the bottleneck. Consider how a second proposal can use the first's output.
+Choose hall, tower or kiln for the physical workshop. Never write code. Return JSON only.""",
     "commander": """You are one local faction commander in a competitive logistics strategy game.
 Communicate goals and alternatives in Simplified Chinese. Use season_goal for the current scoring rule, minimum points, and required operating route. Earn deliveries through different entrances while
 campaign.needs_entrance is true. A completed or closed campaign is history; compete for the
@@ -281,7 +300,7 @@ class ModelCommanders:
         self.session = session
         self.fallback = fallback
         self.options = RulesCommander()
-        self.pool = ThreadPoolExecutor(max_workers=(len(session.scenario.factions) + 3) * TRANSPORT_SLOTS,
+        self.pool = ThreadPoolExecutor(max_workers=(len(session.scenario.factions) + 4) * TRANSPORT_SLOTS,
                                        thread_name_prefix="rts-model")
         self.tasks: dict[str, Planning] = {}
         self.draining: dict[str, set[Future]] = {}
@@ -305,6 +324,10 @@ class ModelCommanders:
         policy = f"{priority}\n\n{POLICIES[role]}" if priority else POLICIES[role]
         if "valley" in context:
             policy = VALLEY_POLICIES[role]
+        if role == "inventor" and context.get("rejected_attempts"):
+            policy = ("Your last submission was invalid or duplicated a previous law. Use genuinely "
+                      "different product AND statute names, change admission or raw material, and check "
+                      "the numerical limits. Prior names and mechanics are excluded.\n" + policy)
         if role == "commander":
             policy = ("Inspect command_opportunities when present. If there is a deadline, take one affordable "
                       "beneficial option per open lot while time remains, especially a free gain. Skip only "
@@ -331,6 +354,14 @@ class ModelCommanders:
                        "If your current delivery already uses the guaranteed entrance, accept it and keep that order. "
                        "A reroute uses only route and an optional requires_permit and can forfeit the guarantee.")
         output_schema = SCHEMAS[role]
+        if role == "inventor" and context["predecessors"] and context["rejected_attempts"]:
+            prior = context["predecessors"][-1]
+            alternative = "grain" if prior["material"] == "wood" else "wood"
+            policy += ("\nREVIEW: previous proposal duplicated the catalogue. Explore the opposite supply "
+                       f"chain with material={alternative}. Invent original names and new distribution terms "
+                       "for it. Check the blocked product and statute names against predecessors.")
+            output_schema = {**output_schema, "properties": {**output_schema["properties"],
+                             "material": {"type": "string", "enum": [alternative]}}}
         if role == "commander" and (offers := timed_offers(context)):
             ballots = {}
             for row in offers:
@@ -341,6 +372,20 @@ class ModelCommanders:
         if role == "commander" and context.get("available_command_examples"):
             output_schema = {**output_schema, "properties": {**output_schema["properties"], "behavior_choice": {
                 "type": "string", "enum": ["执行本轮建议", "自行下令"]}}}
+        if role == "commander" and "strategic_review" in context:
+            policy = strategy.BRIEF + "\n" + policy
+            output_schema = {**output_schema, "properties": {**output_schema["properties"],
+                             "strategy": strategy.STRATEGY_SCHEMA}}
+        if role == "commander" and (options := context.get("industry", {}).get("options")):
+            policy += ("\nConsider industry.options independently of unit orders. Select a charter ID in "
+                       "establish_charter to invest one home wood and 120s in a permanent local workshop, "
+                       "or null to decline. Prefer a useful productive branch when wood can be spared. "
+                       "Check after_construction. "
+                       "Prefer a branch with can_start_now. If the branch is idle, collect its missing_input or "
+                       "use the surplus output first. A harvest law needs a matching collect command. Never include that choice again in commands.")
+            output_schema = {**output_schema, "required": [*output_schema["required"], "establish_charter"],
+                             "properties": {**output_schema["properties"], "establish_charter": {"type": ["string", "null"],
+                             "enum": [None, *(o["parameters"]["charter"] for o in options)]}}}
         stable = {"role": role}
         if faction:
             stable.update(faction=faction, home=context.get("home"), strategy=context.get("strategy"),
@@ -384,7 +429,8 @@ class ModelCommanders:
         town = view["market"]["node"]
         forecasts = {u["id"]: self.session.forecast(own, u["id"], town, delivery=True)
                      for u in units if u["kind"] == "wagon"}
-        examples = self.options.propose(view, lambda unit, target, delivery, entrance, return_exit: (
+        review = strategy.assessment(view, valley_goal(view) if view.get("valley") else "commerce")
+        examples = self.options.propose({**view, "strategic_path": review["active"]}, lambda unit, target, delivery, entrance, return_exit: (
             self.session.forecast(own, unit, target, delivery=delivery, entrance=entrance, return_exit=return_exit)
             if entrance or return_exit else forecasts.get(unit, {})
         ))
@@ -404,7 +450,7 @@ class ModelCommanders:
                               for u in units if u.get("blocked_reason")],
         }
         stripped = {
-            "task_briefing": briefing, "visible_nodes": sorted(visible),
+            "strategic_review": review, "task_briefing": briefing, "visible_nodes": sorted(visible),
             "last_seen_enemies": sorted(view["sightings"].values(), key=lambda u: (-u["observed"], u["id"]))[:8],
             "second": view["world_second"], "season": view["season"], "ends": view["season_end"],
             "season_goal": {"scoring": "freight_and_assurance" if assurance_enabled else "freight_only",
@@ -416,7 +462,7 @@ class ModelCommanders:
             "road_service": road_service_orders(view),
             "project_orders": project_orders(view, campaign["used_entrances"]),
             "home_supply": camp_supply(self.session, view),
-            "units": units, "stocks": view["stocks"], "town": view["market"], "forecasts": forecasts,
+            "unit_capacities": view["unit_capacities"], "units": units, "stocks": view["stocks"], "town": view["market"], "forecasts": forecasts,
             "freight_choices": freight_choices(self.session, view, forecasts, alternative_entrances),
             "orders": [o for o in view["orders"].values() if o["season"] == view["season"]],
             "claim_cooldown_until": view["control"][own]["order_cooldown"],
@@ -446,13 +492,21 @@ class ModelCommanders:
             }
         if valley := view.get("valley"):
             stripped["valley"] = valley
-            if valley_goal(view) != "commerce":
+            if review["active"] != "commerce" and not view.get("freight_rescue"):
                 for field in ("road_service", "road_offers", "freight_choices", "permit_terms"):
                     stripped.pop(field, None)
-            stripped["season_goal"] = {"scoring": "valley", "suggested_path": valley_goal(view),
+            stripped["season_goal"] = {"scoring": "valley", "suggested_path": review["active"],
                                        "qualifying_seasons": 2, "edition_length": 3}
             stripped["campaign"] = {"edition": valley["edition"], "season_in_edition": valley["season_in_edition"],
                                     "standings": valley["standings"]}
+        if industry := view.get("industry"):
+            stripped["industry"] = industry
+            review["viable_workshops"] = [
+                offer["parameters"]["charter"] for offer in industry["options"]
+                if industry["charters"][offer["parameters"]["charter"]]["after_construction"]["can_start_now"]
+            ]
+        if recovery := view.get("freight_rescue"):
+            stripped["freight_rescue"] = recovery
         if opportunities := view.get("command_opportunities"):
             stripped["command_opportunities"] = opportunities
         if convoys := view.get("convoy_quotes"):
@@ -508,7 +562,7 @@ class ModelCommanders:
         kind, data = event["kind"], event["data"]
         if kind == "job.completed":
             return data.get("kind") == "survey"
-        if kind.startswith(("valley.", "works.", "defense.")):
+        if kind.startswith(("valley.", "works.", "defense.", "industry.")):
             return True
         return kind in WAKE and not (kind == "road.waiting" and data.get("reason") == "busy")
 
@@ -560,13 +614,19 @@ class ModelCommanders:
                         if row.get("arrival") and any(option["available"] for option in row["options"])]
             if arrivals:
                 cursor = max(cursor, max(arrivals))
+            plan = view.get("plan", {})
+            checkpoint = plan.get("strategy", {}).get("review_at", 0)
+            review_due = previous < checkpoint <= now or (
+                plan.get("began") == previous and (any(r["status"] == "rejected" for r in plan.get("outcomes", []))
+                or any(r.get("reason") == "unit_changed_during_planning" or r.get("action") == "claim"
+                       for r in plan.get("screened", []))))
             if any(receipt > prior_event for receipt in arrivals) or elapsed >= self.session.scenario.planning_seconds or (
                 elapsed >= self.session.scenario.replanning_seconds
-                and (cursor > prior_event or handed_back or freight_window_opened(view, previous))
+                and (review_due or cursor > prior_event or handed_back or freight_window_opened(view, previous))
             ):
                 self._request(faction, "commander", now, self._input(view), faction=faction,
                               epoch=controller["epoch"], cursor=cursor)
-        for role in ("director", "god", "story"):
+        for role in ("director", "god", "story", "inventor"):
             prior, _ = self.last.get(role, (-self.session.scenario.replanning_seconds, 0))
             if not self._can_request(role) or now - prior < self.session.scenario.replanning_seconds:
                 continue
@@ -608,6 +668,9 @@ class ModelCommanders:
                     suggested = compile_order_sequence(pending.context["available_command_examples"])
                 proposals = selected + [d for d in manual if d not in selected]
                 proposals.extend(d for d in suggested if d["object_id"] not in replaced and d not in selected)
+                if choice := result.get("establish_charter"):
+                    proposals.extend(o for o in pending.context["industry"]["options"]
+                                     if o["parameters"]["charter"] == choice)
                 commands, screened = self._commands(pending, proposals, settles_at=settles)
                 screened.extend(invalid_offers)
                 screened.extend({"object": d.get("object_id"), "action": d.get("action"), "reason": "command_budget"}
@@ -615,8 +678,15 @@ class ModelCommanders:
                 commands = self._check_supply_recovery(pending, commands, screened)
                 commands = self._check_missed_relief_returns(pending, commands, screened)
                 commands = self._check_freight_reroutes(pending, commands, screened)
+                memory = {}
+                if review := pending.context.get("strategic_review"):
+                    commands = strategy.recheck(commands, self.session.view(pending.faction), screened,
+                                                self.session)
+                    memory["strategy"] = strategy.commitment(review, result.get("strategy"))
+                if "establish_charter" in result:
+                    memory["industry_decision"] = result["establish_charter"]
                 self.session.submit_plan(pending.faction, pending.second, pending.epoch,
-                                         {"goal": result["goal"], "alternative": result["alternative"],
+                                         {**memory, "goal": result["goal"], "alternative": result["alternative"],
                                           "screened": screened, "behavior_choice": behavior,
                                           **({"bt": "common.action_sequence"} if suggested else {})}, commands)
             else:
@@ -668,6 +738,9 @@ class ModelCommanders:
                 screened.append({"reason": "invalid_draft_shape"})
                 continue
             target = id_, action == "offer_permit"
+            if action == "establish" and draft not in view.get("industry", {}).get("options", []):
+                screened.append({"object": id_, "action": action, "reason": "charter_unavailable"})
+                continue
             if action in {"offer_assurance", "accept_assurance", "decline_assurance", "withdraw_assurance"}:
                 allowed = next((item for item in terms if (item["action"], item["object_id"], item["parameters"])
                                 == (action, id_, draft.get("parameters", {}))), None)
@@ -697,6 +770,14 @@ class ModelCommanders:
                 continue
             before = units.get(id_)
             parameters = draft.get("parameters", {})
+            if isinstance(parameters, dict) and action in {"haul", "move", "guard"}:
+                parameters = dict(parameters)
+                aliases = {"destination": "target"}
+                if action == "haul":
+                    aliases["cargo"] = "resource"
+                for alias, canonical in aliases.items():
+                    if alias in parameters and canonical not in parameters:
+                        parameters[canonical] = parameters.pop(alias)
             if action == "haul" and before and before["kind"] not in CARGO_KINDS:
                 screened.append({"object": id_, "action": action, "reason": "requires_cargo_unit"})
                 continue

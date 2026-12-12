@@ -16,11 +16,14 @@ const KIND_MODELS := {"wagon": "units/grain_cart", "worker": "units/work_crew", 
 const KIND_PARKING := {"guard": -2.8, "worker": 3.5, "wagon": 1.0}
 const FACTION_PARKING := {"mabang": -1.7, "stone": 0.0, "lantern": 1.7}
 const ACTION_NAMES := {
+	"establish": "开设工坊", "regulate": "调整投料",
 	"move": "行军", "guard": "驻守", "retreat": "撤回补给", "survey": "勘察", "build": "施工",
 	"collect": "生产", "train": "培训", "delivery": "交粮", "haul": "调运", "reship": "返仓周转",
 	"inspect": "巡检", "maintain": "养护", "depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
 }
 const ERROR_NAMES := {
+	"workshop_changed": "工坊已变化，请重新确认", "workshop_busy": "停工并用完余货后才能改建",
+	"charter_ineligible": "营地不符合本章程的入行条件",
 	"unknown_camp_order": "这个工班没有这项营地指令", "camp_order_unavailable": "当前地点或营地状态不满足指令条件",
 	"unit_limit": "该兵种名额已满（含在训队伍）", "insufficient_stock": "仓中物资不足",
 	"worksite_occupied": "工位已占，请等待或改派", "requires_facility_steward": "巡检须由署名方进行",
@@ -117,6 +120,7 @@ var valley_map: ValleyMap
 var presentation := PresentationClock.new()
 var view: Dictionary = {}
 var figures: Dictionary = {}
+var workshops := preload("res://scenes/workshops.gd").new()
 var motions: Dictionary = {}
 var freight_handlers: Dictionary = {}
 var berths: Dictionary = {}
@@ -281,6 +285,7 @@ func apply_view(data: Dictionary) -> void:
 	var previous_units: Dictionary = view.get("units", {})
 	var previous_edges: Dictionary = view.get("edges", {})
 	view = data
+	workshops.sync(self, view)
 	set_season_light(float(data.world_second - data.season_began) / maxi(1, int(data.season_end - data.season_began)))
 	presentation.observe(int(data.world_second), float(data.speed), data.paused or data.intermission, new_world)
 	var active: Dictionary = view.units
@@ -1390,6 +1395,16 @@ func event_title(event: Dictionary) -> String:
 	var data: Dictionary = event.data
 	var site := node_name(data.get("node", ""))
 	match event.kind:
+		"industry.chartered":
+			return data.statute + "公布 · 可查百工坊"
+		"industry.founded":
+			return site + "开工建坊"
+		"industry.opened":
+			return site + "工坊落成"
+		"industry.adopted":
+			return site + "首次使用" + data.product
+		"industry.used":
+			return "%s · %s增产 %d %s" % [site, data.product, int(data.amount), "粮" if data.resource == "grain" else "木"]
 		"order.published":
 			return "%s发布粮单 %s，收 %d 粮，酬 %d 木。" % [
 				site, String(data.order).get_slice(":", 1), int(data.grain), int(data.reward_wood)]

@@ -828,6 +828,22 @@ func check() -> void:
 		var grove: MultiMeshInstance3D = preview.find_child(variety, true, false)
 		expect(grove != null and grove.multimesh.instance_count > 0 and grove.multimesh.mesh.get_aabb().size.y > 2.0,
 			"Missing flowering grove " + variety)
+	var crafts := preload("res://scenes/workshops.gd").new()
+	var shapes := {}
+	for form in ["hall", "tower", "kiln"]:
+		var workshop := crafts.build(form, true)
+		shapes[workshop.get_aabb().size] = true
+		expect(workshop.get_aabb().size.y > crafts.build(form, false).get_aabb().size.y,
+			"An unfinished branch must have a distinct silhouette")
+	expect(shapes.size() == 3, "Hall, tower and kiln silhouettes must differ")
+	var book := {"charters": {"1": {"form": "tower"}}, "branches": {"mabang": {"charter": "1", "built": 1, "node": "M"}}}
+	crafts.sync(preview, {"world_epoch": "test", "industry": book})
+	var tower: Node3D = crafts.buildings.mabang
+	expect(tower.position.distance_to(preview.location("M")) < 6.5, "The charter placed its building outside camp")
+	crafts.sync(preview, {"world_epoch": "test", "industry": book})
+	expect(crafts.buildings.mabang == tower, "Unchanged workshop rebuilt on every tick")
+	crafts.sync(preview, {"world_epoch": "other"})
+	expect(crafts.buildings.is_empty(), "An old camp survived a map switch")
 	preview.animate_flags(0.5)
 	expect(is_equal_approx(preview.orchard.material.get_shader_parameter("wind"), preview.terrain.water.get_shader_parameter("current_time")),
 		"The river and blossoms share the scene clock")

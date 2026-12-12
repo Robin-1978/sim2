@@ -43,6 +43,14 @@ def report_text(game: Game, kind: str, data: dict) -> tuple[str, str]:
     node = name(scenario.nodes, data.get("node", ""))
     key = data.get("project", "")
     project = name(scenario.projects, key)
+    if kind.startswith("industry."):
+        law = game.state.charters[data["charter"]]
+        if kind == "industry.chartered":
+            return law.statute + "公布", f"新业「{law.industry}」准许符合条件的营地建造{law.building}。"
+        if kind == "industry.opened":
+            return node + law.building + "落成", f"{faction}依照{law.statute}设坊，可生产{law.product}。"
+        if kind == "industry.adopted":
+            return faction + "首次使用" + law.product, f"{node}的{law.building}已完成首批生产和使用。"
     order = str(data.get("order", "")).removeprefix("order:")
     honor_names = {"commerce": "经营商牌", "defense": "守土功", "works": "工务功"}
     if kind == "defense.qualified":

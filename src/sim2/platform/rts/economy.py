@@ -477,6 +477,8 @@ class Economy:
         receipt = game.emit("stock.produced", {"unit": unit.id, "node": unit.node, "resource": resource,
                                                "amount": quantity}, unit.faction)
         self.adjust(unit.faction, unit.node, resource, quantity, receipt=receipt)
+        if game.state.workshops:
+            game.industry.consume(unit.faction, unit.node, resource, "harvest")
         limit = job.details["until_stock"]
         if not job.details["repeat"] or limit and self.stock(unit.faction, unit.node, resource) >= limit:
             self.finish(unit)

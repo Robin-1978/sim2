@@ -9,6 +9,7 @@ from time import monotonic
 from ...platform.rts.service import Session
 from ...platform.rts.state import Command, RuleError
 from .rules import RulesCommander
+from .industry import investment, propose_charter
 
 
 LOG = logging.getLogger(__name__)
@@ -17,9 +18,10 @@ LOG = logging.getLogger(__name__)
 class Competition:
     rules_interval = 12
 
-    def __init__(self, session: Session, *, rules_enabled: bool = True):
+    def __init__(self, session: Session, *, rules_enabled: bool = True, local_innovation: bool = False):
         self.session = session
         self.rules_enabled = rules_enabled
+        self.local_innovation = local_innovation
         self.rules = RulesCommander()
         self.last_rules = -1
         self.models = None
@@ -29,6 +31,14 @@ class Competition:
         if self.last_rules == second or not self.rules_enabled:
             return
         self.last_rules = second
+        if self.local_innovation and second % self.session.scenario.replanning_seconds == 0:
+            work = self.session.role_work("inventor")
+            if work and (proposal := propose_charter(work)):
+                try:
+                    self.session.local_invention(work, proposal)
+                except RuleError as error:
+                    if str(error) not in {"duplicate_charter", "stale_invention_evidence", "role_no_longer_enabled"}:
+                        raise
         for faction in self.session.scenario.factions:
             view = self.session.view(faction)
             if view["control"][faction]["kind"] != "rules":
@@ -40,6 +50,8 @@ class Competition:
         proposals = self.rules.propose(view, lambda unit, target, delivery, entrance, return_exit: self.session.forecast(
             faction, unit, target, delivery=delivery, entrance=entrance, return_exit=return_exit,
         ))
+        if self.local_innovation and not idle_only and (option := investment(view)):
+            proposals.append(option)
         if idle_only:
             idle = {unit["id"] for unit in view["units"].values()
                     if unit["faction"] == faction and unit["stance"] == "idle"

@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from ...world.rts.fair import Fair
+from ...world.rts.industry import Charter
 from ...world.rts.scenario import Resource, Scenario, UnitKind
 
 
@@ -275,7 +276,26 @@ class FairBook(Record):
         return None
 
 
+class Workshop(Record):
+    charter: str
+    opens: int
+    version: int = 1
+    built: int = 0
+    enabled: bool = True
+    batch: int = 0
+    finish: int = 0
+    product: int = 0
+    uses: int = 0
+
+    @property
+    def idle(self) -> bool:
+        return bool(self.built and not self.finish and not self.product and not self.enabled)
+
+
 class Match(Record):
+    charters: dict[str, Charter] = Field(default_factory=dict)
+    workshops: dict[str, Workshop] = Field(default_factory=dict)
+    industry_uses: dict[str, int] = Field(default_factory=dict)
     fair: FairBook | None = None
     second: int = 0
     season: int = 1

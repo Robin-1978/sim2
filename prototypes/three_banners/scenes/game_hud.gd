@@ -47,6 +47,7 @@ var detail_signature: int = -1
 var roster_signature: int = -1
 var last_event: int = -1
 var tab := "command"
+var industry_open := false
 
 
 func start(world: Node, typeface: SystemFont) -> void:
@@ -520,6 +521,10 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 	var fair: Dictionary = view.get("fair", {})
 	if not fair.is_empty() and tab in ["market", "projects", "command"]:
 		content.append(fair)
+	if tab != "projects" or not view.has("industry"):
+		industry_open = false
+	else:
+		content.append_array([industry_open, view.industry])
 	var key := hash([view.world_epoch, view.season, own, tab, no_selection, show_opening, spectating, content])
 	if key == detail_signature:
 		for note in timing_notes:
@@ -562,7 +567,14 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		"assurance":
 			game.panel.assurance(detail)
 		"projects":
-			if view.has("valley"):
+			if view.has("industry"):
+				button(detail, "‹ 返回建设" if industry_open else "百工坊 · 新业与章程", func() -> void:
+					industry_open = not industry_open
+					action_scroll.scroll_vertical = 0
+					invalidate())
+			if industry_open:
+				preload("res://scenes/industry_panel.gd").draw(self, detail)
+			elif view.has("valley"):
 				game.valley.draw(detail)
 			else:
 				game.draw_projects(detail)
