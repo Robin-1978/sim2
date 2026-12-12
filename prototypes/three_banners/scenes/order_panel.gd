@@ -85,8 +85,11 @@ func command_display() -> Array:
 		shown.append(view.nodes.get(blocked.gate, {}).get("mode", ""))
 	if not unit.order_id.is_empty():
 		shown.append(view.orders[unit.order_id].deadline)
-		if unit.get("blocked_reason") == "gate_contested" and view.has("valley"):
-			shown.append(open_delivery_detours(unit))
+		var rescue: Dictionary = view.get("freight_rescue", {}).get(unit.id, {})
+		if not rescue.is_empty():
+			shown.append([rescue.detours.keys(), rescue.home.get("node"), rescue.has("relief")])
+			for project: Dictionary in view.projects.values():
+				shown.append([project.state, project.get("funding", {}).get("wood_needed")])
 		var waiting := waiting_edge(unit)
 		if not waiting.is_empty():
 			for project: Dictionary in view.projects.values():
@@ -632,6 +635,7 @@ func commands(parent: VBoxContainer) -> void:
 		ui.label(parent, "调度预览", 20, ui.GOLD)
 		var confirmable := 0
 		var changes_route := false
+		var abandons_order := false
 		var stays_held := false
 		for plan in game.plans.values():
 			var traveler: Dictionary = view.units[plan.unit]
@@ -656,6 +660,9 @@ func commands(parent: VBoxContainer) -> void:
 				detail += " · 等当前作业结束后改道"
 			elif plan.reachable or not plan.route.is_empty():
 				confirmable += 1
+				if plan.command_action == "move" and not traveler.order_id.is_empty():
+					abandons_order = true
+					detail += "\n移动车辆将放弃原粮单，保留车货。"
 				changes_route = changes_route or plan.command_action == "reroute"
 				stays_held = stays_held or (plan.command_action == "reroute"
 					and view.units.get(plan.unit, {}).get("held_since") != null)
@@ -663,7 +670,9 @@ func commands(parent: VBoxContainer) -> void:
 				Color("#eb9a70") if misses else ui.MUTED)
 		if confirmable > 0:
 			var label := "确认所选队伍的行程"
-			if confirmable == 1 and changes_route:
+			if abandons_order:
+				label = "确认弃单并移动" if confirmable == 1 else "确认行程并放弃相关粮单"
+			elif confirmable == 1 and changes_route:
 				label = "更新路线，继续停靠" if stays_held else "改道并继续任务"
 			ui.button(parent, label, func() -> void: game.confirm_plan("move"))
 		if not owned("guard").is_empty() and view.nodes[game.indicated].contestable:
@@ -701,12 +710,16 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 			return "已等 " + game.time(elapsed) + " · " + OrderTiming.current(game.view, current)
 		var timing := OrderTiming.current(game.view, current) if not current.is_empty() else ""
 		return "剩余 · " + timing if not timing.is_empty() else "")
+	var rescue: Dictionary = game.focused_rescue()
+	if not rescue.is_empty():
+		rescue_choices(parent, unit, rescue)
 	var origin: Dictionary = unit.get("job_origin", {})
 	if not origin.is_empty():
 		var receipt := int(origin.evidence)
 		ui.button(parent, "查看命令结果 · %s" % COMMAND_SOURCES.get(origin.source, origin.source),
 			func() -> void: game.show_evidence(receipt))
-	ui.paragraph(parent, "携带　粮 %d　木 %d" % [goods.get("grain", 0), goods.get("wood", 0)])
+	if rescue.is_empty():
+		ui.paragraph(parent, "携带　粮 %d　木 %d" % [goods.get("grain", 0), goods.get("wood", 0)])
 	var recovery: Dictionary = unit.get("missed_relief_return", {})
 	if not recovery.is_empty():
 		ui.paragraph(parent, "收货守备已离开，原粮仍在队伍手中。")
@@ -728,15 +741,8 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 		if unit.blocked_reason == "permit_required" and view.nodes.get(gate, {}).get("mode") == "closed":
 			note = game.node_name(gate) + "已封关"
 		ui.paragraph(parent, note + " · " + route_title(edge), Color("#eb9a70"))
-		if unit.blocked_reason == "gate_contested" and view.has("valley"):
+		if unit.blocked_reason == "gate_contested" and view.has("valley") and unit.order_id.is_empty():
 			ui.button(parent, "调守备解围 · " + game.node_name(gate), func() -> void: game.valley.open_site(gate))
-			var detours := open_delivery_detours(unit)
-			if detours.is_empty() and not unit.order_id.is_empty():
-				ui.paragraph(parent, "当前没有其他已通车的入镇口。")
-			for entrance: String in detours:
-				ui.button(parent, "试算经" + game.node_name(detours[entrance]) + "卸粮", func() -> void:
-					game.pick_unit(unit.id, false)
-					game.preview_moves(view.market.node, "", entrance))
 	if not unit.order_id.is_empty():
 		var waiting := waiting_edge(unit)
 		if not waiting.is_empty():
@@ -826,16 +832,65 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 
 
 func open_delivery_detours(unit: Dictionary) -> Dictionary:
-	if unit.order_id.is_empty():
-		return {}
 	var view: Dictionary = game.view
-	var market: String = view.market.node
+	var rescue: Dictionary = view.get("freight_rescue", {}).get(unit.id, {})
 	var options := {}
-	for entrance: String in view.edges:
-		var road: Dictionary = view.edges[entrance]
-		if entrance != unit.blocked_edge and road.open and market in road.ends:
-			options[entrance] = road.ends[1] if road.ends[0] == market else road.ends[0]
+	for entrance: String in rescue.get("detours", {}):
+		var ends: Array = view.edges[entrance].ends
+		options[entrance] = ends[1] if ends[0] == view.market.node else ends[0]
 	return options
+
+
+func rescue_timing(id: String, choice: String, entrance: String = "") -> String:
+	var rescue: Dictionary = game.view.get("freight_rescue", {}).get(id, {})
+	var quote: Dictionary = (rescue.get("detours", {}).get(entrance, {}) if choice == "detour"
+		else rescue.get(choice, {}))
+	if quote.is_empty():
+		return ""
+	var fee := " · 费 %d 木" % int(quote.fee_wood) if quote.get("fee_wood", 0) else ""
+	if choice == "home":
+		return "虚线 · 约 %s 到%s%s" % [game.time(int(quote.arrives)), game.node_name(quote.node), fee]
+	var finish := int(quote.finish)
+	var margin := int(rescue.deadline) - finish
+	var prefix := "实线 · 预计"
+	if choice == "relief":
+		prefix = "若增援后占优 %d 秒，最快" % int(quote.clears - quote.arrival)
+	return "%s %s 卸完 · %s %s%s" % [prefix, game.time(finish),
+		"余" if margin >= 0 else "超时", game.time(absi(margin)), fee]
+
+
+func rescue_choices(parent: VBoxContainer, unit: Dictionary, rescue: Dictionary) -> void:
+	var view: Dictionary = game.view
+	ui.label(parent, "在车 %d 粮 · %s 前卸完" % [int(unit.cargo.get("grain", 0)),
+		game.time(int(rescue.deadline))], 17, ui.GOLD)
+	if unit.blocked_reason == "gate_contested" and view.has("valley"):
+		var gate: String = view.edges[rescue.edge].gate
+		ui.button(parent, "调守备解围 · " + game.node_name(gate), func() -> void: game.valley.open_site(gate))
+		if rescue.has("relief"):
+			ui.time_note(parent, func() -> String: return rescue_timing(unit.id, "relief"))
+		else:
+			ui.paragraph(parent, "须守备占优后恢复通行，复通时刻未知。")
+	var detours := open_delivery_detours(unit)
+	for entrance: String in detours:
+		ui.button(parent, "试算经" + game.node_name(detours[entrance]) + "卸粮", func() -> void:
+			game.pick_unit(unit.id, false)
+			game.preview_moves(view.market.node, "", entrance))
+		ui.time_note(parent, func() -> String: return rescue_timing(unit.id, "detour", entrance))
+	if not rescue.home.is_empty():
+		ui.button(parent, "预览弃单返营 · 保留车货", func() -> void:
+			game.pick_unit(unit.id, false)
+			game.preview_moves(rescue.home.node))
+		ui.time_note(parent, func() -> String: return rescue_timing(unit.id, "home"))
+	if detours.is_empty():
+		ui.paragraph(parent, "目前没有可绕行的其他入镇口。")
+		for project: Dictionary in view.projects.values():
+			if project.state not in ["issue", "approved", "building"] or not project.has("funding"):
+				continue
+			for edge: String in project.road_effect.opens:
+				if view.market.node in view.edges[edge].ends and view.has("valley"):
+					ui.button(parent, "%s · 尚需 %d 木" % [project.name, int(project.funding.wood_needed)],
+						func() -> void: game.valley.open_site(project.site))
+					break
 
 
 func waiting_edge(unit: Dictionary) -> String:
@@ -1608,6 +1663,28 @@ func history(parent: VBoxContainer) -> void:
 	books.reverse()
 	if not books.is_empty():
 		ui.label(parent, "赛季账本", 23, ui.GOLD)
+		if view.intermission and not view.faction.is_empty():
+			var home: String = view.factions[view.faction].home
+			var stock: Dictionary = view.stocks.get(home, {})
+			var grain := 0
+			var wood := 0
+			for team: Dictionary in view.units.values():
+				if team.faction == view.faction:
+					grain += int(team.cargo.get("grain", 0))
+					wood += int(team.cargo.get("wood", 0))
+			var score: Dictionary = books[0].standings[view.faction]
+			var lines := {}
+			for route in score.routes:
+				lines[str(route)] = true
+			var verdict := "已获经营资格"
+			if score.reason == "delivery_count":
+				verdict = "距经营资格差 %d 分" % (int(view.min_deliveries) - int(score.get("score", score.delivered)))
+			elif not score.qualified:
+				var status: Dictionary = ui.route_status(view, view.faction)
+				verdict = "实交线已断" if status.count == 0 else "连续通行差 " + game.time(status.late)
+			ui.paragraph(parent, "本季实交 %d 单 · 合格营业线 %d\n%s" % [int(score.delivered), lines.size(), verdict], ui.GOLD)
+			ui.paragraph(parent, "营仓 %d 粮 %d 木 · 随队 %d 粮 %d 木" % [
+				int(stock.get("grain", 0)), int(stock.get("wood", 0)), grain, wood])
 	for book in books:
 		if book.has("honors"):
 			game.valley.season_book(parent, book)

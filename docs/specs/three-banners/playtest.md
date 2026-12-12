@@ -116,6 +116,23 @@ python scripts/check_three_banners_tea_fair.py --desktop desktop-run
 
 [二队到场及倒计时](../../../artifacts/three_banners/playtest-followup-YZk4e6/desktop/26-second-arrival.jpg) · [保住接济的弹窗](../../../artifacts/three_banners/playtest-followup-YZk4e6/desktop-retest/07-modal.jpg) · [季末实拍](../../../artifacts/three_banners/playtest-followup-YZk4e6/desktop-retest/09-retest-live.jpg) · [同源回放](../../../artifacts/three_banners/playtest-followup-YZk4e6/desktop-retest/corrected.json)
 
+## 云岫茶关的弃单返营实操
+
+2026-12-12 复测。AI 从东口已开的 06:37 暂停存档接管马帮，用鼠标选择受阻粮车。右侧可直接比较增援的条件、绕路的余量和保货回营的抵达时刻。地图缩放到能同时看见西麓马栈、水车渡、云门烽口和云岫茶市。下方前两局中出现的 13:32 是旧版报价，现已计入下令生效的一秒，显示 13:33。
+
+![同一辆车上的三种决定和两条可走的路线](art/three-freight-options.webp)
+
+我先点「预览弃单返营」，核实预览不会改变粮单，再点「确认弃单并移动」并恢复时钟。下表各凭证来自这一次桌面存档。前两局的凭证编号另计。
+
+| 游戏时刻 | 行为和结果 | 凭证 |
+| --- | --- | --- |
+| 06:38 | 取消原单，沿马栈方向进入 M-F | #47 至 #49 |
+| 08:13 | 按报价回到西麓马栈，两粮还在车上 | #63、#64 |
+| 08:30 | 主动下令卸下两粮 | #66 |
+| 09:30 | 营仓从两粮变四粮，空车待命，实交零单 | #69、#70 |
+
+[卸货前后](art/returned-grain.webp) · [本地操作报告](../../../artifacts/three_banners/plum-pass/player.json)。从开局回放到 09:42，共 16 条输入、73 条事件。返营省下了守备，但要多下一个卸货命令，失去本单的收入和实交记录。这趟只核验保货过程，不算完整一季或真人样本。
+
 ## 云岫茶关的两种救车方案
 
 2026-12-12 的 AI 桌面实操。试打者已读过设计，使用隔离显示器、鼠标和键盘。两局均为「云岫茶关 · 河谷战役 · 实战东口改道」，接管马帮时为第一季 06:37，两个对手由规则指挥。下表为游戏时间。复用同一存档和加速时钟有助于分辨因果，不能计入本页的八人首玩。

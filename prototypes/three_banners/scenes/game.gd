@@ -882,8 +882,27 @@ func pick_unit(id: String, center: bool) -> void:
 	plans.clear()
 	clear_freight_preview()
 	if center:
-		center_map(figures[id].position)
+		var rescue := focused_rescue()
+		if rescue.is_empty():
+			center_map(figures[id].position)
+		else:
+			frame_freight(figures[id].position, rescue)
 	redraw_hud()
+
+
+func frame_freight(wagon: Vector3, rescue: Dictionary) -> void:
+	var bounds := Rect2(camera.unproject_position(wagon), Vector2.ZERO)
+	var options: Array = rescue.detours.values()
+	options.append(rescue.home)
+	for option: Dictionary in options:
+		for id in option.get("route", []):
+			for point in routes[id].get_baked_points():
+				bounds = bounds.expand(camera.unproject_position(point))
+	var focus := camera_point_at(bounds.get_center(), wagon.y)
+	var available := interface.map_area().size * 0.81
+	var ratio := maxf(bounds.size.x / available.x, bounds.size.y / available.y)
+	camera.size = clampf(camera.size * ratio, FOLLOW_ZOOM * 1.5, OPENING_ZOOM * 1.2)
+	center_map(focus)
 
 
 func pick_node(id: String, center: bool) -> void:
@@ -1214,6 +1233,12 @@ func redraw_hud() -> void:
 	draw_routes()
 
 
+func focused_rescue() -> Dictionary:
+	if interface.tab != "command" or selected_ids.size() != 1 or not plans.is_empty() or not freight_preview.is_empty():
+		return {}
+	return view.get("freight_rescue", {}).get(selected_ids[0], {})
+
+
 func draw_routes() -> void:
 	var traced := {}
 	var proposed := {}
@@ -1242,7 +1267,13 @@ func draw_routes() -> void:
 			var highlight: Dictionary = traced if project.state in ["open", "adopted"] else proposed
 			for edge in effect.opens + effect.widens:
 				highlight[edge] = true
-	var key := hash([plans, freight_preview, traced, proposed, held])
+	var rescue := focused_rescue()
+	var home: Array = rescue.get("home", {}).get("route", [])
+	var detours := {}
+	for option: Dictionary in rescue.get("detours", {}).values():
+		for edge in option.route:
+			detours[edge] = true
+	var key := hash([plans, freight_preview, traced, proposed, held, home, detours])
 	if overlay.has_meta("plan") and overlay.get_meta("plan") == key:
 		return
 	overlay.set_meta("plan", key)
@@ -1261,6 +1292,15 @@ func draw_routes() -> void:
 			if id not in traced:
 				dashes(routes[id], overlay, 0.27, Color("#edc385"), 0.12, "ProposedRoad_" + id)
 		return
+	for id in detours:
+		var points: PackedVector3Array = routes[id].get_baked_points()
+		for index in points.size():
+			points[index].y += 0.13
+		var line := ribbon(points, 0.23, surface(Color("#ffce65"), true))
+		line.name = "Detour_" + id
+		overlay.add_child(line)
+	for id in home:
+		dashes(routes[id], overlay, 0.31, Color("#86fff5"), 0.16, "Return_" + id)
 	var displayed := plans.values()
 	if not freight_preview.is_empty():
 		displayed.append(freight_preview)

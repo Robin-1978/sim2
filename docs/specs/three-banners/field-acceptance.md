@@ -4,7 +4,37 @@
 
 ![Godot 场景预览中的河渡暮色](art/river-dusk.webp)
 
-[固定机位前后对照](art/river-light-comparison.webp) · [实际指挥窗口](art/tea-pass-delivery.webp) · [两队欠餐时的接济入口](art/tea-pass-relief.webp) · [最终版失牌账本](art/tea-pass-ledger.webp)
+[固定机位前后对照](art/river-light-comparison.webp) · [实际指挥窗口](art/tea-pass-delivery.webp) · [两队欠餐时的接济入口](art/tea-pass-relief.webp) · [上一轮失牌账本](art/tea-pass-ledger.webp)
+
+## 2026-12-12 复验受阻粮车、季末资产和世界变化
+
+![北岭河谷暮色，渡口两岸的梅杏和碎石车辙](art/orchard-dusk.webp)
+
+[同机位改前与改后](art/orchard-comparison.webp) · [云岫实际指挥窗口](art/three-freight-options.webp) · [鼠标操作与收据](playtest.md#云岫茶关的弃单返营实操)
+
+### 第 15.2 节和云岫切片
+
+原先点粮车只能逐次试算，选车后镜头会把另一端的烽口压在侧栏下。现在受阻的送粮车在节点可直接比较绕行、返营与满足条件的增援方案。实线标出可绕行的路，虚线指向返营点。车标用三点表示排队，叉号表示受阻，并附文字。进入预览后只保留当前选择。已陷在中断路段的车仍要等路段恢复。
+
+| 核对项 | 执行结果 |
+| --- | --- |
+| 05:20 西渡受阻，东口未开 | 不提供虚假的改道入口。显示还差两木，可跳到工地。派第二队增援，11:56 交付 |
+| 06:37 西渡受阻，东口已开 | 以兵力持续占优 60 秒为条件，增援最快 13:13 卸完。绕行 13:33 卸完，保留营中守备。原地等到 14:31 超期。固定对手与规则对手分别验证，共 [10 份分支](../../../artifacts/three_banners/plum-pass/branches/comparison.json) |
+| 临界一秒 | 修正原预览漏算命令生效时间的问题。07:35 下令，14:31 压线实交。07:36 下令，预报 14:32，粮单在 14:31 超期。[两份边界用例](../../../tests/test_three_banners_openings.py) |
+| 另一种恢复 | 实窗确认弃单前能看到损失。两粮 08:13 回营，09:30 入仓，实交零单。另一个[失单分支](../../../artifacts/three_banners/plum-pass/fair/recovery.json)中，守备在第 721 秒断餐，原单第 871 秒过期。车上两粮分别在第 1141 秒补餐、第 1357 秒入营 |
+| 季末和读档 | 账本首屏汇总本人实交、去重合格营业线、资格或首个缺口、营仓和随队粮木。第 2158 秒保存，过季读档，第 2701 秒交新季邀单。连续局与恢复局到第 2708 秒的 [193 条事件及最终状态一致](../../../artifacts/three_banners/plum-pass/rollover.json) |
+
+[十分钟参考局复跑](../../../artifacts/three_banners/plum-pass/fair/report.json)按[切片门槛](playability-evaluation.md#首轮数量预算与逐局记分表)统计。西渡 20 次三选、6 次四选，东口 19 次三选、7 次四选。两局首次机会都在接管时，最长空档均为 41.67 秒。每局 26 次中有 20 次来自茶集，余下六次分布在运输、补给、驻守、物流和工程。该计数检验选项可执行且后果不同。真人能否识别、愿否复玩仍待第 20.3 节的八人检验。
+
+### 第 11、12 章的能力边界
+
+菜单初始选项为「对手 · 本地规则」。选「对手 · 远程 Agent」才使用模型指挥。再次重放了[远程封路对局](../../../artifacts/three_banners/field-pass/seasonal.json)及修订前的对照存档，未重新请求模型。该探针预置了一次封路和一次故意延迟，不能据此估算普通对局的胜率或超时率。
+
+- **临场应对**。第 631 秒封路，灯会在第 713 秒提交并获准改道，沿 W-F、W-T、T-C 在第 1193 秒交货，早于第 1322 秒的期限。早期对照局中，模型把报价附加字段也放进命令，未能救回该单。当前指挥视图提供可直接使用的命令草案。
+- **执行短板**。按两季存档的命令来源核对，模型的 80 条指令有 55 条受理、25 条被拒。拒绝中 14 条因单位版本变化，4 条因没有按期抵达的可行线路。另有 7 条受理命令来自规则。4 份路条提议全部撤回。全场共实交 8 单，包含事先安排和规则执行的影响。模型审计的 117 次接受指模型返回通过处理，不能当作 117 条有效命令。
+- **长期变化**。在另一组[工程实操](../../../artifacts/three_banners/field-pass/ridge-growth.json)里，两张受阻单先触发议题，石工社交三木并施工 240 秒，第 1040 秒脊地通车，第 1529 秒首笔实交确认采用。去掉施工后这条路不可用。第二季的[会车台对照](../../../artifacts/three_banners/field-pass/ridge-traffic.json)只改变扩建条件，同一辆石工车的回程从第 2984 秒提前到第 2864 秒。这是由压力、出资和使用共同改变通行能力的例子。可建类型、路段和条件由地图定义，尚无证据表明指挥能自行发明新规则或跨局训练。
+
+以上两次远程对局及四个工程存档均已通过[事件重放](../../../artifacts/three_banners/plum-pass/audit.json)。工程实操单独记录，不能算作三位远程指挥自行解决拥堵的证据。
 
 ## 作为玩家检查画面和操作
 
@@ -17,7 +47,7 @@
 
 ## 第 20.1 节规则
 
-最终版在 4 个隔离进程中跑完 19 个三旗测试文件，[277 项全部通过](../../../artifacts/three_banners/field-pass/parallel.log)，包含[季末一秒边界](../../../artifacts/three_banners/field-pass/last-second.log)。以下按检查对象整理，既有覆盖的详细范围见[实现记录](implementation.md)。同一项可以同时有规则测试、Godot 场景和实操证据。
+本轮用 4 个隔离进程跑完三旗测试，[280 项全部通过](../../../artifacts/three_banners/plum-pass/complete.log)，包含[季末一秒边界](../../../artifacts/three_banners/field-pass/last-second.log)。以下按检查对象整理，既有覆盖的详细范围见[实现记录](implementation.md)。同一项可以同时有规则测试、Godot 场景和实操证据。
 
 | 编号 | 本次可核对的结果 | 入口 |
 | --- | --- | --- |
@@ -46,7 +76,7 @@
 
 ## 第 20.3 节发布门槛
 
-[Linux x86_64 桌面试玩包](../../../artifacts/three_banners/field-pass/release/three-banners-linux-x86_64.tar.gz)已用干净用户目录和包内服务通过四图、指挥恢复、第三季结算及跨届保留测试。[导出验证](../../../artifacts/three_banners/field-pass/distribution.log) · [校验值](../../../artifacts/three_banners/field-pass/release/SHA256SUMS)
+[Linux x86_64 桌面试玩包](../../../artifacts/three_banners/plum-pass/release/three-banners-linux-x86_64.tar.gz)已用干净用户目录和包内服务通过四图、指挥恢复、第三季结算及跨届保留测试。[导出验证](../../../artifacts/three_banners/plum-pass/export.log) · [校验值](../../../artifacts/three_banners/plum-pass/release/SHA256SUMS)
 
 真人试玩仍待进行。八名未读策划的玩家中，需要至少六人独立完成一季并解释受阻和终局，至少五人在复玩中实际改变部署。这里的 AI 操作、脚本分支、规则对局和模型探针均不计入人数。隔离显示器使用软件渲染，音频回退为静音设备，尚无实体显卡帧率或听感结论。
 

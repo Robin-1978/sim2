@@ -48,6 +48,9 @@ func run() -> void:
 			return (game.view.intermission and game.view.handoff.get("review", 0) > 0
 				and game.view.books[0].winner == "mabang"), "The original season did not close and award the title"):
 			return
+		if not contains_label("合格营业线") or not contains_label("已获经营资格") or not contains_label("木 · 随队"):
+			fail("Missing delivery qualifications, warehouse or carried stock at season close")
+			return
 		if not contains_label("修复烽台继续施工") or not contains_label("托管费用") or not contains_label("已保存"):
 			fail("The review did not expose inherited work and funds to the saved faction")
 			return

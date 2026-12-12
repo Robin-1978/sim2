@@ -323,6 +323,27 @@ func verify_openings() -> bool:
 				"The wagon roster action must open its orders at the top"):
 			return false
 		game.interface.guide.action.pressed.emit()
+		var home := spectator_action(game, "预览弃单返营 · 保留车货")
+		if not require_ui(home != null and game.overlay.has_node("Return_M-F")
+				and game.overlay.has_node("Detour_T-C") == (index == 2),
+				"Show return and only available alternate entrances before ordering"):
+			return false
+		if index == 1 and not require_ui(spectator_action(game, "修复云门烽口 · 尚需 2 木") != null,
+				"The closed entrance must expose its outstanding materials"):
+			return false
+		if index == 2:
+			for id in ["T", "M", "F", "C"]:
+				if not require_ui(hud.map_area().has_point(game.camera.unproject_position(game.location(id))),
+						"Freight option hidden by the HUD at " + id):
+					return false
+		home.pressed.emit()
+		if not await until(func(): return game.plans.has("mabang:wagon:1"), "Missing return preview"):
+			return false
+		if not require_ui(spectator_action(game, "确认弃单并移动") != null
+				and game.plans["mabang:wagon:1"].target == "M" and game.waiting_receipts.is_empty(),
+				"Returning the goods must warn about cancellation before submitting"):
+			return false
+		game.pick_unit("mabang:wagon:1", false)
 		var caption := "调守备解围 · 水车渡" if index == 1 else "试算经云门烽口卸粮"
 		var button := spectator_action(game, caption)
 		if not require_ui(button != null, "Missing choice: " + caption):
@@ -335,7 +356,7 @@ func verify_openings() -> bool:
 			if not await until(func(): return game.plans.has("mabang:wagon:1"), "Missing detour quote"):
 				return false
 			var quote: Dictionary = game.plans["mabang:wagon:1"]
-			if not require_ui(quote.reachable and quote.route.back() == "T-C" and quote.finish <= quote.deadline,
+			if not require_ui(quote.reachable and quote.route.back() == "T-C" and quote.finish == 813 and quote.finish <= quote.deadline,
 					"Detour misses the delivery window"):
 				return false
 			var confirm := spectator_action(game, "改道并继续任务")

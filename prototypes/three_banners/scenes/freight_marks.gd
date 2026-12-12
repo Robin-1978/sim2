@@ -21,6 +21,8 @@ static func load_label(unit: Dictionary) -> String:
 static func delay(unit: Dictionary) -> String:
 	if unit.get("leg") != null and unit.leg.blocked_since != null:
 		return "断路"
+	if not unit.get("queued_edge", "").is_empty():
+		return "排队"
 	match unit.get("blocked_reason", ""):
 		"busy": return "排队"
 		"gate_contested": return "争夺"
@@ -82,9 +84,16 @@ func _draw() -> void:
 		draw_rect(box, color, false, 1)
 		var hub := box.position + Vector2(13, 12)
 		draw_arc(hub, 7, 0, TAU, 24, color, 1.7, true)
-		for i in 3:
-			var spoke := Vector2.RIGHT.rotated(i * PI / 3.0) * 7.0
-			draw_line(hub - spoke, hub + spoke, color, 1.3, true)
+		if state == "排队":
+			for i in range(-1, 2):
+				draw_circle(hub + Vector2(i * 4, 0), 1.35, color)
+		elif not state.is_empty():
+			for slope in [-4, 4]:
+				draw_line(hub - Vector2(4, slope), hub + Vector2(4, slope), color, 2.2, true)
+		else:
+			for i in 3:
+				var spoke := Vector2.RIGHT.rotated(i * PI / 3.0) * 7.0
+				draw_line(hub - spoke, hub + spoke, color, 1.3, true)
 		draw_string(hud.font, box.position + Vector2(25, 18), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color)
 
 

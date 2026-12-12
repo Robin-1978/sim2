@@ -330,6 +330,60 @@ def convoy_quotes(game: Game, faction: str) -> list[dict]:
     return quotes
 
 
+def freight_rescue(game: Game, faction: str, units: dict[str, dict]) -> dict[str, dict]:
+    """Compare retaining the load, diverting it and returning with it at a blocked node."""
+    state, spec = game.state, game.scenario
+    home, town = spec.factions[faction].home, spec.market.node
+    visible = set(units)
+    result = {}
+    for wagon in state.squads.values():
+        if (wagon.faction != faction or wagon.kind != "wagon" or wagon.leg or wagon.replacement
+                or not wagon.order_id or not wagon.job or wagon.job.finish is not None
+                or not (blocked := wagon.blocked_edge or wagon.queued_edge)
+                or game.economy.destination(wagon) != town or wagon.held_since is not None):
+            continue
+        order = state.orders[wagon.order_id]
+        alternatives = {}
+        for edge in game.navigation.adjacent[town]:
+            if edge == blocked or not game.navigation.physical(edge):
+                continue
+            quote = preview(game, faction, wagon.id, town, delivery=True, entrance=edge)
+            if quote["reachable"] and blocked not in quote["route"]:
+                alternatives[edge] = {field: quote[field] for field in ("route", "finish", "fee_wood", "queue_seconds")}
+        recovery = {}
+        if wagon.node != home:
+            back = preview(game, faction, wagon.id, home, return_node="")
+            if back["reachable"] and blocked not in back["route"]:
+                recovery = {field: back[field] for field in ("route", "arrives", "fee_wood")}
+                recovery["node"] = home
+        gate = spec.edges[blocked].gate
+        entry = {"edge": blocked, "deadline": order.deadline, "detours": alternatives, "home": recovery}
+        result[wagon.id] = entry
+        if (wagon.blocked_reason != "gate_contested" or gate != wagon.node or town not in spec.edges[blocked].ends):
+            continue
+        # A lower bound conditional on winning this contest. No forecast of
+        # the opponent's orders, hidden traffic, or future gate ownership.
+        power, _ = game.territory.guard_power(gate)
+        own = power.get(faction, 0)
+        rival = max((n for side, n in power.items() if side != faction), default=0)
+        if not own or own != rival:
+            continue
+        candidates = []
+        for guard in state.squads.values():
+            if (guard.faction != faction or guard.kind != "guard" or guard.escort or guard.hungry
+                    or guard.replacement or guard.leg or guard.job or guard.stance != "idle"):
+                continue
+            route = game.navigation.route(guard, gate, start=state.second + 1, visible_units=visible)
+            if route:
+                candidates.append((route.arrival, guard.id))
+        if candidates:
+            arrival, guard_id = min(candidates)
+            clears = arrival + spec.pressure_seconds
+            finish = clears + game.navigation.duration(blocked, clears, visible) + spec.transfer_seconds
+            entry["relief"] = {"guard": guard_id, "arrival": arrival, "clears": clears, "finish": finish}
+    return result
+
+
 def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
     state, scenario = game.state, game.scenario
     visible = set(scenario.nodes) if observer else game.visible_nodes(faction)
@@ -365,6 +419,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
                 units[unit.id]["missed_relief_return"] = recovery
     for guard in guards:
         units[guard.id]["supply"] = supply_forecast(game, guard, shortages.get(guard.id), visible_units)
+    rescue = freight_rescue(game, faction, units) if faction and not state.intermission else {}
     relief = guard_relief_quotes(game, faction, units) if faction else {}
     past = {unit_id: deepcopy(value) for unit_id, value in state.sightings.get(faction, {}).items()
             if unit_id not in units}
@@ -443,6 +498,7 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         "assurance": game.assurances.view(faction, observer),
         **({"fair": fair} if fair else {}),
         **({"command_opportunities": opportunities} if opportunities else {}),
+        **({"freight_rescue": rescue} if rescue else {}),
         **({"convoy_quotes": convoys} if convoys else {}),
         **({"valley": valley} if valley else {}),
         "paused": state.paused, "intermission": state.intermission, "speed": scenario.seconds_per_wall_second,
@@ -542,8 +598,9 @@ def preview(game: Game, faction: str, unit_id: str, target: str, *, route: list[
                 "reason": "travel_suspended", "blocked": [
                     {"edge": unit.leg.edge, "node": unit.leg.origin, "reason": "travel_suspended"},
                 ]}
-    claiming = delivery and not unit.order_id and not unit.leg
-    acceptance = game.state.second + int(claiming)
+    # A claim or change to an active order enters the command queue for the
+    # next tick. A leg already in progress still fixes the next departure.
+    acceptance = game.state.second + int(not unit.leg and (delivery or bool(unit.order_id)))
     start = unit.leg.arrives if unit.leg else acceptance
     if delivery and unit.cargo.get("grain", 0) < food:
         place = unit.leg.destination if unit.leg else unit.node
