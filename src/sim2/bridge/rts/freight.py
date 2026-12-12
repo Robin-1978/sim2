@@ -184,7 +184,7 @@ def estimate_loading_stock(session: Session, waiting: dict, first_batch: int | N
     for load in waiting.values():
         batches = (load["shortfall"] + scenario.grain_yield - 1) // scenario.grain_yield
         if (repeat or batches == 1) and (not stock_target or stock_target >= load["warehouse_required"]):
-            load["stock_ready_if_production_continues"] = first_batch + (batches - 1) * (scenario.production_seconds + 1)
+            load["stock_ready_if_production_continues"] = first_batch + (batches - 1) * (scenario.production_time("grain") + 1)
 
 
 def camp_supply(session: Session, view: dict) -> dict:
@@ -219,7 +219,7 @@ def camp_supply(session: Session, view: dict) -> dict:
                 continue
         quote = session.forecast(faction, unit["id"], home, return_node="")
         if quote["reachable"]:
-            remaining = unit["work_memory"].get(f"{home}:grain", session.scenario.production_seconds)
+            remaining = unit["work_memory"].get(f"{home}:grain", session.scenario.production_time("grain"))
             eligible.append((bool(stalled), quote["arrives"] + 1 + remaining, unit["id"], stalled))
     if eligible:
         _, finish, worker, stalled = min(eligible, key=lambda option: option[:3])
@@ -338,7 +338,9 @@ def freight_choices(session: Session, view: dict, forecasts: dict[str, dict],
                     reroute = routes[0]
                     options["reroute"] = {"target": job["target"], "route": reroute["route"],
                                           "finish": reroute["finish"], "deadline": reroute["deadline"],
-                                          "fee_wood": reroute["fee_wood"]}
+                                          "fee_wood": reroute["fee_wood"],
+                                          "draft": {"action": "reroute", "object_id": id_,
+                                                    "parameters": {"route": list(reroute["route"])}}}
         if (quote["reachable"] and quote["finish"] <= quote["deadline"]
                 and (claimable := [order["id"] for order in orders if ready_to_claim(unit, view, order["food"])])):
             returning = quote["return_route"] if quote["return_arrives"] is not None else None

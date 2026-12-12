@@ -149,6 +149,46 @@ func read_old_evidence(client: RTSClient, result: Array[Dictionary]) -> void:
 	result.append(await client.query("/evidence?id=123"))
 
 
+func check_relief_recruitment_confirmation() -> void:
+	var game := Game.new()
+	var hud := game.interface
+	for child: Node in [game.client, game.camera, game.overlay, game.cue]:
+		game.add_child(child)
+	root.add_child(hud)
+	hud.main = Control.new()
+	hud.add_child(hud.main)
+	var panel := VBoxContainer.new()
+	hud.main.add_child(panel)
+	game.valley.setup(game)
+	var crew := {
+		"id": "mabang:worker:1", "faction": "mabang", "kind": "worker", "node": "M",
+		"leg": null, "replacement": null, "version": 1,
+		"job": {"kind": "haul", "command_id": "relief", "target": "F",
+			"details": {"recipient": "mabang:guard:1", "phase": "loading"}},
+	}
+	game.topology = {"nodes": {"M": {"name": "马帮营"}, "F": {"name": "河渡"}}}
+	game.view = {
+		"faction": "mabang", "intermission": false, "valley": {"main_post": "F"},
+		"factions": {"mabang": {"home": "M"}}, "stocks": {"M": {"grain": 4, "wood": 4}},
+		"guard_recruitment": {"limit": 3, "cost": {"grain": 2, "wood": 2}, "seconds": 180},
+		"units": {crew.id: crew},
+	}
+	game.valley.recruitment(panel, "F")
+	for button: Button in panel.find_children("*", "Button", true, false):
+		if button.text.begins_with("招募守备"):
+			button.pressed.emit()
+			break
+	var dialogs := hud.find_children("*", "ConfirmationDialog", true, false)
+	expect(dialogs.size() == 1 and game.client.command_serial == 0,
+		"Recruiting during active relief opens a confirmation before sending an order")
+	if not dialogs.is_empty():
+		dialogs[0].canceled.emit()
+		expect(game.client.command_serial == 0 and dialogs[0].is_queued_for_deletion(),
+			"Keeping the relief mission closes the confirmation without replacing the order")
+	game.free()
+	hud.free()
+
+
 func check_clock() -> void:
 	var clock := PresentationClock.new()
 	clock.observe(0, 1.2, false, true)
@@ -684,6 +724,7 @@ func check_terrain_and_cart(preview: Node) -> void:
 	var hoof_min := INF
 	var hoof_max := -INF
 	var ear_asymmetry := 0.0
+	var tassel_swing := 0.0
 	preview.mount(wagon, "CargoSlot1", "props/grain_bag")
 	preview.mount(wagon, "CargoSlot2", "props/grain_bag")
 	for frame in range(96):
@@ -696,6 +737,9 @@ func check_terrain_and_cart(preview: Node) -> void:
 		var angle := rig.wheel_angle
 		rig.follow(target, Vector3(0.1, 0, -1.0), "", false, false, 1.2, FRAME)
 		ear_asymmetry = maxf(ear_asymmetry, absf(rig.left_ear.rotation.z + rig.right_ear.rotation.z))
+		if rig.draft_tassels.size() == 2:
+			tassel_swing = maxf(tassel_swing,
+				absf(rig.draft_tassels[0].rotation.x - rig.draft_tassels[1].rotation.x))
 		if frame > 0:
 			var traveled := Vector2(wagon.position.x - before.x, wagon.position.z - before.z).length()
 			var rotation := fposmod(rig.wheel_angle - angle, TAU)
@@ -709,9 +753,14 @@ func check_terrain_and_cart(preview: Node) -> void:
 		"The mule lifts its hooves and nods while the wagon rolls")
 	expect(rig.pull_weight > 0.9 and ear_asymmetry > 0.2,
 		"A laden walking mule leans into the collar and can swivel its ears independently")
+	expect(rig.draft_tassels.size() == 2 and tassel_swing > 0.24,
+		"The two harness ornaments swing separately as the mule pulls")
 	var ear_pose := rig.left_ear.transform
+	var tassel_pose: Transform3D = rig.draft_tassels[0].transform if not rig.draft_tassels.is_empty() else Transform3D.IDENTITY
 	rig.follow(wagon.position, Vector3.FORWARD, "", false, true, 1.2, 0.5)
 	expect(rig.left_ear.transform == ear_pose, "Pause holds the animal's ears in their last pose")
+	expect(not rig.draft_tassels.is_empty() and rig.draft_tassels[0].transform == tassel_pose,
+		"Pause holds the last harness pose")
 	preview.mount(wagon, "CargoSlot1", "")
 	preview.mount(wagon, "CargoSlot2", "")
 	for frame in range(60):
@@ -738,12 +787,47 @@ func check_terrain_and_cart(preview: Node) -> void:
 	wagon.free()
 
 
+func check_freight_marks() -> void:
+	const Hud = preload("res://scenes/game_hud.gd")
+	var route := {"edges": ["M-F", "F-C"], "open_since": 2041}
+	var order := {"state": "delivered", "faction": "mabang", "season": 1, "delivered": 793, "operating_routes": [route]}
+	var ledger := {"orders": {"first": order}, "season": 1, "season_end": 2160, "stable_route_seconds": 120}
+	expect(Hud.route_status(ledger, "mabang").late == 1, "Reopening one second after the window misses the title")
+	route.open_since = 2040
+	expect(Hud.route_status(ledger, "mabang").late == 0, "The start of the operating window is inclusive")
+	order.delivered = 2042
+	expect(Hud.route_status(ledger, "mabang").late == 2, "Only a real unload establishes a route")
+	route.open_since = null
+	expect(Hud.route_status(ledger, "mabang").count == 0, "A blocked delivery does not carry the title")
+	const Marks = preload("res://scenes/freight_marks.gd")
+	const Posts = preload("res://scenes/valley_panel.gd")
+	expect(Posts.delivery_risk(876, 721).contains("02:35") and Posts.delivery_risk(721, 721).contains("同秒")
+		and Posts.delivery_risk(720, 721).contains("赶上") and Posts.delivery_risk(720, null).is_empty(),
+		"Relief quotes distinguish a late delivery, the meal boundary and sufficient stock")
+	var unit := {"cargo": {"grain": 2}, "queued_edge": "F-C", "blocked_reason": "busy", "queued_since": 0}
+	expect(Marks.load_label(unit) == "粮2" and Marks.delay(unit) == "排队" and Marks.wait_time(unit, 70) == 70,
+		"An occupied lane counts from admission to the queue, even at second zero")
+	unit.merge({"cargo": {}, "queued_edge": "", "blocked_reason": "gate_contested", "blocked_since": 65}, true)
+	expect(Marks.load_label(unit) == "空车" and Marks.delay(unit) == "争夺" and Marks.wait_time(unit, 70) == 5,
+		"The gate replaces the queue and starts its own wait")
+	unit.leg = {"blocked_since": 69}
+	expect(Marks.delay(unit) == "断路" and Marks.wait_time(unit, 70) == 1, "An interrupted leg takes precedence")
+	expect(Marks.wait_time({"leg": {"blocked_since": null}}, 80) == -1, "An unblocked cart has no waiting time")
+
+
 func check() -> void:
+	check_freight_marks()
 	await check_control_refresh()
 	await check_takeover_search()
 	await check_clock_acknowledgement()
+	check_relief_recruitment_confirmation()
 	var preview = load("res://scenes/frontier.tscn").instantiate()
 	root.add_child(preview)
+	expect(preview.daylight.shadow_enabled and preview.lamps.size() == 3, "Bridge and town lights")
+	preview.set_season_light(1.0)
+	expect(preview.lamps[0].visible and preview.lamps[0].light_energy > 1.0, "The night road is lit at dusk")
+	preview.set_season_light(0.0)
+	expect(not preview.lamps[0].visible, "The lanterns fade at the season opening")
 	check_clock()
 	check_crew(preview)
 	check_departure(preview)
@@ -755,6 +839,7 @@ func check() -> void:
 	check_field_library(preview)
 	check_freight_handler(preview)
 	check_terrain_and_cart(preview)
+	expect(preview.landmark_labels.C.no_depth_test, "The town title stays legible over the roof ridge")
 	expect(preview.topology["nodes"].size() == 8, "Eight sites must be present")
 	expect(preview.routes.size() == 12, "Twelve edge IDs must have visual curves")
 	expect(preview.catalog.size() == 82, "Expected the frontier catalog, artisan pieces and tea country scenery")

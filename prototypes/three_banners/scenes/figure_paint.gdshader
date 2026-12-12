@@ -26,7 +26,19 @@ void fragment() {
 	float blanket = 1.0 - smoothstep(0.01, 0.035, distance(COLOR.rgb, vec3(0.067, 0.171, 0.218)));
 	float jacket = 1.0 - smoothstep(0.01, 0.035, distance(COLOR.rgb, vec3(0.55, 0.31, 0.15)));
 	pigment = mix(pigment, faction_dye.rgb, dyed * max(0.45 * jacket, max(mantle, blanket) * 0.83));
-	ALBEDO = pigment * (1.0 + 0.038 * brush);
-	ROUGHNESS = mix(0.87, 0.42, max(iron, max(lacquer, brass)));
-	SPECULAR = mix(0.13, 0.53, max(iron, max(lacquer, brass)));
+	float hemp = 1.0 - smoothstep(0.018, 0.054, distance(COLOR.rgb, vec3(0.44, 0.35, 0.20)));
+	float weave_u = (model_at.x + model_at.z * 0.76) * 245.0;
+	float weave_v = model_at.y * 254.0;
+	float weave = sin(weave_u) * sin(weave_v);
+	float weave_detail = 1.0 - smoothstep(0.4, 1.9, max(fwidth(weave_u), fwidth(weave_v)));
+	float cloth = max(hemp, max(jacket, max(mantle, blanket)));
+	float oak = 1.0 - smoothstep(0.035, 0.078, distance(COLOR.rgb, vec3(0.49, 0.28, 0.13)));
+	float plank = 1.0 - smoothstep(0.035, 0.070, distance(COLOR.rgb, vec3(0.352, 0.262, 0.173)));
+	float grain = (model_at.x + model_at.y * 0.62) * 80.0 + sin(model_at.z * 8.0) * 1.9;
+	float wood_detail = 1.0 - smoothstep(0.5, 2.1, fwidth(grain));
+	float sheen = max(iron, max(lacquer, brass));
+	ALBEDO = pigment * (1.0 + 0.038 * brush + 0.090 * cloth * weave * weave_detail
+		+ 0.09 * max(oak, plank) * sin(grain) * wood_detail);
+	ROUGHNESS = mix(0.86, 0.39, sheen);
+	SPECULAR = mix(0.13, 0.55, sheen);
 }

@@ -15,7 +15,8 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_geometry import MATERIALS, bake_palette, box, compact_meshes, cone, empty, make_materials, mesh, oval, shaft
 from kit_geometry import shaped_body
-from guild_art import guard_helmet, swallow_shield, lined_cloak, work_clothes, rush_hat, head_wrap, saddle_weave, ferry_crest, market_canopy
+from guild_art import (ferry_crest, guard_helmet, head_wrap, lamellar_shoulder, lined_cloak,
+                       market_canopy, rush_hat, saddle_weave, swallow_shield, work_clothes)
 from tea_models import bamboo_brake, tea_garden, tea_hall
 from region_models import REGION_MODELS
 from field_models import FIELD_MODELS
@@ -1326,7 +1327,7 @@ def waystone(root):
 
 def grain_bag(root):
     # A filled hessian sack settles flat on the bed and pinches in at its tie.
-    sides = 14
+    sides = 20
     sections = [
         (0.015, 0.16, 0.14),
         (0.065, 0.245, 0.21),
@@ -1360,19 +1361,39 @@ def grain_bag(root):
     ]
     faces.extend([tuple(reversed(range(sides))), tuple(range(len(verts) - sides, len(verts)))])
     bag = mesh(root, "Settled sacking", verts, faces, "linen")
-    bag.data.materials.append(MATERIALS["hemp"])
-    for layer in range(4):
-        bag.data.polygons[layer * sides + 4].material_index = 1
+    for face in bag.data.polygons[:-2]:
+        face.use_smooth = True
+    for angle in (1, 11):
+        seam = [(x * 1.014, y * 1.014, z) for x, y, z in
+                (verts[layer * sides + angle] for layer in range(len(sections) - 1))]
+        for start, end in zip(seam, seam[1:]):
+            shaft(root, "Raised sack seam", start, end, 0.007, "hemp", 6)
+        for layer in range(1, 4):
+            x, y, z = seam[layer]
+            shaft(root, "Oversewn sack stitch", (x, y - 0.012, z - 0.019),
+                  (x, y + 0.012, z + 0.004), 0.005, "thatch_shadow", 5)
     cone(root, "Sack tie", (0.02, 0, 0.421), 0.028, 0.077, 0.074, "reed_tar", 10)
     shaft(root, "Dangling tie", (0.067, 0.028, 0.425), (0.112, 0.061, 0.351), 0.009, "hemp", 5)
+    seal = oval(root, "Madder warehouse seal", (0.007, -0.230, 0.235), (0.06, 0.018, 0.049), "madder")
+    seal.rotation_euler.x = -0.24
 
 
 def wood_bundle(root):
-    for x, z in [(-0.14, 0.084), (0, 0.078), (0.14, 0.085), (-0.07, 0.21), (0.073, 0.211)]:
-        shaft(root, "Split log", (x, -0.273, z), (x, 0.273, z), 0.078, "wood", 7)
-        shaft(root, "Fresh cut", (x, -0.275, z), (x, -0.267, z), 0.057, "oak_light", 7)
+    logs = [(-0.14, 0.084, 0.267), (0, 0.078, 0.281), (0.14, 0.085, 0.267),
+            (-0.07, 0.21, 0.248), (0.073, 0.211, 0.276)]
+    for x, z, end in logs:
+        shaft(root, "Rough bark", (x, -end, z), (x, end, z), 0.077, "ferry_timber", 10)
+        for side in (-1, 1):
+            shaft(root, "Fresh cut", (x, side * end, z), (x, side * (end + 0.004), z), 0.065, "oak_light", 10)
+            shaft(root, "Heartwood", (x - 0.007, side * (end + 0.004), z + 0.003),
+                  (x - 0.007, side * (end + 0.006), z + 0.003), 0.034, "oak", 10)
+            shaft(root, "Split in end grain", (x - 0.049, side * (end + 0.008), z + 0.005),
+                  (x + 0.009, side * (end + 0.008), z - 0.020), 0.005, "beam", 5)
     for y in (-0.146, 0.146):
-        box(root, "Binding", (0, y, 0.149), (0.49, 0.038, 0.020), "hemp")
+        loop = [(-0.221, 0.073), (-0.199, 0.181), (-0.116, 0.269), (-0.034, 0.290),
+                (0.114, 0.271), (0.199, 0.181), (0.221, 0.073)]
+        for a, b in zip(loop, loop[1:]):
+            shaft(root, "Twisted bundle binding", (a[0], y, a[1]), (b[0], y, b[1]), 0.014, "hemp", 7)
 
 
 def logistics_post(root):
@@ -1492,6 +1513,8 @@ def person(parent, name, origin, guard=False, tool="spade"):
         shaft(elbow, "Cuff", (0.016 * side, -0.048, -0.104), (0.020 * side, -0.067, -0.154),
               0.065, "iron" if guard else "linen", 8)
         oval(elbow, "Hand", (0.022 * side, -0.079, -0.17), (0.056, 0.059, 0.067), "skin")
+        if guard:
+            lamellar_shoulder(arm, side)
     shaped_body(chest, "Wrapped tunic", [
         ((0, 0.008, -0.105), 0.227, 0.174), ((0, 0, 0.052), 0.167, 0.14),
         ((0, 0, 0.29), 0.216, 0.156), ((0, 0, 0.368), 0.208, 0.142),
@@ -1538,7 +1561,7 @@ def person(parent, name, origin, guard=False, tool="spade"):
         lined_cloak(mantle)
         oval(chest, "Bronze cloak clasp", (0.11, -0.143, 0.367), (0.047, 0.022, 0.037), "antique_gold")
     else:
-        work_clothes(chest)
+        work_clothes(chest, name)
         if tool == "modular":
             empty("HeadwearSocket", head)
             empty("BackSocket", chest, (0, 0.175, 0.20))
@@ -1621,7 +1644,7 @@ def draft_mule(root):
         ((0, -0.58, 0.98), 0.31, 0.353), ((0, -0.33, 0.963), 0.323, 0.347),
         ((0, -0.08, 0.977), 0.256, 0.269), ((0, 0.14, 0.98), 0.29, 0.305),
         ((0, 0.32, 0.962), 0.234, 0.254), ((0, 0.386, 0.963), 0.118, 0.16)],
-        "mule_coat", lengthwise=True)
+        "mule_coat", lengthwise=True, sides=24)
     # The folded pad sits beneath the harness. Bound hems remain visible
     # down both flanks in the ordinary overhead convoy view.
     for side in (-1, 1):
@@ -1690,10 +1713,16 @@ def draft_mule(root):
              [(0, 1, 2, 3)], "mule_muzzle", 0.009)
         oval(head, "Eye socket", (side*0.116, -0.337, 0.377), (0.018, 0.047, 0.033), "mule_belly")
         oval(head, "Dark eye", (side*0.13, -0.337, 0.378), (0.015, 0.029, 0.021), "lacquer_ink")
+        oval(head, "Warm iris", (side*0.140, -0.345, 0.378), (0.006, 0.014, 0.014), "mule_muzzle")
+        oval(head, "Pupil", (side*0.144, -0.350, 0.378), (0.004, 0.007, 0.009), "lacquer_ink")
+        oval(head, "Eye glint", (side*0.147, -0.354, 0.386), (0.0025, 0.004, 0.003), "linen")
         oval(head, "Nostril", (side*0.082, -0.574, 0.26), (0.023, 0.026, 0.016), "mule_points")
         shaft(head, "Noseband", (0, -0.507, 0.345), (side*0.112, -0.494, 0.278), 0.015, "reed_tar", 6)
         shaft(head, "Bridle cheek", (side*0.116, -0.225, 0.416), (side*0.116, -0.484, 0.263),
               0.015, "beam", 6)
+        for offset in (0.0, 0.027):
+            oval(head, "Brass bridle fitting", (side * 0.119, -0.384 + offset, 0.325 + 0.6 * offset),
+                 (0.009, 0.013, 0.012), "antique_gold")
         shaft(root, "Leather trace", (side * 0.33, 0, 0.713), (side * 0.266, -0.81, 0.92),
               0.027, "beam", 6)
     collar = oval(root, "Harness collar", (0, -0.802, 0.921), (0.254, 0.095, 0.275), "beam")
@@ -1714,12 +1743,18 @@ def draft_mule(root):
         hip = empty(name + "Hip", root, (x, y, 0.76))
         knee = empty(name + "Knee", hip, (0, 0.068 if name.endswith("Hind") else -0.028, -0.337))
         hoof = empty(name + "Foot", knee, (0, -0.034, -0.367))
-        muscle = oval(hip, "Shoulder muscle" if name.endswith("Fore") else "Gaskin",
-                      (0, 0.01, -0.055), (0.114, 0.149, 0.256), "mule_coat")
-        muscle.rotation_euler.x = 0.12 if name.endswith("Hind") else -0.10
-        oval(knee, "Fetlock", (0, -0.024, -0.276), (0.058, 0.072, 0.105), "mule_points")
-        shaft(hip, "Upper leg", (0, 0, 0.105), tuple(knee.location), 0.086, "mule_coat", 8)
-        shaft(knee, "Cannon bone", (0, 0, 0.033), tuple(hoof.location), 0.053, "mule_points", 8)
+        bend = knee.location.y
+        shaped_body(hip, "Shaped upper leg", [
+            ((0, 0, 0.172), 0.106, 0.124), ((0, 0.005, 0.030), 0.114, 0.155),
+            ((0, bend * 0.35, -0.111), 0.094, 0.123),
+            ((0, bend * 0.76, -0.247), 0.066, 0.087),
+            ((0, bend, -0.359), 0.064, 0.070),
+        ], "mule_coat", sides=16)
+        shaped_body(knee, "Tapered cannon and fetlock", [
+            ((0, 0, 0.046), 0.067, 0.067), ((0, -0.003, -0.067), 0.054, 0.061),
+            ((0, -0.008, -0.190), 0.046, 0.053), ((0, -0.026, -0.281), 0.058, 0.070),
+            ((0, -0.034, -0.360), 0.047, 0.058),
+        ], "mule_points")
         shaped_body(hoof, "Dark horn hoof", [
             ((0, -0.037, -0.054), 0.069, 0.095), ((0, -0.038, -0.042), 0.071, 0.096),
             ((0, -0.014, 0.019), 0.059, 0.071), ((0, -0.002, 0.036), 0.043, 0.046)], "reed_tar")
@@ -1790,7 +1825,8 @@ def add_assets() -> list[Asset]:
     add("units/work_crew", "工队", work_crew, marker="BannerSocket")
     add("units/guard_squad", "守备队", guard_squad, marker="BannerSocket")
     add("units/freight_handler", "粮车装卸工", freight_handler)
-    add("units/draft_mule", "粮车驮骡", draft_mule, controls=["MuleHead", "MuleTail"])
+    add("units/draft_mule", "粮车驮骡", draft_mule,
+        controls=["MuleHead", "MuleTail", "MuleTasselLeft", "MuleTasselRight"])
     for key, label, builder in REGION_MODELS:
         notes = {}
         if key in ("landmarks/reed_pontoon", "landmarks/red_arch_gate"):

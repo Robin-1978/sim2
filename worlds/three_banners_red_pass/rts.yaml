@@ -14,6 +14,7 @@ pressure_seconds: 60
 occupation_seconds: 120
 vacancy_seconds: 60
 transfer_seconds: 60
+transfer_seconds_by_resource: {wood: 30}
 permit_seconds: 480
 permit_fee: 1
 surety: 1
@@ -80,6 +81,7 @@ units:
   guard: {name: 守备队, capacity: 2, limit: 3, training_seconds: 180, cost: {grain: 2, wood: 2}}
   wagon: {name: 粮车, capacity: 2, limit: 2, training_seconds: 180, cost: {grain: 1, wood: 3}}
 production_seconds: 180
+production_seconds_by_resource: {wood: 120}
 grain_yield: 2
 camp_wood_yield: 1
 forest_wood_yield: 2

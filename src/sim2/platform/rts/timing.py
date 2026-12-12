@@ -10,6 +10,8 @@ def desktop_timing(game: Game, faction: str, visible: set[str]) -> dict:
     scenario = game.scenario
     result = {
         "transfer": scenario.transfer_seconds, "collect": scenario.production_seconds,
+        "transfer_by_resource": dict(scenario.transfer_seconds_by_resource),
+        "collect_by_resource": dict(scenario.production_seconds_by_resource),
         "occupation": scenario.occupation_seconds,
         "yield": {"grain": scenario.grain_yield, "wood": scenario.camp_wood_yield,
                   "forest": scenario.forest_wood_yield},

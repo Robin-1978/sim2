@@ -419,7 +419,9 @@
     "source": "source/frontier_kit.blend",
     "controls": [
       "MuleHead",
-      "MuleTail"
+      "MuleTail",
+      "MuleTasselLeft",
+      "MuleTasselRight"
     ]
   },
   {

@@ -131,7 +131,26 @@ def lined_cloak(mantle):
         face.material_index = 1
 
 
-def work_clothes(chest):
+def lamellar_shoulder(arm, side):
+    for level in range(3):
+        z = 0.047 - level * 0.046
+        center = side * (0.016 + level * 0.01)
+        panel = [
+            (center - side * 0.086, -0.035, z + 0.027),
+            (center - side * 0.059, -0.097, z - 0.004),
+            (center + side * 0.050, -0.081, z - 0.043),
+            (center + side * 0.105, -0.014, z - 0.041),
+            (center + side * 0.086, 0.059, z - 0.012),
+            (center + side * 0.012, 0.075, z + 0.028),
+        ]
+        mesh(arm, "Lapped shoulder lame", panel, [tuple(range(6))],
+             "lacquer_ink" if level == 1 else "iron", 0.012)
+        shaft(arm, "Ochre shoulder binding", panel[1], panel[2], 0.009, "antique_gold", 6)
+        oval(arm, "Shoulder rivet", (center + side * 0.007, -0.091, z - 0.026),
+             (0.011, 0.006, 0.011), "antique_gold")
+
+
+def work_clothes(chest, name):
     shaped_body(
         chest,
         "Dyed neckerchief",
@@ -142,14 +161,24 @@ def work_clothes(chest):
         ],
         "lacquer_ink",
     )
-    apron = [
-        (-0.118, -0.146, 0.044),
-        (0.106, -0.146, 0.044),
-        (0.138, -0.154, -0.17),
-        (0.081, -0.168, -0.211),
-        (-0.147, -0.153, -0.183),
+    apron = empty(name + "Apron", chest, (0, -0.158, 0.048))
+    sections = [
+        (-0.118, -0.147, -0.158),
+        (-0.049, -0.080, -0.003),
+        (0.024, 0.006, -0.046),
+        (0.106, 0.140, -0.174),
     ]
-    mesh(chest, "Short split leather apron", apron, [(0, 4, 3, 2, 1)], "thatch_shadow", 0.012)
+    panel = [(x, 0.0, 0.015) for x, _, _ in sections]
+    panel += [(x, -0.026 - 0.014 * (i % 2), length - 0.04)
+              for i, (_, x, length) in enumerate(sections)]
+    mesh(apron, "Folded leather work apron", panel, [(i, i + 4, i + 5, i + 1) for i in range(3)],
+         "thatch_shadow", 0.013)
+    for i in range(3):
+        edge = [tuple(v + shift for v, shift in zip(point, (0, -0.004, 0.009)))
+                for point in panel[4 + i:6 + i]]
+        shaft(apron, "Work apron bound edge", *edge, 0.008, "hemp", 6)
+    shaft(apron, "Leather centre seam", (0.027, -0.006, -0.019),
+          (0.011, -0.031, -0.083), 0.006, "oak_light", 5)
 
 
 def head_wrap(head):
@@ -239,12 +268,21 @@ def saddle_weave(root):
                     for dy, dz in [(0, 0.085), (0.097, 0), (0, -0.085), (-0.097, 0)]
                 ]
                 mesh(root, "Woven eye lozenge", pts, [(0, 1, 2, 3)], color, 0.006)
-        # Cast harness bells seated at the collar.
+        for strand in range(11):
+            y = -0.622 + strand * 0.052
+            tip = 0.868 + 0.023 * math.sin(strand * 1.9)
+            shaft(root, "Saddlecloth fringe", (s * 0.343, y, 0.914),
+                  (s * 0.351, y + 0.015, tip), 0.009, "hemp", 5)
+        anchor_y, anchor_z = -0.748, 1.07
+        hanger = empty("MuleTasselLeft" if s < 0 else "MuleTasselRight", root,
+                       (s * 0.264, anchor_y, anchor_z))
         for y, z in [(-0.784, 0.99), (-0.728, 0.89)]:
-            shaft(root, "Bell thong", (s * 0.261, y, z + 0.07), (s * 0.282, y, z), 0.013, "madder", 6)
+            y, z = y - anchor_y, z - anchor_z
+            shaft(hanger, "Bell thong", (-s * 0.003, y, z + 0.07), (s * 0.018, y, z), 0.013, "madder", 6)
             cone(
-                root, "Brass harness bell", (s * 0.283, y, z - 0.031), 0.068, 0.043, 0.022, "antique_gold", 10
+                hanger, "Brass harness bell", (s * 0.019, y, z - 0.031), 0.068, 0.043, 0.022, "antique_gold", 12
             )
+            oval(hanger, "Bell clapper", (s * 0.019, y, z - 0.066), (0.013, 0.013, 0.014), "iron")
 
 
 def ferry_crest(root, y):

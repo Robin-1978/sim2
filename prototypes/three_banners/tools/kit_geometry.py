@@ -234,9 +234,8 @@ def bake_palette(root, layer: str) -> None:
         geometry.materials.append(material)
 
 
-def shaped_body(parent, name, rings, color, lengthwise=False):
+def shaped_body(parent, name, rings, color, lengthwise=False, *, sides=12):
     """Join elliptical cross sections for cloth and animal silhouettes."""
-    sides = 12
     vertices = []
     for center, rx, ry in rings:
         for index in range(sides):

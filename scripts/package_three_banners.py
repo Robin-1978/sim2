@@ -88,7 +88,7 @@ def build(output: Path, godot: Path, font: Path, font_license: Path) -> None:
         source.mkdir()
         for filename in ("project.godot", "export_presets.cfg"):
             shutil.copy2(PROJECT / filename, source)
-        for subdir in ("scenes", "art/maps", "assets/models", "assets/textures", "assets/audio", "assets/map"):
+        for subdir in ("scenes", "art", "assets/models", "assets/textures", "assets/audio", "assets/map"):
             shutil.copytree(PROJECT / subdir, source / subdir)
         (source / "tools").mkdir()
         for file in (PROJECT / "tools").glob("import_unit_palette.gd*"):

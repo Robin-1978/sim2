@@ -85,6 +85,8 @@ func command_display() -> Array:
 		shown.append(view.nodes.get(blocked.gate, {}).get("mode", ""))
 	if not unit.order_id.is_empty():
 		shown.append(view.orders[unit.order_id].deadline)
+		if unit.get("blocked_reason") == "gate_contested" and view.has("valley"):
+			shown.append(open_delivery_detours(unit))
 		var waiting := waiting_edge(unit)
 		if not waiting.is_empty():
 			for project: Dictionary in view.projects.values():
@@ -694,6 +696,9 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 	ui.paragraph(parent, label)
 	ui.time_note(parent, func() -> String:
 		var current: Dictionary = game.view.units.get(unit.id, {})
+		var elapsed := preload("res://scenes/freight_marks.gd").wait_time(current, int(game.view.world_second))
+		if elapsed >= 0:
+			return "已等 " + game.time(elapsed) + " · " + OrderTiming.current(game.view, current)
 		var timing := OrderTiming.current(game.view, current) if not current.is_empty() else ""
 		return "剩余 · " + timing if not timing.is_empty() else "")
 	var origin: Dictionary = unit.get("job_origin", {})
@@ -725,15 +730,13 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 		ui.paragraph(parent, note + " · " + route_title(edge), Color("#eb9a70"))
 		if unit.blocked_reason == "gate_contested" and view.has("valley"):
 			ui.button(parent, "调守备解围 · " + game.node_name(gate), func() -> void: game.valley.open_site(gate))
-			var market: String = view.market.node
-			for entrance: String in view.edges:
-				var road: Dictionary = view.edges[entrance]
-				if market not in road.ends or entrance == edge or not road.open or unit.order_id.is_empty():
-					continue
-				var start: String = road.ends[1] if road.ends[0] == market else road.ends[0]
-				ui.button(parent, "试算经" + game.node_name(start) + "卸粮", func() -> void:
+			var detours := open_delivery_detours(unit)
+			if detours.is_empty() and not unit.order_id.is_empty():
+				ui.paragraph(parent, "当前没有其他已通车的入镇口。")
+			for entrance: String in detours:
+				ui.button(parent, "试算经" + game.node_name(detours[entrance]) + "卸粮", func() -> void:
 					game.pick_unit(unit.id, false)
-					game.preview_moves(market, "", entrance))
+					game.preview_moves(view.market.node, "", entrance))
 	if not unit.order_id.is_empty():
 		var waiting := waiting_edge(unit)
 		if not waiting.is_empty():
@@ -753,7 +756,10 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 			"继续原任务" if unit.job != null or not unit.dispatch.is_empty() else "解除停靠")
 		command(parent, caption + " · S", unit, "resume")
 	if unit.job != null or unit.stance != "idle" or not unit.dispatch.is_empty():
-		command(parent, "取消当前指令" if unit.leg == null else "走完本路段后取消", unit, "cancel")
+		var cancellation := "取消当前指令" if unit.leg == null else "走完本路段后取消"
+		if not unit.order_id.is_empty():
+			cancellation = "放弃粮单 · 车上粮食保留" if unit.leg == null else "到下一站放弃粮单 · 保留车粮"
+		command(parent, cancellation, unit, "cancel")
 	if unit.kind == "guard":
 		command(parent, "撤回补给", unit, "retreat")
 		if node != home and not unit.leg and qty < max_cargo:
@@ -817,6 +823,19 @@ func unit_commands(parent: VBoxContainer, unit: Dictionary) -> void:
 		ui.button(parent, "查看集镇订单", func() -> void:
 			ui.tab = "market"
 			ui.invalidate())
+
+
+func open_delivery_detours(unit: Dictionary) -> Dictionary:
+	if unit.order_id.is_empty():
+		return {}
+	var view: Dictionary = game.view
+	var market: String = view.market.node
+	var options := {}
+	for entrance: String in view.edges:
+		var road: Dictionary = view.edges[entrance]
+		if entrance != unit.blocked_edge and road.open and market in road.ends:
+			options[entrance] = road.ends[1] if road.ends[0] == market else road.ends[0]
+	return options
 
 
 func waiting_edge(unit: Dictionary) -> String:
@@ -1645,6 +1664,10 @@ func history(parent: VBoxContainer) -> void:
 
 
 func season_rights(parent: VBoxContainer, result: Dictionary) -> void:
+	if result.get("reason") == "continuously_operating_route":
+		var routes: Dictionary = ui.route_status(game.view, game.view.faction)
+		var detail := "目前已无通行的实交路线。" if routes.count == 0 else "最早一条差 %s。" % game.time(routes.late)
+		ui.paragraph(parent, "至少一条实交路线须在季末连续通行 %d 秒。%s" % [int(game.view.stable_route_seconds), detail], Color("#ffab80"))
 	var displayed := {}
 	var seen := {}
 	for route: Array in result.routes:

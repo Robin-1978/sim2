@@ -35,17 +35,15 @@ class CampaignCommanders(ModelCommanders):
         self.delayed_turn = None
         self.overlapping_request = None
         self.opening_quote = {}
+        self.delay_engine = False
 
     def _engine(self, role: str) -> AgentEngine:
         engine = super()._engine(role)
-        if role != "commander":
+        if role != "commander" or not self.delay_engine:
             return engine
         run = engine.run
 
         def delayed(task: AgentTask) -> AgentTurn:
-            context = json.loads(task.context)
-            if (context["faction"], context["second"]) != (DELAYED_FACTION, CLOSE):
-                return run(task)
             try:
                 turn = run(task)
                 self.delayed_result = turn.result["status"]
@@ -58,7 +56,13 @@ class CampaignCommanders(ModelCommanders):
 
     def _request(self, key: str, role: str, second: int, context: dict, *, faction: str = "", epoch: int = 0,
                  cursor: int = 0) -> None:
-        super()._request(key, role, second, context, faction=faction, epoch=epoch, cursor=cursor)
+        # _request creates a dedicated engine synchronously. Select it from
+        # the request metadata before dispatch, independent of prompt format.
+        self.delay_engine = (faction, second) == (DELAYED_FACTION, CLOSE)
+        try:
+            super()._request(key, role, second, context, faction=faction, epoch=epoch, cursor=cursor)
+        finally:
+            self.delay_engine = False
         if faction == "lantern" and second == CLOSE:
             self.opening_quote = context["freight_choices"][DETOUR_WAGON]["reroute"]
         if faction != DELAYED_FACTION:

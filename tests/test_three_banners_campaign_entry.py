@@ -7,12 +7,60 @@ import subprocess
 import pytest
 
 from sim2.api.play_session import rts_save_slot
+from sim2.bridge.rts.competition import Competition
 from sim2.bridge.rts.models import ModelCommanders, Planning
+from sim2.bridge.rts.openings import create_opening
 from sim2.bridge.rts.rules import RulesCommander
 from sim2.platform.rts.service import Session
 from sim2.platform.rts.state import RuleError
 from sim2.world.rts.scenario import Scenario
 from worlds import world_path
+
+
+def test_tea_pass_last_second_of_trade_depends_on_when_the_road_clears(tmp_path):
+    """Replay the two real delivery orders and move recruitment by one second."""
+    from scripts.check_three_banners_tea_fair import check_receipt, order
+    from sim2.platform.rts.persistence import Replay
+
+    package = world_path("three_banners_tea_pass")
+    scenario = Scenario.from_package(package, scoring="valley")
+    start = tmp_path / "east.sqlite"
+    create_opening(package, "east_detour", start, scoring="valley")
+    worker = "mabang:worker:1"
+    relief = dict(source="M", target="F", amount=1, resource="grain", recipient="mabang:guard:1", already_loaded=False)
+    with closing(Session(scenario, start)) as session:
+        sim = Competition(session)
+        order(session, "mabang:guard:2", "guard", target="F")
+        order(session, worker, "camp_order", order="provision")
+        session.set_clock(False)
+        sim.advance(585 - 397)
+        order(session, worker, "haul", **relief)
+        sim.advance(840 - 585)
+        order(session, worker, "camp_order", order="reserve")
+        sim.advance(1130 - 840)
+        order(session, "mabang:wagon:1", "claim", order="order:2", route=["M-F", "F-C"], return_node="M")
+        sim.advance(1549 - 1130)
+    for delay in (0, 1):
+        branch = tmp_path / f"delay-{delay}.sqlite"
+        Replay.read(start).fork(1549, branch)
+        with closing(Session(scenario, branch)) as session:
+            sim = Competition(session)
+            if delay:
+                sim.advance(delay)
+            recruit = order(session, worker, "train", kind="guard", rally="F")
+            sim.advance(1760 - 1549 - delay)
+            supply = order(session, worker, "haul", **relief)
+            sim.complete_season()
+            check_receipt(session, recruit)
+            check_receipt(session, supply)
+            view = session.view("mabang")
+            orders = [view["orders"][f"order:{i}"] for i in (1, 2)]
+            assert [o["delivered"] for o in orders] == [793, 1526]
+            cutoff = view["season_end"] - view["stable_route_seconds"]
+            assert all(o["open_since"] == cutoff + delay for o in orders)
+            book = view["books"][0]
+            assert book["winner"] == ("" if delay else "mabang")
+            assert book["standings"]["mabang"]["reason"] == ("continuously_operating_route" if delay else "")
 
 
 def test_launcher_resolves_a_relative_save_before_godot_changes_directory(tmp_path):
@@ -37,7 +85,9 @@ def test_two_live_windows_cannot_overwrite_one_campaign(tmp_path):
 @pytest.mark.parametrize("map_id", ["three_banners", "three_banners_reed_delta", "three_banners_red_pass", "three_banners_tea_pass"])
 def test_map_and_rule_survive_resume_and_cannot_cross_save_slots(tmp_path, map_id):
     original = Scenario.from_package(world_path("three_banners"))
-    legacy = original.model_copy(update={"camp_orders": None})
+    legacy = original.model_copy(update={
+        "camp_orders": None, "transfer_seconds_by_resource": {}, "production_seconds_by_resource": {},
+    })
     assert original.fingerprint != legacy.fingerprint
     assert legacy.fingerprint == "2f4d5ad7eb4b1df0c37799489f984eb4fbb8572fdd8789887df10f246225e885"
     selected = Scenario.from_package(world_path(map_id), scoring="assurance")

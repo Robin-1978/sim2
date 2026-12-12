@@ -186,7 +186,9 @@ offer_exchange with object_id ledger node {partner, give, take, project?}; accep
 or cancel_exchange with object_id contract {}. Both sides must have the materials on site.
 Use freight_choices to see which open order IDs this free wagon can actually serve. If you
 lost an order to a rival, choose another eligible ID in the refreshed view. Compare a blocked
-route's next arrival, cutoff, and permit fee before submitting its quoted reroute.
+route's next arrival, cutoff, and permit fee. If a detour can still save a blocked order,
+prioritize it before the deadline. Copy reroute.draft exactly. Target, finish, deadline
+and fee_wood are forecasts and must stay out of parameters.
 Under available_command_examples you have ready-to-copy locally legal formulations. Use them
 when consistent with your plan. For claim, object_id is your wagon ID, never the order ID.
 The order ID goes in parameters.order. Copy unit and gate IDs exactly from the snapshot.

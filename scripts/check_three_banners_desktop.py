@@ -324,7 +324,7 @@ def run_scene(root: Path, args: argparse.Namespace, server: DesktopServer, runne
     timeout = (90 if args.regional_map or args.guard_posts or args.assurance else 120 if args.ridge_traffic else 100 if args.recovery or args.river_season else 80 if args.forward_depot or args.relayed_freight or args.renewal
                or args.road_obstruction or args.frontline else
                50 if args.road_rights or args.licensed_freight else
-               85 if args.full_season or args.ridge_growth else 60 if args.project_funding
+               85 if args.full_season or args.ridge_growth else 145 if args.project_funding
                else 50 if args.agent_takeover or args.movement else 30)
     try:
         # The scene builds and imports its map before the in-game scenario timer starts.

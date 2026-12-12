@@ -82,7 +82,8 @@ func predict(world: Dictionary, team: Dictionary, action: String, args: Dictiona
 		add("抵达" + String(view.nodes[node].name), maxi(0, int(unit.leg.arrives) - now))
 		if fixed_route != null and not fixed_route.is_empty() and fixed_route[0] == unit.leg.edge:
 			fixed_route.pop_front()
-	var transfer := int(times.transfer)
+	var resource := String(args.get("resource", "grain"))
+	var transfer := int(times.get("transfer_by_resource", {}).get(resource, times.transfer))
 	match action:
 		"train":
 			var kind := String(args.get("kind", target))
@@ -100,12 +101,14 @@ func predict(world: Dictionary, team: Dictionary, action: String, args: Dictiona
 				travel(target, "驻守到场" if action == "guard" else "抵达")
 		"load", "unload", "transfer":
 			var stage: String = {"load": "装货", "unload": "卸货", "transfer": "交接"}[action]
+			if resource == "wood":
+				stage = {"load": "装木料", "unload": "卸木料", "transfer": "交接木料"}[action]
 			add(stage, transfer if work_left == null else int(work_left))
 		"collect":
 			travel(target, "到采集地")
-			var resource := String(args.get("resource", "grain"))
 			var stock_key := target + ":" + resource
-			var shift := int(unit.get("work_memory", {}).get(stock_key, times.collect))
+			var cycle := int(times.get("collect_by_resource", {}).get(resource, times.collect))
+			var shift := int(unit.get("work_memory", {}).get(stock_key, cycle))
 			var cap := int(args.get("until_stock", 0))
 			var need := cap - int(view.stocks.get(target, {}).get(resource, 0))
 			if cap > 0 and need <= 0 and work_left == null and not unit.get("work_memory", {}).has(stock_key):
@@ -117,7 +120,7 @@ func predict(world: Dictionary, team: Dictionary, action: String, args: Dictiona
 					var batch := int(times["yield"]["forest" if target != home and resource == "wood" else resource])
 					var more := maxi(0, ceili(float(need) / batch) - 1)
 					if more > 0:
-						add("库存达标", more * (int(times.collect) + 1))
+						add("库存达标", more * (cycle + 1))
 				else:
 					ongoing = "循环生产"
 		"depot":
@@ -145,10 +148,11 @@ func predict(world: Dictionary, team: Dictionary, action: String, args: Dictiona
 				phase = "drop" if args.get("already_loaded", false) else "pickup"
 			if phase == "pickup":
 				travel(args.source, "到货源")
-				add("装货", transfer if work_left == null else int(work_left))
+				add("装木料" if resource == "wood" else "装货", transfer if work_left == null else int(work_left))
 			if phase != "return":
 				travel(target, "到交货点")
-				add("交货", int(work_left) if phase == "drop" and work_left != null else transfer)
+				add("卸木料" if resource == "wood" else "交货",
+					int(work_left) if phase == "drop" and work_left != null else transfer)
 			if args.get("build_after_funding", false):
 				var project: Dictionary = view.projects[args.project]
 				add("续建完成", int(project.work_seconds) - int(project.progress))
@@ -158,12 +162,12 @@ func predict(world: Dictionary, team: Dictionary, action: String, args: Dictiona
 				ongoing = "循环调运"
 		"delivery":
 			if phase == "load":
-				add("装粮", transfer if work_left == null else int(work_left))
+				add("装粮", int(times.transfer) if work_left == null else int(work_left))
 			travel(view.market.node, "到集镇")
-			add("卸粮实交", int(work_left) if phase == "unload" and work_left != null else transfer)
+			add("卸粮实交", int(work_left) if phase == "unload" and work_left != null else int(times.transfer))
 		"reship":
 			travel(target, "返仓")
-			add("回仓交割", transfer if work_left == null else int(work_left))
+			add("回仓交割", int(times.transfer) if work_left == null else int(work_left))
 		"hold", "resume", "cancel", "escort", "detach":
 			add("生效", 0)
 

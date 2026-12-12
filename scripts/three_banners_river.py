@@ -122,7 +122,16 @@ def river_evidence(replay: Replay) -> dict:
     produced = [e for e in events if e.kind == "stock.produced" and e.data["unit"] in CREWS
                 and e.data["node"] == "M" and e.data["resource"] == "grain"]
     for crew in CREWS:
-        actions = [e.data["action"] for e in player if e.data["object"] == crew and e.data["action"] != "train"]
+        actions = []
+        for event in player:
+            if event.data["object"] != crew:
+                continue
+            action = event.data["action"]
+            if action == "camp_order":
+                order = event.data["parameters"]["order"]
+                action = replay.scenario.camp_orders.actions[order].primitive
+            if action != "train":
+                actions.append(action)
         assert actions == ["collect", "haul", "collect", "haul", "collect", "haul", "collect"]
         assert any(e.data["unit"] == crew for e in produced)
 

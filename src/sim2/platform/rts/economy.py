@@ -222,7 +222,7 @@ class Economy:
                 self.fail(unit, "forest_depleted")
                 return
             site.timber -= game.scenario.forest_wood_yield
-        seconds = unit.work_memory.pop(key, game.scenario.production_seconds)
+        seconds = unit.work_memory.pop(key, game.scenario.production_time(job.details["resource"]))
         job.finish = game.state.second + seconds
 
     def begin_local_transfer(self, unit: Squad, job: Job) -> None:
@@ -242,7 +242,7 @@ class Economy:
             else:
                 room = self.storage_room(unit.faction, unit.node)
                 require(room is None or room >= amount, "depot_capacity")
-        job.finish = game.state.second + game.scenario.transfer_seconds
+        job.finish = game.state.second + game.scenario.transfer_time(resource)
 
     def _transfer_complete(self, unit: Squad, job: Job) -> None:
         game = self.game
@@ -355,8 +355,9 @@ class Economy:
                 job.details["phase"] = "pickup"
             else:
                 self.finish(unit)
-        elif phase == "pickup":
-            resource, amount = job.details["resource"], job.details["amount"]
+            return
+        resource, amount = job.details["resource"], job.details["amount"]
+        if phase == "pickup":
             if not self.can_stock(unit.faction, unit.node) or self.stock(unit.faction, unit.node, resource) < amount:
                 self.game.navigation._wait(unit, "", "awaiting_stock")
                 return
@@ -364,9 +365,7 @@ class Economy:
                 self.fail(unit, "cargo_capacity")
                 return
             self.reserve(unit, job, {resource: amount})
-            job.finish = self.game.state.second + self.game.scenario.transfer_seconds
         else:
-            resource, amount = job.details["resource"], job.details["amount"]
             room = self.storage_room(unit.faction, unit.node)
             recipient = job.details.get("recipient")
             if recipient and self._haul_recipient(unit, job) is None:
@@ -379,7 +378,7 @@ class Economy:
             if unit.cargo.get(resource, 0) < amount:
                 self.fail(unit, "insufficient_cargo")
                 return
-            job.finish = self.game.state.second + self.game.scenario.transfer_seconds
+        job.finish = self.game.state.second + self.game.scenario.transfer_time(resource)
 
     def _haul_complete(self, unit: Squad, job: Job) -> None:
         resource, amount = job.details["resource"], job.details["amount"]

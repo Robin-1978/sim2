@@ -46,10 +46,11 @@ def test_editor_to_rules_to_production_and_replay(tmp_path, edited, resource, ta
         worker = session.view("mabang")["units"][WORKER]
         job = worker["job"]
         assert job["kind"] == "collect" and job["details"]["resource"] == resource
-        assert job["finish"] == 1 + scenario.production_seconds
+        cycle = scenario.production_time(resource)
+        assert job["finish"] == 1 + cycle
         receipt = session.view("mabang")["receipts"][job["command_id"]]
         assert receipt["status"] == "accepted"
-        session.advance(scenario.production_seconds - 1)
+        session.advance(cycle - 1)
         before_batch = session.view("mabang")["stocks"]["M"][resource]
         session.advance(1)
         produced = [event for event in session.game.state.events

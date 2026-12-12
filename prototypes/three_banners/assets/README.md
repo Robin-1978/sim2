@@ -52,6 +52,7 @@
 
 - 芦湾的横舟托起桥面，架空粮栈带装卸梯，浅滩的香蒲生在低岸。赤峡的券石拱跨越沟底，驿站有遮阳廊和登顶木梯，外围用分层丹崖标记峡壁。两座区域桥的通行方向沿 Godot 局部 Z 轴。`BarrierPivot` 绕局部 Z 轴在 0° 落闸、78° 抬闸。
 - 粮车包含 `BannerSocket`、两个 `CargoSlot`、独立轮轴和挂接驮骡的 `HitchSocket`。车轮转角与蹄步由实际显示行程推进，驮骡的头、尾和四蹄独立摆动。货位按确认件数挂粮袋或木捆。授权视图确认装卸工时后，`FreightHandler` 在停靠位等待车厢就位，再做双手搬运姿势。
+- 粮车轮毂有铜衬和铁箍，车栏有镶纹、包铁及尾板铰链。粮袋用缝线和仓封辨认，木捆可从两端看到年轮与绳结。`MuleTasselLeft` 和 `MuleTasselRight` 随原步态摆动，工队围裙跟着走路和作业轻摆，守备肩甲跟随原肩关节。
 - 工队两人、守备三人，每人的胸、头、双髋、双膝、双脚、双肩与双肘独立挂接。支撑脚记住落点，髋膝跟随地表，起落脚平缓加减速。队伍从站位并入道路，原地转向时也会迈步。换路时躯干、鞋底和蹄子共同过渡到新路面。割粮用镰刀，伐木用斧，施工用木槌。守备稳定持矛，披肩随步摆动。暂停固定已显示的位置、朝向和关节，恢复后从该帧继续。朱红燕尾、靛蓝折角、金黄三角分别代表马帮、石工社和灯会。
 - 公用账仓由 `logistics_post` 的遮棚、木台和账桌组成。`DepotWorks` 包含前哨挡板、踏台和仓楣，按建设结果挂接。四个 `StockSlot` 展示实物，`PostBannerSocket` 展示控制方。粮田 `Crops` 可独立显隐。
 - 河渡 `BarrierPivot` 绕 Godot 本地 Z 轴转动，0° 关闭、78° 打开。烽台废墟、施工和修复模型共用同一地面原点。脊地会车台有两个停靠点。
@@ -97,3 +98,11 @@ scripts/three-banners assets
 scripts/three-banners serve --db /tmp/night-roads.sqlite --provider remote
 scripts/three-banners play --server http://127.0.0.1:8788/api/v1/rts
 ```
+
+## 河谷日照与指挥界面
+
+[同机位日景，上图为调整前，下图为调整后](../../../docs/specs/three-banners/art/river-light-comparison.webp) · [渡口暮色](../../../docs/specs/three-banners/art/river-dusk.webp) · [云岫运粮实窗](../../../docs/specs/three-banners/art/tea-pass-delivery.webp)
+
+三维场景对照使用 Godot 预览关卡的同一座渡口。太阳投影随季节进度拉长，集镇和渡口的灯在后段亮起。正交相机的深度图用于增强屋檐、车轮和草地相接处的明暗，旗面与云影共用风的时钟。地图上的车标及箭头由本方视图生成，箭头只覆盖当前已经进入的路段。任务、货物、阵营和是否断粮仍由实际对局决定。
+
+菜单及载入页的山形由 [ink_hills.gdshader](../scenes/ink_hills.gdshader) 绘制。队伍栏使用本次通过 ImageGen 生成的[工队、守备、粮车图集](../art/companies.webp)，每格 128 × 128。三个图标用于辨认职业。场景中的模型、道路、阴影和水面由 Godot 实时绘制。桌面打包脚本从项目的 art 目录一并复制图集和地图卡。

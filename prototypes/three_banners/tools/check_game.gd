@@ -93,10 +93,10 @@ func run() -> void:
 		return
 	if frontline:
 		if await check_frontline_orders(args):
-			await save_output(args, "Live Godot read a rival march, held the load at the river, reinforced the post and sold the preserved cargo.")
+			await save_output(args, "Live Godot verified the rival on arrival, held the load at the river, reinforced the post and sold the preserved cargo.")
 		return
 	if project_funding:
-		if await build_with_supplies():
+		if await build_with_supplies(args):
 			await save_output(args, "Live Godot moved wood into the project, built the beacon and delivered through its new entrance.")
 		return
 	if ridge_growth:
@@ -289,14 +289,22 @@ func choose_role(index: int) -> void:
 	game.interface.role_selector.item_selected.emit(index)
 
 
-func build_with_supplies() -> bool:
+func build_with_supplies(args: PackedStringArray) -> bool:
 	game.pick_unit(RECOVERY_WORKER, true)
 	game.interface.tab_buttons["projects"].pressed.emit()
+	var handling: int = int(game.view.timing.transfer_by_resource.get("wood", game.view.timing.transfer))
+	var trip: int = int(game.view.edges["L-T"].seconds) + 2 * handling
+	if not panel_has("预计 %s 后入工程账" % game.time(trip)):
+		printerr("The project panel does not show the current timber handling time")
+		quit(1)
+		return false
+	await capture_frame(args, "wood-quote")
 	if not press("投入现场 1 木 · 修复烽台") or not press("运木并接手施工 · 修复烽台"):
 		return false
 	if not await until(func() -> bool: return game.view.receipts.size() == 2,
 		"The construction contribution and shipment were not queued"):
 		return false
+	expires = Time.get_ticks_msec() + 55000
 	game.interface.clock_button.pressed.emit()
 	if not await until(func() -> bool:
 		var job: Variant = game.view.units[RECOVERY_WORKER].job
@@ -310,6 +318,7 @@ func build_with_supplies() -> bool:
 	if not press("经烽台") or not await until(func() -> bool:
 		return game.freight_preview.get("route", []) == ["L-T", "T-C"], "The opened road was not quotable to the player"):
 		return false
+	expires = Time.get_ticks_msec() + 55000
 	if not press("确认这趟并接单") or not await until(func() -> bool:
 		return game.view.orders["order:1"].state == "delivered" and game.view.orders["order:1"].route == ["L-T", "T-C"],
 		"No physical delivery crossed the completed beacon road"):
@@ -1140,6 +1149,14 @@ func check_guard_posts(args: PackedStringArray) -> bool:
 	var valley: Dictionary = game.view.valley
 	var target: String = valley.post_plan.secondary
 	var guard: String = valley.post_plan.guard
+	game.valley.open_site(valley.main_post)
+	if not press("守土功需分驻两岗 · 查看" + game.node_name(target)):
+		return false
+	if game.focused_node != target:
+		printerr("The main post's recruitment panel did not open the recommended secondary post")
+		quit(1)
+		return false
+	game.valley.choose("overview")
 	game.interface.tab_buttons.projects.pressed.emit()
 	if not press("守土功 · " + game.node_name(valley.main_post)):
 		return false
@@ -1387,6 +1404,19 @@ func panel_has(text: String) -> bool:
 	return false
 
 
+func press_camp(order: String) -> bool:
+	var worker: Dictionary = game.view.units[game.selected_ids[0]]
+	for choice: Dictionary in worker.camp_orders.choices:
+		if choice.id == order:
+			for button: Button in game.interface.detail.find_children("*", "Button", true, false):
+				if button.text.begins_with(choice.label + " · ") and not button.disabled:
+					button.pressed.emit()
+					return true
+	printerr("Missing camp order on the selected crew: ", order)
+	quit(1)
+	return false
+
+
 func press(text: String) -> bool:
 	for button in game.interface.detail.find_children("*", "Button", true, false):
 		if button.text == text:
@@ -1428,7 +1458,7 @@ func freight_handoff() -> bool:
 	var carrier := "mabang:wagon:1"
 	var seller := "mabang:wagon:2"
 	game.pick_unit("mabang:worker:1", false)
-	if not press("建制 · 粮车"):
+	if not press_camp("wagons"):
 		return false
 	await game.send_unit("move", carrier, {"target": "F"})
 	await game.toggle_clock()
@@ -1614,7 +1644,7 @@ func check_frontline_orders(args: PackedStringArray) -> bool:
 	var reserve := "lantern:guard:2"
 	var crew := "lantern:worker:1"
 	game.pick_unit(crew, false)
-	if not press("建制 · 守备"):
+	if not press_camp("guards"):
 		return false
 	game.pick_unit(escort, false)
 	if not press("护送同地粮车"):
@@ -1624,8 +1654,9 @@ func check_frontline_orders(args: PackedStringArray) -> bool:
 	await game.preview_delivery(wagon, "order:2", "F-C", "L", "F-C")
 	if not press("确认这趟并接单") or not await river_checkpoint(65, [wagon, escort, crew]):
 		return false
-	if not "马帮守备将到 02:01" in game.map_labels.F.text:
-		printerr("The map lacked the rival guard's observed arrival at the river")
+	# Marching towards F does not yet grant sight of the far bank M.
+	if "mabang:guard:1" in game.view.units or "马帮守备将到" in game.map_labels.F.text:
+		printerr("The lantern map revealed a guard outside the observed area")
 		quit(1)
 		return false
 	game.interface.tab_buttons.command.pressed.emit()
@@ -1638,12 +1669,16 @@ func check_frontline_orders(args: PackedStringArray) -> bool:
 	await game.preview_moves("F")
 	if not press("派守备到此驻守") or not await river_checkpoint(183, [wagon, escort]):
 		return false
+	if not game.view.units.has("mabang:guard:1") or game.view.units["mabang:guard:1"].node != "F" or "马帮" not in game.map_labels.F.text:
+		printerr("The guard did not appear on the visible bank after arrival")
+		quit(1)
+		return false
 	game.pick_unit(reserve, false)
 	await game.preview_moves("F")
 	if not press("派守备到此驻守"):
 		return false
 	game.pick_unit(crew, false)
-	if not press("回营持续产粮 · 库存到 10") or not await river_checkpoint(246, [reserve, crew]):
+	if not press_camp("provision") or not await river_checkpoint(246, [reserve, crew]):
 		return false
 	game.pick_unit(wagon, false)
 	if not (game.view.nodes.F.contested and game.view.units[wagon].held_since != null
@@ -1694,7 +1729,7 @@ func check_frontline_orders(args: PackedStringArray) -> bool:
 func river_production(index: int) -> bool:
 	game.interface.tab_buttons.command.pressed.emit()
 	game.pick_unit(RIVER_CREWS[index], false)
-	return press("回营持续产粮 · 库存到 10")
+	return press_camp("provision")
 
 
 func river_relief(index: int) -> bool:
@@ -1705,7 +1740,7 @@ func river_relief(index: int) -> bool:
 
 func check_river_season() -> bool:
 	game.pick_unit(RIVER_CREWS[0], false)
-	if not press("建制 · 工队"):
+	if not press_camp("workers"):
 		return false
 	game.pick_unit(RIVER_GUARD, false)
 	if not press("护送同地粮车"):

@@ -1,12 +1,16 @@
 extends CanvasLayer
 
+const FreightMarks = preload("res://scenes/freight_marks.gd")
+const PORTRAITS := preload("res://art/companies.webp")
+var marks: FreightMarks
+var loading: ColorRect
 const SurveyMap = preload("res://scenes/survey_map.gd")
 const PALETTE := {
 	"mabang": Color("#ef9f70"), "stone": Color("#71c4cf"), "lantern": Color("#f1cf77"),
 }
 const INK := Color("#f2e9d7")
 const MUTED := Color("#bbc7c9")
-const GOLD := Color("#ddbb76")
+const GOLD := Color("#f6cd81")
 
 const FirstOrders = preload("res://scenes/first_orders.gd")
 const OrderTiming = preload("res://scenes/order_timing.gd")
@@ -32,6 +36,7 @@ var side: VBoxContainer
 var summary: VBoxContainer
 var roster_panel: PanelContainer
 var roster_scroll: ScrollContainer
+var shortcuts: Label
 var roster_buttons: Dictionary = {}
 var command_panel: PanelContainer
 var action_scroll: ScrollContainer
@@ -47,6 +52,10 @@ var tab := "command"
 func start(world: Node, typeface: SystemFont) -> void:
 	game = world
 	font = typeface
+	marks = FreightMarks.new()
+	marks.hud = self
+	marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(marks)
 	main = Control.new()
 	add_child(main)
 	main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -98,8 +107,8 @@ func start(world: Node, typeface: SystemFont) -> void:
 	survey = SurveyMap.new()
 	side.add_child(survey)
 	survey.setup(game, font)
-	var controls := label(side, "点队名选队，右键地点看路线\n耗时按游戏分:秒，排队另计\n空格暂停 · 中键拖地图", 14, MUTED)
-	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	shortcuts = label(side, "点队名选队，右键地点看路线\n耗时按游戏分:秒，排队另计\n空格暂停 · 中键拖地图", 14, MUTED)
+	shortcuts.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	summary = VBoxContainer.new()
 	summary.add_theme_constant_override("separation", 9)
@@ -130,6 +139,22 @@ func start(world: Node, typeface: SystemFont) -> void:
 	selection_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main.add_child(selection_rect)
 	selection_rect.hide()
+	loading = ColorRect.new()
+	var wash := ShaderMaterial.new()
+	wash.shader = preload("res://scenes/ink_hills.gdshader")
+	loading.material = wash
+	main.add_child(loading)
+	loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	loading.offset_bottom = -90
+	var center := CenterContainer.new()
+	loading.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stack := VBoxContainer.new()
+	center.add_child(stack)
+	stack.add_theme_constant_override("separation", 18)
+	label(stack, "夜 路 三 旗", 44, GOLD).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label(stack, "正在载入商路…", 18).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label(stack, "按空格暂停部署　·　选中粮车后按 F 跟随", 16, MUTED)
 
 
 func map_area() -> Rect2:
@@ -149,7 +174,7 @@ func _theme() -> Theme:
 	result.default_font = font
 	result.default_font_size = 16
 	for widget in ["Button", "OptionButton"]:
-		result.set_stylebox("normal", widget, _box(Color("#293e43"), Color("#536868"), 5, 10))
+		result.set_stylebox("normal", widget, _box(Color("#20383b"), Color("#426060"), 5, 10))
 		result.set_stylebox("hover", widget, _box(Color("#37565a"), GOLD, 5, 10))
 		result.set_stylebox("pressed", widget, _box(Color("#415f62"), GOLD, 5, 10))
 		result.set_color("font_color", widget, INK)
@@ -171,7 +196,11 @@ func _box(fill: Color, border: Color, radius: int, margin: int) -> StyleBoxFlat:
 
 func _attach(content: Control, offsets: Vector4, anchors: Vector4) -> PanelContainer:
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", _box(Color("#1a2b30f4"), Color("#566a67"), 9, 11))
+	var panel := _box(Color("#0d2228f4"), Color("#897554"), 3, 11)
+	panel.border_width_top = 2
+	panel.shadow_color = Color("#03121480")
+	panel.shadow_size = 7
+	frame.add_theme_stylebox_override("panel", panel)
 	main.add_child(frame)
 	frame.anchor_left = anchors.x
 	frame.anchor_top = anchors.y
@@ -281,6 +310,10 @@ func opening_wagon(view: Dictionary, own: String) -> String:
 
 func update_roster(view: Dictionary, own: String, roster: Array, selected_ids: Array[String]) -> void:
 	var short_roster := not own.is_empty() and roster.size() <= 4
+	shortcuts.visible = roster.size() <= 4
+	side.add_theme_constant_override("separation", 12 if shortcuts.visible else 8)
+	if not shortcuts.visible:
+		region_label.tooltip_text = shortcuts.text
 	roster_scroll.custom_minimum_size.y = 76.0 * mini(roster.size(), 4) if short_roster else 0.0
 	roster_panel.anchor_bottom = 0.0 if short_roster else 1.0
 	roster_panel.offset_bottom = 468.0 + 28.0 * mini(roster.size(), 4) + 48.0 * maxi(0, roster.size() - 3) if short_roster else -98.0
@@ -291,21 +324,46 @@ func update_roster(view: Dictionary, own: String, roster: Array, selected_ids: A
 		active[id] = true
 		var entry: Button = roster_buttons.get(id)
 		if entry == null:
-			entry = button(squads, "", func() -> void: game.pick_unit(id, true))
+			entry = button(squads, "", func() -> void:
+				if tab in ["projects", "history"]:
+					tab = "command"
+				game.pick_unit(id, true))
 			entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			entry.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			var portrait := AtlasTexture.new()
+			portrait.atlas = PORTRAITS
+			portrait.region = Rect2(["worker", "guard", "wagon"].find(row[2]) * 128, 0, 128, 128)
+			entry.icon = portrait
+			entry.add_theme_constant_override("icon_max_width", 42)
+			entry.add_theme_constant_override("h_separation", 8)
+			entry.add_theme_font_size_override("font_size", 14)
+			entry.clip_text = true
+			entry.custom_minimum_size.y = 70
+			for state in ["normal", "hover", "pressed"]:
+				var style := entry.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+				style.content_margin_top = 2
+				style.content_margin_bottom = 2
+				entry.add_theme_stylebox_override(state, style)
 			roster_buttons[id] = entry
 		if entry.get_index() != index:
 			squads.move_child(entry, index)
 		var unit: Dictionary = view.units[id]
-		var heading := "%s %s%s" % [game.faction_name(unit.faction), game.unit_name(unit.kind), id.get_slice(":", 2)]
-		var text: String = ("▸ " if id in selected_ids else "") + heading + " · " + game.unit_state(unit)
+		var heading: String = game.unit_name(unit.kind) + id.get_slice(":", 2)
+		if own.is_empty():
+			heading = game.faction_name(unit.faction) + " " + heading
+		elif unit.kind == "wagon":
+			heading += " · " + FreightMarks.load_label(unit)
+		var text: String = ("▸ " if id in selected_ids else "") + heading + "\n" + game.unit_state(unit)
 		var remaining := OrderTiming.current(view, unit, true)
 		if not remaining.is_empty():
 			text += "\n" + remaining
+		entry.tooltip_text = text
+		if remaining.length() > 10:
+			text = text.replace(remaining, remaining.replace(" · 暂无定时", "").replace("预计再等 ", "").replace("等候中 · ", ""))
 		if entry.text != text:
 			entry.text = text
-		var tint := Color("#eb9a70") if row[8] else Color(PALETTE.get(unit.faction, INK))
+		var tint := Color("#ffab80") if row[8] or unit.get("blocked_reason", "") != "" else (
+			Color(PALETTE.get(unit.faction, INK)) if own.is_empty() else GOLD if id in selected_ids else INK)
 		if entry.get_theme_color("font_color") != tint:
 			entry.add_theme_color_override("font_color", tint)
 	for id in roster_buttons.keys():
@@ -316,9 +374,30 @@ func update_roster(view: Dictionary, own: String, roster: Array, selected_ids: A
 			roster_buttons.erase(id)
 
 
+static func route_status(view: Dictionary, own: String) -> Dictionary:
+	var paths := {}
+	var first := int(view.season_end) + 1
+	for order: Dictionary in view.orders.values():
+		if order.faction != own or order.season != view.season or order.state != "delivered":
+			continue
+		var routes: Array = order.get("operating_routes", [])
+		if routes.is_empty():
+			routes = [{"edges": order.route, "open_since": order.open_since}]
+		for route: Dictionary in routes:
+			if route.open_since == null:
+				continue
+			paths[str(route.edges)] = true
+			first = mini(first, maxi(int(order.delivered), int(route.open_since)))
+	var cutoff := int(view.season_end) - int(view.stable_route_seconds)
+	return {"count": paths.size(), "cutoff": cutoff, "late": maxi(0, first - cutoff) if not paths.is_empty() else 0}
+
+
 func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Dictionary) -> void:
 	if view.is_empty():
 		return
+	if loading:
+		loading.queue_free()
+		loading = null
 	guide.update(view)
 	var own := String(view["faction"])
 	region_label.text = String(game.topology.get("name", "北岭河谷"))
@@ -379,21 +458,22 @@ func draw(view: Dictionary, selected_ids: Array[String], node: String, plans: Di
 		update_roster(view, own, roster, selected_ids)
 	var route_note := "%s, %d 处已知地点" % [game.faction_name(own), view.visible_nodes.size()]
 	if not own.is_empty():
-		var open_routes := {}
-		for order in view.orders.values():
-			if order.faction != own or order.season != view.season:
-				continue
-			var routes: Array = order.get("operating_routes", [])
-			if routes.is_empty() and order.get("open_since") != null:
-				open_routes[str(order.route)] = true
-			for route in routes:
-				if route.open_since != null:
-					open_routes[str(route.edges)] = true
+		var routes := route_status(view, own)
 		var threshold := "授牌须实交至少 %d 单" % int(view.min_deliveries)
 		if guarantees.get("enabled", false):
 			threshold = "授牌须满 %d 分，至少一单自运" % int(view.min_deliveries)
-		route_note = "%s，并在季末保持商路。\n当前有效实交路径 %d。" % [threshold, open_routes.size()]
-	readout.text = "本届每季可争经营、守土、工务三项荣誉。" if view.has("valley") else route_note
+		route_note = "%s，并在季末保持商路。\n当前有效实交路径 %d。" % [threshold, routes.count]
+		if view.has("valley"):
+			var start: String = game.time(routes.cutoff - int(view.season_began))
+			var status := "从 %s 起须保持商路" % start
+			if routes.late > 0:
+				status = "营业线差 %s 未达标" % game.time(routes.late)
+			elif delivered > 0 and routes.count == 0:
+				status = "须在 %s 前复通" % start if view.world_second < routes.cutoff else "营业线中断，未达标"
+			elif routes.count > 0 and view.world_second >= routes.cutoff:
+				status = "营业线达标" if view.intermission else "保持通路直到季末"
+			route_note = "自运 %d · 保通 %d · 目标 %d 分\n%s" % [delivered, assists, int(view.min_deliveries), status]
+	readout.text = route_note
 	var event_id := int(view.events.back().id) if not view.events.is_empty() else 0
 	if event_id != last_event:
 		last_event = event_id

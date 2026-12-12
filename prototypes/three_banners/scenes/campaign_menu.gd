@@ -40,7 +40,9 @@ func _ready() -> void:
 	theme.default_font = face
 	theme.default_font_size = 18
 	var backdrop := ColorRect.new()
-	backdrop.color = Color("#152526")
+	var wash := ShaderMaterial.new()
+	wash.shader = preload("res://scenes/ink_hills.gdshader")
+	backdrop.material = wash
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var margin := MarginContainer.new()
@@ -135,10 +137,12 @@ func menu_button(parent: Control, value: String, callback: Callable) -> Button:
 
 func card_style(selected_card: bool) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color("#203633")
+	box.bg_color = Color("#193437") if selected_card else Color("#0b2026")
 	box.border_color = GOLD if selected_card else Color("#425856")
 	box.set_border_width_all(3 if selected_card else 1)
 	box.set_content_margin_all(6)
+	box.shadow_size = 8
+	box.shadow_color = Color("#010b10a8")
 	return box
 
 
@@ -168,7 +172,19 @@ func build_card(parent: HBoxContainer, index: int) -> void:
 	var path := "res://art/maps/%s.jpg" % MAPS[index][0]
 	if ResourceLoader.exists(path):
 		picture.texture = load(path)
-	caption(inner, String(MAPS[index][1]), 32, IVORY)
+	var heading := HBoxContainer.new()
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	heading.add_theme_constant_override("separation", 10)
+	inner.add_child(heading)
+	var stamp := caption(heading, [" 壹 ", " 贰 ", " 叁 ", " 肆 "][index], 18, IVORY)
+	stamp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var seal := StyleBoxFlat.new()
+	seal.bg_color = Color("#aa402a")
+	seal.set_corner_radius_all(3)
+	seal.border_color = Color("#dc8b57")
+	seal.set_border_width_all(1)
+	stamp.add_theme_stylebox_override("normal", seal)
+	caption(heading, String(MAPS[index][1]), 32, IVORY)
 	caption(inner, String(MAPS[index][2]), 17, GOLD)
 
 

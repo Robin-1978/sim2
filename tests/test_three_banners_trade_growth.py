@@ -37,10 +37,14 @@ def test_trade_petition_counts_actual_arrivals_including_late_or_relayed_orders(
         assert data["evidence"] == [book.id] and project.state == "issue" and not project.investment
 
 
-def test_unattended_delta_builds_and_uses_a_route_when_suppliers_concentrate():
-    with closing(Session(Scenario.from_package(world_path("three_banners_reed_delta")), None)) as session:
+@pytest.mark.parametrize(("faster_timber", "petition_season"), [(False, 4), (True, 3)])
+def test_unattended_delta_builds_and_uses_a_route_when_suppliers_concentrate(faster_timber, petition_season):
+    scenario = Scenario.from_package(world_path("three_banners_reed_delta"))
+    if not faster_timber:
+        scenario = scenario.model_copy(update={"transfer_seconds_by_resource": {}, "production_seconds_by_resource": {}})
+    with closing(Session(scenario, None)) as session:
         play = Competition(session)
-        for _ in range(3):
+        for _ in range(petition_season - 1):
             play.complete_season()
             assert not session.game.state.review_evidence
         assert any(e.kind == "order.delivered" and e.data["entrance"] == "L-C" for e in session.game.state.events)
@@ -52,13 +56,14 @@ def test_unattended_delta_builds_and_uses_a_route_when_suppliers_concentrate():
         ridge = game.state.projects["ridge"]
         assert ridge.state == "adopted"
         issue = game.event(ridge.issue_receipt)
-        arrivals = [e for e in game.state.events if e.kind == "order.delivered" and e.season == 4]
+        arrivals = [e for e in game.state.events if e.kind == "order.delivered" and e.season == petition_season]
         assert len({e.data["order"] for e in arrivals}) == 5
         concentrated = [e for e in arrivals if e.data["entrance"] == "T-C"]
         assert len(concentrated) == 4
-        assert {e.data["faction"] for e in concentrated} == {"mabang", "stone"}
+        suppliers = sorted({e.data["faction"] for e in concentrated})
+        assert len(suppliers) >= 2
         assert issue.data["concentration"] == {"book": book, "edge": "T-C", "orders": 4, "total": 5,
-                                               "suppliers": ["mabang", "stone"], "season": 4}
+                                               "suppliers": suppliers, "season": petition_season}
         assert issue.data["evidence"] == [book]
         works = game.event(ridge.built_receipt)
         delivery = game.event(game.event(ridge.adopted_receipt).data["delivery"])

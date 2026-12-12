@@ -115,6 +115,42 @@ def choose_post(session):
     return compare_tactics(session, "主路有去向后，二队驻哪", choices, "转守竹木场", 370, outcome)
 
 
+def choose_loaded_grain(session):
+    unit = session.view(FACTION)["units"][WAGON]
+    assert unit["node"] == "C" and not unit["leg"] and unit["cargo"].get("grain") == 2
+    choices = {
+        "继续卸给茶市": None,
+        "放弃粮单，送一粮救前线": (WAGON, "haul", {
+            "source": "C", "target": "F", "resource": "grain", "amount": 1,
+            "recipient": GUARD, "already_loaded": True,
+        }),
+        "放弃粮单，两粮回营": (WAGON, "haul", {
+            "source": "C", "target": "M", "resource": "grain", "amount": 2, "already_loaded": True,
+        }),
+    }
+
+    def outcome(branch, events):
+        terminal, = [e for e in events if e.data.get("order") == "order:1"
+                     and e.kind in {"order.delivered", "order.cancelled", "order.expired"}]
+        supply = [e for e in events if e.kind == "cargo.unload" and e.data.get("unit") == WAGON
+                  and e.data.get("resource") == "grain"]
+        meals = [e.id for e in events if e.kind == "guard.ration" and e.data.get("unit") == GUARD
+                 and any(unload.data.get("recipient") == GUARD
+                         and (unload.id in e.data.get("supply_arrivals", ()) or unload.second == e.second)
+                         for unload in supply)]
+        return {
+            "settlement": terminal.kind, "receipt": terminal.id, "meals": meals, "fed": bool(meals),
+            "home_grain": sum(e.data["amount"] for e in supply if e.data["node"] == "M"),
+            "unload_receipts": [e.id for e in supply],
+        }
+
+    row = compare_tactics(session, "原车到茶市后，商单与守军争同一车粮", choices, "继续卸给茶市", 550, outcome)
+    assert row["options"]["继续卸给茶市"]["settlement"] == "order.delivered"
+    assert row["options"]["放弃粮单，送一粮救前线"]["fed"]
+    assert row["options"]["放弃粮单，两粮回营"]["home_grain"] == 2
+    return row
+
+
 def choose_return(session):
     unit = session.view(FACTION)["units"][WAGON]
     origin = unit["leg"]["destination"] if unit["leg"] else unit["node"]
@@ -260,6 +296,9 @@ def verify_opening(directory, opening):
             if i == 5:
                 decisions.append(choose_post(session))
                 observations.append(observation(decisions[-1], "defense", "post", "stance"))
+            if i == 10:
+                decisions.append(choose_loaded_grain(session))
+                observations.append(observation(decisions[-1], "supply", "settlement", "fed", "home_grain"))
             if i == 15:
                 competition.advance(2)
                 decisions.append(build_or_harvest(session))

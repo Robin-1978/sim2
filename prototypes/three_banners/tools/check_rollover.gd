@@ -54,6 +54,10 @@ func run() -> void:
 	if not capture_path.is_empty() and not await save_frame(capture_path):
 		return
 	await game.client.close_session()
+	if game.cue.playing:
+		await game.cue.finished
+	game.queue_free()
+	await process_frame
 	print("Restored the saved faction and delivered the invitation through the completed beacon." if reopened
 		else "Closed the season while preserving the unfinished work, in-flight load, queue and escrow.")
 	quit()

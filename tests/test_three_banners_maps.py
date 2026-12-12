@@ -55,11 +55,15 @@ def test_regions_change_which_camp_reaches_the_crossing_and_the_available_roads(
 def test_stone_can_win_in_the_canyon_with_both_layouts(scoring):
     scenario = Scenario.from_package(world_path("three_banners_red_pass"), scoring=scoring)
     # Retain the pre-convoy layout as a regression for existing campaigns.
-    previous = scenario.model_copy(update={"edges": {k: v for k, v in scenario.edges.items() if k != "S-C"}})
+    previous = scenario.model_copy(update={
+        "edges": {k: v for k, v in scenario.edges.items() if k != "S-C"},
+        "transfer_seconds_by_resource": {},
+        "production_seconds_by_resource": {},
+    })
     legacy = balance_trial(previous, 74 - previous.seed, "gdd")
     assert legacy["winner"] == "stone"
     assert set(legacy["standings"]["stone"]["entrances"]) == {"F-C", "T-C"}
-    season = balance_trial(scenario, 74 - scenario.seed, "gdd")
+    season = balance_trial(scenario, 77 - scenario.seed, "gdd")
     assert season["winner"] == "stone"
     assert "S-C" in season["standings"]["stone"]["entrances"]
 

@@ -470,6 +470,7 @@ func update_marker(id: String, node: Dictionary) -> void:
 		var marker := Label3D.new()
 		marker.font = map_font()
 		marker.font_size = 48
+		marker.no_depth_test = true
 		marker.outline_size = 12
 		marker.outline_modulate = Color("#172826")
 		marker.pixel_size = 0.014
@@ -625,6 +626,7 @@ func _process(delta: float) -> void:
 			render_freight_handler(id, unit, motion, delta)
 		place_selection_ring(id, road, motion.body.position, floor_at)
 	update_camera(delta)
+	interface.marks.queue_redraw()
 
 
 func place_selection_ring(id: String, road: String, point: Vector3, floor_at: Callable) -> void:
@@ -733,6 +735,8 @@ func update_camera(delta: float) -> void:
 		title_pixel_size = wanted_title_size
 		for label: Label3D in landmark_labels.values():
 			label.pixel_size = title_pixel_size
+		for label: Label3D in map_labels.values():
+			label.pixel_size = title_pixel_size * 0.875
 
 
 static func road_admission(leg: Dictionary) -> String:
@@ -799,6 +803,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func select_at(at: Vector2, toggle: bool) -> void:
+	var pin: String = interface.marks.hit(at)
+	if not toggle and figures.has(pin) and view.units[pin].faction == view.faction:
+		interface.tab = "command"
+		pick_unit(pin, false)
+		return
 	var best := 23.0
 	var id := ""
 	for key in figures:
@@ -866,6 +875,7 @@ func closest_node(at: Vector2) -> String:
 
 
 func pick_unit(id: String, center: bool) -> void:
+	interface.action_scroll.scroll_vertical = 0
 	selected_ids.assign([id])
 	var unit: Dictionary = view.units[id]
 	focused_node = unit.node

@@ -76,7 +76,7 @@ def missed_relief_return(game: Game, unit: Squad, visible_units: set[str] | None
 def shipment_quotes(game: Game, units: list[Squad], target: str, resource: Resource,
                     demand: int, visible_units: set[str] | None) -> dict[str, dict]:
     eco, nav = game.economy, game.navigation
-    transfer, now = game.scenario.transfer_seconds, game.state.second
+    transfer, now = game.scenario.transfer_time(resource), game.state.second
     result = {}
     for unit in units:
         if (unit.kind == "guard" or unit.leg or unit.replacement or unit.dispatch

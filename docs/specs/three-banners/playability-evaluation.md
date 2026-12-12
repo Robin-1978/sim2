@@ -222,3 +222,18 @@ python scripts/sample_three_banners_tea_openings.py --output "$probe_dir/recover
 共实交 81 笔，最常用的河渡占 32/81，即 39.5%，达到设计的总量至少 65 笔、单一入口低于 80% 门槛。三个默认河谷开局各代表一个种子。保通旧制同口径实交 81 笔，其中脊地 74 笔，芦湾和赤峡各自仍超过 90%。54 组同种子配对中，三图的自由河谷战役均出现经营和守土独胜。北岭、芦湾、赤峡分别有 3、2、4 届出现阵营两季以上取得工务功并进入冠军名单，计入并列。工务独胜的两届都在赤峡。峡道的实际使用已在该图的玩家和远程模型对局核实。[最新全量账本](../../../artifacts/three_banners/acceptance-followup/regional-final.json) · [河谷战役设计门槛](river-valley-campaign.md#七交给实现者的工作单)
 
 对云岫的另 24 组留出种子试过「上季已有一家外方真实使用就继续巡检」。每组跑三季。工务授功由 8 次升至 9 次，工务独胜均为 0，战役并列从 8 届升至 14 届。这项策略没有纳入默认版。工务资格仍要求两家外方实际获益。[留出组对照](../../../artifacts/three_banners/acceptance-followup/works-heldout.json)
+
+## 木料提速版复验
+
+两条云岫参考局各有 26 次有效选择，其中 20 次来自茶集。西渡有 20 次三选、6 次四选，东口有 19 次三选、7 次四选。首次选择在接管时出现，最长空档均为 41.67 个正常速度秒。新增分支在载粮车已经抵达茶市、粮单尚未实交时保留同一存档。继续卸货能完成原单。把一粮转送守备会弃单并兑现一餐。把两粮送回营地会弃单并补进两粮。三个分支分别核实原单回执、车载原粮和最后用途。[逐次选择与收据](../../../artifacts/three_banners/playtest-followup-YZk4e6/tea-reference-final/report.json)
+
+三张老图的 54 组新旧配对共跑 108 届。三图各有经营、守土和工务入围冠军榜的样本。北岭和芦湾的工务冠军仍为并列，赤峡种子 74、80 保留了零自运工务独胜。三个默认十二季河谷开局在后六季仍合计实交 81 单，最常用入口占 32 单。云岫以正式规则另跑 100 届及 24 届留出，按整届只凭一项荣誉独胜统计如下。[三图配对](../../../artifacts/three_banners/playtest-followup-YZk4e6/river-54.json) · [十二季基线](../../../artifacts/three_banners/acceptance-review-lyA8zZ/valley-default.json) · [云岫逐局账本](../../../artifacts/three_banners/playtest-followup-YZk4e6/tea-124.json)
+
+| 云岫三季样本 | 经营独胜 | 守土独胜 | 工务独胜 | 并列 |
+| --- | ---: | ---: | ---: | ---: |
+| 同组 100 届 | 24 | 40 | 6 | 30 |
+| 留出 24 届 | 6 | 10 | 1 | 7 |
+
+远程模型在北岭灯会实派接济、在芦湾石工社改令运木并续建，两方分别拿到当季守土功与工务功。北岭回放核对 282 条事件，芦湾核对 239 条事件。测试由规则托管模型决策间隔与其他阵营。日志保留模型批次、生效指令、事件及授功凭证。[北岭守土链](../../../artifacts/three_banners/playtest-followup-YZk4e6/remote-defense-retry.json) · [芦湾工务链](../../../artifacts/three_banners/playtest-followup-YZk4e6/remote-works.json)
+
+CLI 与网页工作台的简报生成接上了默认开局复验。通用 Platform 从同一 SQLite 起点执行可见选项，按相同世界时间比较实际结果并把失败反馈给生成模型。轨道避难所的真实远程生成完成三轮，最终验证了修中继、充电与送急救包三项各异的后果。固定提供方也复现了三个同义结果被拒、修订后才获准提交。[生成实录](../../../artifacts/three_banners/playtest-followup-YZk4e6/remote-builder-result.json) · [模板生成约定](../../world-authoring.md)

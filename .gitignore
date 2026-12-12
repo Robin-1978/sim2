@@ -12,3 +12,8 @@ dist/
 .sim2/
 artifacts/
 *.egg-info/
+
+# Local desktop simulation saves
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

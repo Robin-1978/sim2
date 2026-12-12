@@ -170,6 +170,7 @@ class Scenario(Definition):
     occupation_seconds: PositiveInt
     vacancy_seconds: PositiveInt
     transfer_seconds: PositiveInt
+    transfer_seconds_by_resource: dict[Resource, PositiveInt] = Field(default_factory=dict)
     permit_seconds: PositiveInt
     permit_fee: PositiveInt
     surety: PositiveInt
@@ -179,6 +180,7 @@ class Scenario(Definition):
     factions: dict[str, FactionSpec]
     units: dict[UnitKind, UnitSpec]
     production_seconds: PositiveInt
+    production_seconds_by_resource: dict[Resource, PositiveInt] = Field(default_factory=dict)
     grain_yield: PositiveInt
     camp_wood_yield: PositiveInt
     forest_wood_yield: PositiveInt
@@ -242,6 +244,12 @@ class Scenario(Definition):
         if any(ref and ref not in self.projects for ref in refs):
             raise ValueError(f"Unknown project in {refs}")
 
+    def transfer_time(self, resource: Resource) -> int:
+        return self.transfer_seconds_by_resource.get(resource, self.transfer_seconds)
+
+    def production_time(self, resource: Resource) -> int:
+        return self.production_seconds_by_resource.get(resource, self.production_seconds)
+
     @property
     def fingerprint(self) -> str:
         # Preserve the identity stored in saves made before map/rules selection.
@@ -251,6 +259,9 @@ class Scenario(Definition):
             excluded["camp_orders"] = True
         elif not self.camp_orders.native_commands:
             excluded["camp_orders"] = {"native_commands"}
+        for field in ("transfer_seconds_by_resource", "production_seconds_by_resource"):
+            if not getattr(self, field):
+                excluded[field] = True
         if self.valley is None:
             excluded["valley"] = True
         elif self.valley.post_policy is None:

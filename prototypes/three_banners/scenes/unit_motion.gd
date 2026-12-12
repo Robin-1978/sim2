@@ -49,6 +49,7 @@ class Walker:
 	var left_elbow: Node3D
 	var right_elbow: Node3D
 	var mantle: Node3D
+	var apron: Node3D
 	var crest: Node3D
 	var tools: Dictionary = {}
 	var left_step := Footstep.new()
@@ -71,6 +72,7 @@ class Walker:
 		left_elbow = root.find_child(member + "LeftElbow", true, false)
 		right_elbow = root.find_child(member + "RightElbow", true, false)
 		mantle = root.find_child(member + "Mantle", true, false)
+		apron = root.find_child(member + "Apron", true, false)
 		crest = head.find_child(member + "Crest", true, false)
 		for tool in ["CarryTool", "Sickle", "Axe", "Hammer", "Rule"]:
 			var mesh := root.find_child(member + tool, true, false) as Node3D
@@ -89,6 +91,7 @@ var draft_head: Node3D
 var draft_tail: Node3D
 var left_ear: Node3D
 var right_ear: Node3D
+var draft_tassels: Array[Node3D] = []
 var cargo_slots: Array[Node3D] = []
 var pull_weight := 0.0
 var draft_hips: Array[Node3D] = []
@@ -136,6 +139,10 @@ func _init(model: Node3D, unit_kind: String) -> void:
 			draft_tail = draft.find_child("MuleTail", true, false)
 			left_ear = draft.find_child("MuleEarLeft", true, false)
 			right_ear = draft.find_child("MuleEarRight", true, false)
+			for name in ["MuleTasselLeft", "MuleTasselRight"]:
+				var tassel := draft.find_child(name, true, false) as Node3D
+				if tassel:
+					draft_tassels.append(tassel)
 			for slot in ["CargoSlot1", "CargoSlot2"]:
 				cargo_slots.append(body.find_child(slot, true, false))
 			for leg: String in DRAFT_LEGS:
@@ -299,6 +306,10 @@ func roll_wagon(distance: float, delta: float, ground_at: Callable) -> void:
 	right_ear.rotation.x = left_ear.rotation.x
 	draft_tail.rotation.z = 0.21 * sin(stride_phase * TAU) * walk_weight + 0.09 * sin(look_phase)
 	draft_tail.rotation.x = nod * 0.08 * walk_weight
+	for i in range(draft_tassels.size()):
+		var swing := sin(stride_phase * TAU * 2.0 - 0.8 + float(i) * PI)
+		draft_tassels[i].rotation.x = 0.11 * pull_weight + 0.23 * swing * walk_weight
+		draft_tassels[i].rotation.z = 0.055 * sin(look_phase + float(i) * 2.1) + 0.09 * swing * walk_weight
 	var anchor_point := (draft.get_parent() as Node3D).global_position
 	var footing := float(ground_at.call(anchor_point)) if ground_at.is_valid() else anchor_point.y
 	draft.global_basis = Basis(Vector3.UP, body.rotation.y)
@@ -360,6 +371,9 @@ func animate_crew(distance: float, activity: String, secured: bool, delta: float
 		walker.chest.rotation.x = 0.068 * walk_weight + work_weight * (0.10 + gesture.y * dip) + 0.016 * breath
 		walker.chest.rotation.z = 0.038 * sin(phase * TAU) * walk_weight + 0.13 * work_weight * stroke + 0.014 * breath
 		walker.chest.rotation.y = -0.095 * stride * walk_weight + 0.12 * work_weight * stroke
+		if walker.apron:
+			walker.apron.rotation.x = 0.10 * sin(phase * TAU - 0.6) * walk_weight - 0.19 * dip * work_weight
+			walker.apron.rotation.z = 0.07 * stride * walk_weight + 0.045 * stroke * work_weight
 		var boot_lift := minf(0.12, 0.18 * cycle)
 		var left := footfall(walker.left_step, walker.root, walker.left_hip, phase, cycle, boot_lift)
 		var right := footfall(walker.right_step, walker.root, walker.right_hip,

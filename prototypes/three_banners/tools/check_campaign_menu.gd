@@ -306,6 +306,22 @@ func verify_openings() -> bool:
 				and game.interface.guide.action.text == "查看受阻粮车" and game.interface.guide.action.is_visible_in_tree(),
 				"Opening did not expose the blocked wagon at the intended time"):
 			return false
+		await process_frame
+		await process_frame
+		var hud: CanvasLayer = game.interface
+		var wagon: Button = hud.roster_buttons["mabang:wagon:1"]
+		if not require_ui(wagon.icon != null and wagon.text.contains("粮2") and not hud.loading,
+				"Opening must show loaded cart in the roster after loading"):
+			return false
+		for entry: Button in hud.squads.get_children():
+			if not require_ui(hud.roster_scroll.get_global_rect().encloses(entry.get_global_rect()),
+					"An opening squad is cut off by the roster"):
+				return false
+		hud.action_scroll.scroll_vertical = 90
+		wagon.pressed.emit()
+		if not require_ui(hud.tab == "command" and hud.action_scroll.scroll_vertical == 0,
+				"The wagon roster action must open its orders at the top"):
+			return false
 		game.interface.guide.action.pressed.emit()
 		var caption := "调守备解围 · 水车渡" if index == 1 else "试算经云门烽口卸粮"
 		var button := spectator_action(game, caption)
@@ -439,6 +455,18 @@ func verify_valley(index: int, args: PackedStringArray) -> bool:
 		if not require_ui(jump != null, "No route from defense standings to its post"):
 			return false
 		jump.pressed.emit()
+	var secondary: String = game.view.valley.get("post_plan", {}).get("secondary", "")
+	var alternate_title: String = "守土功需分驻两岗 · 比较副岗"
+	if not secondary.is_empty():
+		alternate_title = "守土功需分驻两岗 · 查看" + game.node_name(secondary)
+	var alternate := spectator_action(game, alternate_title)
+	if not require_ui(alternate != null, "Missing alternative to recruiting into the primary post"):
+		return false
+	alternate.pressed.emit()
+	if not require_ui(game.valley.section == "defense" if secondary.is_empty() else game.focused_node == secondary,
+			"The main post did not open its secondary post choices"):
+		return false
+	game.valley.open_site(main_post)
 	var travel := spectator_action(game, "驻守 · 派守备 1")
 	if not require_ui(travel != null and game.focused_node == main_post, "No dispatch from the selected site"):
 		return false
@@ -464,6 +492,13 @@ func verify_valley(index: int, args: PackedStringArray) -> bool:
 		var first := row.text
 		if not await until(func() -> bool: return row.text != first and row.text.contains("抵达河渡 01:"), "March countdown did not tick on the roster"):
 			return false
+		if not require_ui(guide.action.text == "选粮车并查看粮单", "The marching guard guide did not offer parallel freight"):
+			return false
+		guide.action.pressed.emit()
+		if not require_ui(game.interface.tab == "market" and game.selected_ids == ["mabang:wagon:1"],
+				"The guide did not open freight while the guard was still marching"):
+			return false
+		game.valley.open_site(main_post)
 	if index == 1:
 		var recruit := spectator_action(game, "招募守备 → " + game.node_name(main_post) + " · 工队 1")
 		if not require_ui(recruit != null, "Missing recruitment order at the main post"):

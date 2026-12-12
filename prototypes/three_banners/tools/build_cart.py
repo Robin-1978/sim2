@@ -11,7 +11,7 @@ from kit_geometry import bake_palette, box, compact_meshes, empty, make_material
 
 
 def wheel_ring(parent, name, inner, outer, width, color):
-    segments = 24
+    segments = 36
     vertices = [
         (axle, radius * math.cos(i * math.tau / segments), radius * math.sin(i * math.tau / segments))
         for axle in (-width / 2, width / 2)
@@ -36,6 +36,7 @@ def wagon_wheel(root, side, name):
     wheel = empty(name, root, (side * 0.72, -0.12, 0.44))
     wheel_ring(wheel, "Oak felloe", 0.334, 0.412, 0.116, "oak")
     wheel_ring(wheel, "Iron tyre", 0.410, 0.440, 0.129, "iron")
+    wheel_ring(wheel, "Band at the shoulder of the felloe", 0.387, 0.405, 0.124, "ferry_timber")
     for i in range(10):
         angle = (i + 0.5) * math.tau / 10
         shaft(
@@ -48,7 +49,12 @@ def wagon_wheel(root, side, name):
             7,
         )
     shaft(wheel, "Hub", (-0.12, 0, 0), (0.12, 0, 0), 0.101, "ferry_timber", 12)
+    shaft(wheel, "Bronze hub washer", (side * 0.114, 0, 0), (side * 0.130, 0, 0), 0.092, "antique_gold", 16)
     shaft(wheel, "Axle cap", (side * 0.115, 0, 0), (side * 0.145, 0, 0), 0.068, "iron", 12)
+    for i in range(6):
+        angle = i * math.tau / 6
+        y, z = 0.398 * math.cos(angle), 0.398 * math.sin(angle)
+        shaft(wheel, "Rim rivet", (side * 0.06, y, z), (side * 0.074, y, z), 0.009, "antique_gold", 6)
     shaft(
         wheel,
         "Linchpin",
@@ -93,7 +99,7 @@ def wagon_frame(root):
                 (x + side * 0.017, 0.88, z + 0.18),
             ]
             faces = [(k, k + 1, k + 5, k + 4) for k in range(3)]
-            mesh(frame, "Swept side boards", verts, faces, "awning" if i == 1 else "wood", 0.031)
+            mesh(frame, "Swept side boards", verts, faces, "lacquer_ink" if i == 1 else "wood", 0.031)
         for y, z in [(-0.78, 1.01), (-0.20, 0.94), (0.46, 0.94), (0.83, 1.09)]:
             shaft(
                 frame, "Side stake", (side * 0.50, y, 0.59), (side * 0.57, y, z), 0.034, "ferry_timber", 7
@@ -122,6 +128,16 @@ def wagon_frame(root):
                 "hemp",
                 6,
             )
+            plate = box(frame, "Forged stake shoe", (side * 0.535, y, 0.73), (0.04, 0.13, 0.19), "iron", 0.012)
+            plate.rotation_euler.y = side * 0.16
+            for height in (0.681, 0.779):
+                shaft(frame, "Stake shoe pin", (side * 0.550, y, height), (side * 0.566, y, height),
+                      0.016, "antique_gold", 7)
+        for y in (-0.37, 0.24):
+            x = side * 0.546
+            shape = [(x, y - 0.15, 0.817), (x, y + 0.017, 0.836), (x, y + 0.15, 0.817),
+                     (x, y - 0.017, 0.795)]
+            mesh(frame, "Inlaid sideboard lozenge", shape, [(0, 1, 2, 3)], "reed_straw", 0.009)
     box(frame, "Tail board", (0, 0.858, 0.764), (1.03, 0.061, 0.23), "oak", 0.017)
     box(frame, "Foot board", (0, -0.81, 0.74), (1.01, 0.062, 0.16), "wood", 0.015)
     # A stowed raincloth identifies this as a freight wagon without masking
@@ -129,6 +145,9 @@ def wagon_frame(root):
     shaft(frame, "Rolled oilcloth", (-0.51, 0.84, 0.97), (0.51, 0.84, 0.97), 0.096, "wool_blue", 12)
     for x in (-0.40, 0.36):
         shaft(frame, "Cloth binding", (x - 0.022, 0.84, 0.97), (x + 0.022, 0.84, 0.97), 0.102, "hemp", 11)
+        box(frame, "Tailboard hinge", (x, 0.896, 0.747), (0.107, 0.024, 0.178), "iron", 0.012)
+    shaft(frame, "Tailboard grab ring axle", (-0.092, 0.907, 0.827), (0.092, 0.907, 0.827),
+          0.021, "antique_gold", 8)
 
 
 def main():
@@ -154,7 +173,7 @@ def main():
     (assets / "source").mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(assets / "source" / "grain_cart.blend"))
     compact_meshes(root)
-    bake_palette(root, "UnitPalette")
+    bake_palette(root, "FigurePaint")
     bpy.ops.object.select_all(action="DESELECT")
     for obj in (root, *root.children_recursive):
         obj.select_set(True)

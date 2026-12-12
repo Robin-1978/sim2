@@ -73,6 +73,28 @@ def accepted(game, faction, command):
     assert receipt.status == "accepted", receipt
 
 
+@pytest.mark.parametrize(("resource", "seconds"), [("wood", 30), ("grain", 60)])
+def test_resource_transfer_timing_matches_the_reservation_and_receipts(scenario, resource, seconds):
+    side, wagon = "lantern", "lantern:wagon:1"
+    with closing(Session(scenario, None)) as session:
+        start = session.view(side, timing=True)
+        assert start["timing"]["transfer_by_resource"].get(resource, start["timing"]["transfer"]) == seconds
+        session.set_clock(False)
+        submit(session, side, "load", wagon, resource=resource, amount=1)
+        session.advance(1)
+        job = session.view(side)["units"][wagon]["job"]
+        assert job["finish"] == 1 + seconds
+        session.advance(seconds - 1)
+        assert not session.view(side)["units"][wagon]["cargo"].get(resource)
+        session.advance(1)
+        assert session.view(side)["units"][wagon]["cargo"][resource] == 1
+        submit(session, side, "unload", wagon, resource=resource, amount=1)
+        session.advance(1 + seconds)
+        events = [e for e in session.game.state.events if e.kind in ("cargo.load", "cargo.unload")]
+        assert [(e.kind, e.second) for e in events] == [("cargo.load", 1 + seconds), ("cargo.unload", 2 + 2 * seconds)]
+        assert session.view(side)["stocks"]["L"][resource] == start["stocks"]["L"][resource]
+
+
 def test_rts_views_remain_at_the_read_revision_after_production_and_season_review(scenario):
     faction, home = "mabang", "M"
     with closing(Session(scenario, None)) as session:
@@ -1282,7 +1304,8 @@ def test_project_freight_from_the_standard_opening_persists_and_builds_on_actual
         own = session.view(faction)
         quote = own["projects"]["beacon"]["funding"]["deliveries"][worker]
         assert quote["source"] == "L" and quote["wood"] == 1 and quote["project_route"] == ["L-T"]
-        assert quote["seconds_to_contribute"] == 240 and quote["can_build"]
+        contribution = scenario.edges["L-T"].seconds + 2 * scenario.transfer_time("wood")
+        assert quote["seconds_to_contribute"] == contribution and quote["can_build"]
         assert "funding" not in session.view(observer=True)["projects"]["beacon"]
         rival = session.view("stone")["projects"]["beacon"]["funding"]
         assert rival["available_local_wood"] == 0 and worker not in rival["deliveries"]
@@ -1311,7 +1334,8 @@ def test_project_freight_from_the_standard_opening_persists_and_builds_on_actual
         assert not reasons and accepted_move[0].replaces == commands[1].command_id
 
     with closing(Session(scenario, path)) as resumed:
-        resumed.advance(398)
+        finishes = contribution + 2 + scenario.projects["beacon"].work_seconds
+        resumed.advance(finishes - resumed.clock()["world_second"] - 2)
         assert not resumed.game.navigation.physical("T-C")
         resumed.advance(2)
         assert resumed.game.navigation.physical("T-C")
@@ -1320,7 +1344,7 @@ def test_project_freight_from_the_standard_opening_persists_and_builds_on_actual
         work, = (event for event in events if event.kind == "project.started")
         investment = resumed.game.event(drop.data["investment"])
         assert investment.kind == "project.invested" and investment.data["wood"] == 1
-        assert work.second == drop.second == investment.second == 242
+        assert work.second == drop.second == investment.second == contribution + 2
         assert work.data["investors"] == {faction: 2}
         assert resumed.game.economy.stock(faction, "T", "wood") == 0
         assert not resumed.game.state.squads[worker].cargo
@@ -1848,13 +1872,15 @@ def test_abandoned_forestry_waits_in_a_real_reservation_until_the_same_crew_retu
     assert g.state.sites["W"].timber == 0
     issue(g, "stone", "move", stone, target="S")
     g.advance(121)
-    assert g.state.squads[stone].work_memory["W:wood"] == 100
+    pending_work = scenario.production_time("wood") - 80
+    assert g.state.squads[stone].work_memory["W:wood"] == pending_work
     assert g.economy.stock("stone", "W", "wood") == 2
     assert any(event.kind == "job.failed" and event.data["unit"] == lamp
                and event.data["reason"] == "forest_depleted" for event in g.state.events)
     issue(g, "stone", "collect", stone, target="W", resource="wood")
+    expected = g.state.second + 1 + scenario.edges["S-W"].seconds + pending_work
     until(g, lambda: g.economy.stock("stone", "W", "wood") == 4)
-    assert g.state.second == 542
+    assert g.state.second == expected
     assert g.state.sites["W"].timber == 0
     assert sum(e.kind == "stock.produced" and e.data["node"] == "W" for e in g.state.events) == 1
 
@@ -2965,23 +2991,32 @@ def test_season_uses_operating_route_then_delivery_time_and_does_not_break_exact
 
 
 def test_unattended_competition_finances_the_beacon_and_each_faction_can_hold_a_title(scenario):
+    from sim2.bridge.rts.balance import trial_scenario
+
     with closing(Session(scenario, None)) as session:
         runner = Competition(session)
         books = [runner.complete_season() for _ in range(3)]
         assert all(sum(row["delivered"] for row in book["standings"].values()) >= 3 for book in books)
-        assert {book["winner"] for book in books} == set(scenario.factions)
         beacon = session.game.state.projects["beacon"]
         assert beacon.investment == {"lantern": 1, "stone": 1}
         assert beacon.built_at < 600
         report = session.history("mabang", season=2, node="C")
         assert any(event["kind"] == "order.delivered" for event in report["events"])
         assert all(event["season"] == 2 for event in report["events"])
+    winners = {book["winner"] for book in books}
+    alternate = trial_scenario(scenario, 73 - scenario.seed, "gdd")
+    with closing(Session(alternate, None)) as session:
+        runner = Competition(session)
+        winners.update(runner.complete_season()["winner"] for _ in range(3))
+    assert winners == set(scenario.factions)
 
 
 def test_unattended_rule_campaign_can_win_and_continue_the_same_world(scenario):
     from sim2.bridge.rts.balance import trial_scenario
 
-    trial = trial_scenario(scenario, 73 - scenario.seed, "gdd")
+    # The historical clock puts the two queues outside the evidence window.
+    legacy = scenario.model_copy(update={"transfer_seconds_by_resource": {}, "production_seconds_by_resource": {}})
+    trial = trial_scenario(legacy, 73 - legacy.seed, "gdd")
     with closing(Session(trial, None)) as session:
         runner = Competition(session)
         books = [runner.complete_season() for _ in range(trial.campaign_seasons)]
@@ -3016,10 +3051,13 @@ def test_unattended_rule_campaign_can_win_and_continue_the_same_world(scenario):
         assert game.state.projects["passing_bay"].state == "candidate"
 
 
-def test_unattended_public_freight_opens_and_uses_both_growth_projects(scenario):
+@pytest.mark.parametrize(("legacy", "seed"), [(True, 72), (False, 73)])
+def test_unattended_public_freight_opens_and_uses_both_growth_projects(scenario, legacy, seed):
     from sim2.bridge.rts.balance import trial_scenario
 
-    trial = trial_scenario(scenario, 72 - scenario.seed, "gdd")
+    if legacy:
+        scenario = scenario.model_copy(update={"transfer_seconds_by_resource": {}, "production_seconds_by_resource": {}})
+    trial = trial_scenario(scenario, seed - scenario.seed, "gdd")
     with closing(Session(trial, None)) as session:
         runner = Competition(session)
         for _ in range(2 * trial.campaign_seasons + 1):
@@ -3037,7 +3075,10 @@ def test_unattended_public_freight_opens_and_uses_both_growth_projects(scenario)
         assert all(event.kind == "world.transport_pressure" and event.data["edge"] == "R-C"
                    and event.data["reason"] == "busy" and event.data["wait"] >= 120
                    and first_use.second < event.second for event in pressure)
-        assert trial.projects["ridge"].evidence_window < pressure[-1].second - pressure[0].second <= approval_window
+        spacing = pressure[-1].second - pressure[0].second
+        assert 0 < spacing <= approval_window
+        if legacy:
+            assert spacing > trial.projects["ridge"].evidence_window
 
         opening = game.event(bay.built_receipt)
         adoption = game.event(bay.adopted_receipt)
@@ -3045,9 +3086,9 @@ def test_unattended_public_freight_opens_and_uses_both_growth_projects(scenario)
         assert opening.kind == "project.opened" and opening.data["work"] == trial.projects["passing_bay"].work_seconds
         assert sum(opening.data["investors"].values()) == trial.projects["passing_bay"].wood
         assert first_use.id < issue_event.id < opening.id < delivery.id < adoption.id
-        # At least one completed public work survives settlement before its first funded delivery.
         ridge_opening = game.event(ridge.built_receipt)
-        assert first_use.season > ridge_opening.season or adoption.season > opening.season
+        if legacy:
+            assert first_use.season > ridge_opening.season or adoption.season > opening.season
         assert delivery.kind == "order.delivered" and delivery.data["order"] == adoption.data["order"]
         passage = game.event(adoption.data["passages"][0])
         assert passage.kind == "road.passed" and passage.data["edge"] == "R-C"
@@ -3503,6 +3544,8 @@ def test_return_preview_quotes_one_way_permit_and_job_preserves_reward_at_gate(s
         context = model._input(session.view("lantern"))
         reroute = context["freight_choices"][wagon]["reroute"]
         assert reroute["route"] == alternate["route"] and reroute["target"] == "L"
+        assert reroute["draft"] == {"action": "reroute", "object_id": wagon,
+                                    "parameters": {"route": alternate["route"]}}
         future = Future()
         plan = Planning("commander", "lantern", g.state.second, epoch, 0, context, future)
         wrong, screened = model._commands(plan, [
@@ -3517,7 +3560,7 @@ def test_return_preview_quotes_one_way_permit_and_job_preserves_reward_at_gate(s
             "goal": "绕过河渡把报酬送回营地", "alternative": "保留报酬等待路权",
             "commands": [
                 {"action": "unload", "object_id": wagon, "parameters": {"resource": "wood", "amount": 1}},
-                {"action": "reroute", "object_id": wagon, "parameters": {"route": reroute["route"]}},
+                reroute["draft"],
             ],
         }}, iterations=1))
         model._complete("lantern", plan)

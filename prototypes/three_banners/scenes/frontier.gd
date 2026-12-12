@@ -62,6 +62,8 @@ var work_sites: Dictionary = {}
 var ferry_signal: Node3D
 var daylight: DirectionalLight3D
 var sky_light: Environment
+var grading := ShaderMaterial.new()
+var lamps: Array[OmniLight3D] = []
 var gate_tween: Tween
 var cloths: Dictionary = {}
 var uniform_paints: Dictionary = {}
@@ -188,6 +190,7 @@ func animate_flags(delta: float) -> void:
 	for artisan in district_artisans:
 		artisan.advance(delta)
 	breeze += delta
+	grading.set_shader_parameter("wind", breeze)
 	for fabric: ShaderMaterial in cloths.values():
 		fabric.set_shader_parameter("breeze", breeze)
 	if water_wheel:
@@ -274,6 +277,7 @@ func build_map(include_preview := true) -> void:
 		label.text = node["name"]
 		label.font = labels
 		label.font_size = 74
+		label.no_depth_test = true
 		label.outline_size = 12
 		label.outline_modulate = Color("#263137")
 		label.modulate = Color("#fcf2cd")
@@ -285,7 +289,12 @@ func build_map(include_preview := true) -> void:
 
 	ferry_signal = place("props/ferry_daymark", landmark_origin("F") + Vector3(2.15, 0.04, 1.58))
 	show_ferry_signal(false, false)
-	place("props/roadside_lamp", grounded(location("C") + Vector3(-2.50, 0, 1.80)))
+	lamps.clear()
+	var lamp := place("props/roadside_lamp", grounded(location("C") + Vector3(-2.50, 0, 1.80)))
+	lantern_light(lamp, Vector3(0.47, 1.91, 0))
+	if topology.nodes.F.model == "landmarks/river_gate":
+		for side in [-1.0, 1.0]:
+			lantern_light(landmarks.F, Vector3(side * 1.37, 2.04, -0.23))
 	for site in ["W", "R", "T"]:
 		work_sites[site] = place("props/survey_camp", grounded(location(site) + Vector3(-2.04, 0, 1.72)), self, 24.0)
 		work_sites[site].hide()
@@ -486,6 +495,17 @@ func town_paving(points: PackedVector3Array, width: float) -> MeshInstance3D:
 	return paving
 
 
+func lantern_light(parent: Node3D, at: Vector3) -> void:
+	var light := OmniLight3D.new()
+	light.position = at
+	light.omni_range = 4.7
+	light.omni_attenuation = 1.65
+	light.light_color = Color("#ff9c38")
+	light.light_energy = 0.0
+	parent.add_child(light)
+	lamps.append(light)
+
+
 func build_camera() -> void:
 	var sun := DirectionalLight3D.new()
 	daylight = sun
@@ -495,9 +515,9 @@ func build_camera() -> void:
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.16
 	sun.shadow_normal_bias = 0.77
-	sun.shadow_reverse_cull_face = true
+	sun.shadow_reverse_cull_face = false
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 98.0
+	sun.directional_shadow_max_distance = 165.0
 	add_child(sun)
 	var ambient := WorldEnvironment.new()
 	ambient.environment = Environment.new()
@@ -522,20 +542,35 @@ func build_camera() -> void:
 	camera.h_offset = 8.2
 	position_regional_camera()
 	camera.make_current()
+	# Composite only opaque scenery. Flags, map annotations and UI stay sharp.
+	var plate := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	plate.mesh = quad
+	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plate.extra_cull_margin = 200.0
+	grading.shader = preload("res://scenes/valley_light.gdshader")
+	grading.render_priority = -127
+	plate.material_override = grading
+	camera.add_child(plate)
+	set_season_light(0.0)
 	var adapter := RenderingServer.get_video_adapter_name().to_lower()
 	if "llvmpipe" in adapter or "softpipe" in adapter:
-		sun.shadow_enabled = false
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-		get_viewport().scaling_3d_scale = 0.92
 
 
 func set_season_light(fraction: float) -> void:
 	# A long dusk marks the closing freight window. Keep the ground and crews legible.
 	var dusk := smoothstep(0.60, 0.96, fraction)
-	daylight.light_color = Color("#ffe5c5").lerp(Color("#ffbd86"), dusk)
-	daylight.light_energy = lerpf(1.03, 0.81, dusk)
-	daylight.rotation_degrees.x = lerpf(-36.0, -23.0, dusk)
-	sky_light.ambient_light_color = Color("#bfced8").lerp(Color("#a9bdd7"), dusk)
+	for lamp in lamps:
+		lamp.light_energy = 2.1 * dusk
+		lamp.visible = dusk > 0.01
+	grading.set_shader_parameter("dusk", dusk)
+	daylight.light_color = Color("#ffe9c0").lerp(Color("#ffad62"), dusk)
+	daylight.light_energy = lerpf(1.16, 1.10, dusk)
+	daylight.rotation_degrees.x = lerpf(-36.0, -22.0, dusk)
+	sky_light.ambient_light_color = Color("#a8c9ec").lerp(Color("#839cd9"), dusk)
 	sky_light.fog_light_color = Color("#8b9fa6").lerp(Color("#9d868e"), dusk)
 
 

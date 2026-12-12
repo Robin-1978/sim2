@@ -28,8 +28,9 @@ void fragment() {
 	// The vertex wash describes entire watersheds. Meadow samples supply smaller
 	// variations without tinting the wetland and quarry the same yellow-green.
 	float broken_grass = dot(paint, vec3(0.24, 0.55, 0.21));
-	float brush = clamp(0.70 + 1.45 * (broken_grass - 0.36) + 0.71 * (flecks - 0.40) + 0.27 * (grain - 0.40), 0.43, 0.97);
-	vec3 grass = COLOR.rgb * brush;
+	float brush = clamp(0.76 + 0.88 * (broken_grass - 0.36) + 0.45 * (flecks - 0.40) + 0.15 * (grain - 0.40), 0.43, 0.97);
+	float patch = smoothstep(0.28, 0.51, texture(meadow, UV / 21.0).g + 0.32 * (flecks - 0.4));
+	vec3 grass = COLOR.rgb * brush * mix(vec3(0.67, 0.97, 1.11), vec3(1.04, 1.04, 0.85), patch);
 	float shade = texture(canopy, (ground.xz - cover_bounds.xy) / cover_bounds.zw).r;
 	grass *= mix(vec3(1.0), vec3(0.63, 0.72, 0.73), shade);
 	vec3 yard = mix(vec3(0.219, 0.192, 0.142), vec3(0.345, 0.279, 0.191), grain);

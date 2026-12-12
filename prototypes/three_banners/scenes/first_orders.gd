@@ -75,10 +75,21 @@ func defense_step(view: Dictionary) -> void:
 	for cart: Dictionary in view.units.values():
 		if cart.faction == view.faction and cart.kind == "wagon" and cart.get("blocked_reason") == "gate_contested":
 			var gate: String = view.edges[cart.blocked_edge].gate
-			step(game.node_name(gate) + "争夺，粮车等候", "先看这张粮单的期限。可比较其他入镇口的卸完时间，也可调第二队守备解围。", "查看受阻粮车", func() -> void:
+			var note := "先看粮单截止。可查看增援还要多久，也可以撤回己方守备让路。"
+			if not game.panel.open_delivery_detours(cart).is_empty():
+				note = "先看粮单截止。可试算其他入口的卸完时间，也可以调第二队守备解围。"
+			step(game.node_name(gate) + "争夺，粮车等候", note, "查看受阻粮车", func() -> void:
 				game.interface.tab = "command"
 				game.pick_unit(cart.id, true))
 			return
+	for guard: Dictionary in view.units.values():
+		if guard.faction != view.faction or guard.kind != "guard" or not guard.hungry or guard.leg != null:
+			continue
+		var name: String = game.valley.unit_name(guard)
+		step(name + "在" + game.node_name(guard.node) + "断粮", "断粮的守备不算驻守兵力。送一粮补上欠餐，或先让工队回营产粮。", "查看前线接济", func() -> void:
+			game.interface.action_scroll.scroll_vertical = 0
+			game.valley.choose("relief"))
+		return
 	var convoys: Array = view.get("convoy_quotes", [])
 	if not convoys.is_empty():
 		var wagon: String = convoys[0].wagon
@@ -113,6 +124,15 @@ func defense_step(view: Dictionary) -> void:
 			step("守备已到" + place, "接下来查看守备的余粮，派队给它接济。要争守土功，还要同时守住另一岗，并在季末保住这里。", "查看驻守和补粮", func() -> void: game.valley.open_site(site))
 			return
 		if assigned:
+			for wagon: Dictionary in view.units.values():
+				if wagon.faction != view.faction or wagon.kind != "wagon" or wagon.job != null or wagon.leg != null or wagon.replacement != null:
+					continue
+				for order: Dictionary in view.orders.values():
+					if order.state == "open" and order.season == view.season and String(order.get("claim_blocker", "")).is_empty():
+						step("守备行军，可以同时安排运粮", "左侧显示守备到达倒计时。先比较粮单的卸完时间和截止，或者从主防地安排增援。", "选粮车并查看粮单", func() -> void:
+							game.interface.tab = "market"
+							game.pick_unit(wagon.id, true))
+						return
 			step("守备正在执行驻守令", "抵达" + place + "后，地点面板会显示旗权、争夺和守备口粮。选中守备，按 F 可跟随。", "查看守备位置", func() -> void: game.pick_unit(unit.id, true))
 			return
 	if game.valley.draft.get("action") == "guard" and game.valley.draft.get("target") == site and game.interface.tab == "projects":
