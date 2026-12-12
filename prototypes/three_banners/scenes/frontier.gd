@@ -67,6 +67,7 @@ var lamps: Array[OmniLight3D] = []
 var gate_tween: Tween
 var cloths: Dictionary = {}
 var uniform_paints: Dictionary = {}
+var orchard := preload("res://scenes/orchard.gd").new()
 var breeze := 0.0
 var water_wheel: Node3D
 var district_artisans: Array[FieldStation] = []
@@ -191,6 +192,9 @@ func animate_flags(delta: float) -> void:
 		artisan.advance(delta)
 	breeze += delta
 	grading.set_shader_parameter("wind", breeze)
+	if terrain:
+		terrain.water.set_shader_parameter("current_time", breeze)
+	orchard.material.set_shader_parameter("wind", breeze)
 	for fabric: ShaderMaterial in cloths.values():
 		fabric.set_shader_parameter("breeze", breeze)
 	if water_wheel:
@@ -567,6 +571,8 @@ func set_season_light(fraction: float) -> void:
 		lamp.light_energy = 2.1 * dusk
 		lamp.visible = dusk > 0.01
 	grading.set_shader_parameter("dusk", dusk)
+	if terrain:
+		terrain.water.set_shader_parameter("sunset", dusk)
 	daylight.light_color = Color("#ffe9c0").lerp(Color("#ffad62"), dusk)
 	daylight.light_energy = lerpf(1.16, 1.10, dusk)
 	daylight.rotation_degrees.x = lerpf(-36.0, -22.0, dusk)
@@ -679,10 +685,14 @@ func dress_region() -> void:
 			var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * size)
 			var pose := Transform3D(basis, grounded(Vector3(at.x, 0, at.y), -0.06))
 			add_district_instance(groups, asset, pose)
+	var forest := PackedVector2Array()
 	for asset: String in groups:
+		for pose: Transform3D in groups[asset]:
+			forest.append(Vector2(pose.origin.x, pose.origin.z))
 		scatter_landmark(asset, groups[asset], scenery)
 		if asset.ends_with("grove") or asset.ends_with("willow") or asset.ends_with("pine_cluster"):
 			terrain.shade_groves(groups[asset], 1.9)
+	orchard.grow(self, scenery, road_points, forest)
 	terrain.finish_ground_cover()
 
 
@@ -751,6 +761,9 @@ func dress_landscape() -> void:
 	scatter_landmark("terrain/autumn_grove", aspens, scenery)
 	terrain.shade_groves(tree_poses, 2.45)
 	terrain.shade_groves(aspens, 1.76)
+	for pose in aspens:
+		pines.append(Vector2(pose.origin.x, pose.origin.z))
+	orchard.grow(self, scenery, occupied, pines)
 	terrain.finish_ground_cover()
 	var stones := PackedVector2Array()
 	var stone_poses: Array[Transform3D] = []

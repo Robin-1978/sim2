@@ -2550,3 +2550,9 @@ CLI 与网页工作台的简报生成现要求一个开局角色能在同源存�
 [三方两季远程复测](../../artifacts/three_banners/field-pass/seasonal.json)记录 8 次实交，256 条输入重放 821 条事件。首季马帮胜，次季灯会与马帮同为两单，最后一单早 64 秒获胜。4 次报价均未签，签约付费沿用独立场景验收。4 次超时含一次人为延迟，石工社超时后新请求已启动，迟到响应未转成计划。八人真人首玩与复玩指标仍待独立观察。
 
 最终全量三旗回归按 4 组通过 118、47、46、66 项，共 [277 项](../../artifacts/three_banners/field-pass/parallel.log)。[Linux 试玩包](../../artifacts/three_banners/field-pass/release/three-banners-linux-x86_64.tar.gz)在独立用户目录通过四图、接管恢复和跨届测试，复开原档可见[五队和营业线差额](../specs/three-banners/art/tea-pass-ledger.webp)。
+
+### 2026-12-12 夜路三旗的渡口近景与行车辨识
+
+四图按道路、河岸和建筑位置布置两种不同树形的梅杏。近景能看到分枝、花冠、肩石与车辙，远景淡出细纹。河床浅滩、波光和树梢使用场景时钟，晚照与灯火同步。实机加载先建镜头再建地形，修复了开场访问空河面材质的问题。[同机位改前与改后](../specs/three-banners/art/orchard-comparison.webp) · [暮色](../specs/three-banners/art/orchard-dusk.webp)
+
+用仓库启动器的 check 验证 82 项原有资产、两种花树的实例及立体尺寸、风与水时钟和暮色参数。check-menu --openings-only 验证云岫两次开场，复核日志无脚本错误。隔离 Xvfb 用 Godot 兼容渲染器拍摄 1440 × 900 画面，未测独显帧率。

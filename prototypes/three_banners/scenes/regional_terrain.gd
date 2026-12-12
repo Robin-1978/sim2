@@ -113,7 +113,6 @@ func draw(parent: Node3D) -> void:
 	soil.set_shader_parameter("stone_dark", Color(landscape.rock[0]))
 	soil.set_shader_parameter("stone_light", Color(landscape.rock[1]))
 	mesh_instance(parent, "PaintedTerrain", terrain_mesh(), soil)
-	var water := ShaderMaterial.new()
 	water.shader = WATER_SHADER
 	water.set_shader_parameter("ferry_at", Vector2(decks[0].at[0], decks[0].at[1]))
 	water.set_shader_parameter("bridge_at", Vector2(decks[1].at[0], decks[1].at[1]))

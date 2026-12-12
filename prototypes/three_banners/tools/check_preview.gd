@@ -824,7 +824,15 @@ func check() -> void:
 	var preview = load("res://scenes/frontier.tscn").instantiate()
 	root.add_child(preview)
 	expect(preview.daylight.shadow_enabled and preview.lamps.size() == 3, "Bridge and town lights")
+	for variety in ["Plums", "Apricots"]:
+		var grove: MultiMeshInstance3D = preview.find_child(variety, true, false)
+		expect(grove != null and grove.multimesh.instance_count > 0 and grove.multimesh.mesh.get_aabb().size.y > 2.0,
+			"Missing flowering grove " + variety)
+	preview.animate_flags(0.5)
+	expect(is_equal_approx(preview.orchard.material.get_shader_parameter("wind"), preview.terrain.water.get_shader_parameter("current_time")),
+		"The river and blossoms share the scene clock")
 	preview.set_season_light(1.0)
+	expect(preview.terrain.water.get_shader_parameter("sunset") > 0.99, "Dusk light reaches the river")
 	expect(preview.lamps[0].visible and preview.lamps[0].light_energy > 1.0, "The night road is lit at dusk")
 	preview.set_season_light(0.0)
 	expect(not preview.lamps[0].visible, "The lanterns fade at the season opening")

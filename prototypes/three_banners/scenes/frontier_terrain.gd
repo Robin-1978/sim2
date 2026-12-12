@@ -34,6 +34,7 @@ var yards: Array[Rect2] = []
 var planted: Array[Rect2] = []
 var ground_heights := PackedFloat32Array()
 var land := FastNoiseLite.new()
+var water := ShaderMaterial.new()
 var soil := ShaderMaterial.new()
 var canopy := Image.create_empty(324, 264, false, Image.FORMAT_L8)
 
@@ -93,10 +94,10 @@ func prepare_watercourses(_topology: Dictionary) -> void:
 		Vector3(-29.4, 0, -44.5), Vector3(-32.2, 0, -57.4), Vector3(-44.5, 0, -72.6),
 		Vector3(-48.2, 0, -89.5),
 	])
-	var water := rounded_curve(river, 0.3)
-	var steps := ceili(water.get_baked_length() / 1.07)
+	var course := rounded_curve(river, 0.3)
+	var steps := ceili(course.get_baked_length() / 1.07)
 	for index in range(steps + 1):
-		channels.append(water.sample_baked(water.get_baked_length() * float(index) / steps))
+		channels.append(course.sample_baked(course.get_baked_length() * float(index) / steps))
 	for index in range(channels.size() - 1):
 		var from := Vector2(channels[index].x, channels[index].z)
 		var to := Vector2(channels[index + 1].x, channels[index + 1].z)
@@ -300,7 +301,6 @@ func draw(parent: Node3D) -> void:
 	soil.shader = FIELD_SHADER
 	soil.set_shader_parameter("meadow", MEADOW)
 	soil.set_shader_parameter("slate", SLATE)
-	var water := ShaderMaterial.new()
 	water.shader = WATER_SHADER
 	mesh_instance(parent, "PaintedTerrain", terrain_mesh(), soil)
 	mesh_instance(parent, "River", water_mesh(), water)

@@ -23,6 +23,19 @@ vec3 laid_stone(vec3 earth, vec2 route, float grain) {
 	return mix(paving, earth * 1.13, smoothstep(0.25, 0.72, pixel));
 }
 
+// Stones exposed at the edge of the track, with a lit bevel and dirt packed
+// into the low side. Fade before one stone becomes smaller than a pixel.
+float scree(vec2 point) {
+	vec2 tile = floor(point);
+	float seed = fract(421.9 * sin(dot(tile, vec2(74.2, 17.51))));
+	vec2 at = fract(point) - 0.5 + (fract(vec2(5.2, 7.1) * seed) - 0.5) * 0.38;
+	at.y *= 1.42;
+	float ridge = length(at) - (0.08 + 0.22 * seed);
+	float rim = smoothstep(-0.14, 0.0, ridge);
+	float bevel = dot(at, vec2(0.88, -0.7));
+	return (0.13 + seed * 0.16 + bevel - rim * 0.54) * (1.0 - smoothstep(0.0, 0.11, ridge));
+}
+
 void fragment() {
 	vec3 dust = texture(ground_texture, UV / 3.8).rgb;
 	float scrub = texture(ground_texture, UV / 6.6 + vec2(0.37, -0.23)).r;
@@ -37,6 +50,14 @@ void fragment() {
 	packed_earth *= 1.0 - ruts * mix(0.12, 0.06, stone_content) + lip * 0.035;
 	float shoulder = smoothstep(0.65, 1.20, lateral);
 	packed_earth *= 0.95 + smoothstep(0.46, 0.79, gravel) * (0.15 + shoulder * 0.24);
+	float nearby = 1.0 - smoothstep(0.055, 0.19, length(fwidth(UV)));
+	float grit_lip = smoothstep(0.46, 1.0, lateral + (scrub - 0.35) * 0.45);
+	float chips = scree(UV * 3.45) + 0.48 * scree(UV.yx * 6.74);
+	packed_earth *= 1.0 + nearby * (0.29 + grit_lip * 1.13) * chips;
+	float groove = lateral - 0.52 + 0.032 * sin(UV2.x * 2.0) + 0.06 * (gravel - 0.45);
+	float wheel = 1.0 - smoothstep(0.025, 0.16, abs(groove));
+	float edge_light = 1.0 - smoothstep(0.01, 0.08, abs(groove - 0.12));
+	packed_earth *= 1.0 + (edge_light * 0.13 - wheel * 0.21) * nearby * (1.0 - stone_content);
 	float paving = smoothstep(0.54, 0.91, stone_content) * (1.0 - smoothstep(0.72, 1.08, lateral));
 	packed_earth = mix(packed_earth, laid_stone(packed_earth, UV2, gravel), paving);
 	vec3 verge = mix(vec3(0.23, 0.25, 0.16), packed_earth, 0.30 + 0.31 * grit);
