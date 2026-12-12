@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>借骨 · 无门库追夺</title>
+  <link rel="stylesheet" href="chase.css">
+  <script defer src="encounter.js"></script>
+  <script defer src="play.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="world">借骨</p>
+        <h1>无门库追夺</h1>
+      </div>
+      <div class="status">
+        <div><span>剩余</span><strong id="clock">00:45</strong></div>
+        <div><span>遗物情报</span><strong id="relic-status">白钩取走遗物</strong></div>
+        <button id="pause" type="button" disabled>暂停</button>
+        <button id="restart" type="button" disabled>重玩</button>
+      </div>
+    </header>
+    <div class="layout">
+      <section class="arena" aria-label="追夺场地">
+        <canvas id="arena" width="960" height="552" aria-label="岩壁将场地分成北侧和南侧两条路，中间连通，两处出口在右侧。"></canvas>
+        <div class="overlay" id="overlay">
+          <div class="card">
+            <h2 id="overlay-title">白钩已经先拿到遗物</h2>
+            <p id="overlay-copy">在岔口找成对拖痕。从侧面撞落遗物，先于对手捡起，到任一出口站稳 2 秒。</p>
+            <button type="button" id="start">开始追夺</button>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <section aria-label="操作">
+          <h2>操作</h2>
+          <dl>
+            <div><dt>移动</dt><dd><kbd>W A S D</kbd> <kbd>方向键</kbd></dd></div>
+            <div><dt>截击</dt><dd><kbd>空格</kbd> <kbd>点击方向</kbd></dd></div>
+            <div><dt>架稳</dt><dd><kbd>按住 Shift</kbd></dd></div>
+            <div><dt>拾取或放下</dt><dd><kbd>E</kbd></dd></div>
+          </dl>
+          <p class="endurance" id="endurance">截击余力 <strong>2 / 2</strong></p>
+        </section>
+        <section aria-label="场上痕迹">
+          <h2>看痕迹</h2>
+          <div class="legend"><i class="drag-mark"></i><span>双道拖痕，遗物从这里经过</span></div>
+          <div class="legend"><i class="foot-mark"></i><span>窄脚印，有人经过</span></div>
+          <p class="hint">架稳时可用鼠标转向追兵。截击需要前摇，打空会留下破绽。</p>
+        </section>
+        <section class="receipts" aria-label="刚刚发生">
+          <h2>刚刚发生</h2>
+          <ol id="receipts" aria-live="polite"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

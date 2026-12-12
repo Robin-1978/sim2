@@ -1,0 +1,73 @@
+:root {
+  color-scheme: dark;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #eee9da;
+  background: #131918;
+  --paper: #eee9da;
+  --muted: #abb8af;
+  --line: #394442;
+  --gold: #f3ca75;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1392px; margin: 0 auto; padding: 32px clamp(16px, 4vw, 54px) 28px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
+.world { color: var(--gold); font-size: 14px; letter-spacing: .25em; margin: 0 0 5px; }
+h1 { font-size: clamp(29px, 3.5vw, 49px); margin: 0; line-height: 1.12; letter-spacing: .06em; }
+h2 { font-size: 15px; margin: 0 0 12px; letter-spacing: .06em; }
+.status { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.status div { min-width: 94px; padding: 6px 13px; border-left: 1px solid var(--line); }
+.status span { display: block; font-size: 11px; color: var(--muted); }
+.status strong { display: block; font-size: 16px; margin-top: 3px; white-space: nowrap; }
+#clock { font-variant-numeric: tabular-nums; color: var(--gold); }
+#relic-status { min-width: 128px; }
+button {
+  min-height: 38px; padding: 0 16px; border: 1px solid var(--line);
+  border-radius: 4px; background: #25322c; color: var(--paper); font: inherit; cursor: pointer;
+}
+button:hover:not(:disabled), button:focus-visible { border-color: var(--gold); }
+button:disabled { opacity: .42; cursor: default; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 252px; gap: 18px; align-items: start; }
+.arena { position: relative; overflow: hidden; border-radius: 8px; border: 1px solid #3d4e46; background: #16201d; }
+canvas { display: block; width: 100%; height: auto; touch-action: none; }
+.overlay {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  padding: 20px; background: #101817aa; backdrop-filter: blur(2px);
+}
+.overlay[hidden] { display: none; }
+.card {
+  width: min(100%, 430px); padding: clamp(20px, 4vw, 36px); background: #1c2b26;
+  border: 1px solid #55665b; border-radius: 8px; box-shadow: 0 18px 70px #0008;
+}
+.card h2 { font-size: clamp(19px, 2.5vw, 28px); color: var(--gold); }
+.card p { font-size: 15px; color: #cbd7ce; line-height: 1.7; margin: 0 0 18px; }
+.card button { color: #271f13; background: var(--gold); font-weight: 700; border-color: var(--gold); }
+aside { background: #1a2420; border: 1px solid var(--line); border-radius: 8px; }
+aside section { padding: 16px; }
+aside section + section { border-top: 1px solid var(--line); }
+dl { margin: 0; display: grid; gap: 9px; font-size: 13px; }
+dl div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+dd { margin: 0; text-align: right; }
+kbd { padding: 2px 5px; background: #27362e; border: 1px solid #465449; border-radius: 3px; color: #e9e2cd; font: 11px system-ui, sans-serif; white-space: nowrap; }
+.legend { display: flex; align-items: center; gap: 9px; font-size: 12px; margin-bottom: 9px; }
+.legend i { flex: 0 0 20px; height: 10px; }
+.drag-mark { border-top: 2px solid var(--gold); border-bottom: 2px solid var(--gold); }
+.foot-mark::before { content: ""; display: block; margin: 3px auto; width: 15px; height: 4px; border-radius: 4px; background: #bec8b8; }
+.hint { font-size: 12px; line-height: 1.6; margin: 8px 0 0; color: var(--muted); }
+.endurance { display: flex; justify-content: space-between; margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.endurance strong { color: var(--gold); font-variant-numeric: tabular-nums; }
+.receipts h2 { margin-bottom: 8px; }
+.receipts ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.receipts li { display: flex; align-items: baseline; gap: 7px; color: #d4dcd2; font-size: 12px; line-height: 1.42; }
+.receipts time { color: #bca477; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  aside { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  aside section + section { border-top: 0; border-left: 1px solid var(--line); }
+}
+@media (max-width: 650px) {
+  header { flex-direction: column; align-items: start; gap: 14px; }
+  aside { grid-template-columns: minmax(0, 1fr); }
+  aside section + section { border-top: 1px solid var(--line); border-left: 0; }
+}
