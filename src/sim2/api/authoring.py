@@ -304,14 +304,14 @@ class AuthoringService:
             if provider is None:
                 router = load_authoring_router()
                 provider = router.new_provider_for_name(provider_name, role="world_builder") if provider_name else router.provider_for_role("world_builder")
-            draft = WorldBuilderService(provider).build(str(brief))
+            draft = WorldBuilderService(provider).build(str(brief), verify_playability=True)
         except (WorldBuilderError, ValueError, OSError, KeyError) as exc:
             usage = getattr(exc, "usage", {}) or {}
-            return {"status": "rejected", "errors": [str(exc)], "usage": usage}
+            return {"status": "rejected", "errors": [str(exc), *getattr(exc, "validation_errors", [])], "usage": usage}
         return {
             "status": "passed",
             "template": draft.template,
-            "audit": {"iterations": draft.iterations, "usage": draft.usage},
+            "audit": {"iterations": draft.iterations, "usage": draft.usage, "playability": draft.playability},
         }
 
     @staticmethod

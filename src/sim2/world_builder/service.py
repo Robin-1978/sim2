@@ -16,7 +16,8 @@ from ..infra.model_usage import provider_cached_tokens
 from ..infra.models.protocol import ProviderReply
 from ..infra.models.tool_protocol import append_tool_results
 from ..infra.models.tool_schema import validate_arguments
-from ..platform.instances.smoke import smoke_test_world_template
+from ..platform.instances.smoke import inspect_world_template_opening, smoke_test_world_template
+from .opening import verify_opening_choices
 from .tools import native_tool
 
 
@@ -26,6 +27,7 @@ class WorldBuildDraft:
     iterations: int
     transcript: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=dict)
+    playability: dict[str, Any] | None = None
 
 
 class WorldBuilderError(RuntimeError):
@@ -33,15 +35,23 @@ class WorldBuilderError(RuntimeError):
         super().__init__(message)
         self.transcript = list(transcript)
         self.usage = dict(usage)
+        self.validation_errors = next(
+            (entry["result"]["errors"] for entry in reversed(transcript)
+             if entry.get("name") == "validate_world_template" and entry["result"].get("errors")),
+            [],
+        )
 
 
 class TemplateValidation:
     """Session-scoped proof that the submitted template passed runtime validation."""
 
     def __init__(self, opening_check: dict[str, str] | None = None,
-                 playability_check: Callable[[dict[str, Any]], dict] | None = None) -> None:
+                 playability_check: Callable[[dict[str, Any]], dict] | None = None,
+                 verify_playability: bool = False) -> None:
         self.opening_check = dict(opening_check) if opening_check is not None else None
         self.playability_check = playability_check
+        self.verify_playability = verify_playability
+        self.playability: dict[str, Any] | None = None
         self.validated_digest = ""
         self.template: dict[str, Any] | None = None
 
@@ -54,19 +64,23 @@ class TemplateValidation:
         if opening_check is not None and self.opening_check is None:
             if isinstance(opening_check.get("property"), str) and opening_check.get("direction") in ("increase", "decrease"):
                 self.opening_check = dict(opening_check)
-        errors = smoke_test_world_template(template, opening_check=self.opening_check or opening_check)
-        playability = None
-        if not errors and self.playability_check:
-            playability = self.playability_check(copy.deepcopy(template))
-            if not playability["passed"]:
-                errors.extend(playability["findings"] or ["The playability checks did not pass."])
+        smoke = inspect_world_template_opening(
+            template, opening_check=self.opening_check or opening_check,
+            probe=verify_opening_choices if self.verify_playability else None,
+        )
+        errors = list(smoke.errors)
+        self.playability = smoke.opening
+        if not errors and self.playability_check and (self.playability is None or self.playability["passed"]):
+            self.playability = self.playability_check(copy.deepcopy(template))
+        if self.playability is not None and not self.playability["passed"]:
+            errors.extend(self.playability["findings"] or ["The playability checks did not pass."])
         if any("actor.state.status" in error for error in errors):
             errors.append("Platform owns actor.state.status. Remove custom workflow status predicates; order work in a sequence or use a declared workflow attribute.")
         self.validated_digest = "" if errors else self._digest(template)
         self.template = None if errors else copy.deepcopy(template)
         return {
             **({"digest": self.validated_digest} if not errors else {}),
-            **({"playability": playability} if playability is not None else {}),
+            **({"playability": self.playability} if self.playability is not None else {}),
             "status": "ok", "valid": not errors, "errors": errors[:40],
             "message": "Correct every error and validate the complete revised template again." if errors else
                        "Template is valid and its initial behaviors completed in a temporary SQLite instance; submit its digest.",
@@ -99,7 +113,8 @@ class WorldBuilderService:
         return str(data["system"]), objective, [str(item) for item in data["requirements"]]
 
     def build(self, brief: str, *, opening_check: dict[str, str] | None = None,
-              playability_check: Callable[[dict[str, Any]], dict] | None = None) -> WorldBuildDraft:
+              playability_check: Callable[[dict[str, Any]], dict] | None = None,
+              verify_playability: bool = False) -> WorldBuildDraft:
         brief = str(brief or "").strip()
         if not brief:
             raise ValueError("A non-empty world brief is required.")
@@ -108,10 +123,20 @@ class WorldBuilderService:
         context += "\n".join(f"- {item}" for item in requirements)
         if opening_check is not None:
             context += "\nOpening routine acceptance: " + json.dumps(opening_check, ensure_ascii=False)
+        if verify_playability:
+            context += (
+                "\nOpening playtest: give one character at least three choices available at the same starting state. "
+                "Each choice must complete within 15 world minutes and have a different observable effect on "
+                "location, state, inventory, a nearby entity or a public world property. The runtime compares "
+                "each branch with doing nothing over the same time. Different labels or result text do not count. "
+                "Example: repair a relay for stability, spend the charge on a signal, or move equipment into shelter. "
+                "Two renamed repair actions with the same effects still count as one. Read the measured result of "
+                "validation, fix the failed choice and validate the revised template."
+            )
         session = AgentSession(role="world_builder", task_type="create_template", system_policy=system,
                                initial_context={}, messages=[{"role": "system", "content": system},
                                                              {"role": "user", "content": context}])
-        validation = TemplateValidation(opening_check, playability_check)
+        validation = TemplateValidation(opening_check, playability_check, verify_playability)
         transcript: list[dict[str, Any]] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
         attempted_tools = 0
@@ -188,4 +213,5 @@ class WorldBuilderService:
             handle_invalid_tools=lambda result: record_missing_tool(session.last_response, result),
             handle_failure=handle_failure, handle_exhausted=handle_exhausted,
         ))
-        return WorldBuildDraft(template=turn.result["template"], iterations=turn.iterations, transcript=transcript, usage=usage_total)
+        return WorldBuildDraft(template=turn.result["template"], iterations=turn.iterations, transcript=transcript,
+                               usage=usage_total, playability=validation.playability)

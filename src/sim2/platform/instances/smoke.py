@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -11,20 +13,36 @@ from ..runtime import Platform
 from .service import create_instance, validate_world_template, write_world_package_from_template
 
 
+@dataclass(frozen=True)
+class WorldTemplateSmoke:
+    errors: list[str]
+    opening: dict[str, Any] | None = None
+
+
 def smoke_test_world_template(template: dict[str, Any], *, opening_check: dict[str, str] | None = None) -> list[str]:
     """Execute one initial behavior per Agent in a disposable SQLite world."""
 
+    return inspect_world_template_opening(template, opening_check=opening_check).errors
+
+
+def inspect_world_template_opening(
+    template: dict[str, Any], *, opening_check: dict[str, str] | None = None,
+    probe: Callable[[Platform, Path], dict[str, Any]] | None = None,
+) -> WorldTemplateSmoke:
+    """Allow an authoring check to fork the same initial instance used for the smoke test."""
+
     structural = validate_world_template(template)
     if not structural["valid"]:
-        return list(structural["errors"])
+        return WorldTemplateSmoke(list(structural["errors"]))
     if opening_check is not None:
         key = opening_check.get("property")
         properties = template["world"]["properties"]
         if not isinstance(key, str) or type(properties.get(key)) not in (int, float):
-            return [f"Set template.world.properties.{key} directly to its numeric initial value, for example 0."]
+            return WorldTemplateSmoke([f"Set template.world.properties.{key} directly to its numeric initial value, for example 0."])
         if opening_check.get("direction") not in ("increase", "decrease"):
-            return ["opening_check direction must be increase or decrease"]
+            return WorldTemplateSmoke(["opening_check direction must be increase or decrease"])
     errors: list[str] = []
+    opening = None
     try:
         with tempfile.TemporaryDirectory(prefix="sim2-world-smoke-") as directory:
             root = Path(directory)
@@ -32,6 +50,8 @@ def smoke_test_world_template(template: dict[str, Any], *, opening_check: dict[s
             db_path = create_instance(package, "smoke", root / "runtime")
             platform = Platform(db_path)
             try:
+                if probe is not None:
+                    opening = probe(platform, root)
                 initial = platform.store.repositories.metadata.world_properties()
                 for agent in platform.store.repositories.entities.list_agents():
                     actor_id = str(agent["id"])
@@ -94,4 +114,4 @@ def smoke_test_world_template(template: dict[str, Any], *, opening_check: dict[s
                 platform.close()
     except Exception as exc:
         errors.append(f"runtime smoke could not build or execute the template: {exc}")
-    return errors
+    return WorldTemplateSmoke(errors, opening)

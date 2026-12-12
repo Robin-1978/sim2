@@ -324,13 +324,15 @@ def _draft_from_brief(args: argparse.Namespace) -> tuple[dict[str, Any], dict[st
         role="world_builder",
     )
     try:
-        draft = WorldBuilderService(provider).build(brief)
+        draft = WorldBuilderService(provider).build(brief, verify_playability=True)
     except WorldBuilderError as exc:
-        failed_audit = {"status": "rejected", "message": str(exc), "usage": exc.usage, "transcript": exc.transcript}
+        failed_audit = {"status": "rejected", "message": str(exc), "errors": exc.validation_errors,
+                        "usage": exc.usage, "transcript": exc.transcript}
         if args.audit_output:
             _write_audit(args.audit_output, failed_audit)
         raise
-    return draft.template, {"iterations": draft.iterations, "usage": draft.usage, "transcript": draft.transcript}
+    return draft.template, {"iterations": draft.iterations, "usage": draft.usage, "playability": draft.playability,
+                            "transcript": draft.transcript}
 
 
 def _run_build_world(args: argparse.Namespace) -> None:
@@ -342,7 +344,8 @@ def _run_build_world(args: argparse.Namespace) -> None:
     package = write_world_package_from_template(raw, args.output, overwrite=args.overwrite)
     result: dict[str, object] = {"status": "accepted", "package": str(package), "validation": describe_config(package)}
     if build_audit is not None:
-        result["world_builder"] = {"iterations": build_audit["iterations"], "usage": build_audit["usage"]}
+        result["world_builder"] = {"iterations": build_audit["iterations"], "usage": build_audit["usage"],
+                                   "playability": build_audit["playability"]}
         if args.audit_output:
             _write_audit(args.audit_output, build_audit)
             result["audit"] = str(args.audit_output)

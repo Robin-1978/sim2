@@ -682,6 +682,48 @@ def test_builder_repairs_a_draft_that_fails_the_choice_budget():
     assert draft.iterations == 3 and draft.template == repaired
 
 
+def test_editor_repairs_duplicate_choices_using_real_platform_outcomes(tmp_path):
+    from sim2.api.authoring import AuthoringService
+
+    template = orbital_template()
+    agent = template["agents"][0]
+    for key, label in (("adjust_coil", "Adjust Coil"), ("charge_capacitor", "Charge Capacitor")):
+        action = deepcopy(template["actions"][0])
+        action["id"] = key
+        template["actions"].append(action)
+        behavior = deepcopy(template["behavior_trees"][0])
+        behavior.update(id=key, agent_label=label, nodes=[{"type": "action", "action_id": key}])
+        template["behavior_trees"].append(behavior)
+        agent["initial_bt_ids"].append(key)
+    revised = deepcopy(template)
+    revised["actions"][1]["effects"] = [{"type": "world_property_delta", "property": "solar_flux", "delta": 0.1}]
+    revised["actions"][2]["effects"] = [{"type": "attribute_delta", "attribute": "integrity", "delta": 5}]
+
+    class FeedbackBuilder(BuilderProvider):
+        def complete_json(self, *, system, context, tools=None, messages=None):
+            response = super().complete_json(system=system, context=context, tools=tools, messages=messages)
+            if len(self.calls) == 2:
+                assert "1 distinct outcomes, expected 3" in json.dumps(messages)
+                response["tool_calls"][0]["function"].update(
+                    name="validate_world_template", arguments=json.dumps({"template": revised}),
+                )
+            elif len(self.calls) == 3:
+                response["tool_calls"][0]["function"]["arguments"] = json.dumps({"template": revised})
+            return response
+
+    authoring = AuthoringService(authoring_root=tmp_path)
+    result = authoring.build_from_brief("Give the relay crew three different opening actions.",
+                                       provider=FeedbackBuilder(template))
+    assert result["status"] == "passed", result
+    assert result["template"] == revised
+    assert result["audit"]["iterations"] == 3
+    report = result["audit"]["playability"]
+    assert report["passed"]
+    assert report["widths"] == {3: 1}
+    assert report["outcomes"]["Adjust Coil"]["world.solar_flux"] == pytest.approx(0.9)
+    assert report["outcomes"]["Charge Capacitor"]["self.integrity"] == pytest.approx(87)
+
+
 def test_project_form_and_compiler_share_structural_validation():
     from jsonschema import Draft202012Validator
 

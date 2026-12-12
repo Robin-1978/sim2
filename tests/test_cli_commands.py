@@ -134,12 +134,13 @@ def env(monkeypatch):
         def __init__(self, provider):
             log.append(("WorldBuilderService", provider))
 
-        def build(self, brief):
-            log.append(("builder.build", brief))
+        def build(self, brief, *, verify_playability=False):
+            log.append(("builder.build", brief, verify_playability))
             if env.build_error is not None:
                 raise env.build_error
             return types.SimpleNamespace(
-                template={"name": "drafted"}, iterations=4, usage={"prompt_tokens": 10}, transcript=[{"step": "é"}]
+                template={"name": "drafted"}, iterations=4, usage={"prompt_tokens": 10}, transcript=[{"step": "é"}],
+                playability={"passed": True, "widths": {3: 1}},
             )
 
     def create_instance(config, instance_id, runtime_root=None):
@@ -424,7 +425,7 @@ def test_build_world_asks_the_builder_agent_for_a_brief(env, monkeypatch, capsys
         ("from_default_config",),
         ("new_provider_for_name", "remote_beam", {"max_completion_tokens": None, "role": "world_builder"}),
         ("WorldBuilderService", "provider:remote_beam"),
-        ("builder.build", "A moon base"),
+        ("builder.build", "A moon base", True),
         ("write_world_package", {"name": "drafted"}, Path("/out/pkg"), False),
         ("describe_config", Path("/out/pkg")),
     ]
@@ -432,7 +433,8 @@ def test_build_world_asks_the_builder_agent_for_a_brief(env, monkeypatch, capsys
         "status": "accepted",
         "package": "/out/pkg",
         "validation": env.description,
-        "world_builder": {"iterations": 4, "usage": {"prompt_tokens": 10}},
+        "world_builder": {"iterations": 4, "usage": {"prompt_tokens": 10},
+                          "playability": {"passed": True, "widths": {3: 1}}},
     })
 
 
@@ -447,13 +449,13 @@ def test_build_world_reads_the_brief_from_a_file(env, monkeypatch, capsys, tmp_p
     brief = tmp_path / "brief.txt"
     brief.write_text("月球基地\n", encoding="utf-8")
     run_cli(monkeypatch, capsys, "build-world", "--brief-file", str(brief), "--output", "/o")
-    assert ("builder.build", "月球基地\n") in env.log
+    assert ("builder.build", "月球基地\n", True) in env.log
 
 
 def test_build_world_sends_an_empty_brief_on_instead_of_reading_a_file(env, monkeypatch, capsys):
     result = run_cli(monkeypatch, capsys, "build-world", "--brief", "", "--output", "/o")
     assert result.error is None
-    assert ("builder.build", "") in env.log
+    assert ("builder.build", "", True) in env.log
 
 
 def test_build_world_saves_the_builder_transcript_when_asked(env, monkeypatch, capsys, tmp_path):
@@ -461,10 +463,13 @@ def test_build_world_saves_the_builder_transcript_when_asked(env, monkeypatch, c
     result = run_cli(
         monkeypatch, capsys, "build-world", "--brief", "b", "--output", "/o", "--audit-output", str(audit)
     )
-    expected = {"iterations": 4, "usage": {"prompt_tokens": 10}, "transcript": [{"step": "é"}]}
+    expected = {"iterations": 4, "usage": {"prompt_tokens": 10},
+                "playability": {"passed": True, "widths": {3: 1}}, "transcript": [{"step": "é"}]}
     assert audit.read_text(encoding="utf-8") == json.dumps(expected, ensure_ascii=False, indent=2)
     assert json.loads(result.out)["audit"] == str(audit)
-    assert json.loads(result.out)["world_builder"] == {"iterations": 4, "usage": {"prompt_tokens": 10}}
+    assert json.loads(result.out)["world_builder"] == {
+        "iterations": 4, "usage": {"prompt_tokens": 10}, "playability": {"passed": True, "widths": {"3": 1}},
+    }
 
 
 def test_a_template_build_writes_no_transcript_even_when_asked(env, monkeypatch, capsys, tmp_path):
@@ -482,7 +487,8 @@ def test_a_rejected_draft_is_saved_and_raised_again(env, monkeypatch, capsys, tm
     env.build_error = world_builder.WorldBuilderError("rejected draft", transcript=[{"step": "x"}], usage={"prompt_tokens": 7})
     result = run_cli(monkeypatch, capsys, "build-world", "--brief", "b", "--output", "/o", "--audit-output", str(audit))
     assert result.error is env.build_error
-    expected = {"status": "rejected", "message": "rejected draft", "usage": {"prompt_tokens": 7}, "transcript": [{"step": "x"}]}
+    expected = {"status": "rejected", "message": "rejected draft", "errors": [],
+                "usage": {"prompt_tokens": 7}, "transcript": [{"step": "x"}]}
     assert audit.read_text(encoding="utf-8") == json.dumps(expected, ensure_ascii=False, indent=2)
     assert result.out == ""
     assert not any(entry[0] == "write_world_package" for entry in env.log)

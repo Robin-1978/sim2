@@ -387,6 +387,22 @@ The opening routine must change that property in the declared direction.
 The creation service can also pin this check through `build(brief, opening_check=...)`. The command writes
 human-editable YAML before any optional `--instance-id` bootstrap.
 
+Generating from a brief in the CLI or the web workbench also runs an opening
+playtest. Platform branches the initial SQLite state and executes the choices
+offered to one character. Three alternatives must produce different observable
+consequences within 15 world minutes. Each branch is measured against a branch
+that waits for the same time. The report records what happened to public world
+properties, the character, its inventory, and observable nearby objects.
+Duplicate effects, unfinished orders, and actions that leave the same visible
+state as waiting cannot satisfy the budget. A failed report goes back through
+the template validation tool so the model can revise and revalidate. The CLI
+includes the report in `world_builder.playability` and the web API includes it
+in `audit.playability`.
+
+The opening playtest verifies a single decision. Longer chapters use the
+author's runtime scenarios and choice budgets to verify pacing, setbacks,
+opposition and alternate outcomes.
+
 For authors who do not want to maintain the YAML by hand, the World Authoring
 Web 工作台 is described in
 [`docs/design/world-authoring-web.md`](design/world-authoring-web.md). It will
