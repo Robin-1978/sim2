@@ -110,6 +110,54 @@ class Compacts:
                                 "faction": side, "source": credits.pop(0)}, side)
             game.economy.adjust(side, node, resource, 1, receipt=receipt)
 
+    def pending_use(self, side: str, key: str) -> bool:
+        game = self.game
+        pact = self.records.get(key)
+        if not pact or pact["guest"] != side or pact["state"] != "signed":
+            return False
+        road = game.works.state["facilities"][pact["edge"]]
+        return (road["enabled"] == game.state.season and road["version"] == pact["signature"]
+                and road["steward"] == pact["sponsor"] and game.state.season <= pact["through"]
+                and game.state.season not in pact["fulfilled"])
+
+    def trips(self, side: str) -> list[dict]:
+        """Quote a single market order without reserving stock or market priority."""
+        from .views import dispatch_preview
+
+        game = self.game
+        state = game.state
+        if not side or state.intermission or not self.records:
+            return []
+        home = game.scenario.factions[side].home
+        wagons = [u for u in state.squads.values() if u.faction == side and u.kind == "wagon"]
+        if any(u.order_id or u.dispatch.get("compact") for u in wagons):
+            return []
+        trips = []
+        for key, pact in self.records.items():
+            if not self.pending_use(side, key):
+                continue
+            for unit in wagons:
+                if (unit.leg or unit.node != home or unit.dispatch or unit.replacement or unit.held_since is not None
+                        or unit.cargo.get("wood") or unit.job and (unit.job.kind != "haul"
+                        or not unit.job.details.get("recipient") or unit.job.details.get("phase") != "pickup")):
+                    continue
+                quote = dispatch_preview(game, unit, {}, home, None, pact["edge"], "", 1, 0)
+                if (not quote["reachable"] or quote["fee_wood"] or quote["finish"] > quote["deadline"]
+                        or quote["reason"] not in ("", "insufficient_local_grain")):
+                    continue
+                until = min(game.season_end - (quote["finish"] - state.second),
+                            state.second + game.scenario.market.demand_seconds * 2)
+                if until <= state.second + 1:
+                    continue
+                terms = {"source": home, "return_node": home, "route": quote["route"],
+                         "min_grain": 1, "max_fee": 0, "compact": key, "until": until,
+                         "revision": pact["revision"]}
+                refund = unit.job.reservation.get("grain", 0) if unit.job else 0
+                trips.append({"edge": pact["edge"], "unit": unit.id, "finish": quote["finish"],
+                              "return_arrives": quote["return_arrives"], "shortfall": max(0, quote["shortfall"] - refund),
+                              "parameters": terms})
+        return trips
+
     def view(self, side: str) -> dict:
         events = []
         for e in reversed(self.game.state.events if self.records else []):
@@ -117,6 +165,6 @@ class Compacts:
                 events.append(dict(season=e.season, kind=e.kind, **e.data))
                 if len(events) == 8:
                     break
-        return {"records": deepcopy(self.records), "options": self.options(side),
+        return {"trips": self.trips(side), "records": deepcopy(self.records), "options": self.options(side),
                 "harvest_credits": len(self.game.state.valley.get("harvest_credits", {}).get(side, [])),
                 "history": events}

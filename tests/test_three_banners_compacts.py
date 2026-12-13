@@ -1,11 +1,13 @@
+from concurrent.futures import Future
 from contextlib import closing
 
 import pytest
 
 from scripts.check_three_banners_civic_campaign import at, order
-from sim2.bridge.rts.models import ModelCommanders
+from scripts.check_three_banners_endurance import saved_report
+from sim2.bridge.rts.models import ModelCommanders, Planning
 from sim2.bridge.rts.rules import RulesCommander
-from sim2.bridge.rts.strategy import assessment, commitment
+from sim2.bridge.rts.strategy import assessment, commitment, recheck
 from sim2.platform.rts.persistence import Replay
 from sim2.platform.rts.service import Session
 from sim2.platform.rts.state import Command, RuleError
@@ -96,7 +98,10 @@ def test_mandate_replans_and_expires_at_handoff_and_deadline(valley):
         policy = commitment(assessment(s.view(side), "defense"), None)
         plan = s.submit_plan(side, 0, epoch, {"strategy": policy, "mandate": {
             "issued": 1, "until": 121, "path": "defense"}}, [])
-        at(s, 60)
+        at(s, 11)
+        model.continue_plan(s.view(side))
+        assert not s.game.state.pending
+        at(s, 12)
         model.continue_plan(s.view(side))
         assert s.game.state.pending
         assert all(p.command.command_id.startswith(f"mandate:{plan}:") for p in s.game.state.pending)
@@ -240,3 +245,108 @@ def test_screen_bad_move_and_inaccessible_pickup_together(valley):
         screened = []
         assert not recheck([move, haul], v, screened)
         assert [x["reason"] for x in screened] == ["use_target_and_route_only", "stock_unavailable"]
+
+
+def test_compact_trip_is_private_single_use_and_requires_real_delivery(valley, tmp_path):
+    db = tmp_path / "trip.sqlite"
+    with closing(Session(valley, db)) as s:
+        beacon(s)
+        assert not s.view("stone")["valley"]["compacts"]["trips"]
+        enact(s, "stone", offer(s, "stone", "sign"))
+        trip, = s.view("stone")["valley"]["compacts"]["trips"]
+        assert not s.view(observer=True)["valley"]["compacts"]["trips"]
+        assert not s.view("mabang")["valley"]["compacts"]["trips"]
+        assert trip["parameters"]["route"] == ["S-T", "T-C"]
+        order(s, "stone", "dispatch", trip["unit"], **trip["parameters"])
+        wagon = s.game.state.squads[trip["unit"]]
+        assert wagon.order_id and not wagon.dispatch
+        pact, = s.game.compacts.records.values()
+        assert pact["fulfilled"] == []
+        at(s, 2160)
+        assert pact["fulfilled"] == [1]
+        assert sum(e.kind == "order.claimed" for e in s.game.state.events) == 1
+        assert not wagon.dispatch and wagon.node == "S"
+        s.game.materials.validate()
+    report = saved_report(db)
+    assert report["verified"]["verified"]
+    assert report["extra_seasons"] == 1 and not report["editions"]
+
+
+@pytest.mark.parametrize("leave", [False, True])
+def test_compact_wait_is_bounded_and_revocable(valley, leave):
+    with closing(Session(valley, None)) as s:
+        beacon(s)
+        enact(s, "stone", offer(s, "stone", "sign"))
+        trip, = s.view("stone")["valley"]["compacts"]["trips"]
+        args = dict(trip["parameters"], min_grain=100, until=710)
+        order(s, "stone", "dispatch", trip["unit"], **args)
+        wagon = s.game.state.squads[trip["unit"]]
+        assert wagon.dispatch and not wagon.order_id
+        if leave:
+            enact(s, "lantern", offer(s, "lantern", "leave"))
+        else:
+            at(s, 710)
+            assert wagon.dispatch
+            at(s, 711)
+        assert not wagon.dispatch and not wagon.order_id
+        assert not next(iter(s.game.compacts.records.values()))["fulfilled"]
+        assert sum(e.kind == "dispatch.released" for e in s.game.state.events) == 1
+
+
+def test_batch_invites_are_distinct_revocable_offers(valley):
+    with closing(Session(valley, None)) as s:
+        s.set_clock(False)
+        order(s, "lantern", "invest", "beacon", wood=1)
+        order(s, "lantern", "haul", "lantern:worker:1", source="L", target="T", project="beacon",
+              resource="wood", amount=1, build_after_funding=True)
+        at(s, 700)
+        model = ModelCommanders.__new__(ModelCommanders)
+        model.session, model.options = s, RulesCommander()
+        view = s.view("lantern")
+        context = model._input(view)
+        pending = Planning("commander", "lantern", 700, view["control"]["lantern"]["epoch"], 0, context, Future())
+        drafts = model._compact_choices(context["valley"]["compacts"]["options"])["invite_all:T-C"]
+        commands, screened = model._commands(pending, [*drafts, drafts[0]])
+        assert len(commands) == 2 and screened[0]["reason"] == "unavailable_or_duplicate_object"
+        for draft in drafts:
+            enact(s, "lantern", draft)
+        assert all(p["state"] == "offered" for p in s.game.compacts.records.values())
+        for guest in ("stone", "mabang"):
+            enact(s, guest, s.view(guest)["valley"]["compacts"]["options"][f"sign:T-C:lantern:{guest}"])
+        view = s.view("lantern")
+        review = assessment(view, "works")
+        road, = review["objectives"]["works"]["signed"]
+        assert road["partners"] == ["mabang", "stone"] and not road["users"] and road["rivals_still_needed"] == 2
+        view["plan"] = {"strategy": commitment(review, None), "season": 1,
+                        "epoch": view["control"]["lantern"]["epoch"]}
+        view["world_second"] += 720
+        assert "stalled" not in assessment(view, "works")["alerts"]
+        view["world_second"] = view["season_end"] - 600
+        assert "stalled" in assessment(view, "works")["alerts"]
+        trip, = s.view("stone")["valley"]["compacts"]["trips"]
+        draft = Command(command_id="outdated", controller_epoch=1, action="dispatch", object_id=trip["unit"],
+                        parameters=trip["parameters"])
+        enact(s, "lantern", offer(s, "lantern", "leave"))
+        reasons = []
+        assert not recheck([draft], s.view("stone"), reasons)
+        assert reasons[0]["reason"] == "compact_changed"
+
+
+def test_sign_and_ship_use_the_same_window_only_for_delegated_claims(valley):
+    with closing(Session(valley, None)) as s:
+        beacon(s)
+        model = ModelCommanders.__new__(ModelCommanders)
+        model.session = s
+        sign = Command(command_id="sign", controller_epoch=1, **offer(s, "stone", "sign"))
+        wagon = "stone:wagon:1"
+        claim = Command(command_id="ship", controller_epoch=1, action="claim", object_id=wagon,
+                        if_version=s.game.state.squads[wagon].version,
+                        parameters={"order": "order:1", "return_node": "S", "route": ["S-W", "W-F", "F-C"]})
+        commands = [sign, claim]
+        view = s.view("stone")
+        assert model._route_new_compact(commands, view, {wagon}) == commands
+        routed = model._route_new_compact(commands, view, set())
+        assert routed[1].parameters["route"] == ["S-T", "T-C"]
+        s.submit_many("stone", view["control"]["stone"]["kind"], routed)
+        at(s, 1500)
+        assert next(iter(s.game.compacts.records.values()))["fulfilled"] == [1]

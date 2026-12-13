@@ -5,6 +5,7 @@ from contextlib import closing
 import pytest
 
 from scripts.check_three_banners_civic_campaign import at, order
+from scripts.check_three_banners_endurance import edition_report
 from sim2.bridge.rts.competition import Competition
 from sim2.bridge.rts.models import ModelCommanders
 from sim2.bridge.rts.rules import RulesCommander
@@ -130,18 +131,25 @@ def test_training_counts_current_and_pending_units_and_stock():
 
 
 @pytest.mark.parametrize("world,side,path", [("three_banners", "lantern", "defense"),
-                                            ("three_banners_reed_delta", "stone", "works")])
+                                            ("three_banners_reed_delta", "stone", "works"),
+                                            ("three_banners_red_pass", "stone", "works"),
+                                            ("three_banners_tea_pass", "stone", "works")])
 def test_local_three_season_competition_earns_multiple_real_honors(world, side, path):
     with closing(Session(scenario(world), None)) as s:
         runner = Competition(s, local_innovation=True)
         books = [runner.complete_season() for _ in range(3)]
         assert sum(b["honors"][path] == side for b in books) >= 2
         assert books[-1]["edition_standings"][side]["needed"] == 0
-        if path == "works":
+        report = edition_report(books)
+        assert "stone" in report["repeat_works_champions"]
+        assert len(report["works_evidence"]) >= 2
+        if world == "three_banners_reed_delta":
             assert any(e.kind == "works.cooperation" for e in s.game.state.events)
             assert any(e.kind == "works.inspected" for e in s.game.state.events)
         else:
-            assert side in books[-1]["campaign"]
+            assert any(e.kind == "command.accepted" and e.data["action"] == "dispatch"
+                       for e in s.game.state.events)
+        assert side in books[-1]["campaign"]
         s.game.materials.validate()
 
 
@@ -202,3 +210,75 @@ def test_dual_post_supply_does_not_shrink_to_one_grain_for_all_future_trips():
         tactics.defend()
         load = tactics.result["lantern:wagon:1"]["parameters"]
         assert load["repeat"] and load["amount"] == 2
+
+
+def test_endurance_cannot_pool_different_versions_or_count_a_gap_as_consecutive():
+    book = {"season": 1, "honors": {"works": "stone"}, "campaign": ["stone", "lantern"],
+            "standings": {"stone": {}, "lantern": {}, "mabang": {}}, "works_result": {"versions": [
+                {"steward": "stone", "edge": "T-C", "version": 1, "beneficiaries": {"mabang": 2}},
+                {"steward": "stone", "edge": "T-C", "version": 2, "beneficiaries": {"lantern": 1}},
+            ]}}
+    with pytest.raises(ValueError, match="two independent beneficiaries"):
+        edition_report([book])
+    book["works_result"]["versions"][0]["beneficiaries"]["lantern"] = 1
+    result = edition_report([book, dict(book, season=2, honors={"works": ""}), dict(book, season=3)])
+    assert result["repeat_works_champions"] == ["stone"]
+    assert not result["consecutive_works"]
+
+
+def test_continuous_trade_and_works_keep_unowned_main_open_until_deciding_season():
+    with closing(Session(scenario(), None)) as s:
+        view = s.view("mabang")
+        main = view["valley"]["main_post"]
+        guard = Command(command_id="risk", controller_epoch=1, object_id="mabang:guard:1",
+                        action="guard", parameters={"target": main})
+        for path in ("commerce", "works"):
+            screened = []
+            assert protect_mandate([guard], view, path, screened) == []
+            assert screened[0]["reason"] == "keep_main_trade_lane_open"
+        assert protect_mandate([guard], view, "defense", []) == [guard]
+        view["valley"]["season_in_edition"] = view["campaign_seasons"]
+        assert protect_mandate([guard], view, "commerce", []) == [guard]
+
+
+def test_lost_season_recovery_never_diverts_the_main_route_or_breaks_an_active_pair():
+    from copy import deepcopy
+
+    from sim2.bridge.rts.valley import ValleyOrders
+
+    with closing(Session(scenario("three_banners"), None)) as s:
+        view = s.view("lantern")
+        view.update(strategic_path="defense", books=[{"honors": {"commerce": "mabang", "works": "stone"}}])
+        main = view["valley"]["main_post"]
+        view["stocks"]["L"]["grain"] = 6
+        first = view["units"]["lantern:wagon:1"]
+        spare = dict(deepcopy(first), id="lantern:wagon:2")
+        view["units"][spare["id"]] = spare
+        guard = view["units"]["lantern:guard:1"]
+        view["units"]["lantern:guard:2"] = dict(deepcopy(guard), id="lantern:guard:2")
+        for i, wagon in enumerate([first, spare], 1):
+            wagon["job"] = {"kind": "haul", "target": main if i == 1 else "T", "command_id": f"c{i}",
+                            "details": {"recipient": f"lantern:guard:{i}", "repeat": True}}
+        view["valley"]["compacts"]["trips"] = [
+            {"unit": w["id"], "return_arrives": 700, "shortfall": 0, "parameters": {"compact": "offer"}}
+            for w in (first, spare)]
+        defense = view["valley"]["defense"]["lantern"]
+        defense["holds_main"] = True
+
+        def decisions():
+            tactics = ValleyOrders(view)
+            tactics.compact_trip()
+            return tactics.result
+
+        assert list(decisions()) == [spare["id"]]
+        pair = next(iter(defense["pairs"].values()))
+        pair["seconds"] = 1
+        assert not decisions()
+        pair["seconds"] = 0
+        view["stocks"]["L"]["grain"] = 5
+        assert not decisions()
+        defense["qualified"] = True
+        assert list(decisions()) == [spare["id"]]
+        defense["holds_main"] = False
+        first["cargo"] = {}
+        assert not decisions()

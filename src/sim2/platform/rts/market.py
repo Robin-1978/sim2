@@ -381,8 +381,20 @@ class Market:
             unit.load_events = [*unit.load_events, receipt] if preload and preloaded < unit.cargo["grain"] else [receipt]
         game.economy.finish(unit)
 
+    def _expire_compact_trips(self) -> None:
+        game = self.game
+        for unit in game.state.squads.values():
+            policy = unit.dispatch
+            if key := policy.get("compact"):
+                if (game.state.second > policy["until"] or not game.compacts.pending_use(unit.faction, key)
+                        or game.compacts.records[key]["revision"] != policy["revision"]):
+                    unit.dispatch.clear()
+                    unit.version += 1
+                    game.emit("dispatch.released", {"unit": unit.id, "compact": key}, unit.faction)
+
     def continue_dispatches(self) -> None:
         game = self.game
+        self._expire_compact_trips()
         orders = self.open_orders()
         ready = (unit for unit in game.state.squads.values() if unit.dispatch and unit.job is None
                  and unit.leg is None and unit.held_since is None and (orders or unit.dispatch.get("preload")))
@@ -406,10 +418,12 @@ class Market:
                     self.claim(unit, order.id, policy["command_id"], route=policy.get("route"),
                                return_node=policy["return_node"], return_route=policy.get("return_route"),
                                min_grain=policy["min_grain"],
-                               max_fee=policy["max_fee"], complete_circuit=preload)
+                               max_fee=policy["max_fee"], complete_circuit=preload or bool(policy.get("compact")))
                 except RuleError as error:
                     reason = str(error)
                     continue
+                if policy.get("compact"):
+                    unit.dispatch.clear()
                 if preload:
                     game.navigation._clear_wait(unit)
                 unit.version += 1
@@ -501,6 +515,7 @@ class Market:
         return sorted(entrances - {""})
 
     def review_season(self) -> None:
+        self._expire_compact_trips()
         game = self.game
         state, scenario = game.state, game.scenario
         diversion.expire(game)

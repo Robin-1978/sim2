@@ -71,6 +71,18 @@ func compacts(parent: VBoxContainer) -> void:
 已履行 %d 季" % [
 			game.faction_name(row.sponsor), game.faction_name(row.guest), int(row.offered),
 			int(row.through), row.fulfilled.size()])
+	for trip: Dictionary in ledger.get("trips", []):
+		var wagon: Dictionary = game.view.units[trip.unit]
+		var terms: Dictionary = trip.parameters
+		var note := "在营装粮时保留 %d 粮，最多等到 %s。只接一单，交货后返营。" % [
+			int(terms.min_grain), game.time(int(terms.until))]
+		if int(trip.shortfall) > 0:
+			note += " 还缺 %d 粮。" % int(trip.shortfall)
+		if wagon.job != null:
+			note += " 将中止%s的补给，返营后需重新指派。" % game.node_name(wagon.job.target)
+		ui.paragraph(parent, note)
+		ui.button(parent, "履约一单 · 粮车 %s · 经 %s" % [String(trip.unit).get_slice(":", 2), trip.edge],
+			func() -> void: game.send_unit("dispatch", trip.unit, terms))
 	for id: String in ledger.options:
 		var draft_order: Dictionary = ledger.options[id]
 		var terms: Dictionary = draft_order.parameters

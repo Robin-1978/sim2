@@ -69,6 +69,36 @@ def audit_screening(db: Path) -> dict:
     return {"original_outcomes": counts, "reasons": reasons}
 
 
+def compare_trip(db: Path, receipt: int) -> dict:
+    """Hold subsequent decisions fixed at zero and remove only one delegated trip."""
+    replay = Replay.read(db)
+    event = next((e for e in replay.saved.events if e.id == receipt and e.kind == "command.accepted"
+                  and e.data["action"] == "dispatch" and e.data["command"].startswith("mandate:")), None)
+    if not event:
+        raise ValueError("Expected an accepted delegated dispatch receipt")
+    for index, entry in enumerate(replay.inputs):
+        if entry.action != "commands":
+            continue
+        commands = entry.arguments["commands"]
+        if any(c["command_id"] == event.data["command"] and c["parameters"].get("compact") for c in commands):
+            break
+    else:
+        raise ValueError("No matching compact trip input")
+    before = replay.reconstruct(entry.second, after_input=index)
+    result = {"receipt": receipt, "second": entry.second, "faction": event.data["faction"]}
+    for branch in ("with_trip", "without_trip"):
+        game = Game(replay.scenario, before.model_copy(deep=True))
+        kept = [c for c in commands if branch == "with_trip" or c["command_id"] != event.data["command"]]
+        if kept:
+            trial = entry.model_copy(update={"arguments": {**entry.arguments, "commands": kept}})
+            apply_input(game, trial)
+        game.advance(game.season_end - game.state.second)
+        game.materials.validate()
+        book = game.state.books[-1]
+        result[branch] = {"honors": book["honors"], "versions": book["works_result"]["versions"]}
+    return result
+
+
 def compare_batch(db: Path, started: int) -> dict:
     """Fork two seconds before a recorded batch. Freeze new decisions on both sides."""
     replay = Replay.read(db)
@@ -127,10 +157,10 @@ def run(db: Path, world: str, seasons: int, interval: int) -> dict:
                     end = session.clock()["world_second"] + interval
                     while not session.clock()["intermission"] and session.clock()["world_second"] < end:
                         now = session.clock()["world_second"]
-                        if now % 60 == 0:
+                        if now % runner.rules_interval == 0:
                             for side in scenario.factions:
                                 models.continue_plan(session.view(side))
-                        session.advance(min(end - now, 60 - now % 60))
+                        session.advance(min(end - now, runner.rules_interval - now % runner.rules_interval))
                     print("tick", session.clock()["world_second"], flush=True)
         events = session.game.state.events
         plans = [dict(second=e.second, mandate=e.data.get("mandate"), compact=e.data.get("compact_choice"),
@@ -144,8 +174,11 @@ def run(db: Path, world: str, seasons: int, interval: int) -> dict:
                       or e.kind in {"order.delivered", "guard.hungry", "valley.honor", "project.adopted"}]
         audits = Counter(e.data["result"] for e in events if e.kind == "model.audit")
         books = [b["honors"] for b in session.game.state.books]
+        champions = [b["campaign"] for b in session.game.state.books if b["season"] % scenario.campaign_seasons == 0]
+        proof = [b["works_result"]["versions"] for b in session.game.state.books]
     return {"execution": execution_report(events), "interval": interval, "world_paused_during_inference": True, "reviews": reviews,
             "plans": plans, "orders": orders, "milestones": milestones, "audit": audits,
+            "world": world, "champions": champions, "works_versions": proof,
             "honors": books, "replay": Replay.read(db).verify()}
 
 
@@ -155,6 +188,7 @@ if __name__ == "__main__":
     parser.add_argument("--world", default="three_banners")
     parser.add_argument("--seasons", type=int, default=2)
     parser.add_argument("--interval", type=int, default=180)
+    parser.add_argument("--compare-trip", type=int, help="branch on an accepted single-trip command receipt")
     parser.add_argument("--compare-batch", type=int, help="compare one recorded batch with production stopped")
     parser.add_argument("--audit-screening", action="store_true", help="check existing plans against the new filters")
     parser.add_argument("--execution", action="store_true", help="verify saved mandate sources and show counts")
@@ -165,6 +199,9 @@ if __name__ == "__main__":
         raise SystemExit
     if args.audit_screening:
         print(json.dumps(audit_screening(args.db), ensure_ascii=False))
+        raise SystemExit
+    if args.compare_trip is not None:
+        print(json.dumps(compare_trip(args.db, args.compare_trip), ensure_ascii=False))
         raise SystemExit
     if args.compare_batch is not None:
         print(json.dumps(compare_batch(args.db, args.compare_batch), ensure_ascii=False))

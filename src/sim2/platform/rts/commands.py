@@ -432,6 +432,19 @@ class Orders:
             "source": source, "return_node": returning, "min_grain": min_grain, "max_fee": max_fee,
             "route": route, "return_route": return_route, "command_id": id_,
         }
+        if key := args.string("compact"):
+            until, revision = args.integer("until", 0), args.integer("revision", 0)
+            require(game.scenario.valley and game.compacts.pending_use(unit.faction, key), "compact_changed")
+            pact = game.compacts.records[key]
+            require(pact["revision"] == revision and route and route[-1] == pact["edge"]
+                    and source == home == unit.node and not preload and not unit.cargo.get("wood")
+                    and min_grain >= 1 and max_fee == 0
+                    and not any(other.faction == unit.faction and other.dispatch.get("compact")
+                                for other in game.state.squads.values())
+                    and game.state.second <= until < game.season_end
+                    and until <= game.state.second + 2 * game.scenario.market.demand_seconds,
+                    "invalid_compact_trip")
+            unit.dispatch.update(compact=key, until=until, revision=revision)
         if preload:
             unit.dispatch["preload"] = True
         if unit.node != source or unit.cargo.get("wood", 0):

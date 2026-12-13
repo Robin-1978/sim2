@@ -80,7 +80,11 @@ def assessment(view: dict, preferred: str) -> dict:
                                  "qualified": defense["qualified"], "holds_main": defense["holds_main"]}
         closed["defense"] = not defense["qualified"] and now + remaining > end
         signed = [f for f in valley["works"]["facilities"] if f["steward"] == side]
+        partners = {f["edge"]: sorted(p["guest"] for p in valley.get("compacts", {}).get("records", {}).values()
+                                      if p["sponsor"] == side and p["edge"] == f["edge"] and p["state"] == "signed")
+                    for f in signed}
         objectives["works"] = {"signed": [{"edge": f["edge"], "eligible": f["eligible"],
+                                           "partners": partners[f["edge"]], "users": sorted(f["beneficiaries"]),
                                            "rivals_still_needed": max(0, 2 - len(f["beneficiaries"]))}
                                           for f in signed], "requirement": "two distinct rivals on one facility"}
         projects = [{"project": key, "own_wood": project["investment"].get(side, 0),
@@ -102,8 +106,10 @@ def assessment(view: dict, preferred: str) -> dict:
     qualified = {"commerce": len(delivered) >= view["min_deliveries"] and bool(routes),
                  "works": any(f["eligible"] and len(f["beneficiaries"]) >= 2 for f in signed) if valley else False,
                  "defense": bool(valley and defense["qualified"] and defense["holds_main"])}
+    awaiting_use = active == "works" and valley and end - now >= 720 and any(
+        f["eligible"] and len(set(f["beneficiaries"]) | set(partners[f["edge"]])) >= 2 for f in signed)
     threats = {
-        "stalled": now - since >= 720 and not qualified.get(active),
+        "stalled": now - since >= 720 and not qualified.get(active) and not awaiting_use,
         "window_closed": closed.get(active, False),
         "route_lost": any(u.get("order_id") and u.get("blocked_reason") not in ("", "busy", None) for u in own),
         "ration_crisis": any(u.get("hungry") for u in own),
@@ -156,6 +162,10 @@ def commitment(review: dict, choice: dict | None) -> dict:
 
 
 def _offer_blocker(command: Command, view: dict) -> str:
+    if command.action == "dispatch" and command.parameters.get("compact"):
+        trips = view.get("valley", {}).get("compacts", {}).get("trips", [])
+        if not any(t["unit"] == command.object_id and t["parameters"] == command.parameters for t in trips):
+            return "compact_changed"
     if command.action == "compact":
         offers = view.get("valley", {}).get("compacts", {}).get("options", {})
         if not any(o["object_id"] == command.object_id and o["parameters"] == command.parameters
@@ -328,6 +338,11 @@ def protect_mandate(commands: list[Command], view: dict, path: str, screened: li
             and not view["edges"][edge]["shared"] for edge in departures
         ):
             reason = "crew_needs_first_lane"
+        if (not reason and path in {"commerce", "works"} and c.action == "guard"
+                and args.get("target") == view.get("valley", {}).get("main_post")
+                and view["nodes"][args["target"]]["controller"] != view["faction"]
+                and view["valley"]["season_in_edition"] < view["campaign_seasons"]):
+            reason = "keep_main_trade_lane_open"
         if path == "works" and c.action == "haul" and any(
             c is not lead and all(lead.parameters.get(k) == args.get(k) for k in ("project", "source", "target"))
             for lead in leads

@@ -33,7 +33,9 @@ def valley_goal(view: dict) -> str:
         previous = view["books"][-1] if view["books"] else {}
         uses = previous.get("works_result", {}).get("usage", {})
         outside = {side for by_side in uses.values() for side in by_side if side != view["faction"]}
-        if previous and len(outside) < 2 and not any(f["worn"] for f in facilities):
+        partners = {p["guest"] for p in valley.get("compacts", {}).get("records", {}).values()
+                    if p["sponsor"] == side and p["state"] == "signed"}
+        if previous and len(outside | partners) < 2 and not any(f["worn"] for f in facilities):
             return "commerce"
         return "works"
     if own["policy"] == "engineering" and any(
@@ -136,6 +138,82 @@ class ValleyOrders:
                     min(times, default=10000), node)
         return min(posts, key=rank)
 
+    def compact_trip(self) -> None:
+        """Release only a spare wagon for one contract, retaining the main post circuit."""
+        trips = self.valley.get("compacts", {}).get("trips", [])
+        if not trips:
+            return
+        main = self.valley["main_post"]
+        defense = self.valley["defense"][self.faction]
+        if self.goal == "defense":
+            if len(self.wagons) < 2:
+                return
+            # After a lost season, use a break in the hold timer to earn the harvest
+            # bonus. Never break an accumulating pair or the main supply circuit.
+            if not defense["qualified"]:
+                books = self.view["books"]
+                if (self.view.get("strategic_path") != "defense" or not books
+                        or self.faction in books[-1]["honors"].values()
+                        or any(pair["seconds"] for pair in defense["pairs"].values())
+                        or self.view["stocks"][self.home].get("grain", 0) < 6
+                        or len(self.guards) < 2 or not all(w["job"] for w in self.wagons)):
+                    return
+            if not any((w.get("job") or {}).get("target") == main
+                       and w["job"]["details"].get("recipient") and w["job"]["details"].get("repeat")
+                       and (defense["holds_main"] or w["cargo"].get("grain"))
+                       for w in self.wagons):
+                return
+        for trip in sorted(trips, key=lambda row: row["return_arrives"]):
+            wagon = self.view["units"][trip["unit"]]
+            job = wagon["job"] or {}
+            if job and (self.goal != "defense" or job["target"] == main):
+                continue
+            if trip["shortfall"] and (job or not any((w["job"] or {}).get("kind") == "collect"
+                    and w["job"]["details"].get("resource") == "grain" for w in self.workers)):
+                continue
+            self.send(wagon, "dispatch", **trip["parameters"])
+            break
+
+    def reinforce_final_post(self, main: str) -> None:
+        """Keep a reserve for a late challenge when the campaign is still tied."""
+        view = self.view
+        if (self.valley["season_in_edition"] != view["campaign_seasons"]
+                or not self.valley["defense"][self.faction]["qualified"]):
+            return
+        table = self.valley["standings"]
+        score = table[self.faction]["seasons"]
+        if not any(side != self.faction and row["seasons"] == score for side, row in table.items()):
+            return
+        march = self.valley.get("post_plan", {}).get("main_from_home_seconds")
+        if "post_plan" not in self.valley:
+            march = min((edge["seconds"] for edge in view["edges"].values()
+                         if edge["open"] and set(edge["ends"]) == {self.home, main}), default=None)
+        if march is None:
+            return
+        spec = view["guard_recruitment"]
+        left = view["season_end"] - view["world_second"]
+        stock = view["stocks"][self.home]
+        if len(self.guards) >= 3:
+            reserve = self.guards[2]
+            if (self.free(reserve) and reserve["node"] == self.home and stock.get("grain", 0) >= 4
+                    and march < left <= march + 180):
+                self.send(reserve, "guard", target=main)
+            return
+        eta = march + spec["seconds"]
+        if (len(self.guards) != 2 or spec["limit"] < 3 or not eta < left <= eta + 600
+                or any((w["job"] or {}).get("kind") == "train" for w in self.workers)
+                or stock.get("grain", 0) < spec["cost"].get("grain", 0) + 4
+                or self.view["nodes"][main].get("contested")):
+            return
+        crew = next((w for w in self.workers if self.free(w, producer=True) and w["node"] == self.home), None)
+        if crew:
+            wood = spec["cost"].get("wood", 0)
+            if stock.get("wood", 0) < wood:
+                if not any((w["job"] or {}).get("details", {}).get("resource") == "wood" for w in self.workers):
+                    self.send(crew, "collect", resource="wood", target=self.home, repeat=True, until_stock=wood)
+            elif left <= eta + 360:
+                self.send(crew, "train", kind="guard", rally=main)
+
     def defend(self) -> None:
         main = self.valley["main_post"]
         secondary = self.secondary_post()
@@ -150,8 +228,12 @@ class ValleyOrders:
                   and self.view["stocks"][self.home].get("wood", 0) >= 2 and self.view["stocks"][self.home].get("grain", 0) >= 2):
                 self.send(crew, "train", kind="guard")
         # Keep an established garrison and its supply circuit when the posts swap roles.
-        self.guards.sort(key=lambda g: not (g["node"] == main and g["stance"] == "guard"
-                                           or (g["job"] or {}).get("target") == main))
+        self.guards[:2] = sorted(self.guards[:2], key=lambda g: not (
+            g["node"] == main and g["stance"] == "guard" or (g["job"] or {}).get("target") == main))
+        for reserve in self.guards[2:]:
+            if (self.valley["season_in_edition"] != self.view["campaign_seasons"] and self.free(reserve)
+                    and reserve["node"] != self.home and not reserve["hungry"]):
+                self.send(reserve, "move", target=self.home)
         for guard, post in zip(self.guards, posts):
             if self.free(guard) and (guard["node"] != post or guard["stance"] != "guard"):
                 self.send(guard, "guard", target=post)
@@ -177,9 +259,26 @@ class ValleyOrders:
             crew = next((u for u in self.workers if self.free(u, producer=True) and u["node"] == self.home), None)
             if crew:
                 self.send(crew, "train", kind="wagon")
+        self.compact_trip()
+        self.reinforce_final_post(main)
+        # Slow circuits can drift past the last meal even with an assigned wagon.
+        left = self.view["season_end"] - self.view["world_second"]
+        if (self.guards and len(self.wagons) >= 2 and len(self.guards) == 2 and left <= 480
+                and self.valley["defense"][self.faction]["qualified"]
+                and self.view["stocks"][self.home].get("grain", 0) >= 5):
+            guard = self.guards[0]
+            shortage = (guard.get("supply") or {}).get("shortage_at")
+            if (guard["node"] == main and shortage and shortage <= self.view["season_end"]
+                    and not any((u["job"] or {}).get("details", {}).get("recipient") == guard["id"]
+                                for u in self.workers)):
+                relief = next((w for w in self.workers if self.free(w, producer=True)
+                               and w["node"] == self.home and not w["cargo"]), None)
+                if relief:
+                    self.send(relief, "haul", source=self.home, target=main, resource="grain", amount=1,
+                              recipient=guard["id"], return_node=self.home)
         # Leaving a two-load circuit on each post lets a wagon wait on site for room after the next meal.
         for guard, post in zip(self.guards, posts):
-            assigned = next((u for u in self.own if (u["job"] or {}).get("details", {}).get("recipient") == guard["id"]), None)
+            assigned = next((u for u in self.wagons + self.workers if (u["job"] or {}).get("details", {}).get("recipient") == guard["id"]), None)
             if assigned and (assigned["job"]["target"] == post or assigned["leg"] or assigned["replacement"]):
                 continue
             carrier = assigned or next((u for u in self.wagons if self.free(u) and not u["cargo"].get("wood")), None)
@@ -212,6 +311,10 @@ class ValleyOrders:
                 continue
             if not facility["open"] or facility["crew"] or not (
                     facility["worn"] or facility["steward"] == self.faction and not facility["eligible"]):
+                continue
+            # A repair changes the signature and invalidates traffic already earned under it.
+            if (facility["steward"] == self.faction and facility["eligible"]
+                    and facility["beneficiaries"]):
                 continue
             crew = next((w for w in self.workers if self.available_for_works(w)), None)
             if crew:
@@ -329,6 +432,8 @@ class ValleyOrders:
                             self.send(min(workers, key=lambda w: w["node"] != road["site"]),
                                       "inspect", edge=road["edge"])
                             break
+            if not any(d["action"] == "claim" for d in commerce):
+                self.compact_trip()
             self.add_wagon()
             self.contest_deciding_post()
         reserved = self.prepare_inspection()

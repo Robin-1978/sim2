@@ -1213,11 +1213,14 @@ func dispatch_button(parent: VBoxContainer, wagon: Dictionary) -> void:
 		var state: String = game.unit_state(wagon)
 		if wagon.blocked_reason == "insufficient_local_grain":
 			state = "待补粮"
-		ui.paragraph(parent, "常设调运 · %s ↔ 集镇 · %s" % [game.node_name(policy.source), state])
+		if policy.has("compact"):
+			ui.paragraph(parent, "单次履约 · 等单至 %s · %s" % [game.time(int(policy.until)), state])
+		else:
+			ui.paragraph(parent, "常设调运 · %s ↔ 集镇 · %s" % [game.node_name(policy.source), state])
 		var loading: Dictionary = wagon.get("dispatch_loading", {})
 		if loading.get("source_available", false):
 			dispatch_loading_note(parent, loading)
-	ui.button(parent, "设定常设调运" if policy.is_empty() else "调整常设调运",
+	ui.button(parent, "设定常设调运" if policy.is_empty() or policy.has("compact") else "调整常设调运",
 		func() -> void: game.configure_dispatch(wagon))
 
 

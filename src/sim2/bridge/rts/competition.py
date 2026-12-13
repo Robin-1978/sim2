@@ -43,7 +43,7 @@ class Competition:
                         raise
         for faction in self.session.scenario.factions:
             view = self.session.view(faction)
-            if self.models and view["control"][faction]["kind"] == "agent" and second % 60 == 0:
+            if self.models and view["control"][faction]["kind"] == "agent":
                 self.models.continue_plan(view)
             if view["control"][faction]["kind"] != "rules":
                 continue

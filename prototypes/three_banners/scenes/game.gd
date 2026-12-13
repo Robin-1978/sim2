@@ -23,6 +23,7 @@ const ACTION_NAMES := {
 	"inspect": "巡检", "maintain": "养护", "depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
 }
 const ERROR_NAMES := {
+	"invalid_compact_trip": "履约条件已变，请重新查看粮车和通商约",
 	"compact_changed": "通商约或道路署名已变更，请重新查看",
 	"workshop_changed": "工坊已变化，请重新确认", "workshop_busy": "停工并用完余货后才能改建",
 	"charter_ineligible": "营地不符合本章程的入行条件",
@@ -1421,6 +1422,8 @@ func event_title(event: Dictionary) -> String:
 		"order.published":
 			return "%s发布粮单 %s，收 %d 粮，酬 %d 木。" % [
 				site, String(data.order).get_slice(":", 1), int(data.grain), int(data.reward_wood)]
+		"dispatch.released":
+			return "单次履约已停止等单，粮车可重新指派"
 		"dispatch.waiting":
 			return "粮车 · " + reason(String(data.reason))
 		"freight.held":
