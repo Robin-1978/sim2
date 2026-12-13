@@ -5,6 +5,11 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 project="$repo/prototypes/three_banners"
 cd -- "$repo"
 
+# Keep local export, import and archive scratch files off the system volume.
+if [[ -z ${TMPDIR:-} && -d /ssd/sim2/tmp && -w /ssd/sim2/tmp ]]; then
+    export TMPDIR=/ssd/sim2/tmp
+fi
+
 resolve_binary() {
     local override=$1
     local on_path=$2

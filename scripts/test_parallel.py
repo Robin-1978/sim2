@@ -160,6 +160,9 @@ def main() -> int:
         return 2
     workers = max(1, min(int(args.workers), len(files)))
     groups = _groups(files, workers)
+    scratch = Path("/ssd/sim2/tmp")
+    if scratch.is_dir() and os.access(scratch, os.W_OK):
+        os.environ.setdefault("TMPDIR", str(scratch))
     with tempfile.TemporaryDirectory(prefix="sim2-parallel-tests-") as temp:
         basetemp = Path(temp)
         with ThreadPoolExecutor(max_workers=len(groups)) as pool:
