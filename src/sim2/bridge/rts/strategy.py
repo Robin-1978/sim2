@@ -1,6 +1,7 @@
 """Campaign memory and commitment checks derived only from a commander's own view."""
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from ...platform.rts.state import Command, RuleError
@@ -110,7 +111,7 @@ def assessment(view: dict, preferred: str) -> dict:
     }
     alerts = [k for k, v in threats.items() if v]
     fresh = set(alerts) - set(incumbent.get("alerts", []))
-    if (incumbent.get("fallback") in objectives and incumbent.get("switch_if") in fresh
+    if (not qualified.get(active) and incumbent.get("fallback") in objectives and incumbent.get("switch_if") in fresh
             and not closed.get(incumbent["fallback"])):
         active = incumbent["fallback"]
     if closed.get(active):
@@ -208,6 +209,11 @@ def recheck(commands: list[Command], view: dict, screened: list[dict],
             session: Session | None = None) -> list[Command]:
     """Never silently retarget a stale replacement. Return a reason for the next review."""
     valid = []
+    own = [u for u in view["units"].values() if u.get("faction") == view["faction"]]
+    committed = Counter(u["kind"] for u in own)
+    committed.update(u["job"]["target"] for u in own if (u.get("job") or {}).get("kind") == "train")
+    home = view.get("factions", {}).get(view["faction"], {}).get("home")
+    balance = Counter(view.get("stocks", {}).get(home, {}))
     rejected = {c.object_id: reason for c in commands if (reason := _offer_blocker(c, view))}
     for c in commands:
         reason = rejected.get(c.object_id)
@@ -229,6 +235,20 @@ def recheck(commands: list[Command], view: dict, screened: list[dict],
         if unit.get("version") != c.if_version or due:
             screened.append({"object": c.object_id, "action": c.action, "reason": "unit_changed_during_planning"})
             continue
+        if c.action in {"train", "camp_order"} and view.get("recruitment"):
+            kind = c.parameters.get("kind")
+            if c.action == "camp_order":
+                choices = unit.get("camp_orders", {}).get("choices", [])
+                kind = next((d["parameters"]["kind"] for d in choices
+                             if d["id"] == c.parameters.get("order") and d["action"] == "train"), None)
+            if isinstance(kind, str) and (terms := view["recruitment"].get(kind)):
+                cost = Counter(terms["cost"])
+                if committed[kind] >= terms["limit"] or not cost <= balance:
+                    reason = "unit_limit" if committed[kind] >= terms["limit"] else "insufficient_stock"
+                    screened.append({"object": c.object_id, "action": c.action, "reason": reason})
+                    continue
+                committed[kind] += 1
+                balance.subtract(cost)
         if c.action in {"move", "guard"} and c.parameters.keys() - {"target", "route"}:
             screened.append({"object": c.object_id, "action": c.action, "reason": "use_target_and_route_only"})
             continue
@@ -284,3 +304,48 @@ def recheck(commands: list[Command], view: dict, screened: list[dict],
                 continue
         valid.append(c)
     return valid
+
+
+def protect_mandate(commands: list[Command], view: dict, path: str, screened: list[dict]) -> list[Command]:
+    """Keep the promised circuit intact and stagger simultaneous project loads."""
+    leads = [c for c in commands if c.action == "haul" and c.parameters.get("joint")
+             and c.parameters.get("build_after_funding")]
+    departures = set()
+    for c in commands:
+        if c.action == "build" and c.parameters.get("joint") and isinstance(c.parameters.get("project"), str):
+            info = view["projects"].get(c.parameters["project"], {}).get("joint", {})
+            if info.get("worker") == c.object_id and info.get("route"):
+                departures.add(info["route"][0])
+    kept = []
+    for c in commands:
+        reason = ""
+        args = c.parameters
+        unit = view["units"].get(c.object_id, {})
+        job = unit.get("job") or {}
+        old = job.get("details", {})
+        if path in {"commerce", "works"} and c.action == "guard" and isinstance(args.get("target"), str) and any(
+            set(view["edges"][edge]["ends"]) == {unit.get("node"), args.get("target")}
+            and not view["edges"][edge]["shared"] for edge in departures
+        ):
+            reason = "crew_needs_first_lane"
+        if path == "works" and c.action == "haul" and any(
+            c is not lead and all(lead.parameters.get(k) == args.get(k) for k in ("project", "source", "target"))
+            for lead in leads
+        ):
+            reason = "stagger_joint_shipment"
+        if (path == "defense" and c.action == "haul" and unit.get("kind") == "wagon"
+                and job.get("kind") == "haul" and old.get("repeat") and old.get("recipient")
+                and old.get("resource") == "grain" and not unit.get("held_since")
+                and unit.get("blocked_reason") in {"", "busy", "awaiting_recipient", "awaiting_stock"}):
+            post = job["target"]
+            guard = view["units"].get(old["recipient"], {})
+            stationed = guard.get("stance") == "guard" and guard.get("node") == post and not guard.get("leg")
+            if stationed and args.get("recipient") == old["recipient"] and args.get("target") == post:
+                reason = "relief_already_assigned"
+            elif stationed and post == view["valley"]["main_post"]:
+                reason = "preserve_main_supply"
+        if reason:
+            screened.append({"object": c.object_id, "action": c.action, "reason": reason})
+        else:
+            kept.append(c)
+    return kept

@@ -133,7 +133,8 @@ def run(db: Path, world: str, seasons: int, interval: int) -> dict:
                         session.advance(min(end - now, 60 - now % 60))
                     print("tick", session.clock()["world_second"], flush=True)
         events = session.game.state.events
-        plans = [dict(second=e.second, mandate=e.data.get("mandate"), compact=e.data.get("compact_choice"), side=e.data["faction"], strategy=e.data.get("strategy"),
+        plans = [dict(second=e.second, mandate=e.data.get("mandate"), compact=e.data.get("compact_choice"),
+                      joint=e.data.get("joint_project"), side=e.data["faction"], strategy=e.data.get("strategy"),
                       screened=[a["reason"] for a in e.data["screened"]], commands=e.data["commands"])
                  for e in events if e.kind == "model.plan"]
         orders = [dict(id=e.id, second=e.second, kind=e.kind, **{k: e.data[k] for k in

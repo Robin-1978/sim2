@@ -438,7 +438,8 @@ class Economy:
         if job.details.get("build_after_funding"):
             project = job.details["project"]
             if self.game.state.projects[project].state in {"approved", "building"}:
-                building = self.install(unit, "build", job.command_id, target=job.target, project=project, funded_only=True)
+                building = self.install(unit, "build", job.command_id, target=job.target, project=project,
+                                        funded_only=True, **({"joint": True} if job.details.get("joint") else {}))
                 unit.version += 1
                 self.at_destination(unit, building)
                 return

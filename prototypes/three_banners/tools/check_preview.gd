@@ -190,6 +190,11 @@ func check_relief_recruitment_confirmation() -> void:
 
 
 func check_clock() -> void:
+	var timing = preload("res://scenes/order_timing.gd")
+	var team := {"job": {"kind": "build", "finish": 400, "details": {"joint": true, "project": "road"}}}
+	var world := {"projects": {"road": {"work_seconds": 180, "progress": 107}}}
+	expect(timing.before(world, team, "build", {"joint": true}).contains("实际到场"), "Shared work has no solo ETA")
+	expect(timing.current(world, team).contains("73 秒工时"), "Shared work counts remaining labor")
 	var clock := PresentationClock.new()
 	clock.observe(0, 1.2, false, true)
 	var ordered := true

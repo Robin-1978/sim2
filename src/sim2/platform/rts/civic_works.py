@@ -66,6 +66,12 @@ class CivicWorks:
         owner = self._sign(facility, self.state["labor"].get(project, {}),
                            self.game.state.projects[project].investment, receipt)
         self.terminal("project", str(receipt), owner, pieces, receipt, exclude=facility["edge"])
+        shared = self.state.get("joint_labor", {}).get(project, {})
+        if all(shared.get(side, 0) >= 10 for side in self.game.scenario.factions):
+            source = self.game.emit("works.cooperation", {"project": project, "labor": dict(shared),
+                                                        "opening": receipt, "steward": owner})
+            for side in self.game.scenario.factions:
+                self.game.state.valley.setdefault("harvest_credits", {}).setdefault(side, []).append(source)
 
     def entered(self, unit: Squad, edge: str) -> None:
         facility = self.state["facilities"].get(edge)

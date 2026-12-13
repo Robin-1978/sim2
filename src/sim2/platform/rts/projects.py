@@ -333,9 +333,27 @@ class Projects:
         game.materials.add(("project", key, faction), "wood", wood, pieces=pieces, receipt=receipt)
         return receipt
 
+    def crews(self, key: str) -> list[Squad]:
+        return [u for u in self.game.state.squads.values() if u.job and u.job.kind == "build"
+                and u.job.details["project"] == key and u.job.finish is not None]
+
     def active_crew(self, key: str) -> Squad | None:
-        return next((unit for unit in self.game.state.squads.values() if unit.job and unit.job.kind == "build"
-                     and unit.job.details["project"] == key and unit.job.finish is not None), None)
+        return next(iter(self.crews(key)), None)
+
+    def joint_teams(self, key: str) -> list[Squad]:
+        return [u for u in self.game.state.squads.values() if u.job and not u.replacement
+                and u.job.details.get("joint") and u.job.details.get("project") == key]
+
+    def _assemble(self, key: str) -> None:
+        game = self.game
+        teams = self.joint_teams(key)
+        if len({u.faction for u in teams}) != len(game.scenario.factions):
+            return
+        ready = {u.faction for u in teams if u.job.kind == "build" and not u.leg and u.node == u.job.target}
+        if len(ready) < len(game.scenario.factions):
+            # A detour or a withdrawal must never give a partner an indefinite veto.
+            cutoff = game.works.state.setdefault("assembly", {}).setdefault(key, game.state.second + 60)
+            require(game.state.second >= cutoff, "assembling_crews")
 
     def start(self, unit: Squad, job: Job) -> None:
         game = self.game
@@ -349,12 +367,18 @@ class Projects:
             facility = game.works.facility_for(key)
             if facility and game.scenario.edges[facility["edge"]].widen == key:
                 require(not facility["repair"], "worksite_occupied")
-        crew = self.active_crew(key)
-        require(crew is None or crew is unit, "another_crew_building")
+        for crew in self.crews(key):
+            require(crew is unit or (job.details.get("joint") and crew.job.details.get("joint")
+                    and crew.faction != unit.faction), "another_crew_building")
         deficit = self.wood_needed(key)
         if deficit:
             require(not job.details.get("funded_only"), "awaiting_project_wood")
             self.invest(unit.faction, key, deficit)
+        if job.details.get("joint"):
+            if project.state == "approved":
+                self._assemble(key)
+            game.navigation._clear_wait(unit)
+            game.state.valley["works"].setdefault("joint_labor", {}).setdefault(key, {})
         project.state = "building"
         job.finish = game.state.second + spec.work_seconds - project.progress
         game.emit("project.started", {
@@ -366,7 +390,15 @@ class Projects:
         project = self.game.state.projects[job.details["project"]]
         project.progress += 1
         if self.game.scenario.valley:
-            self.game.works.labor(job.details["project"], unit.faction)
+            key = job.details["project"]
+            self.game.works.labor(key, unit.faction)
+            if job.details.get("joint"):
+                labor = self.game.works.state["joint_labor"][key]
+                labor[unit.faction] = labor.get(unit.faction, 0) + 1
+                # Keep a conservative ETA if all other crews withdraw. The last
+                # actual unit of work completes the project exactly once.
+                left = self.game.scenario.projects[key].work_seconds - project.progress
+                job.finish = self.game.state.second + left
         if self.game.scenario.assurance_enabled and unit.faction not in project.work_factions:
             project.work_factions.append(unit.faction)
 
@@ -407,6 +439,10 @@ class Projects:
         })
         if game.scenario.valley:
             game.works.completed_project(key, pieces, project.built_receipt)
+            if job.details.get("joint"):
+                for other in self.crews(key):
+                    if other is not unit:
+                        game.economy.finish(other)
         game.visibility_invalidate()
         game.economy.finish(unit)
 

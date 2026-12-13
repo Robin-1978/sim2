@@ -79,11 +79,11 @@ def valley_freight_plan(view: dict, wagon: dict, town: str, initial: dict,
                 and any(f["edge"] == record["edge"] and f["eligible"]
                         for f in view["valley"]["works"]["facilities"])}
 
-    def rank(quote: dict) -> tuple[int, int]:
+    def rank(quote: dict) -> tuple[bool, int, int]:
         edge = quote["route"][-1] if quote["route"] else ""
         past_uses = sum(previous.get(edge, {}).values())
-        return (quote["return_arrives"] + 30 * past_uses + 70 * delivered[edge]
-                - 240 * int(edge in promised), quote["finish"])
+        return (edge not in promised, quote["return_arrives"] + 30 * past_uses + 70 * delivered[edge],
+                quote["finish"])
 
     return min(usable, key=rank)
 
@@ -149,6 +149,9 @@ class ValleyOrders:
             elif (len(self.guards) < 2 and not any((u["job"] or {}).get("kind") == "train" for u in self.workers)
                   and self.view["stocks"][self.home].get("wood", 0) >= 2 and self.view["stocks"][self.home].get("grain", 0) >= 2):
                 self.send(crew, "train", kind="guard")
+        # Keep an established garrison and its supply circuit when the posts swap roles.
+        self.guards.sort(key=lambda g: not (g["node"] == main and g["stance"] == "guard"
+                                           or (g["job"] or {}).get("target") == main))
         for guard, post in zip(self.guards, posts):
             if self.free(guard) and (guard["node"] != post or guard["stance"] != "guard"):
                 self.send(guard, "guard", target=post)
@@ -186,8 +189,15 @@ class ValleyOrders:
             grain = self.view["stocks"][self.home].get("grain", 0)
             if not loaded and not grain:
                 continue
+            # The first pickup size persists for every round. A short home stock
+            # must not permanently halve throughput on a long route.
+            batch = min(self.view["unit_capacities"][carrier["kind"]], self.view["unit_capacities"]["guard"])
+            producing = any((u["job"] or {}).get("details", {}).get("resource") == "grain"
+                            and u["job"]["kind"] == "collect" for u in self.workers)
+            if not producing and not any(self.free(w, producer=True) for w in self.workers):
+                batch = min(batch, grain)
             self.send(carrier, "haul", source=self.home, target=post, resource="grain",
-                 amount=loaded or min(2, grain), recipient=guard["id"], repeat=True, return_node=self.home,
+                 amount=loaded or batch, recipient=guard["id"], repeat=True, return_node=self.home,
                  already_loaded=bool(loaded))
 
     def build_and_maintain(self) -> None:
@@ -197,6 +207,9 @@ class ValleyOrders:
                 resource, amount = next(iter(wagon["cargo"].items()))
                 self.send(wagon, "unload", resource=resource, amount=amount)
         for facility in sorted(facilities, key=lambda f: (f["steward"] != self.faction, f["edge"])):
+            if any((w.get("job") or {}).get("details", {}).get("edge") == facility["edge"]
+                   and w["job"]["kind"] in {"inspect", "maintain"} for w in self.workers):
+                continue
             if not facility["open"] or facility["crew"] or not (
                     facility["worn"] or facility["steward"] == self.faction and not facility["eligible"]):
                 continue
@@ -306,12 +319,25 @@ class ValleyOrders:
         elif self.goal == "works":
             self.build_and_maintain()
         else:
+            if self.view.get("strategic_path") == "commerce":
+                # A trader can renew a signed road with a crew while wagons keep moving.
+                for road in self.valley["works"]["facilities"]:
+                    if road["steward"] == self.faction and road["open"] and not road["eligible"]:
+                        workers = [w for w in self.workers if self.free(w, producer=True)]
+                        if workers and (self.view["stocks"][self.home].get("grain", 0) >= 4
+                                        or any(w["node"] == road["site"] for w in workers)):
+                            self.send(min(workers, key=lambda w: w["node"] != road["site"]),
+                                      "inspect", edge=road["edge"])
+                            break
             self.add_wagon()
             self.contest_deciding_post()
         reserved = self.prepare_inspection()
         for draft in commerce:
             key, action = draft["object_id"], draft["action"]
             if key in self.result or key in reserved:
+                continue
+            job = self.view["units"].get(key, {}).get("job") or {}
+            if job.get("details", {}).get("joint"):
                 continue
             if action in {"set_gate", "guard", "retreat"} or key in {u["id"] for u in self.guards}:
                 continue

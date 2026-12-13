@@ -1392,6 +1392,8 @@ func projects(parent: VBoxContainer) -> void:
 			"adopted": "运营采用"}.get(stage, stage), sum_wood, int(project.wood),
 			game.time(int(project.progress)), game.time(int(project.work_seconds))])
 		project_road_details(parent, project.road_effect, stage in ["open", "adopted"])
+		if project.has("joint"):
+			joint_project(parent, project)
 		if not investors.is_empty():
 			ui.paragraph(parent, "出资  " + "　".join(investors))
 		if view.nodes[point].contested and stage in ["approved", "building"]:
@@ -1429,6 +1431,23 @@ func projects(parent: VBoxContainer) -> void:
 				var pending_wood: bool = int(funding.get("wood_needed", 0)) > int(funding.get("available_local_wood", 0))
 				var action := "到场等料" if pending_wood else "施工"
 				command(parent, action + " · " + project.name, worker, "build", {"project": project.id})
+
+
+func joint_project(parent: VBoxContainer, project: Dictionary) -> void:
+	var joint: Dictionary = project.joint
+	var lines := PackedStringArray()
+	for side: String in game.view.factions:
+		var seconds := int(joint.labor.get(side, 0))
+		if seconds > 0 or side in joint.pledged:
+			lines.append("%s %s" % [game.faction_name(side), "%d 秒" % seconds if seconds else "已报名"])
+	if not lines.is_empty():
+		ui.paragraph(parent, "联建工时  " + "　".join(lines))
+	if joint.has("worker"):
+		var crew: Dictionary = game.view.units[joint.worker]
+		ui.paragraph(parent, "各派一支工队并行施工。三方各做满 10 秒，完工后各享一次采收增产。木料另付。")
+		var text := "参加联建" if crew.job == null else "暂停采集，参加联建"
+		command(parent, "%s · 预计 %s 到场" % [text, game.time(int(joint.arrival))],
+			crew, "build", {"project": project.id, "joint": true})
 
 
 func project_road_details(parent: VBoxContainer, effect: Dictionary, built: bool) -> void:
@@ -1492,9 +1511,12 @@ func project_freight(parent: VBoxContainer, project: Dictionary, carrier: Dictio
 	ui.paragraph(parent, "%s · %d 木\n预计 %s 后入工程账" % [pickup, int(quote.wood),
 		game.time(int(quote.seconds_to_contribute))])
 	var action := "运木并接手施工" if lead else "运木并出资"
-	command(parent, action + " · " + project.name, carrier, "haul", {
+	var haul := {
 		"project": id, "source": quote.source, "target": project.site, "resource": "wood", "amount": int(quote.wood),
-		"already_loaded": quote.already_loaded, "build_after_funding": lead})
+		"already_loaded": quote.already_loaded, "build_after_funding": lead}
+	command(parent, action + " · " + project.name, carrier, "haul", haul)
+	if lead and project.has("joint"):
+		command(parent, "运木并参加联建", carrier, "haul", haul.merged({"joint": true}))
 
 
 func show_pressure(parent: VBoxContainer, pressure: Dictionary) -> void:

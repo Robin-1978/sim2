@@ -83,6 +83,10 @@ class RulesCommander:
             offers = [order for order in view["orders"].values() if order["state"] == "open"
                       and (order["exclusive_until"] <= now or order["exclusive_for"] == faction)]
             options = []
+            if len(offers) > 1 and view.get("valley") and policy == "cooperation":
+                # Leave the oldest public job to the competitor when another
+                # shipment is immediately available on the same terms.
+                offers.sort(key=lambda o: (o["exclusive_for"] == faction, o["issued"], o["id"]), reverse=True)
             if offers:
                 for wagon in wagons:
                     if not idle(wagon) or wagon["cargo"].get("wood") or (

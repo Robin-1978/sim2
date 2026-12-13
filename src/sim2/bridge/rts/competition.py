@@ -9,6 +9,8 @@ from time import monotonic
 from ...platform.rts.service import Session
 from ...platform.rts.state import Command, RuleError
 from .rules import RulesCommander
+from .engineering import joint_options
+from .valley import valley_goal
 from .industry import investment, propose_charter
 
 
@@ -53,6 +55,8 @@ class Competition:
             faction, unit, target, delivery=delivery, entrance=entrance, return_exit=return_exit,
         ))
         if self.local_innovation and not idle_only:
+            if view.get("valley") and valley_goal(view) != "defense":
+                proposals = self._join_works(view, proposals)
             choices = view.get("valley", {}).get("compacts", {}).get("options", {})
             for key, offer in choices.items():
                 if key.startswith(("invite:", "sign:")):
@@ -75,6 +79,24 @@ class Competition:
             self.session.submit_many(faction, source, commands)
         except RuleError as error:
             LOG.info("Commander %s no longer has its planning turn (%s)", faction, error)
+
+    @staticmethod
+    def _join_works(view: dict, proposals: list[dict]) -> list[dict]:
+        home = view["factions"][view["faction"]]["home"]
+        if view["stocks"][home].get("grain", 0) < 4:
+            return proposals
+        for key, offers in joint_options(view, proposals).items():
+            project = view["projects"][key]
+            if not project["funding"]["wood_needed"] or project["joint"]["pledged"] or any(
+                    d["action"] == "haul" and d["parameters"].get("project") == key for d in proposals
+            ) or project["funding"]["available_local_wood"] or view["world_second"] == view["season_began"]:
+                crew = offers[0]
+                worker = view["units"][crew["object_id"]]
+                crew.update(if_version=worker["version"], replaces=(worker["job"] or {}).get("command_id", ""))
+                selected = {d["object_id"] for d in offers}
+                return offers + [d for d in proposals if d["object_id"] not in selected and not (
+                    crew["action"] == "haul" and d["action"] == "haul" and d["parameters"].get("project") == key)]
+        return proposals
 
     def advance(self, seconds: int) -> int:
         status = self.session.clock()

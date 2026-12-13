@@ -37,6 +37,7 @@ const ERROR_NAMES := {
 	"awaiting_recipient": "等候收货队伍回到现场",
 	"freight_already_held": "粮车已停靠",
 	"freight_not_held": "粮车已在执行任务",
+	"assembling_crews": "三方联建 · 等待工队到齐，最多一分钟",
 	"awaiting_project_wood": "工队已到场，等候工程木料凑齐",
 	"awaiting_storage": "等候现场恢复入账",
 	"project_not_accepting_investment": "工程已凑齐木料或停止收料",

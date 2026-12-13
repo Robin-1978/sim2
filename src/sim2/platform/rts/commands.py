@@ -344,6 +344,9 @@ class Orders:
                 require(not lead or unit.kind == "worker" and not returning and
                         (project.surveyed or not spec.survey_node), "requires_ready_project_crew")
                 construction = {"project": project_id, "build_after_funding": lead}
+                if args.flag("joint"):
+                    require(lead and game.scenario.valley, "requires_joint_crew")
+                    construction["joint"] = True
             else:
                 require(not lead, "invalid_project_haul")
             eco.install(unit, action, id_, target=target, source=source, repeat=repeat, return_node=returning,
@@ -388,9 +391,15 @@ class Orders:
             eco.at_destination(unit, job)
         else:
             require(project.surveyed or not spec.survey_node, "survey_required")
-            job = eco.install(unit, action, id_, target=spec.site, project=project_id)
+            joint = args.flag("joint")
+            require(not joint or game.scenario.valley, "requires_joint_crew")
+            job = eco.install(unit, action, id_, target=spec.site, project=project_id,
+                              **({"joint": True, "funded_only": True} if joint else {}))
             if unit.node == spec.site:
-                game.projects.start(unit, job)
+                if joint:
+                    eco.at_destination(unit, job)
+                else:
+                    game.projects.start(unit, job)
 
     def _freight(self, unit: Squad, action: str, id_: str, args: Parameters) -> None:
         game = self.game

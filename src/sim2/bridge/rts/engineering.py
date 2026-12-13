@@ -54,3 +54,23 @@ def project_orders(view: dict, entrances: list[str]) -> dict:
                            "work": work, "survey_required": bool(project["survey_node"] and not project["surveyed"]),
                            "remaining_work_seconds": project["work_seconds"] - project["progress"], "drafts": drafts}
     return result
+
+
+def joint_options(view: dict, suggestions: list[dict]) -> dict[str, list[dict]]:
+    """Offer one explicit crew commitment. Keep a lead's physical delivery, if proposed."""
+    options = {}
+    for key, project in view["projects"].items():
+        worker = project.get("joint", {}).get("worker")
+        if not worker:
+            continue
+        lead = next((d for d in suggestions if d["object_id"] == worker and d["action"] == "haul"
+                     and d["parameters"].get("project") == key and d["parameters"].get("build_after_funding")), None)
+        if lead:
+            crew = {**lead, "parameters": {**lead["parameters"], "joint": True}}
+        else:
+            crew = {"action": "build", "object_id": worker, "parameters": {"project": key, "joint": True}}
+        drafts = [crew]
+        if wood := project.get("funding", {}).get("available_local_wood"):
+            drafts.append({"action": "invest", "object_id": key, "parameters": {"wood": wood}})
+        options[key] = drafts
+    return options

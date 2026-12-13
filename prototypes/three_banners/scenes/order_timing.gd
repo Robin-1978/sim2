@@ -194,6 +194,8 @@ func description(detail := false) -> String:
 
 
 static func before(world: Dictionary, team: Dictionary, action: String, args: Dictionary) -> String:
+	if args.get("joint", false):
+		return "木料齐备后开工 · 完工时间取决于实际到场工队"
 	if not world.has("timing"):
 		return ""
 	var estimate = new()
@@ -229,6 +231,9 @@ static func current(world: Dictionary, team: Dictionary, compact := false) -> St
 		if not team.get("dispatch", {}).is_empty():
 			return "等可接运单"
 		return ""
+	if job.get("kind", "") == "build" and job.get("details", {}).get("joint", false) and job.finish != null:
+		var project: Dictionary = world.projects[job.details.project]
+		return "联建 · 还需 %d 秒工时" % maxi(0, int(project.work_seconds) - int(project.progress))
 	if not world.has("timing") or not world.timing.units.has(team.id):
 		if job.finish != null:
 			return "本步还剩 " + format_seconds(maxi(0, int(job.finish) - int(world.world_second)))

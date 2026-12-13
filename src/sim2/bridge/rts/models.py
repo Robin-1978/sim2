@@ -21,7 +21,7 @@ from ...platform.view.choices import match_visible_choice
 from ...platform.rts.state import CARGO_KINDS, UNIT_ACTIONS, Command, RuleError
 from ..prompts.compaction import context_metrics, fit_to_limit, missing_sections
 from .commerce import road_service_orders
-from .engineering import closed_project_funding, project_orders
+from .engineering import closed_project_funding, joint_options, project_orders
 from .freight import (
     FREIGHT_JOBS, camp_supply, committed_edges, freight_choices, freight_wake, freight_window_opened,
     route_work, valid_freight_route,
@@ -386,14 +386,17 @@ class ModelCommanders:
         if role == "commander" and "valley" in context:
             policy = """首要决策：自己决定胜法。执行模式优先考虑「委托连续执行」，可赶在下一次复盘前完成多步任务。
 若本轮建议与战略相符，选它并返回 commands 空数组。只有明确需要改变某个单位时才覆盖该单位。
-若主岗持续争夺且拿不到连续双岗时间，比较自己原先主业的分差和转向成本，不能把争夺算作驻守。
+守土已合格时继续守到季末，副岗短缺可在原地补救。保持每车每趟两份粮，优先保住主岗饭点。
+若上季拿到守土或工务功勋，及时复用现有驻地、运粮线和署名工地，开季先巡检再等客商。
+连续委托时工务和经营让联建工队先行，避免守备抢同条窄路，工务错开后备木车。守土保护主粮线，不重启同岗补给。
+若需强制改派请选择自行下令。若主岗持续争夺且拿不到连续双岗时间，比较自己原先主业的分差和转向成本，不能把争夺算作驻守。
 检查 without_supply_line 的短缺时间，避免两岗争用同一粮车。避免抢占已有同伴的主攻方向。若另一方已署名，争取使用其道路，签约并用实际交付赚取增产。
 如自己署名，主动邀请不同的两家。评估盟友是否兑现过往协定，按自己利益决定接受或拒绝。
 """ + policy + """
 As commander choose behavior_choice explicitly. 委托连续执行 authorizes the displayed active
 objective's logistics for 480s or until your next plan, whichever comes first. Execute its
 examples now and adapt at 60s checkpoints: defense staffs and feeds both posts; works funds
-construction, builds, repairs and inspects; commerce manages deadline-safe delivery circuits.
+construction, builds, repairs and inspects; commerce manages deadline-safe delivery circuits and renews owned routes with spare crews.
 Use this for multistep objectives if these drafts fit. Leave commands empty unless overriding
 a specific immediate action. 执行本轮建议 applies examples once. 自行下令 authorizes only your
 own manual orders. Don't overfund the same project. Keep supply wagons assigned through meals.
@@ -410,9 +413,20 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
             fields["behavior_choice"]["description"] = (
                 "委托连续执行 = 480秒内执行当前方向，每60秒复核并衔接后续，下一份计划或换手即止。"
                 "执行本轮建议 = 只执行一次。自行下令 = 不使用建议。")
+            if options := context.get("joint_options"):
+                fields["joint_project"] = {"type": "string", "enum": ["skip", *options],
+                    "description": "自愿合建，选择工程即执行 joint_options 中本方工队和现场出资，skip 不参建。"}
+                policy = """先评估 joint_options 中的联建机会。各方可同时报名，开局无需等别人发起。开局一支工队可参与联建，粮车仍可同时抢单。现场已有木料能提前开通第二入口。
+若不耽误紧急补给，优先联建有利的商路。三家各实际施工至少10秒，完工后各在下一次本营采收增产一份。
+工时最多且满60秒者可主理道路，同工时比较实投木料。选择工程会替代该工队的其他建议，
+不占用其他单位，仍可同时运粮。连续委托会检查工队在途木料并于下一步补足缺口，
+不要另派工程车同秒抢占窄路。只执行一次时缺料需另派车。不能重复派工。
+""" + policy
             if options := context["valley"].get("compacts", {}).get("options"):
                 fields["compact_choice"] = {"type": "string", "enum": ["keep", *options]}
-            output_schema = {**output_schema, "required": [*output_schema["required"], *fields],
+            # Older commanders can omit the new decision. Silence never commits a crew.
+            required = [*output_schema["required"], *(k for k in fields if k != "joint_project")]
+            output_schema = {**output_schema, "required": required,
                              "properties": {**output_schema["properties"], **fields}}
         if role == "commander" and (options := context.get("industry", {}).get("options")):
             policy += ("\nConsider industry.options independently of unit orders. Select a charter ID in "
@@ -500,6 +514,7 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
             "road_service": road_service_orders(view),
             "project_orders": project_orders(view, campaign["used_entrances"]),
             "home_supply": camp_supply(self.session, view),
+            "recruitment": view.get("recruitment", {}),
             "unit_capacities": view["unit_capacities"], "units": units, "stocks": view["stocks"], "town": view["market"], "forecasts": forecasts,
             "freight_choices": freight_choices(self.session, view, forecasts, alternative_entrances),
             "orders": [o for o in view["orders"].values() if o["season"] == view["season"]],
@@ -530,11 +545,13 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
             }
         if valley := view.get("valley"):
             stripped["valley"] = valley
+            if invitations := joint_options(view, examples):
+                stripped["joint_options"] = invitations
             briefing["delegation"] = {
                 "path": review["active"], "seconds": min(480, briefing["season_seconds_left"]),
                 "next_steps": {"defense": "双岗驻守、训练、两路循环补给",
                                "works": "筹料、续建、巡检和养护",
-                               "commerce": "按期实交，优先履行合约路线"}[review["active"]],
+                               "commerce": "按期实交，优先履约，余力巡检署名道路"}[review["active"]],
                 "offers": list(valley.get("compacts", {}).get("options", {})),
             }
             if review["active"] != "commerce" and not view.get("freight_rescue"):
@@ -740,6 +757,12 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
                 suggested = []
                 if behavior in {"执行本轮建议", "委托连续执行"}:
                     suggested = compile_order_sequence(pending.context["available_command_examples"])
+                if (project := result.get("joint_project")) and project != "skip":
+                    team = pending.context["joint_options"][project]
+                    for draft in team:
+                        if draft["object_id"] not in replaced:
+                            selected.append(draft)
+                            replaced.add(draft["object_id"])
                 if (choice := result.get("compact_choice")) and choice != "keep":
                     selected.append(pending.context["valley"]["compacts"]["options"][choice])
                 proposals = selected + [d for d in manual if d not in selected]
@@ -756,12 +779,15 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
                 commands = self._check_freight_reroutes(pending, commands, screened)
                 memory = {}
                 if review := pending.context.get("strategic_review"):
-                    commands = strategy.recheck(commands, self.session.view(pending.faction), screened,
-                                                self.session)
+                    current = self.session.view(pending.faction)
+                    commands = strategy.recheck(commands, current, screened, self.session)
                     memory["strategy"] = strategy.commitment(review, result.get("strategy"))
                     if behavior == "委托连续执行" and memory["strategy"]["path"] == review["active"]:
+                        commands = strategy.protect_mandate(commands, current, review["active"], screened)
                         memory["mandate"] = {"path": review["active"], "until": min(
                             pending.context["ends"], settles + 480), "issued": settles}
+                if "joint_project" in result:
+                    memory["joint_project"] = result["joint_project"]
                 if "compact_choice" in result:
                     memory["compact_choice"] = result["compact_choice"]
                 if "establish_charter" in result:

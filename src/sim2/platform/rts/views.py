@@ -138,6 +138,24 @@ def project_view(game: Game, key: str, viewer: str | None, visible_units: set[st
         data["issue_edge"] = game.event(project.issue_receipt).data["edge"]
     crew = game.projects.active_crew(key) if project.state == "building" else None
     data["construction_active"] = crew is not None
+    if game.scenario.valley:
+        labor = game.works.state.get("joint_labor", {}).get(key, {})
+        pledged = sorted({u.faction for u in game.projects.joint_teams(key)})
+        data["joint"] = {"pledged": pledged, "labor": dict(labor)}
+        if (viewer and viewer not in pledged and project.state in {"approved", "building"}
+                and (not spec.survey_node or project.surveyed) and (not crew or crew.job.details.get("joint"))
+                and not game.state.sites[spec.site].contested):
+            candidates = []
+            for u in game.state.squads.values():
+                if (u.faction != viewer or u.kind != "worker" or u.leg or u.replacement or u.cargo
+                        or u.job and u.job.kind != "collect"):
+                    continue
+                route = game.navigation.route(u, spec.site, start=game.state.second + 1, visible_units=visible_units)
+                if route and (not crew or route.arrival + 10 <= crew.job.finish):
+                    candidates.append((route.arrival, u.id, route.edges))
+            if candidates:
+                arrival, worker, route = min(candidates)
+                data["joint"].update(arrival=arrival, worker=worker, route=route)
     if game.projects.accepting_pressure(key):
         data["pressure"] = {
             "trigger": spec.trigger, "edge": spec.trigger_edge, "required": spec.required_evidence,
@@ -514,6 +532,8 @@ def snapshot(game: Game, faction: str = "", *, observer: bool = False) -> dict:
         "factions": {id_: {"name": spec.name, "home": spec.home, "policy": spec.policy,
                            "preferred_gate": spec.preferred_gate} for id_, spec in scenario.factions.items()},
         "unit_capacities": {kind: spec.capacity for kind, spec in scenario.units.items()},
+        "recruitment": {kind: {"limit": spec.limit, "cost": dict(spec.cost)}
+                        for kind, spec in scenario.units.items()},
         "guard_recruitment": {"cost": dict(scenario.units["guard"].cost), "limit": scenario.units["guard"].limit,
                               "seconds": scenario.units["guard"].training_seconds,
                               "pressure_seconds": scenario.pressure_seconds},
