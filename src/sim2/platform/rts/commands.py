@@ -445,6 +445,12 @@ class Orders:
                     and until <= game.state.second + 2 * game.scenario.market.demand_seconds,
                     "invalid_compact_trip")
             unit.dispatch.update(compact=key, until=until, revision=revision)
+        if "wait_until" in args.data:
+            until = args.integer("wait_until", 0)
+            require(not key and not preload and source == home == unit.node and not unit.cargo.get("wood")
+                    and game.state.second <= until < game.season_end,
+                    "invalid_dispatch_window")
+            unit.dispatch["wait_until"] = until
         if preload:
             unit.dispatch["preload"] = True
         if unit.node != source or unit.cargo.get("wood", 0):

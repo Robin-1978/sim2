@@ -9,6 +9,7 @@ from ...platform.rts.state import Command, RuleError
 if TYPE_CHECKING:
     from ...platform.rts.service import Session
 
+MANDATE_SECONDS = 480
 PATHS = ("commerce", "defense", "works")
 TRIGGERS = ("route_lost", "ration_crisis", "window_closed", "season_lost", "stalled")
 STRATEGY_SCHEMA = {
@@ -42,6 +43,32 @@ awaiting_stock haul will wait indefinitely without a producer or inbound shipmen
 inspection on your signed road at a season change over hauling extra timber.
 Both endpoints must be different node IDs. Use unit_capacities. Only issue the immediate step now. Later steps require fresh quotes. Don't repeat a rejected action
 until the cited obstacle changes. Use behavior_choice only if the proposed actions suit this plan."""
+
+
+def signed_guests(valley: dict, facility: dict) -> list[str]:
+    """Only promises on the current signature survive a repair."""
+    return sorted({p["guest"] for p in valley.get("compacts", {}).get("records", {}).values()
+                   if p["state"] == "signed" and p["sponsor"] == facility["steward"]
+                   and p["edge"] == facility["edge"] and p["signature"] == facility["version"]})
+
+
+def preserve_signature(view: dict, road: dict, *, wait_for_review: bool = True) -> bool:
+    """Hold an inspected signature while a new invitation can still be answered."""
+    if not road["eligible"] or road["steward"] != view["faction"]:
+        return False
+    if road["beneficiaries"] or len(signed_guests(view["valley"], road)) >= 2:
+        return True
+    # A continuous order runs between two model decisions. Leave time for
+    # both the sponsor's invitation and the guest's subsequent answer.
+    return wait_for_review and renewal_window(view, road)
+
+
+def renewal_window(view: dict, road: dict) -> bool:
+    if not view["books"] or view["world_second"] - view["season_began"] >= 2 * MANDATE_SECONDS:
+        return False
+    previous = view["books"][-1].get("works_result", {}).get("versions", [])
+    return any(r["edge"] == road["edge"] and r["version"] == road["version"]
+               and r["steward"] == view["faction"] and len(r["beneficiaries"]) >= 2 for r in previous)
 
 
 def assessment(view: dict, preferred: str) -> dict:
@@ -80,9 +107,7 @@ def assessment(view: dict, preferred: str) -> dict:
                                  "qualified": defense["qualified"], "holds_main": defense["holds_main"]}
         closed["defense"] = not defense["qualified"] and now + remaining > end
         signed = [f for f in valley["works"]["facilities"] if f["steward"] == side]
-        partners = {f["edge"]: sorted(p["guest"] for p in valley.get("compacts", {}).get("records", {}).values()
-                                      if p["sponsor"] == side and p["edge"] == f["edge"] and p["state"] == "signed")
-                    for f in signed}
+        partners = {f["edge"]: signed_guests(valley, f) for f in signed}
         objectives["works"] = {"signed": [{"edge": f["edge"], "eligible": f["eligible"],
                                            "partners": partners[f["edge"]], "users": sorted(f["beneficiaries"]),
                                            "rivals_still_needed": max(0, 2 - len(f["beneficiaries"]))}
@@ -92,6 +117,11 @@ def assessment(view: dict, preferred: str) -> dict:
                      "work_left": project["work_seconds"] - project["progress"]}
                     for key, project in view["projects"].items() if project["state"] in {"approved", "building"}]
         objectives["works"]["construction"] = projects
+        objectives["works"]["defer_repairs"] = [
+            f["edge"] for f in signed if f["worn"] and preserve_signature(view, f)]
+        objectives["works"]["other_leaders"] = [
+            rival for rival, score in valley["standings"].items() if rival != side
+            and score["seasons"] >= valley["standings"][side]["seasons"] and score["seasons"]]
         progress["defense"] = [remaining, defense["qualified"], defense["holds_main"]]
         progress["works"] = [projects, objectives["works"]["signed"]]
     last = view["plan"]
@@ -162,6 +192,10 @@ def commitment(review: dict, choice: dict | None) -> dict:
 
 
 def _offer_blocker(command: Command, view: dict) -> str:
+    if command.action == "dispatch" and "wait_until" in command.parameters:
+        until = command.parameters["wait_until"]
+        if type(until) is not int or not view["world_second"] < until < view["season_end"]:
+            return "invalid_dispatch_window"
     if command.action == "dispatch" and command.parameters.get("compact"):
         trips = view.get("valley", {}).get("compacts", {}).get("trips", [])
         if not any(t["unit"] == command.object_id and t["parameters"] == command.parameters for t in trips):
@@ -343,6 +377,11 @@ def protect_mandate(commands: list[Command], view: dict, path: str, screened: li
                 and view["nodes"][args["target"]]["controller"] != view["faction"]
                 and view["valley"]["season_in_edition"] < view["campaign_seasons"]):
             reason = "keep_main_trade_lane_open"
+        if path == "works" and c.action == "maintain":
+            valley = view["valley"]
+            if any(f["edge"] == args.get("edge") and preserve_signature(view, f)
+                   for f in valley["works"]["facilities"]):
+                reason = "keep_active_signature"
         if path == "works" and c.action == "haul" and any(
             c is not lead and all(lead.parameters.get(k) == args.get(k) for k in ("project", "source", "target"))
             for lead in leads

@@ -24,6 +24,7 @@ const ACTION_NAMES := {
 }
 const ERROR_NAMES := {
 	"invalid_compact_trip": "履约条件已变，请重新查看粮车和通商约",
+	"invalid_dispatch_window": "等单时间已过，或粮车不在本营、仍载有木料",
 	"compact_changed": "通商约或道路署名已变更，请重新查看",
 	"workshop_changed": "工坊已变化，请重新确认", "workshop_busy": "停工并用完余货后才能改建",
 	"charter_ineligible": "营地不符合本章程的入行条件",
@@ -1042,7 +1043,7 @@ func configure_dispatch(unit: Dictionary) -> void:
 		int(policy.get("min_grain", 2)), int(policy.get("max_fee", 1)))
 
 
-func confirm_delivery() -> void:
+func confirm_delivery(wait_until: int = 0) -> void:
 	var selection := freight_preview.duplicate()
 	var standing: bool = selection.get("dispatch", false)
 	if not selection.get("configurable" if standing else "reachable", false):
@@ -1056,7 +1057,10 @@ func confirm_delivery() -> void:
 		args["source"] = selection.return_node
 		args["min_grain"] = int(selection.min_grain)
 		args["max_fee"] = int(selection.max_fee)
-		args["preload"] = true
+		if wait_until > 0:
+			args["wait_until"] = wait_until
+		else:
+			args["preload"] = true
 	else:
 		args["order"] = selection.order
 	clear_freight_preview()
@@ -1382,6 +1386,8 @@ func unit_state(unit: Dictionary) -> String:
 		if unit.job.kind == "haul" and not String(unit.job.details.get("project", "")).is_empty():
 			return "运工程料"
 		return ACTION_NAMES.get(unit.job.kind, unit.job.kind)
+	if unit.get("dispatch", {}).has("wait_until"):
+		return "限时等单"
 	if unit.get("stance") == "guard":
 		return "驻守"
 	if unit.get("escort", "") != "":
@@ -1428,7 +1434,7 @@ func event_title(event: Dictionary) -> String:
 			return "%s发布粮单 %s，收 %d 粮，酬 %d 木。" % [
 				site, String(data.order).get_slice(":", 1), int(data.grain), int(data.reward_wood)]
 		"dispatch.released":
-			return "单次履约已停止等单，粮车可重新指派"
+			return "单次履约已停止等单，粮车可重新指派" if data.has("compact") else "等单到期，粮车可重新指派"
 		"dispatch.waiting":
 			return "粮车 · " + reason(String(data.reason))
 		"freight.held":

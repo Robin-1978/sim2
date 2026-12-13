@@ -70,32 +70,35 @@ def audit_screening(db: Path) -> dict:
 
 
 def compare_trip(db: Path, receipt: int) -> dict:
-    """Hold subsequent decisions fixed at zero and remove only one delegated trip."""
+    """Freeze subsequent decisions and remove one limited dispatch from its batch."""
     replay = Replay.read(db)
     event = next((e for e in replay.saved.events if e.id == receipt and e.kind == "command.accepted"
-                  and e.data["action"] == "dispatch" and e.data["command"].startswith("mandate:")), None)
+                  and e.data["action"] == "dispatch"), None)
     if not event:
-        raise ValueError("Expected an accepted delegated dispatch receipt")
+        raise ValueError("Expected an accepted dispatch receipt")
     for index, entry in enumerate(replay.inputs):
-        if entry.action != "commands":
+        if entry.action not in {"commands", "plan"} or entry.arguments["faction"] != event.data["faction"]:
             continue
         commands = entry.arguments["commands"]
-        if any(c["command_id"] == event.data["command"] and c["parameters"].get("compact") for c in commands):
+        if any(c["command_id"] == event.data["command"] and
+               (c["parameters"].get("compact") or "wait_until" in c["parameters"]) for c in commands):
             break
     else:
-        raise ValueError("No matching compact trip input")
+        raise ValueError("No matching single-trip input")
     before = replay.reconstruct(entry.second, after_input=index)
     result = {"receipt": receipt, "second": entry.second, "faction": event.data["faction"]}
     for branch in ("with_trip", "without_trip"):
         game = Game(replay.scenario, before.model_copy(deep=True))
         kept = [c for c in commands if branch == "with_trip" or c["command_id"] != event.data["command"]]
-        if kept:
+        if kept or entry.action == "plan":
             trial = entry.model_copy(update={"arguments": {**entry.arguments, "commands": kept}})
             apply_input(game, trial)
         game.advance(game.season_end - game.state.second)
         game.materials.validate()
         book = game.state.books[-1]
-        result[branch] = {"honors": book["honors"], "versions": book["works_result"]["versions"]}
+        result[branch] = {"honors": book["honors"], "versions": book["works_result"]["versions"],
+                          "delivered": {side: row["delivered"] for side, row in book["standings"].items()},
+                          "winners": book["campaign"]}
     return result
 
 

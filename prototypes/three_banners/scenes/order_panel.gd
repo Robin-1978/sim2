@@ -1215,12 +1215,15 @@ func dispatch_button(parent: VBoxContainer, wagon: Dictionary) -> void:
 			state = "待补粮"
 		if policy.has("compact"):
 			ui.paragraph(parent, "单次履约 · 等单至 %s · %s" % [game.time(int(policy.until)), state])
+		elif policy.has("wait_until"):
+			ui.paragraph(parent, "只接一单 · 等至 %s · %s" % [market_time(int(policy.wait_until)), state])
 		else:
 			ui.paragraph(parent, "常设调运 · %s ↔ 集镇 · %s" % [game.node_name(policy.source), state])
 		var loading: Dictionary = wagon.get("dispatch_loading", {})
 		if loading.get("source_available", false):
 			dispatch_loading_note(parent, loading)
-	ui.button(parent, "设定常设调运" if policy.is_empty() or policy.has("compact") else "调整常设调运",
+	var standing := not policy.is_empty() and not policy.has("compact") and not policy.has("wait_until")
+	ui.button(parent, "调整常设调运" if standing else "设定常设调运",
 		func() -> void: game.configure_dispatch(wagon))
 
 
@@ -1313,6 +1316,14 @@ func dispatch_plan(parent: VBoxContainer, plan: Dictionary) -> void:
 		ui.paragraph(parent, "有未确认路段，抵达路口时复核。")
 	if plan.configurable:
 		ui.button(parent, "启用常设调运", game.confirm_delivery)
+		var view: Dictionary = game.view
+		var wagon: Dictionary = view.units.get(plan.unit, {})
+		var home: String = view.factions.get(view.faction, {}).get("home", "")
+		var until := mini(int(view.world_second) + 480, int(view.season_end) - 1)
+		if (not home.is_empty() and plan.return_node == home and wagon.get("node") == home and wagon.leg == null
+				and not wagon.cargo.get("wood", 0) and until > int(view.world_second)):
+			ui.button(parent, "只接一单 · 等至 " + market_time(until), game.confirm_delivery.bind(until))
+			ui.paragraph(parent, "沿用仓粮和路费限制。接单后照常交货返营，到期仍未接单则自动释放粮车。")
 
 
 func freight_plan(parent: VBoxContainer, plan: Dictionary) -> void:

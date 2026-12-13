@@ -381,10 +381,14 @@ class Market:
             unit.load_events = [*unit.load_events, receipt] if preload and preloaded < unit.cargo["grain"] else [receipt]
         game.economy.finish(unit)
 
-    def _expire_compact_trips(self) -> None:
+    def _expire_trip_windows(self) -> None:
         game = self.game
         for unit in game.state.squads.values():
             policy = unit.dispatch
+            if "wait_until" in policy and game.state.second > policy["wait_until"]:
+                unit.dispatch.clear()
+                unit.version += 1
+                game.emit("dispatch.released", {"unit": unit.id}, unit.faction)
             if key := policy.get("compact"):
                 if (game.state.second > policy["until"] or not game.compacts.pending_use(unit.faction, key)
                         or game.compacts.records[key]["revision"] != policy["revision"]):
@@ -394,7 +398,7 @@ class Market:
 
     def continue_dispatches(self) -> None:
         game = self.game
-        self._expire_compact_trips()
+        self._expire_trip_windows()
         orders = self.open_orders()
         ready = (unit for unit in game.state.squads.values() if unit.dispatch and unit.job is None
                  and unit.leg is None and unit.held_since is None and (orders or unit.dispatch.get("preload")))
@@ -402,6 +406,7 @@ class Market:
         for unit in ordered:
             policy = unit.dispatch
             preload = bool(policy.get("preload"))
+            single = bool(policy.get("compact")) or "wait_until" in policy
             if unit.node != policy["source"]:
                 if preload:
                     self.return_for_dispatch(unit)
@@ -418,11 +423,11 @@ class Market:
                     self.claim(unit, order.id, policy["command_id"], route=policy.get("route"),
                                return_node=policy["return_node"], return_route=policy.get("return_route"),
                                min_grain=policy["min_grain"],
-                               max_fee=policy["max_fee"], complete_circuit=preload or bool(policy.get("compact")))
+                               max_fee=policy["max_fee"], complete_circuit=preload or single)
                 except RuleError as error:
                     reason = str(error)
                     continue
-                if policy.get("compact"):
+                if single:
                     unit.dispatch.clear()
                 if preload:
                     game.navigation._clear_wait(unit)
@@ -515,7 +520,7 @@ class Market:
         return sorted(entrances - {""})
 
     def review_season(self) -> None:
-        self._expire_compact_trips()
+        self._expire_trip_windows()
         game = self.game
         state, scenario = game.state, game.scenario
         diversion.expire(game)

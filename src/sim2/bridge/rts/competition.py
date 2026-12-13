@@ -57,8 +57,13 @@ class Competition:
         if self.local_innovation and not idle_only:
             if view.get("valley") and valley_goal(view) != "defense":
                 proposals = self._join_works(view, proposals)
-            choices = view.get("valley", {}).get("compacts", {}).get("options", {})
+            compacts = view.get("valley", {}).get("compacts", {})
+            choices = compacts.get("options", {})
+            invited = {r["guest"] for r in compacts.get("records", {}).values()
+                       if r["sponsor"] == faction and r["state"] in {"offered", "signed"}}
             for key, offer in choices.items():
+                if key.startswith("invite:") and offer["parameters"]["guest"] in invited:
+                    continue
                 if key.startswith(("invite:", "sign:")):
                     proposals.append(offer)
                     break

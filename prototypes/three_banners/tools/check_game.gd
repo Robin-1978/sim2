@@ -1540,10 +1540,18 @@ func dispatch_from_forward_depot() -> bool:
 		return false
 	if not await until(func() -> bool: return game.freight_preview.get("dispatch", false), "No standing freight form"):
 		return false
+	if not panel_has("到期仍未接单则自动释放粮车"):
+		printerr("The home wagon did not offer a single delivery with a deadline")
+		quit(1)
+		return false
 	if not choose("仓点 · 河渡"):
 		return false
 	if not await until(func() -> bool: return game.freight_preview.get("return_node") == "F",
 		"The warehouse selector did not quote the forward ledger"):
+		return false
+	if panel_has("到期仍未接单则自动释放粮车"):
+		printerr("The home-only single trip was offered at a forward depot")
+		quit(1)
 		return false
 	if not panel_has("车上粮已足"):
 		printerr("The standing order did not recognize its already loaded grain")

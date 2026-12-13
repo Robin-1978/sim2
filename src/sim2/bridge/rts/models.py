@@ -174,7 +174,8 @@ collect {target, resource, repeat, until_stock}; train {kind}; depot {target};
 load or unload {resource, amount}; transfer {recipient, resource, amount};
 haul {source, target, resource, amount, recipient?, already_loaded?, repeat?, return_node?, project?, build_after_funding?};
 claim {order, route?, return_node?, return_route?, min_grain?, max_fee?, escort?, escort_version?}; dispatch {source,
-return_node, route?, return_route?, min_grain?, max_fee?, preload?}; reroute {route};
+return_node, route?, return_route?, min_grain?, max_fee?, preload?, wait_until?}; reroute {route};
+wait_until is the last absolute claim second before season end for ONE home trip, no wood, preload or compact.
 For a standing warehouse circuit use preload:true, with source and return_node at the same
 available ledger. It stages the wagon there, keeps grain already on board, and waits for a
 feasible round trip within the fee limit. Preserve the circuit across ordinary market changes.
@@ -388,8 +389,11 @@ class ModelCommanders:
             policy = """首要决策：自己决定胜法。执行模式优先考虑「委托连续执行」，可赶在下一次复盘前完成多步任务。
 若本轮建议与战略相符，选它并返回 commands 空数组。只有明确需要改变某个单位时才覆盖该单位。
 当前若主攻守土，开局优先「委托连续执行」以便第二队练成即出发。自行下令往往要等几分钟才有下一次决策，容易错过双岗用餐。
+首季工人训练结束后要马上复工。只执行一轮会让工人和新队一起等到下次决策，可能导致副车练成却没有粮可履约。连续委托仍须你决定是否签约。
 经营和工务连续委托在决胜季之前不会增派守备争夺未控制的主岗，避免长期堵住自己的路线。需要争岗可自行下令或转守土。
 守土已合格时继续守到季末，副岗短缺可在原地补救。保持每车每趟两份粮，优先保住主岗饭点。
+工务以同一版两家真实使用为先。defer_repairs 中的道路保留署名，养护会解除两份约。优先把两家邀请集中在同一条路上。
+按获功季数、再按总功数排位。对手领先或并列时，连续工务委托可用闲车限时争经营并派空闲守备护送。落后时可在已有一家受益后提前争第二单，给另一家留出至少两轮委托时间。自运不算工务外用。
 若上季拿到守土或工务功勋，及时复用现有驻地、运粮线和署名工地，开季先巡检再等客商。
 连续委托时工务和经营让联建工队先行，避免守备抢同条窄路，工务错开后备木车。守土保护主粮线，不重启同岗补给。
 若需强制改派请选择自行下令。若主岗持续争夺且拿不到连续双岗时间，比较自己原先主业的分差和转向成本，不能把争夺算作驻守。
@@ -399,7 +403,7 @@ class ModelCommanders:
 As commander choose behavior_choice explicitly. 委托连续执行 authorizes the displayed active
 objective's logistics for 480s or until your next plan, whichever comes first. Execute its
 examples now and adapt at 12s checkpoints: defense staffs and feeds both posts; works funds
-construction, builds, repairs and inspects; commerce manages deadline-safe delivery circuits and renews owned routes with spare crews.
+construction, inspects and may compete for a second honor with idle freight and its escort; commerce manages deadline-safe delivery circuits and renews owned routes with spare crews.
 Use this for multistep objectives if these drafts fit. Leave commands empty unless overriding
 a specific immediate action. 执行本轮建议 applies examples once. 自行下令 authorizes only your
 own manual orders. Don't overfund the same project. Keep supply wagons assigned through meals.
@@ -561,9 +565,9 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
             if invitations := joint_options(view, examples):
                 stripped["joint_options"] = invitations
             briefing["delegation"] = {
-                "path": review["active"], "seconds": min(480, briefing["season_seconds_left"]),
+                "path": review["active"], "seconds": min(strategy.MANDATE_SECONDS, briefing["season_seconds_left"]),
                 "next_steps": {"defense": "双岗驻守、训练、循环补给，达标或上季失利且双岗计时归零时副车可接一单履约",
-                               "works": "筹料、续建、巡检和养护",
+                               "works": "筹料、续建、巡检、保留双约，争冠时可派闲车和护送限时接单",
                                "commerce": "按期实交，优先履约，余力巡检署名道路"}[review["active"]],
                 "offers": list(valley.get("compacts", {}).get("options", {})),
             }
@@ -730,6 +734,8 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
         commands = [Command(command_id=f"mandate:{plan['receipt']}:{now}:{i}",
                             controller_epoch=control["epoch"], **draft)
                     for i, draft in enumerate(drafts[:8]) if (draft["action"] == "dispatch" and draft["parameters"].get("compact"))
+                    or (order["path"] == "works" and (draft["action"] == "escort"
+                        or draft["action"] == "dispatch" and "wait_until" in draft["parameters"]))
                     or draft["action"] in {"claim", "reroute", "resume", "unload", "move", "guard", "camp_order", "collect",
                      "train", "haul", "build", "invest", "survey", "maintain", "inspect"}]
         if valid := strategy.recheck(commands, view, [], self.session):
@@ -834,7 +840,7 @@ without cause. A standing commerce mandate favors viable unfulfilled compact rou
                         if review["active"] == "commerce":
                             commands = self._route_new_compact(commands, current, replaced)
                         memory["mandate"] = {"path": review["active"], "until": min(
-                            pending.context["ends"], settles + 480), "issued": settles}
+                            pending.context["ends"], settles + strategy.MANDATE_SECONDS), "issued": settles}
                 if "joint_project" in result:
                     memory["joint_project"] = result["joint_project"]
                 if "compact_choice" in result:

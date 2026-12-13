@@ -241,6 +241,7 @@ scripts/three-banners balance --seed 43 --seed 55 --seasons 4 --trace-dir artifa
 
 ### 工序、通商约与连续委托
 
+- 普通 `dispatch` 可选填整数 `wait_until`，表示只接一单的最后接单秒，使用绝对世界时间。命令生效秒 ≤ 截止秒 < 本季结束秒。车须在本营且未载木料，从本营出发并返回本营，不能同时预装或指定通商约。条件不符时拒绝并回滚，越界返回 `invalid_dispatch_window`。排队不预留订单，接单时复核去程、交货期限、路费、仓粮与回程。成功后立即清除等单策略，交付与返程可延续到截止秒以后。逾时未接单则清空策略，增加单位版本并发出本方可见的 `dispatch.released`。省略该字段时保留原常设调运和通商约语义。
 - `process` 默认为空数组。每项含不重复的工序名 `name` 和模块 `module`。章程视图中的 `input_amount`、`yield_amount`、`seconds` 是平台计算的整批数值。命令不能直接指定收益。投料后的私有 `industry.processed` 事件指向对应批次。
 - 河谷视图的 `compacts.options` 提供 `compact` 草案。对象是道路，参数包括选择、双方、署名版本与协议版本。收到命令时平台重新求合法选项。协议状态和近期交往公开，待兑现额度只在本方视图显示。履约回执引用 `works.benefit`，增产回执引用 `compact.fulfilled`。处于有效协议中的阵营才可按 `partner` 条款入行。
 - `compacts.trips` 只向本方给出单次履约报价。沿用 `dispatch` 命令，另带协议键 `compact`、修订号 `revision` 和最后可接单秒 `until`。只接受自营出发并返回自营、末段为约定入口、装粮保留至少一份、零费、不预装的委托。同方最多挂起一份。超时或失效发出本方可见的 `dispatch.released`。正式接单即清除委托，仍按原订单结算。

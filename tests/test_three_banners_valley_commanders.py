@@ -135,6 +135,11 @@ def test_rules_contest_deciding_post_when_their_trade_title_has_another_route():
                     if draft["action"] == "guard"]
 
         assert [d["parameters"]["target"] for d in guard_drafts()] == ["F"]
+        for i in (2, 3):
+            view["orders"][str(i)] = dict(view["orders"]["0"], faction="stone", delivered=790)
+        assert not guard_drafts()
+        view["orders"]["3"]["delivered"] = 810
+        assert guard_drafts()
         for order in view["orders"].values():
             order["operating_routes"][0]["edges"] = ["F-C"]
         assert not guard_drafts()

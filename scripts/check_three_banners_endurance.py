@@ -31,9 +31,14 @@ def edition_report(books: list[dict]) -> dict:
     consecutive = sorted({a["honors"]["works"] for a, b in zip(books, books[1:])
                           if a["honors"]["works"] and a["honors"]["works"] == b["honors"]["works"]})
     winners = books[-1]["campaign"]
+    repeat = [side for side in winners if wins[side] >= 2]
+    sole = repeat[0] if len(winners) == 1 and repeat else ""
+    # Missing evidence in a partial ledger cannot establish a zero-delivery win.
+    unaided = bool(sole and all(b["standings"][sole].get("delivered") == 0 for b in books))
     return {"honors": [b["honors"] for b in books], "winners": winners, "works_evidence": evidence,
             "consecutive_works": consecutive,
-            "repeat_works_champions": [side for side in winners if wins[side] >= 2]}
+            "repeat_works_champions": repeat, "sole_works_champion": sole,
+            "zero_delivery_works_champion": sole if unaided else ""}
 
 
 def saved_report(db: Path) -> dict:

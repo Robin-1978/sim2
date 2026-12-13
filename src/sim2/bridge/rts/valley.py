@@ -6,7 +6,7 @@ from collections import Counter
 from typing import Callable
 
 from .engineering import project_orders
-from .strategy import missing_pickup
+from .strategy import MANDATE_SECONDS, missing_pickup, preserve_signature, renewal_window, signed_guests
 
 
 def valley_goal(view: dict) -> str:
@@ -47,6 +47,15 @@ def valley_goal(view: dict) -> str:
             plan = valley["post_plan"]
             travel = plan["main_from_home_seconds"]
             nearby = travel is not None and travel <= plan["max_home_march_seconds"] and bool(plan["secondary"])
+            # The home march budget applies to a new deployment. A staffed
+            # pair with a running supply line need not march from home again.
+            if not nearby and plan["secondary"] and travel is not None:
+                own_units = [u for u in view["units"].values() if u["faction"] == side]
+                posts = {u["node"]: u["id"] for u in own_units if u["kind"] == "guard"
+                         and u["stance"] == "guard" and not u["leg"]}
+                nearby = main in posts and plan["secondary"] in posts and any(
+                    (u["job"] or {}).get("details", {}).get("recipient") == posts[main]
+                    and u["job"]["details"].get("repeat") for u in own_units)
         else:
             nearby = any({own["home"], main} == set(edge["ends"]) and edge["open"] and edge["seconds"] <= 180
                          for edge in view["edges"].values())
@@ -75,11 +84,20 @@ def valley_freight_plan(view: dict, wagon: dict, town: str, initial: dict,
                 delivered[paths[0]["edges"][-1]] += 1
 
     compacts = view.get("valley", {}).get("compacts", {})
-    promised = {record["edge"] for record in compacts.get("records", {}).values()
-                if record["state"] == "signed" and record["guest"] == view["faction"]
-                and view["season"] not in record["fulfilled"]
-                and any(f["edge"] == record["edge"] and f["eligible"]
-                        for f in view["valley"]["works"]["facilities"])}
+    promised = set()
+    for pact in compacts.get("records", {}).values():
+        if (pact["state"] != "signed" or pact["guest"] != view["faction"]
+                or view["season"] in pact["fulfilled"]):
+            continue
+        for road in view["valley"]["works"]["facilities"]:
+            if road["edge"] != pact["edge"]:
+                continue
+            # During the opening inspection a trip can start before the
+            # signature is enabled. Actual entry still determines credit.
+            if road["eligible"] or (road["open"] and road["steward"] == pact.get("sponsor")
+                                    and road["version"] == pact.get("signature")
+                                    and view["world_second"] - view["season_began"] <= road["inspection_seconds"]):
+                promised.add(road["edge"])
 
     def rank(quote: dict) -> tuple[bool, int, int]:
         edge = quote["route"][-1] if quote["route"] else ""
@@ -263,7 +281,8 @@ class ValleyOrders:
         self.reinforce_final_post(main)
         # Slow circuits can drift past the last meal even with an assigned wagon.
         left = self.view["season_end"] - self.view["world_second"]
-        if (self.guards and len(self.wagons) >= 2 and len(self.guards) == 2 and left <= 480
+        if (len(self.wagons) >= 2 and len(self.guards) >= 2 and left <= 480
+                and (len(self.guards) == 2 or self.valley["season_in_edition"] < self.view["campaign_seasons"])
                 and self.valley["defense"][self.faction]["qualified"]
                 and self.view["stocks"][self.home].get("grain", 0) >= 5):
             guard = self.guards[0]
@@ -299,22 +318,27 @@ class ValleyOrders:
                  amount=loaded or batch, recipient=guard["id"], repeat=True, return_node=self.home,
                  already_loaded=bool(loaded))
 
-    def build_and_maintain(self) -> None:
+    def build_and_maintain(self, keep_grain: bool = False) -> None:
         facilities = self.valley["works"]["facilities"]
         for wagon in self.wagons:
-            if wagon["node"] == self.home and self.free(wagon) and wagon["cargo"]:
+            if wagon["node"] == self.home and self.free(wagon) and wagon["cargo"] and (
+                    wagon["cargo"].get("wood") or not keep_grain):
                 resource, amount = next(iter(wagon["cargo"].items()))
                 self.send(wagon, "unload", resource=resource, amount=amount)
-        for facility in sorted(facilities, key=lambda f: (f["steward"] != self.faction, f["edge"])):
+
+        def priority(road: dict) -> tuple:
+            return (road["steward"] != self.faction, -len(signed_guests(self.valley, road)), road["edge"])
+
+        for facility in sorted(facilities, key=priority):
             if any((w.get("job") or {}).get("details", {}).get("edge") == facility["edge"]
                    and w["job"]["kind"] in {"inspect", "maintain"} for w in self.workers):
                 continue
             if not facility["open"] or facility["crew"] or not (
                     facility["worn"] or facility["steward"] == self.faction and not facility["eligible"]):
                 continue
-            # A repair changes the signature and invalidates traffic already earned under it.
-            if (facility["steward"] == self.faction and facility["eligible"]
-                    and facility["beneficiaries"]):
+            # Only the continuous commander needs to wait for the next
+            # diplomatic decision. Local commanders can invite every turn.
+            if preserve_signature(self.view, facility, wait_for_review=self.view.get("strategic_path") == "works"):
                 continue
             crew = next((w for w in self.workers if self.available_for_works(w)), None)
             if crew:
@@ -355,6 +379,78 @@ class ValleyOrders:
                     remaining -= params["amount"]
                 self.send(unit, action, **params)
 
+    def escort_shortcut(self) -> bool:
+        endpoints = {self.home, self.view["market"]["node"]}
+        return any(edge.get("wagon_escort") and edge["open"] and set(edge["ends"]) == endpoints
+                   for edge in self.view["edges"].values())
+
+    def trade_window(self) -> int | None:
+        """Return the last acceptable claim second, or leave freight to the guests."""
+        stage = self.valley["season_in_edition"]
+        table = self.valley["standings"]
+        ours = table[self.faction]
+        remaining = self.view["campaign_seasons"] - stage + 1
+        if stage < 2 or ours["needed"] > remaining or not any(
+                s != self.faction and row["seasons"] >= ours["seasons"] for s, row in table.items()):
+            return None
+        facilities = [f for f in self.valley["works"]["facilities"]
+                      if f["steward"] == self.faction and f["open"]]
+        roads = [f for f in facilities if len(signed_guests(self.valley, f)) >= 2]
+        # A separate freight lane can serve the market while the last two
+        # customers consider renewal. Never book their use as earned.
+        separate = self.escort_shortcut()
+        renewing = separate and any(renewal_window(self.view, f) for f in facilities)
+        if not renewing and not roads:
+            return None
+        if remaining > 1 and not (separate and (
+                ours["needed"] == remaining or any(f["beneficiaries"] for f in roads))):
+            return None
+        now = self.view["world_second"]
+        cutoff = min(now + MANDATE_SECONDS, self.view["season_end"] - 1)
+        orders = [o for o in self.view["orders"].values() if o["season"] == self.view["season"]]
+        sold = sum(o["faction"] == self.faction and o["state"] == "delivered" for o in orders)
+        if not sold:
+            return cutoff
+        # Protect the missing customer's last chance. A claimed order can
+        # inform scheduling but never counts as a settled benefit.
+        carrying = {o["faction"] for o in orders if o["state"] == "claimed"}
+        if any(set(signed_guests(self.valley, f)) <= set(f["beneficiaries"]) | carrying for f in roads):
+            return cutoff
+        # A trailing commander may bid early on a separate lane, leaving
+        # two full review windows for the partner who has not yet booked.
+        early = self.view["season_end"] - 2 * MANDATE_SECONDS - 1
+        if (self.view.get("strategic_path") == "works" and separate and sold == 1 and now < early
+                and any(r["seasons"] > ours["seasons"] for r in table.values())
+                and any(f["beneficiaries"] for f in roads)):
+            return min(cutoff, early)
+        return None
+
+    def compete_for_trade(self, until: int) -> None:
+        """Use only freight left idle by the construction and inspection orders."""
+        now = self.view["world_second"]
+        if (self.view["stocks"][self.home].get("grain", 0) < 4
+                or self.view["season_end"] - now <= self.view["stable_route_seconds"]
+                or any(w["dispatch"] or w.get("order_id") for w in self.wagons)):
+            return
+        for wagon in sorted(self.wagons, key=lambda w: (w["node"] != self.home, bool(w["cargo"].get("wood")))):
+            if not self.free(wagon) or wagon.get("held_since") is not None:
+                continue
+            if wagon["node"] != self.home:
+                # Joint funding may finish while a shipment is still on
+                # the road. Bring surplus timber back for unloading.
+                self.send(wagon, "move", target=self.home)
+                return
+            if wagon["cargo"].get("wood"):
+                continue
+            if self.escort_shortcut() and not any(g["escort"] == wagon["id"] for g in self.guards):
+                guard = next((g for g in self.guards if g["node"] == self.home and self.free(g)
+                              and not g["escort"] and not g["hungry"] and g["stance"] == "idle"), None)
+                if guard:
+                    self.send(guard, "escort", wagon=wagon["id"])
+            self.send(wagon, "dispatch", source=self.home, return_node=self.home, max_fee=0, min_grain=2,
+                      wait_until=until)
+            return
+
     def prepare_inspection(self) -> set[str]:
         # After the final feasible cargo trip, leave a crew at the busiest signed site.
         if self.goal != "works" or self.view["season_end"] - self.view["world_second"] > 360:
@@ -363,6 +459,9 @@ class ValleyOrders:
         if not facilities:
             return set()
         site = max(facilities, key=lambda f: sum(f["beneficiaries"].values()))["site"]
+        for wagon in self.wagons:
+            if self.free(wagon) and wagon["node"] != self.home and wagon.get("held_since") is None:
+                self.send(wagon, "move", target=self.home)
         for worker in sorted(self.workers, key=lambda w: w["node"] != site):
             if self.free(worker, producer=True):
                 if worker["node"] != site:
@@ -400,6 +499,13 @@ class ValleyOrders:
         own_sales = totals[self.faction]
         if own_sales < view["min_deliveries"] or own_sales < max(totals.values(), default=0):
             return
+        # Equal points go to the earlier last delivery. A late equalizer
+        # is no reason to spend the reserve on a challenge we cannot win.
+        last = max(o["delivered"] for o in sales if o["faction"] == self.faction)
+        if any(side != self.faction and amount == own_sales and
+               max(o["delivered"] for o in sales if o["faction"] == side) <= last
+               for side, amount in totals.items()):
+            return
         # Preserve an existing qualifying business route while challenging the post.
         cutoff = view["season_end"] - view["stable_route_seconds"]
         if not any(path["open_since"] is not None and path["open_since"] <= cutoff
@@ -420,7 +526,10 @@ class ValleyOrders:
         if self.goal == "defense":
             self.defend()
         elif self.goal == "works":
-            self.build_and_maintain()
+            trade = self.trade_window()
+            self.build_and_maintain(keep_grain=trade is not None)
+            if trade is not None:
+                self.compete_for_trade(trade)
         else:
             if self.view.get("strategic_path") == "commerce":
                 # A trader can renew a signed road with a crew while wagons keep moving.
