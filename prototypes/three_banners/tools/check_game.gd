@@ -1110,6 +1110,9 @@ func check_march() -> bool:
 	if not await until(func() -> bool: return absf(game.camera.size - 61.0) < 0.1,
 		"The overview did not restore the opening map scale"):
 		return false
+	if float(game.grading.get_shader_parameter("subject_distance")) > 0.0:
+		printerr("Returning to the overview must release follow focus")
+		return false
 	game.interface.follow_button.pressed.emit()
 	if not await until(func() -> bool: return absf(game.camera.size - 17.0) < 0.1,
 		"The selected crew can be followed again from the overview"):
@@ -1119,6 +1122,11 @@ func check_march() -> bool:
 		game._unhandled_input(wheel)
 	if not await until(func() -> bool: return game.followed_unit == crew_id and absf(game.camera.size - 4.2) < 0.05,
 		"The player can stay with a moving crew at tool and garment detail scale"):
+		return false
+	var distance := float(game.grading.get_shader_parameter("subject_distance"))
+	var depth: float = (game.camera.position - crew.position - Vector3.UP * 0.73).dot(game.camera.basis.z)
+	if absf(distance - depth) > 0.05:
+		printerr("The focus plane must track the crew at close range")
 		return false
 	return true
 

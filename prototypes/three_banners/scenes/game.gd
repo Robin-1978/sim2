@@ -740,6 +740,11 @@ func update_camera(delta: float) -> void:
 	if tracking:
 		var point := tracking.position + Vector3.UP * 0.73
 		camera.position += (point - camera_point_at(focus, point.y)) * (1.0 - exp(-delta * 6.0))
+		grading.set_shader_parameter("subject_distance", (camera.position - point).dot(camera.basis.z))
+	else:
+		grading.set_shader_parameter("subject_distance", 0.0)
+	var center := interface.map_area().get_center()
+	grading.set_shader_parameter("focus_uv", center / get_viewport().get_visible_rect().size)
 	var wanted_title_size := 0.016 * clampf(camera.size / 48.0, 0.42, 1.0)
 	if not is_equal_approx(title_pixel_size, wanted_title_size):
 		title_pixel_size = wanted_title_size

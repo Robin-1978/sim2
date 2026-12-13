@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx;
 
+#include "res://scenes/surface_relief.gdshaderinc"
+
 varying vec3 model_at;
 uniform vec4 faction_dye : source_color = vec4(0.2, 0.38, 0.4, 1.0);
 uniform float dyed = 0.0;
@@ -39,6 +41,9 @@ void fragment() {
 	float sheen = max(iron, max(lacquer, brass));
 	ALBEDO = pigment * (1.0 + 0.038 * brush + 0.090 * cloth * weave * weave_detail
 		+ 0.09 * max(oak, plank) * sin(grain) * wood_detail);
+	float height = 0.00055 * cloth * weave * weave_detail
+		+ 0.0015 * max(oak, plank) * sin(grain) * wood_detail;
+	NORMAL = relief_normal(VERTEX, NORMAL, height);
 	ROUGHNESS = mix(0.86, 0.39, sheen);
 	SPECULAR = mix(0.13, 0.55, sheen);
 }

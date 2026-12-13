@@ -450,9 +450,7 @@ func build_irrigation(parent: Node3D, points: PackedVector3Array, id: String) ->
 	var water := MeshInstance3D.new()
 	water.name = id
 	water.mesh = stream.commit()
-	var flow_material := ShaderMaterial.new()
-	flow_material.shader = FrontierTerrain.WATER_SHADER
-	water.material_override = flow_material
+	water.material_override = terrain.water
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(water)
 	for bank in banks:
@@ -514,8 +512,6 @@ func build_camera() -> void:
 	var sun := DirectionalLight3D.new()
 	daylight = sun
 	sun.rotation_degrees = Vector3(-36, -58, 0)
-	sun.light_energy = 1.03
-	sun.light_color = Color("#ffe5c5")
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.16
 	sun.shadow_normal_bias = 0.77
@@ -529,8 +525,6 @@ func build_camera() -> void:
 	ambient.environment.background_mode = Environment.BG_COLOR
 	ambient.environment.background_color = Color("#536a75")
 	ambient.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	ambient.environment.ambient_light_color = Color("#bfced8")
-	ambient.environment.ambient_light_energy = 0.67
 	ambient.environment.fog_enabled = true
 	ambient.environment.fog_light_color = Color("#8b9fa6")
 	ambient.environment.fog_mode = Environment.FOG_MODE_DEPTH
@@ -554,6 +548,7 @@ func build_camera() -> void:
 	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	plate.extra_cull_margin = 200.0
 	grading.shader = preload("res://scenes/valley_light.gdshader")
+	grading.set_shader_parameter("river_level", FrontierTerrain.WATER_LEVEL)
 	grading.render_priority = -127
 	plate.material_override = grading
 	camera.add_child(plate)
@@ -573,10 +568,11 @@ func set_season_light(fraction: float) -> void:
 	grading.set_shader_parameter("dusk", dusk)
 	if terrain:
 		terrain.water.set_shader_parameter("sunset", dusk)
-	daylight.light_color = Color("#ffe9c0").lerp(Color("#ffad62"), dusk)
-	daylight.light_energy = lerpf(1.16, 1.10, dusk)
-	daylight.rotation_degrees.x = lerpf(-36.0, -22.0, dusk)
-	sky_light.ambient_light_color = Color("#a8c9ec").lerp(Color("#839cd9"), dusk)
+	daylight.light_color = Color("#fff0d9").lerp(Color("#ffb973"), dusk)
+	daylight.light_energy = lerpf(1.12, 1.05, dusk)
+	daylight.rotation_degrees.x = lerpf(-34.0, -21.0, dusk)
+	sky_light.ambient_light_energy = lerpf(0.59, 0.54, dusk)
+	sky_light.ambient_light_color = Color("#c1d3e7").lerp(Color("#91a7d1"), dusk)
 	sky_light.fog_light_color = Color("#8b9fa6").lerp(Color("#9d868e"), dusk)
 
 
