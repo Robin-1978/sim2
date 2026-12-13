@@ -192,6 +192,11 @@ def commitment(review: dict, choice: dict | None) -> dict:
 
 
 def _offer_blocker(command: Command, view: dict) -> str:
+    if command.action == "inspect":
+        facilities = view.get("valley", {}).get("works", {}).get("facilities", [])
+        if any(f["edge"] == command.parameters.get("edge") and f["steward"] == view["faction"]
+               and f["eligible"] for f in facilities):
+            return "already_inspected"
     if command.action == "dispatch" and "wait_until" in command.parameters:
         until = command.parameters["wait_until"]
         if type(until) is not int or not view["world_second"] < until < view["season_end"]:

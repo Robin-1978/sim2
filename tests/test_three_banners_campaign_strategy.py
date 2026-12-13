@@ -8,7 +8,7 @@ import pytest
 from scripts.check_three_banners_civic_campaign import at, order
 from scripts.check_three_banners_endurance import edition_report
 from scripts.check_three_banners_innovation import compare_trip
-from sim2.bridge.rts.strategy import MANDATE_SECONDS, preserve_signature, protect_mandate
+from sim2.bridge.rts.strategy import MANDATE_SECONDS, preserve_signature, protect_mandate, recheck
 from sim2.bridge.rts.valley import ValleyOrders, valley_goal
 from sim2.platform.rts.persistence import Replay
 from sim2.platform.rts.service import Session
@@ -166,6 +166,17 @@ def test_an_inspection_with_two_waiting_guests_precedes_an_empty_road():
     tactics.build_and_maintain()
     draft = tactics.result["stone:worker:1"]
     assert draft["action"] == "inspect" and draft["parameters"] == {"edge": "T-C"}
+
+
+def test_new_plan_drops_a_repeat_inspection_but_can_inspect_after_rollover():
+    view, road = works_view()
+    inspect = Command(command_id="visit", object_id="stone:worker:1", action="inspect",
+                      controller_epoch=1, parameters={"edge": road["edge"]})
+    screened = []
+    assert not recheck([inspect], view, screened)
+    assert screened[0]["reason"] == "already_inspected"
+    road["eligible"] = False
+    assert recheck([inspect], view, []) == [inspect]
 
 
 def test_early_recovery_needs_a_separate_route_and_enough_seasons():
