@@ -35,7 +35,10 @@ Handle urgent food or transport setbacks without abandoning a viable long-term o
 remaining grain, timber and time before starting new projects. Use only commerce in freight scoring. In valley, a commerce win requires BOTH enough points AND
 an operating route. Building alone cannot earn works: two different rivals must actually use it.
 Do not hold a wagon unless you can identify a concrete gain over continuing.
-Use move(target), guard(target), haul(source,target,resource,amount,return_node,repeat).
+Use move(target,route) without return_node, guard(target), haul(source,target,resource,amount,return_node,repeat).
+Use stocks[source] for pickups. Node timber is standing forest, not warehouse stock. An
+awaiting_stock haul will wait indefinitely without a producer or inbound shipment. Prefer
+inspection on your signed road at a season change over hauling extra timber.
 Both endpoints must be different node IDs. Use unit_capacities. Only issue the immediate step now. Later steps require fresh quotes. Don't repeat a rejected action
 until the cited obstacle changes. Use behavior_choice only if the proposed actions suit this plan."""
 
@@ -65,7 +68,14 @@ def assessment(view: dict, preferred: str) -> dict:
         defense = valley["defense"][side]
         remaining = max(0, valley["required_seconds"] - max(
             (p["seconds"] for p in defense["pairs"].values()), default=0))
+        relief = {u["job"]["details"]["recipient"] for u in own
+                  if (u.get("job") or {}).get("details", {}).get("recipient") and not u.get("blocked_reason")}
+        uncovered = [{"guard": u["id"], "node": u["node"], "shortage": u["supply"]["shortage_at"]}
+                     for u in own if u["kind"] == "guard" and u["id"] not in relief
+                     and (u.get("supply") or {}).get("shortage_at") is not None]
         objectives["defense"] = {"hold": valley["main_post"], "pair_seconds_left": remaining,
+                                 "without_supply_line": uncovered,
+                                 "main_contested": view["nodes"][valley["main_post"]].get("contested", False),
                                  "qualified": defense["qualified"], "holds_main": defense["holds_main"]}
         closed["defense"] = not defense["qualified"] and now + remaining > end
         signed = [f for f in valley["works"]["facilities"] if f["steward"] == side]
@@ -145,6 +155,11 @@ def commitment(review: dict, choice: dict | None) -> dict:
 
 
 def _offer_blocker(command: Command, view: dict) -> str:
+    if command.action == "compact":
+        offers = view.get("valley", {}).get("compacts", {}).get("options", {})
+        if not any(o["object_id"] == command.object_id and o["parameters"] == command.parameters
+                   for o in offers.values()):
+            return "compact_changed"
     if command.action == "establish":
         options = view.get("industry", {}).get("options", [])
         if not any(item["object_id"] == command.object_id and item["parameters"] == command.parameters
@@ -164,6 +179,29 @@ def _offer_blocker(command: Command, view: dict) -> str:
                     or site.get("vacant_since") is not None):
                 return "requires_staffed_gate"
     return ""
+
+
+def missing_pickup(view: dict, unit: dict, args: dict) -> bool:
+    """A visible resource deposit alone cannot supply a wagon."""
+    source = args.get("source", unit.get("node"))
+    resource = args.get("resource", args.get("cargo", "wood"))
+    amount = args.get("amount", 1)
+    if (args.get("already_loaded") or not isinstance(source, str) or not isinstance(resource, str)
+            or not isinstance(amount, int) or source not in view["stocks"]):
+        return False
+    if view["stocks"][source].get(resource, 0) >= amount:
+        return False
+    # Preserve a recurring home supply circuit while its next load is being produced.
+    if source == view["factions"][view["faction"]]["home"] and args.get("repeat"):
+        return False
+    for other in view["units"].values():
+        job = other.get("job") or {}
+        details = job.get("details", {})
+        if (other["faction"] == view["faction"] and other["id"] != unit["id"]
+                and job.get("target") == source and job["kind"] in {"collect", "haul"}
+                and details.get("resource") == resource and not details.get("recipient")):
+            return False
+    return True
 
 
 def recheck(commands: list[Command], view: dict, screened: list[dict],
@@ -190,6 +228,9 @@ def recheck(commands: list[Command], view: dict, screened: list[dict],
                or job.get("finish") == tick or unit.get("next_ration") == tick)
         if unit.get("version") != c.if_version or due:
             screened.append({"object": c.object_id, "action": c.action, "reason": "unit_changed_during_planning"})
+            continue
+        if c.action in {"move", "guard"} and c.parameters.keys() - {"target", "route"}:
+            screened.append({"object": c.object_id, "action": c.action, "reason": "use_target_and_route_only"})
             continue
         if c.action == "claim" and session and not any(
             other.action in {"escort", "accept_permit", "offer_permit"} for other in commands
@@ -225,6 +266,18 @@ def recheck(commands: list[Command], view: dict, screened: list[dict],
                 room = cargo.get(resource, 0)
             if not isinstance(quantity, int) or quantity > room:
                 screened.append({"object": c.object_id, "action": c.action, "reason": "cargo_capacity"})
+                continue
+            sites = []
+            if not args.get("already_loaded"):
+                sites.append(args.get("source", unit["node"]))
+            if not args.get("recipient"):
+                sites.append(args.get("target"))
+            if any(isinstance(site, str) and view["nodes"].get(site, {}).get("stock_available") is False
+                   for site in sites):
+                screened.append({"object": c.object_id, "action": c.action, "reason": "stock_unavailable"})
+                continue
+            if missing_pickup(view, unit, args):
+                screened.append({"object": c.object_id, "action": c.action, "reason": "no_stock_or_producer"})
                 continue
             if args.get("source") == args.get("target") and not args.get("project"):
                 screened.append({"object": c.object_id, "action": c.action, "reason": "invalid_haul_route"})

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const ENTRY := {"open": "各营可入行", "carrier": "本季或上季有实交才可入行", "relief": "本季和上季都无实交才可入行"}
+const ENTRY := {"partner": "已签有效通商约的营地可入行", "open": "各营可入行", "carrier": "本季或上季有实交才可入行", "relief": "本季和上季都无实交才可入行"}
 const GOODS := {"wood": "木", "grain": "粮"}
 
 
@@ -19,7 +19,7 @@ static func status(book: Dictionary, branch: Dictionary, game: Node) -> String:
 	var stock: Dictionary = game.view.stocks.get(branch.node, {})
 	if stock.get(law.output, 0) >= law.target:
 		return "库存充足，暂不投料"
-	var missing := int(law.reserve) + 1 - int(stock.get(law.material, 0))
+	var missing := int(law.reserve) + int(law.get("input_amount", 1)) - int(stock.get(law.material, 0))
 	return "还差 %d %s 开工" % [missing, GOODS[law.material]] if missing > 0 else "准备投料"
 
 
@@ -51,9 +51,16 @@ static func draw(ui: CanvasLayer, parent: VBoxContainer) -> void:
 			law.industry, law.building, ENTRY[law.admission], int(law.uses)])
 		var source: String = GOODS[law.material]
 		var output: String = GOODS[law.output]
-		var benefit := "下次在营采收%s时多得 2 %s" % [output, output] if law.allocation == "harvest" else "缺%s时补 1 %s" % [output, output]
-		ui.paragraph(parent, "营仓不足 %d %s 时，留足 %d %s 后投 1 %s，%d 秒制成%s。%s。" % [
-			int(law.target), output, int(law.reserve), source, source, int(law.seconds), law.product, benefit])
+		var steps := PackedStringArray()
+		for stage: Dictionary in law.get("process", []):
+			steps.append(stage.name)
+		if not steps.is_empty():
+			ui.paragraph(parent, " → ".join(steps) + " → " + law.product, ui.GOLD)
+		var amount := int(law.get("yield_amount", 2 if law.allocation == "harvest" else 1))
+		var benefit := "在营采收%s时增产 %d %s" % [output, amount, output] if law.allocation == "harvest" else "缺%s时补 %d %s" % [output, amount, output]
+		ui.paragraph(parent, "营仓不足 %d %s 时，留足 %d %s 后投 %d %s，%d 秒制成%s。%s。" % [
+			int(law.target), output, int(law.reserve), source, int(law.get("input_amount", 1)), source,
+			int(law.seconds), law.product, benefit])
 		if own.is_empty() or game.view.intermission or branch.get("charter") == key:
 			continue
 		if not law.eligible:

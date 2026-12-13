@@ -41,6 +41,8 @@ class Competition:
                         raise
         for faction in self.session.scenario.factions:
             view = self.session.view(faction)
+            if self.models and view["control"][faction]["kind"] == "agent" and second % 60 == 0:
+                self.models.continue_plan(view)
             if view["control"][faction]["kind"] != "rules":
                 continue
             self.use_rules(faction, view)
@@ -50,6 +52,12 @@ class Competition:
         proposals = self.rules.propose(view, lambda unit, target, delivery, entrance, return_exit: self.session.forecast(
             faction, unit, target, delivery=delivery, entrance=entrance, return_exit=return_exit,
         ))
+        if self.local_innovation and not idle_only:
+            choices = view.get("valley", {}).get("compacts", {}).get("options", {})
+            for key, offer in choices.items():
+                if key.startswith(("invite:", "sign:")):
+                    proposals.append(offer)
+                    break
         if self.local_innovation and not idle_only and (option := investment(view)):
             proposals.append(option)
         if idle_only:

@@ -46,6 +46,7 @@ class ValleyCampaign:
         self.start_defense(main, counts)
         game.emit("valley.main_post", {"node": main, "previous": previous, "counts": counts})
         game.works.next_season()
+        game.compacts.expire()
 
     def tick(self, first_event: int) -> None:
         game = self.game
@@ -184,4 +185,5 @@ class ValleyCampaign:
         return {"edition": self.edition, "season_in_edition": (game.state.season - 1) % game.scenario.campaign_seasons + 1,
                 "main_post": state["main_post"], "main_reason": deepcopy(state["main_reason"]),
                 "required_seconds": game.scenario.valley.frontage_seconds, "defense": defense,
+                "compacts": game.compacts.view(faction),
                 "works": game.works.view(faction, observer), "standings": self.standings()}

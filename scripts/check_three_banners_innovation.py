@@ -21,6 +21,30 @@ from sim2.world.rts.scenario import Scenario
 from worlds import world_path
 
 
+def execution_report(events) -> dict:
+    """Count confirmed commands separately from autonomous follow-through and timeouts."""
+    plans = {}
+    orders = Counter()
+    links = []
+    for event in events:
+        data = event.data
+        if event.kind == "model.plan":
+            plans[event.id] = event
+        elif event.kind in {"command.accepted", "command.rejected"}:
+            origin = data["source"]
+            if origin == "agent" and data["command"].startswith("mandate:"):
+                _, receipt, second, _ = data["command"].split(":")
+                source = plans[int(receipt)]
+                mandate = source.data["mandate"]
+                assert source.season == event.season and source.data["faction"] == data["faction"]
+                assert source.data["epoch"] == data["epoch"]
+                assert mandate["issued"] < int(second) < mandate["until"]
+                origin = "mandate"
+                links.append({"receipt": event.id, "plan": source.id, "path": mandate["path"]})
+            orders[origin + "." + event.kind.split(".")[1]] += 1
+    return {"counts": orders, "delegated": links}
+
+
 def audit_screening(db: Path) -> dict:
     """Inspect the original orders at their submission times without altering the replay."""
     replay = Replay.read(db)
@@ -100,20 +124,26 @@ def run(db: Path, world: str, seasons: int, interval: int) -> dict:
                                             "book_count": len(review["books"])})
                     wait([t.future for t in models.tasks.values()], timeout=scenario.model_timeout + 1)
                     models.poll()
-                    session.advance(interval)
+                    end = session.clock()["world_second"] + interval
+                    while not session.clock()["intermission"] and session.clock()["world_second"] < end:
+                        now = session.clock()["world_second"]
+                        if now % 60 == 0:
+                            for side in scenario.factions:
+                                models.continue_plan(session.view(side))
+                        session.advance(min(end - now, 60 - now % 60))
                     print("tick", session.clock()["world_second"], flush=True)
         events = session.game.state.events
-        plans = [dict(second=e.second, side=e.data["faction"], strategy=e.data.get("strategy"),
+        plans = [dict(second=e.second, mandate=e.data.get("mandate"), compact=e.data.get("compact_choice"), side=e.data["faction"], strategy=e.data.get("strategy"),
                       screened=[a["reason"] for a in e.data["screened"]], commands=e.data["commands"])
                  for e in events if e.kind == "model.plan"]
         orders = [dict(id=e.id, second=e.second, kind=e.kind, **{k: e.data[k] for k in
                   ("source", "action", "command", "reason", "object")}) for e in events
                   if e.kind in {"command.accepted", "command.rejected"}]
-        milestones = [e.model_dump() for e in events if e.kind.startswith("industry.")
+        milestones = [e.model_dump() for e in events if e.kind.startswith(("industry.", "compact.", "works.", "defense."))
                       or e.kind in {"order.delivered", "guard.hungry", "valley.honor", "project.adopted"}]
         audits = Counter(e.data["result"] for e in events if e.kind == "model.audit")
         books = [b["honors"] for b in session.game.state.books]
-    return {"interval": interval, "world_paused_during_inference": True, "reviews": reviews,
+    return {"execution": execution_report(events), "interval": interval, "world_paused_during_inference": True, "reviews": reviews,
             "plans": plans, "orders": orders, "milestones": milestones, "audit": audits,
             "honors": books, "replay": Replay.read(db).verify()}
 
@@ -126,7 +156,12 @@ if __name__ == "__main__":
     parser.add_argument("--interval", type=int, default=180)
     parser.add_argument("--compare-batch", type=int, help="compare one recorded batch with production stopped")
     parser.add_argument("--audit-screening", action="store_true", help="check existing plans against the new filters")
+    parser.add_argument("--execution", action="store_true", help="verify saved mandate sources and show counts")
     args = parser.parse_args()
+    if args.execution:
+        replay = Replay.read(args.db)
+        print(json.dumps({**execution_report(replay.saved.events), "replay": replay.verify()}))
+        raise SystemExit
     if args.audit_screening:
         print(json.dumps(audit_screening(args.db), ensure_ascii=False))
         raise SystemExit

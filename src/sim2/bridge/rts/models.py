@@ -90,7 +90,12 @@ inventory, not batch size. The first building itself costs one wood. If reserve 
 2, camps often NEVER start. Prefer reserve 1 and target 5 or 6 for the first charter. Agriculture
 normally yields grain in abundance; recurring timber shortages after construction are likely.
 If a predecessor has branches but zero uses, change the input and address the bottleneck. Consider how a second proposal can use the first's output.
-Choose hall, tower or kiln for the physical workshop. Never write code. Return JSON only.""",
+Create a named process of 1 to 3 different stages, each adds 1 to the final yield and
+an actual module on your building. Each needs name (Chinese) and module. mill adds 120s;
+press consumes one EXTRA input for the batch and adds 30s; dryer adds 90s only for shortage;
+loft adds 60s only for harvest. Favor viable chains given low reserves. Partner admission
+requires an active two-party road compact and is valid only when partners_exist.
+Choose hall, tower or kiln as the core of the physical workshop. Never write code. Return JSON only.""",
     "commander": """You are one local faction commander in a competitive logistics strategy game.
 Communicate goals and alternatives in Simplified Chinese. Use season_goal for the current scoring rule, minimum points, and required operating route. Earn deliveries through different entrances while
 campaign.needs_entrance is true. A completed or closed campaign is history; compete for the
@@ -354,6 +359,8 @@ class ModelCommanders:
                        "If your current delivery already uses the guaranteed entrance, accept it and keep that order. "
                        "A reroute uses only route and an optional requires_permit and can forfeit the guarantee.")
         output_schema = SCHEMAS[role]
+        if role == "inventor":
+            output_schema = {**output_schema, "required": [*output_schema["required"], "process"]}
         if role == "inventor" and context["predecessors"] and context["rejected_attempts"]:
             prior = context["predecessors"][-1]
             alternative = "grain" if prior["material"] == "wood" else "wood"
@@ -376,6 +383,37 @@ class ModelCommanders:
             policy = strategy.BRIEF + "\n" + policy
             output_schema = {**output_schema, "properties": {**output_schema["properties"],
                              "strategy": strategy.STRATEGY_SCHEMA}}
+        if role == "commander" and "valley" in context:
+            policy = """首要决策：自己决定胜法。执行模式优先考虑「委托连续执行」，可赶在下一次复盘前完成多步任务。
+若本轮建议与战略相符，选它并返回 commands 空数组。只有明确需要改变某个单位时才覆盖该单位。
+若主岗持续争夺且拿不到连续双岗时间，比较自己原先主业的分差和转向成本，不能把争夺算作驻守。
+检查 without_supply_line 的短缺时间，避免两岗争用同一粮车。避免抢占已有同伴的主攻方向。若另一方已署名，争取使用其道路，签约并用实际交付赚取增产。
+如自己署名，主动邀请不同的两家。评估盟友是否兑现过往协定，按自己利益决定接受或拒绝。
+""" + policy + """
+As commander choose behavior_choice explicitly. 委托连续执行 authorizes the displayed active
+objective's logistics for 480s or until your next plan, whichever comes first. Execute its
+examples now and adapt at 60s checkpoints: defense staffs and feeds both posts; works funds
+construction, builds, repairs and inspects; commerce manages deadline-safe delivery circuits.
+Use this for multistep objectives if these drafts fit. Leave commands empty unless overriding
+a specific immediate action. 执行本轮建议 applies examples once. 自行下令 authorizes only your
+own manual orders. Don't overfund the same project. Keep supply wagons assigned through meals.
+Road compacts are separate voluntary decisions. Review valley.compacts.history for follow-through.
+A signature alone earns nothing. After signing, one proven outside use of this steward's eligible
+road per season (delivery, supplied meal, completed works) earns BOTH camps +1 on their next
+actual home harvest. Prefer invitations to potential users and signing useful routes. The guest
+still competes for commerce, the steward needs two distinct real users. Reinspect every season.
+For compact_choice choose one key in valley.compacts.options, or keep to continue without
+any new action. Default keep if already signed. Do not leave or withdraw merely because signing
+and invitation are no longer in the menu. Early exit loses the next harvest opportunity. Do not resign
+without cause. A standing commerce mandate favors viable unfulfilled compact routes."""
+            fields = {"behavior_choice": {"type": "string", "enum": ["委托连续执行", "执行本轮建议", "自行下令"]}}
+            fields["behavior_choice"]["description"] = (
+                "委托连续执行 = 480秒内执行当前方向，每60秒复核并衔接后续，下一份计划或换手即止。"
+                "执行本轮建议 = 只执行一次。自行下令 = 不使用建议。")
+            if options := context["valley"].get("compacts", {}).get("options"):
+                fields["compact_choice"] = {"type": "string", "enum": ["keep", *options]}
+            output_schema = {**output_schema, "required": [*output_schema["required"], *fields],
+                             "properties": {**output_schema["properties"], **fields}}
         if role == "commander" and (options := context.get("industry", {}).get("options")):
             policy += ("\nConsider industry.options independently of unit orders. Select a charter ID in "
                        "establish_charter to invest one home wood and 120s in a permanent local workshop, "
@@ -492,6 +530,13 @@ class ModelCommanders:
             }
         if valley := view.get("valley"):
             stripped["valley"] = valley
+            briefing["delegation"] = {
+                "path": review["active"], "seconds": min(480, briefing["season_seconds_left"]),
+                "next_steps": {"defense": "双岗驻守、训练、两路循环补给",
+                               "works": "筹料、续建、巡检和养护",
+                               "commerce": "按期实交，优先履行合约路线"}[review["active"]],
+                "offers": list(valley.get("compacts", {}).get("options", {})),
+            }
             if review["active"] != "commerce" and not view.get("freight_rescue"):
                 for field in ("road_service", "road_offers", "freight_choices", "permit_terms"):
                     stripped.pop(field, None)
@@ -562,7 +607,7 @@ class ModelCommanders:
         kind, data = event["kind"], event["data"]
         if kind == "job.completed":
             return data.get("kind") == "survey"
-        if kind.startswith(("valley.", "works.", "defense.", "industry.")):
+        if kind.startswith(("valley.", "works.", "defense.", "industry.", "compact.")):
             return True
         return kind in WAKE and not (kind == "road.waiting" and data.get("reason") == "busy")
 
@@ -635,6 +680,35 @@ class ModelCommanders:
                     work = {**work, "valley": True}
                 self._request(role, role, now, work)
 
+    def continue_plan(self, view: dict) -> None:
+        """Execute only the unexpired tactical authority of the latest model plan."""
+        side, now = view["faction"], view["world_second"]
+        plan = view.get("plan", {})
+        order = plan.get("mandate")
+        control = view["control"][side]
+        if (not order or control["kind"] != "agent" or control["epoch"] != plan["epoch"]
+                or plan["season"] != view["season"] or not order["issued"] < now < order["until"]
+                or now % 60 or view["intermission"] or view["paused"]):
+            return
+        if order["path"] != strategy.assessment(view, order["path"])["active"]:
+            return
+        def preview(unit, target, delivery, entrance, return_exit):
+            return self.session.forecast(side, unit, target, delivery=delivery, entrance=entrance,
+                                         return_exit=return_exit)
+        drafts = self.options.propose({**view, "strategic_path": order["path"]}, preview)
+        # Commercial and political contracts always need a separate decision.
+        commands = [Command(command_id=f"mandate:{plan['receipt']}:{now}:{i}",
+                            controller_epoch=control["epoch"], **draft)
+                    for i, draft in enumerate(drafts[:8]) if draft["action"] in
+                    {"claim", "reroute", "resume", "unload", "move", "guard", "camp_order", "collect",
+                     "train", "haul", "build", "invest", "survey", "maintain", "inspect"}]
+        if valid := strategy.recheck(commands, view, [], self.session):
+            try:
+                self.session.submit_many(side, "agent", valid)
+            except RuleError as exc:
+                if str(exc) not in {"stale_controller_epoch", "controller_not_authorized", "season_finished"}:
+                    raise
+
     def _complete(self, key: str, pending: Planning) -> None:
         turn: AgentTurn | None = None
         try:
@@ -664,8 +738,10 @@ class ModelCommanders:
                 replaced = {d.get("object_id") for d in manual if isinstance(d, dict) and isinstance(d.get("object_id"), str)}
                 behavior = result.get("behavior_choice", "自行下令")
                 suggested = []
-                if behavior == "执行本轮建议":
+                if behavior in {"执行本轮建议", "委托连续执行"}:
                     suggested = compile_order_sequence(pending.context["available_command_examples"])
+                if (choice := result.get("compact_choice")) and choice != "keep":
+                    selected.append(pending.context["valley"]["compacts"]["options"][choice])
                 proposals = selected + [d for d in manual if d not in selected]
                 proposals.extend(d for d in suggested if d["object_id"] not in replaced and d not in selected)
                 if choice := result.get("establish_charter"):
@@ -683,6 +759,11 @@ class ModelCommanders:
                     commands = strategy.recheck(commands, self.session.view(pending.faction), screened,
                                                 self.session)
                     memory["strategy"] = strategy.commitment(review, result.get("strategy"))
+                    if behavior == "委托连续执行" and memory["strategy"]["path"] == review["active"]:
+                        memory["mandate"] = {"path": review["active"], "until": min(
+                            pending.context["ends"], settles + 480), "issued": settles}
+                if "compact_choice" in result:
+                    memory["compact_choice"] = result["compact_choice"]
                 if "establish_charter" in result:
                     memory["industry_decision"] = result["establish_charter"]
                 self.session.submit_plan(pending.faction, pending.second, pending.epoch,
@@ -738,6 +819,9 @@ class ModelCommanders:
                 screened.append({"reason": "invalid_draft_shape"})
                 continue
             target = id_, action == "offer_permit"
+            if action == "compact" and draft not in view.get("valley", {}).get("compacts", {}).get("options", {}).values():
+                screened.append({"object": id_, "action": action, "reason": "compact_changed"})
+                continue
             if action == "establish" and draft not in view.get("industry", {}).get("options", []):
                 screened.append({"object": id_, "action": action, "reason": "charter_unavailable"})
                 continue

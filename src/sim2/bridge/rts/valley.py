@@ -6,6 +6,7 @@ from collections import Counter
 from typing import Callable
 
 from .engineering import project_orders
+from .strategy import missing_pickup
 
 
 def valley_goal(view: dict) -> str:
@@ -71,10 +72,18 @@ def valley_freight_plan(view: dict, wagon: dict, town: str, initial: dict,
             if len(paths) == 1 and paths[0]["edges"]:
                 delivered[paths[0]["edges"][-1]] += 1
 
+    compacts = view.get("valley", {}).get("compacts", {})
+    promised = {record["edge"] for record in compacts.get("records", {}).values()
+                if record["state"] == "signed" and record["guest"] == view["faction"]
+                and view["season"] not in record["fulfilled"]
+                and any(f["edge"] == record["edge"] and f["eligible"]
+                        for f in view["valley"]["works"]["facilities"])}
+
     def rank(quote: dict) -> tuple[int, int]:
         edge = quote["route"][-1] if quote["route"] else ""
         past_uses = sum(previous.get(edge, {}).values())
-        return quote["return_arrives"] + 30 * past_uses + 70 * delivered[edge], quote["finish"]
+        return (quote["return_arrives"] + 30 * past_uses + 70 * delivered[edge]
+                - 240 * int(edge in promised), quote["finish"])
 
     return min(usable, key=rank)
 
@@ -103,6 +112,15 @@ class ValleyOrders:
         return (unit["id"] not in self.result and not unit["leg"] and not unit["replacement"] and not unit["dispatch"]
                 and not (wagon and (wagon["job"] or wagon["leg"]))
                 and (not unit["job"] or producer and unit["job"]["kind"] == "collect"))
+
+    def available_for_works(self, unit: dict) -> bool:
+        if self.free(unit, producer=True):
+            return True
+        job = unit.get("job") or {}
+        return (self.view.get("strategic_path") == "works" and unit["id"] not in self.result
+                and not (unit["leg"] or unit["replacement"] or unit["cargo"])
+                and job.get("kind") == "haul" and unit.get("blocked_reason") == "awaiting_stock"
+                and not job["details"].get("recipient") and missing_pickup(self.view, unit, job["details"]))
 
     def secondary_post(self) -> str:
         if "post_plan" in self.valley:
@@ -134,6 +152,19 @@ class ValleyOrders:
         for guard, post in zip(self.guards, posts):
             if self.free(guard) and (guard["node"] != post or guard["stance"] != "guard"):
                 self.send(guard, "guard", target=post)
+        # A single worker can bridge the second post's first missed meal. Do not
+        # divert the only producer unless the home can still feed the main circuit.
+        if self.view.get("strategic_path") == "defense" and len(posts) == 2 and len(self.guards) >= 2:
+            guard = self.guards[1]
+            shortage = (guard.get("supply") or {}).get("shortage_at")
+            covered = any((u.get("job") or {}).get("details", {}).get("recipient") == guard["id"]
+                          for u in self.own)
+            if (crew and shortage is not None and shortage <= self.view["world_second"] + 420
+                    and not covered and not crew["cargo"] and self.view["stocks"][self.home].get("grain", 0) >= 3
+                    and len(self.wagons) < 2 and not any(self.free(w) for w in self.wagons)
+                    and (guard["node"] == secondary or (guard["job"] or {}).get("target") == secondary)):
+                self.send(crew, "haul", source=self.home, target=secondary, resource="grain", amount=1,
+                          recipient=guard["id"], return_node=self.home)
         if len(self.guards) >= 2 and len(self.wagons) < 2 and self.view["stocks"][self.home].get("wood", 0) < 3:
             if not any((w["job"] or {}).get("details", {}).get("resource") == "wood" for w in self.workers):
                 crew = next((w for w in self.workers if self.free(w, producer=True)), None)
@@ -152,10 +183,11 @@ class ValleyOrders:
             if not carrier:
                 continue
             loaded = carrier["cargo"].get("grain", 0)
-            if not loaded and not self.view["stocks"][self.home].get("grain"):
+            grain = self.view["stocks"][self.home].get("grain", 0)
+            if not loaded and not grain:
                 continue
             self.send(carrier, "haul", source=self.home, target=post, resource="grain",
-                 amount=loaded or 2, recipient=guard["id"], repeat=True, return_node=self.home,
+                 amount=loaded or min(2, grain), recipient=guard["id"], repeat=True, return_node=self.home,
                  already_loaded=bool(loaded))
 
     def build_and_maintain(self) -> None:
@@ -168,7 +200,7 @@ class ValleyOrders:
             if not facility["open"] or facility["crew"] or not (
                     facility["worn"] or facility["steward"] == self.faction and not facility["eligible"]):
                 continue
-            crew = next((w for w in self.workers if self.free(w, producer=True)), None)
+            crew = next((w for w in self.workers if self.available_for_works(w)), None)
             if crew:
                 site = facility["site"]
                 needs_wood = facility["remaining_wood"]
@@ -197,13 +229,15 @@ class ValleyOrders:
                     remaining -= params["wood"]
                     self.result[key] = {**draft, "if_version": None, "replaces": ""}
                     continue
+                unit = self.view["units"][key]
+                if not self.available_for_works(unit):
+                    continue
                 if action == "haul":
                     if remaining <= 0:
                         continue
+                    params = {**params, "amount": min(remaining, params["amount"])}
                     remaining -= params["amount"]
-                unit = self.view["units"][key]
-                if self.free(unit, producer=True):
-                    self.send(unit, action, **params)
+                self.send(unit, action, **params)
 
     def prepare_inspection(self) -> set[str]:
         # After the final feasible cargo trip, leave a crew at the busiest signed site.

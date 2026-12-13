@@ -836,9 +836,15 @@ func check() -> void:
 		expect(workshop.get_aabb().size.y > crafts.build(form, false).get_aabb().size.y,
 			"An unfinished branch must have a distinct silhouette")
 	expect(shapes.size() == 3, "Hall, tower and kiln silhouettes must differ")
-	var book := {"charters": {"1": {"form": "tower"}}, "branches": {"mabang": {"charter": "1", "built": 1, "node": "M"}}}
+	var line := [{"module": "mill"}, {"module": "press"}, {"module": "dryer"}]
+	var plant := crafts.build("hall", true, line)
+	expect(plant.get_aabb().size.x > crafts.build("hall", true).get_aabb().size.x, "Process bays missing")
+	expect(crafts.build("kiln", true, [{"module": "loft"}]).get_surface_count() == 1, "Missing loft")
+	var book := {"charters": {"1": {"form": "tower", "process": line}}, "branches": {"mabang": {"charter": "1", "built": 1, "node": "M"}}}
 	crafts.sync(preview, {"world_epoch": "test", "industry": book})
 	var tower: Node3D = crafts.buildings.mabang
+	crafts.animate(0.5)
+	expect(tower.has_node("Windmill") and tower.get_node("Windmill").rotation.z < 0, "Mill rotor missing")
 	expect(tower.position.distance_to(preview.location("M")) < 6.5, "The charter placed its building outside camp")
 	crafts.sync(preview, {"world_epoch": "test", "industry": book})
 	expect(crafts.buildings.mabang == tower, "Unchanged workshop rebuilt on every tick")

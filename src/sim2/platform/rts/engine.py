@@ -11,6 +11,7 @@ from ...world.rts.scenario import Scenario
 from .assurance import Assurances
 from .civic_works import CivicWorks
 from .commands import Orders
+from .compacts import Compacts
 from .economy import Economy
 from .industry import Industry
 from .fair import Consignments
@@ -54,6 +55,7 @@ class Game:
         self.exchanges = ExchangeLedger(self)
         self.projects = Projects(self)
         self.orders = Orders(self)
+        self.compacts = Compacts(self)
         self.works = CivicWorks(self)
         self.valley = ValleyCampaign(self)
         self._visible_nodes: dict[str, set[str]] = {}

@@ -120,7 +120,12 @@ class Orders:
             unit.version += 1
             return
 
-        if action == "establish":
+        if action == "compact":
+            terms = {k: args.string(k) for k in ("choice", "sponsor", "guest")}
+            terms.update(signature=args.integer("signature", 0), revision=args.integer("revision", -1))
+            args.done()
+            game.compacts.respond(faction, id_, terms)
+        elif action == "establish":
             game.industry.establish(faction, id_, args.string("charter"), args.string("prior"))
         elif action == "regulate":
             game.industry.regulate(faction, id_, args.string("charter"), args.integer("version", 0),

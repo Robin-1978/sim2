@@ -54,6 +54,7 @@ class CivicWorks:
                 "labor": dict(labor), "wood": dict(wood), "cause": cause}
         receipt = self.game.emit("works.signed", data)
         facility["signatures"].append({**data, "receipt": receipt})
+        self.game.compacts.expire()
         return owner
 
     def completed_project(self, project: str, pieces: list[MaterialLot], receipt: int) -> None:
@@ -162,6 +163,9 @@ class CivicWorks:
                 "season": self.game.state.season, "edge": edge, "steward": steward,
                 "beneficiary": beneficiary, "category": kind,
             })
+
+            if self.game.compacts.records:
+                self.game.compacts.credit(facts)
 
     def _counts(self) -> tuple[dict, dict]:
         usage: dict = {}

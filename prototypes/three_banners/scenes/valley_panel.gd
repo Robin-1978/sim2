@@ -51,10 +51,45 @@ func title_for(facility: Dictionary) -> String:
 	return project.get("name", game.node_name(facility.site) + "渡口")
 
 
+const COMPACT_ACTIONS := {"invite": "邀约", "withdraw": "撤回", "sign": "签约", "decline": "婉拒", "leave": "解约"}
+const COMPACT_STATES := {"signed": "已签", "offered": "待答复", "closed": "已结束"}
+
+
+func compacts(parent: VBoxContainer) -> void:
+	var ledger: Dictionary = game.view.valley.compacts
+	ui.label(parent, "两季通商约", 22, ui.GOLD)
+	ui.paragraph(parent, "署名方发起，受邀方同意后生效。每季首次沿约定道路完成交付、接济用餐或建设，双方下次在营采收各多得 1 份。")
+	ui.paragraph(parent, "次季须先巡检。改换署名、解约或到期后停止计入。签约本身不计工务功。")
+	if ledger.records.is_empty():
+		ui.paragraph(parent, "可在设施署名并启用后发起邀约。")
+	if not game.view.faction.is_empty():
+		ui.paragraph(parent, "本营待兑现增产  %d 次" % int(ledger.harvest_credits))
+	for key: String in ledger.records:
+		var row: Dictionary = ledger.records[key]
+		ui.label(parent, "%s  ·  %s" % [row.edge, COMPACT_STATES[row.state]], 16, ui.GOLD)
+		ui.paragraph(parent, "%s 与 %s  ·  第 %d–%d 季
+已履行 %d 季" % [
+			game.faction_name(row.sponsor), game.faction_name(row.guest), int(row.offered),
+			int(row.through), row.fulfilled.size()])
+	for id: String in ledger.options:
+		var draft_order: Dictionary = ledger.options[id]
+		var terms: Dictionary = draft_order.parameters
+		var other: String = terms.guest if terms.sponsor == game.view.faction else terms.sponsor
+		ui.button(parent, "%s · %s · %s" % [COMPACT_ACTIONS[terms.choice], game.faction_name(other),
+				draft_order.object_id], func() -> void:
+			game.send("compact", draft_order.object_id, null, "", terms))
+
+
 func overview(parent: VBoxContainer) -> void:
 	var v: Dictionary = game.view.valley
 	ui.label(parent, "河谷战役 · 第 %d 届" % int(v.edition), 22, ui.GOLD)
 	ui.paragraph(parent, "三季内至少两季获功。先比获功季数，再比荣誉总数。")
+	if v.has("compacts"):
+		var pending := 0
+		for key: String in v.compacts.options:
+			if key.begins_with("sign:"):
+				pending += 1
+		ui.button(parent, "两季通商约" + (" · %d 份待答复" % pending if pending else ""), func() -> void: choose("compacts"))
 	ui.button(parent, "经营商牌 · 查看粮单", func() -> void:
 		ui.tab = "market"
 		ui.invalidate())
@@ -111,6 +146,8 @@ func draw(parent: VBoxContainer) -> void:
 			defense(parent)
 		"works":
 			facilities(parent)
+		"compacts":
+			compacts(parent)
 		"construction":
 			game.panel.projects(parent)
 		"site":

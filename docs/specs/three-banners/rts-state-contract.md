@@ -238,3 +238,9 @@ scripts/three-banners balance --seed 43 --seed 55 --seasons 4 --trace-dir artifa
 指挥的私有 `plan.strategy` 随原计划回执存档，包含主线、备选、复盘条件、下一季承诺、进度与上次变化时刻。集镇的 `inventor` 工作项只使用公开证据和既往章程。平台重新查验当季证据和 [Charter](../../../src/sim2/world/rts/industry.py)，通过后才发布 `industry.chartered`。
 
 有章程时视图提供 `industry.charters`、`branches` 与授权的 `options`。设坊使用选项中的 `establish`，对象为本营，参数为章程编号 `charter` 和原章程编号 `prior`，首次为空串。投料开关 `regulate` 带 `charter`、`version`、`enabled`。两者都受指挥权和命令幂等约束。落成和首次采用公开，批次投入、完工与使用回执属于本方。详见[玩法、调试记录与对照复跑](strategy-and-industry.md)。
+
+### 工序、通商约与连续委托
+
+- `process` 默认为空数组。每项含不重复的工序名 `name` 和模块 `module`。章程视图中的 `input_amount`、`yield_amount`、`seconds` 是平台计算的整批数值。命令不能直接指定收益。投料后的私有 `industry.processed` 事件指向对应批次。
+- 河谷视图的 `compacts.options` 提供 `compact` 草案。对象是道路，参数包括选择、双方、署名版本与协议版本。收到命令时平台重新求合法选项。协议状态和近期交往公开，待兑现额度只在本方视图显示。履约回执引用 `works.benefit`，增产回执引用 `compact.fulfilled`。处于有效协议中的阵营才可按 `partner` 条款入行。
+- `plan.mandate` 保存路径、生效秒和截止秒。续步命令编号携带原计划回执、决策秒和序号，遵循当前控制代次和单位版本。回放直接消费已记录的输入，不再次询问模型。

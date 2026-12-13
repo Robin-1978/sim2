@@ -16,12 +16,14 @@ const KIND_MODELS := {"wagon": "units/grain_cart", "worker": "units/work_crew", 
 const KIND_PARKING := {"guard": -2.8, "worker": 3.5, "wagon": 1.0}
 const FACTION_PARKING := {"mabang": -1.7, "stone": 0.0, "lantern": 1.7}
 const ACTION_NAMES := {
+	"compact": "两季通商约",
 	"establish": "开设工坊", "regulate": "调整投料",
 	"move": "行军", "guard": "驻守", "retreat": "撤回补给", "survey": "勘察", "build": "施工",
 	"collect": "生产", "train": "培训", "delivery": "交粮", "haul": "调运", "reship": "返仓周转",
 	"inspect": "巡检", "maintain": "养护", "depot": "建设前哨", "load": "装货", "unload": "卸货", "transfer": "交接",
 }
 const ERROR_NAMES := {
+	"compact_changed": "通商约或道路署名已变更，请重新查看",
 	"workshop_changed": "工坊已变化，请重新确认", "workshop_busy": "停工并用完余货后才能改建",
 	"charter_ineligible": "营地不符合本章程的入行条件",
 	"unknown_camp_order": "这个工班没有这项营地指令", "camp_order_unavailable": "当前地点或营地状态不满足指令条件",
@@ -582,6 +584,7 @@ func _process(delta: float) -> void:
 		return
 	if not presentation.stopped:
 		animate_flags(delta)
+		workshops.animate(delta)
 	var visual_second := presentation.advance(delta)
 	var join_points: Dictionary = {}
 	for id in figures:
@@ -1395,6 +1398,15 @@ func event_title(event: Dictionary) -> String:
 	var data: Dictionary = event.data
 	var site := node_name(data.get("node", ""))
 	match event.kind:
+		"compact.invite", "compact.sign", "compact.leave", "compact.decline", "compact.withdraw", "compact.fulfilled", "compact.expired", "compact.replaced":
+			var name_map := {"invite": "邀约", "sign": "签订", "leave": "解除", "decline": "婉拒",
+				"withdraw": "撤回", "fulfilled": "履行", "expired": "到期", "replaced": "署名更替"}
+			return "%s · %s与%s · %s" % [data.edge, faction_name(data.sponsor), faction_name(data.guest),
+				name_map[String(event.kind).get_slice(".", 1)]]
+		"compact.harvest":
+			return "通商约兑现 · 多收 1 " + ("粮" if data.resource == "grain" else "木")
+		"industry.processed":
+			return site + "完成工序 · " + data.stage
 		"industry.chartered":
 			return data.statute + "公布 · 可查百工坊"
 		"industry.founded":
